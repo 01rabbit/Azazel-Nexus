@@ -1,16 +1,16 @@
-# Deployment candidates — what a machine has to be, and why none is named
+# Deployment candidates — what a machine has to be, and the one pilot entry
 
-**No machine is named here, and none is named anywhere in this project.** That
-is the designed state, not a gap: `CONTRIBUTING.md` forbids naming a rugged PC
-as supported, qualified **or a candidate**, and
-[support matrix](support-matrix.md) §6 says why — *naming a candidate before a
-test program exists creates the same expectation an empty table is meant to
-prevent.*
+**One machine is named here, in the table of §1 and nowhere else: the
+`8 GiB pilot target` the owner ratified on 2026-12-02.** It is named because
+the first campaign needs a device under test, not because it has been tested.
+No machine is supported, qualified or hardware-verified, and the compatibility
+table of [support matrix](support-matrix.md) §6 stays empty until a gate has
+passed with a linked record.
 
-A search of this repository, the other Azazel repositories and every open
-issue found no product model, vendor or box named as a Nexus target, pilot
-unit or past experiment. **Selecting the first pilot machine is an open owner
-decision.** This document is what that decision has to satisfy.
+**The first pilot machine was selected by owner decision on 2026-12-02**
+([#478](https://github.com/01rabbit/Azazel-Nexus/issues/478)). Being chosen
+produces no result. Every claim about it waits for the gate that would settle
+it, and this document is still what the choice had to satisfy.
 
 Related: [support matrix](support-matrix.md) ·
 [hardware gates](hardware-gates.md) ·
@@ -35,9 +35,12 @@ evidence record**. A name in a document is not an entry.
 
 | System | State | RAM class | Evidence |
 | --- | --- | --- | --- |
-| — | — | — | — |
+| Panasonic TOUGHBOOK CF-20 (CF-20E0193VJ), used unit | `8 GiB pilot target` | nominal 8 GB, usable MiB unmeasured | owner ratification: [#478](https://github.com/01rabbit/Azazel-Nexus/issues/478), [#115](https://github.com/01rabbit/Azazel-Nexus/issues/115) |
 
-*(empty — see above)*
+The RAM class is the vendor's nominal figure. The class the selector assigns
+is read on the machine from usable MiB after firmware reservation, and the
+integrated GPU takes part of the same memory. Nothing in this row is a
+measurement.
 
 ## 2. What the product says the machine must be
 

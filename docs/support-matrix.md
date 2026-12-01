@@ -295,8 +295,11 @@ A machine whose firmware version differs is a **different** entry until tested.
 
 No rows. See §2.
 
-There is no candidate list either. Naming a candidate before a test program
-exists creates the same expectation an empty table is meant to prevent.
+The machine chosen for the first 8 GiB campaign is recorded in
+[deployment candidates](deployment-candidates.md) §1 as an `8 GiB pilot target`
+and not here. A pilot target is a device under test. It enters this table only
+when a hardware gate has passed on it with a linked record, and only as the
+exact entry that was tested (§5).
 
 ## 7. Undeclared — do not fill these in by inference
 

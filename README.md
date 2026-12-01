@@ -8,6 +8,16 @@ The system is designed around a simple operational rule:
 
 Azazel-Edge is the core decision and enforcement node. Every Nexus contains an embedded tactical knowledge cache and an embedded decoy runtime, so it is a complete field node rather than a dependent controller. AZ-04 Azazel-Knowledge and AZ-06 Azazel-Deception extend retained context and engagement capacity when present, and neither adds authority the node did not already have.
 
+## Current focus: first light
+
+Development is narrowed to one goal: run the integrated loop I0–I3 (install →
+commissioning → activation → observe-only Edge Core → intake → explanation →
+status and UI → audit) once, on the owner-ratified 8 GiB pilot machine, using
+only the product's own procedure. It is a plan, not a result; see
+[first light](docs/first-light.md) and
+[#478](https://github.com/01rabbit/Azazel-Nexus/issues/478). Issues that this
+goal does not need are closed with the `deferred-after-first-light` label.
+
 ## Where the product stands
 
 Each row says what exists **today**, in this repository's own vocabulary. The
@@ -148,7 +158,7 @@ This division is intentional. It keeps the authority to change the field boundar
 **Evidence and gates**
 
 - [Hardware gates](docs/hardware-gates.md) — the claims that need a real host, and which of them are open.
-- [Deployment candidates](docs/deployment-candidates.md) — what a target machine has to be, and why no machine is named.
+- [Deployment candidates](docs/deployment-candidates.md) — what a target machine has to be, and the one owner-ratified pilot entry (a device under test, not a tested machine).
 - [Core reserve measurement](docs/core-reserve-measurement.md) — the procedure that would close `HG-05`, and the shape the result has to take.
 - [ADR-0003: the Arm software-verification profile](docs/adr/0003-arm-software-verification-profile.md) — amd64 stays the deployment baseline; what an Arm VM run is evidence of, and what it is not.
 - [ADR-0006: tested tuples, Fabric and Arm](docs/adr/0006-tested-tuple-fabric-and-arm-lab.md) — the admitted CPU comes from the baseline profile; Nexus ↔ Fabric `TestedCompatibilityTuple` field mapping; an Arm tuple is lab-only and never admits.
@@ -163,6 +173,7 @@ This division is intentional. It keeps the authority to change the field boundar
 
 **Plan**
 
+- [First light](docs/first-light.md) — the current goal: I0–I3 on the 8 GiB pilot machine, its stages, stop rules and acceptance checks.
 - [Implementation roadmap](docs/roadmap.md) — the staged delivery plan. It describes what is intended, not what exists; this page's table is what exists.
 - [Redirect to Deception Lite: the Nexus-side prerequisites](docs/deception-redirect-prerequisites.md) — design proposal for I4 (#196): enforcement, the decision key and a reachable decoy; awaiting owner decisions.
 - [オーナー判断の一覧](docs/owner-decisions.md) — #355〜#382 の PR が残したオーナー判断を、既定値・選択肢・影響・優先度で表にしたもの。
