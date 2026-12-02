@@ -73,3 +73,25 @@ Not run here (no Debian 13 image on the build host). CI's
 `integration-as-root` job on the pull request head is the evidence for that
 path, and its new step checks that the installer refuses the transport's
 residue while leaving the opt-in records in place.
+
+## 5. After the review (two P2)
+
+Commit `31cc0d3827ad542e25f1e0c37fc2978663508423`: the router replaces any
+permitting remote admission before selecting, and the pre-PR3 fixture has
+three end states (withdrawn and re-set; a grant in force; a withdrawal
+committed and not recorded), each with the handoff checked for every
+principal.
+
+- Real-process suite, same unmodified harness and wheels: exit **0**; focused
+  phase **537 passed**, degraded phase **4 passed**. Log sha256
+  `4d5df7908ec80b634356bb90ac78d46c3998270d57976369afc20554858e7e18`.
+- Plain container, full suite: no test fails at this head that passes at
+  `main`.
+- M.I.O. image, full suite: no failure at this head that passes at `main`
+  except `tests/unit/test_lifecycle_protocol.py`, which fails under `-n 8` on
+  `main` too in the same image (a provider fenced by a previous process, under
+  load) and passes alone (19 passed). This change touches no lifecycle,
+  supervisor or serve module.
+- `9da33a5` (between this record's first version and this section) changed
+  only `tests/unit/test_w467_audit_unavailable.py`, which the harness does not
+  run; this section's run covers it anyway, at the later head.
