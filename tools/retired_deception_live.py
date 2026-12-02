@@ -16,11 +16,12 @@ bounded output and a timeout. This lives in `tools/`, not in the runtime:
 the runtime's daemons start no processes, and the activation pass does not
 need these answers (see the runtime module's docstring).
 
-A tool that is absent, fails or times out is an answer that could not be
-had. On a host that has ever had an Azazel install (`/var/lib/azazel`
-exists) that refuses, as `systemd:unverifiable` or `nft:unverifiable`; a
-clean OS install has nothing an older build could have left running, and
-needs no answer.
+A tool that is absent, fails, times out or answers incompletely is an
+answer that could not be had, and refuses (`systemd:unverifiable`,
+`nft:unverifiable`) on every host: whether a host once ran an older build
+cannot be told from what is left on it, so a live install requires a running
+systemd and the `nft` tool (Debian package `nftables`) everywhere. The
+non-live path (DESTDIR staging, no service manager) checks files only.
 
 Usage: retired_deception_live.py [--live] [ROOT]   (--live only for /)
 Exit 1 when anything is found, 0 when nothing is, 2 on bad arguments.
@@ -40,7 +41,6 @@ _RUNTIME_MODULE = (Path(__file__).resolve().parents[1]
                    / "runtime/src/azazel_nexus_runtime/retired_deception.py")
 _READ_LIMIT = 4 * 1024 * 1024
 _NFT_TABLE = b"azazel_decoy"
-_PRIOR_INSTALL = "var/lib/azazel"
 
 
 def _load_runtime_module():
@@ -83,47 +83,85 @@ def _run(argv: Sequence[str], timeout: float) -> bytes:
     return result.stdout
 
 
-def live_residue(root: Path, tools: LiveTools, legacy_units: Sequence[str]) -> set[str]:
-    """The labels only the running host can give."""
+#: Every value systemd documents for these properties. Anything else is an
+#: answer this check does not understand.
+_LOAD_STATES = frozenset({"stub", "loaded", "not-found", "bad-setting", "error",
+                          "merged", "masked"})
+_ACTIVE_STATES = frozenset({"active", "reloading", "inactive", "failed", "activating",
+                            "deactivating", "maintenance", "refreshing"})
+_PROPERTIES = ("Id", "LoadState", "ActiveState")
+
+
+def _systemd_states(output: bytes, legacy_units: Sequence[str]) -> dict[str, dict[str, str]]:
+    """`systemctl show` parsed strictly: one complete block per legacy unit.
+
+    A missing or extra block, a block without one of the three properties, a
+    property given twice, a line that is not `key=value` or a value systemd
+    does not define is not an answer, and raises.
+    """
+    try:
+        text = output.decode("ascii")
+    except UnicodeDecodeError:
+        raise _Unverifiable from None
+    blocks: list[dict[str, str]] = []
+    current: dict[str, str] = {}
+    for line in text.split("\n") + [""]:
+        if not line:
+            if current:
+                blocks.append(current)
+                current = {}
+            continue
+        key, separator, value = line.partition("=")
+        if not separator or key not in _PROPERTIES or key in current:
+            raise _Unverifiable
+        current[key] = value
+    states: dict[str, dict[str, str]] = {}
+    for block in blocks:
+        if set(block) != set(_PROPERTIES):
+            raise _Unverifiable
+        unit = block["Id"]
+        if (unit not in legacy_units or unit in states
+                or block["LoadState"] not in _LOAD_STATES
+                or block["ActiveState"] not in _ACTIVE_STATES):
+            raise _Unverifiable
+        states[unit] = block
+    if set(states) != set(legacy_units):
+        raise _Unverifiable
+    return states
+
+
+def live_residue(tools: LiveTools, legacy_units: Sequence[str]) -> set[str]:
+    """The labels only the running host can give.
+
+    Every answer is required. A tool that is absent, fails, times out or
+    answers incompletely refuses (`systemd:unverifiable`, `nft:unverifiable`):
+    a live install needs a running systemd and the `nft` tool (Debian package
+    `nftables`) on every host, a freshly installed OS included.
+    """
 
     found: set[str] = set()
-    # A host with no Azazel state at all is a clean OS install. Anything but
-    # "does not exist" counts as a prior install.
-    try:
-        os.lstat(root / _PRIOR_INSTALL)
-        prior = True
-    except FileNotFoundError:
-        prior = False
-    except NotADirectoryError:
-        prior = False
-    except OSError:
-        prior = True
-
     try:
         output = _run([*tools.systemctl, "show", "--no-pager",
-                       "--property=Id,LoadState,ActiveState", *legacy_units], tools.timeout)
+                       "--property=" + ",".join(_PROPERTIES), *legacy_units], tools.timeout)
+        states = _systemd_states(output, legacy_units)
     except _Unverifiable:
-        if prior:
-            found.add("systemd:unverifiable")
+        found.add("systemd:unverifiable")
     else:
-        unit = None
-        for line in output.decode("ascii", "replace").splitlines():
-            key, _, value = line.partition("=")
-            if key == "Id":
-                unit = value if value in legacy_units else None
-            elif unit and key == "LoadState" and value not in ("not-found", ""):
+        for unit, block in states.items():
+            if block["LoadState"] != "not-found":
                 found.add(f"loaded:{unit}")
-            elif unit and key == "ActiveState" and value not in ("inactive", ""):
+            if block["ActiveState"] != "inactive":
                 found.add(f"active:{unit}")
 
     try:
         tables = _run([*tools.nft, "list", "tables"], tools.timeout)
-    except _Unverifiable:
-        if prior:
-            found.add("nft:unverifiable")
+        lines = [line.split() for line in tables.decode("ascii").splitlines() if line.strip()]
+        if any(len(words) != 3 or words[0] != "table" for words in lines):
+            raise _Unverifiable
+    except (_Unverifiable, UnicodeDecodeError):
+        found.add("nft:unverifiable")
     else:
-        if any(line.split()[-2:] == [b"inet", _NFT_TABLE]
-               for line in tables.splitlines() if line.strip()):
+        if ["table", "inet", _NFT_TABLE.decode()] in lines:
             found.add("nft:table inet azazel_decoy")
     return found
 
@@ -132,7 +170,7 @@ def residue(root: Path = Path("/"), *, live: Optional[LiveTools] = None) -> tupl
     module = _load_runtime_module()
     found = set(module.residue(root))
     if live is not None:
-        found |= live_residue(Path(root), live, module.LEGACY_UNITS)
+        found |= live_residue(live, module.LEGACY_UNITS)
     return tuple(sorted(found))
 
 

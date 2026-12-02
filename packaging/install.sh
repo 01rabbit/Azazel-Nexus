@@ -188,8 +188,8 @@ EOF
 # Installing onto this host with its service manager also asks the running
 # systemd and the kernel's nftables ruleset (--live): a unit can stay loaded
 # or running, and a table can stay in the kernel, after its files are gone.
-# A host that had an Azazel install and cannot answer is refused too; a clean
-# OS install is the way past that.
+# Both must answer, completely, on every host: a running systemd and the nft
+# tool (Debian package nftables) are preconditions of a live install.
 RETIRED_ROOT=${DESTDIR:-/}
 RETIRED_LIVE=
 if [ -z "${DESTDIR:-}" ] && [ "$WITH_SERVICE_MANAGER" = yes ]; then

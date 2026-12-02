@@ -70,9 +70,11 @@ node unhealthy (`retired_deception`) and grants nothing. A location that
 cannot be examined refuses like a finding.
 
 Reusing such a host is supported only by retiring the residue, rebooting and
-passing the check again. A host that once had an Azazel install and cannot
-answer the live check is refused; for it, and wherever that premise cannot be
-ensured, the supported path is a clean OS install.
+passing the check again. The live check needs complete answers from a running
+systemd and from `nft` on every host, since a host's history cannot be told
+from what is left on it; a missing or malformed answer refuses. Wherever that
+premise cannot be ensured, the supported path is a clean OS install with
+`nftables` installed before the installer runs.
 The operator retires them by
 [operations: Retiring a pre-first-light Deception Lite install](../operations.md#retiring-a-pre-first-light-deception-lite-install).
 The decoy's evidence and refusal logs are audit evidence and are kept.

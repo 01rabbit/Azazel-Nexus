@@ -10,9 +10,8 @@ refused rather than left half-managed:
 - `packaging/install.sh` refuses to install. It runs
   `tools/retired_deception_live.py`, which adds to this module what only the
   running host can answer: the units systemd has loaded or is running, and
-  the `inet azazel_decoy` table in the kernel's ruleset. A host that once had an Azazel install and on which a
-  live check cannot be made is refused as well; a clean OS install is the
-  way past that.
+  the `inet azazel_decoy` table in the kernel's ruleset. A live check that cannot be made
+  refuses on every host.
 - the activation pass reports the node unhealthy (`activation_health`,
   check `retired_deception`), so nothing is granted. At boot it checks the
   files, the running units' cgroups, the kernel's interfaces and profiles,
@@ -89,8 +88,6 @@ _FIREWALL_FILES = (
 )
 _NFT_TABLE = b"azazel_decoy"
 _READ_LIMIT = 4 * 1024 * 1024
-#: What makes a host one that ever had an Azazel install.
-_PRIOR_INSTALL = "var/lib/azazel"
 
 
 class _Unverifiable(Exception):

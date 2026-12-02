@@ -1433,11 +1433,13 @@ and the firewall configurations a loader would read; it does not run tools.
 
 **Reusing such a host is supported only through this procedure: retire, reboot,
 and a clean `--live` check.** A location that cannot be examined counts as a
-finding (`...:unverifiable`). On a host that has ever had an Azazel install
-(`/var/lib/azazel` exists), `--live` also refuses when systemd or `nft` cannot
-answer, so `nftables` must be installed there. Where that cannot be done, or
-the result cannot be trusted, reinstall the operating system instead: a
-clean OS install has nothing to retire.
+finding (`...:unverifiable`), and so does a live answer that is missing,
+incomplete or malformed. Whether a host once ran an older build cannot be told
+from what is left on it, so this holds on every host, a freshly installed OS
+included: **a running systemd and the `nft` tool (Debian package `nftables`)
+are preconditions of `packaging/install.sh`**. Where the check cannot be
+passed, or its result cannot be trusted, reinstall the operating system and
+install `nftables` before running the installer.
 
 Nothing is removed automatically. Retire it by hand, as root, in this order,
 and do **not** delete the decoy's evidence: `/var/lib/azazel/edge-intake/decoy-evidence/`

@@ -1170,10 +1170,10 @@ jobs:
           sudo nft delete table inet azazel_decoy
           sudo python3 -IS tools/retired_deception_live.py --live /
 
-      - name: A host with prior Azazel state that cannot answer is refused
+      - name: A host that cannot answer is refused, with no Azazel state on it
         run: |
           set -eu
-          sudo mkdir -p /var/lib/azazel
+          sudo test ! -e /var/lib/azazel
           sudo mv /usr/sbin/nft /usr/sbin/nft.hidden
           set +e
           sudo python3 -IS tools/retired_deception_live.py --live / > /tmp/found.txt

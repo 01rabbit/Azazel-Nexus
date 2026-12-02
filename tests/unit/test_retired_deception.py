@@ -289,27 +289,87 @@ def test_a_similar_table_name_is_not_the_old_table(tmp_path):
     assert retired_deception_live.residue(host, live=tools) == ()
 
 
+@pytest.mark.parametrize("prior", [True, False], ids=["prior-state", "no-prior-state"])
 @pytest.mark.parametrize("which", ["systemctl", "nft"])
 @pytest.mark.parametrize("failure", ["exits-nonzero", "absent", "relative-path"])
-def test_a_host_with_prior_azazel_state_that_cannot_answer_is_refused(tmp_path, which, failure):
+def test_a_host_that_cannot_answer_is_refused_whatever_it_has_left(tmp_path, which, failure,
+                                                                   prior):
+    """Whether a host once ran an older build cannot be told from what is
+    left on it, so a missing answer refuses on every host, with or without
+    an Azazel state directory."""
     host = tmp_path / "host"
-    (host / "var/lib/azazel").mkdir(parents=True)
+    host.mkdir()
+    if prior:
+        (host / "var/lib/azazel").mkdir(parents=True)
     tools = _live_tools(tmp_path)
     broken = {"exits-nonzero": _tool(tmp_path, which + "-broken", "", 1),
               "absent": (str(tmp_path / "no-such-tool"),),
               "relative-path": (which,)}[failure]
     tools = LiveTools(systemctl=broken if which == "systemctl" else tools.systemctl,
                       nft=broken if which == "nft" else tools.nft)
-    assert f"{'systemd' if which == 'systemctl' else 'nft'}:unverifiable" in (
-        retired_deception_live.residue(host, live=tools))
+    assert retired_deception_live.residue(host, live=tools) == (
+        f"{'systemd' if which == 'systemctl' else 'nft'}:unverifiable",)
 
 
-def test_a_clean_os_install_needs_no_live_answer(tmp_path):
-    """No Azazel state at all: nothing an older build could have left running."""
+def _blocks(*blocks):
+    return "\n".join("".join(f"{key}={value}\n" for key, value in block) for block in blocks)
+
+
+def _complete(**override):
+    out = []
+    for unit in LEGACY_UNITS:
+        out.append(override.get(unit, (("Id", unit), ("LoadState", "not-found"),
+                                       ("ActiveState", "inactive"))))
+    return out
+
+
+_FIRST = LEGACY_UNITS[0]
+
+
+@pytest.mark.parametrize("show", [
+    "",
+    _blocks(*_complete()[:-1]),
+    _blocks(*_complete(), _complete()[0]),
+    _blocks(*_complete(**{_FIRST: (("Id", _FIRST), ("LoadState", "not-found"))})),
+    _blocks(*_complete(**{_FIRST: (("Id", _FIRST), ("LoadState", "not-found"),
+                                  ("LoadState", "not-found"), ("ActiveState", "inactive"))})),
+    _blocks(*_complete(**{_FIRST: (("Id", _FIRST), ("LoadState", "unknown-state"),
+                                  ("ActiveState", "inactive"))})),
+    _blocks(*_complete(**{_FIRST: (("Id", _FIRST), ("LoadState", "not-found"),
+                                  ("ActiveState", ""))})),
+    _blocks(*_complete(**{_FIRST: (("Id", "other.service"), ("LoadState", "not-found"),
+                                  ("ActiveState", "inactive"))})),
+    _blocks(*_complete(**{_FIRST: (("Id", _FIRST), ("LoadState", "not-found"),
+                                  ("ActiveState", "inactive"), ("SubState", "dead"))})),
+    _blocks(*_complete()) + "garbage without equals\n",
+], ids=["empty", "missing-unit", "duplicate-unit", "missing-property", "duplicate-property",
+        "unknown-load-state", "empty-active-state", "foreign-unit", "extra-property",
+        "malformed-line"])
+def test_an_incomplete_or_malformed_systemd_answer_is_refused(tmp_path, show):
+    """Exit status 0 is not an answer: every legacy unit, each property once,
+    each value one systemd defines."""
     host = tmp_path / "host"
     host.mkdir()
-    tools = LiveTools(systemctl=(str(tmp_path / "absent"),), nft=(str(tmp_path / "absent"),))
-    assert retired_deception_live.residue(host, live=tools) == ()
+    assert retired_deception_live.residue(host, live=_live_tools(tmp_path, show=show)) == (
+        "systemd:unverifiable",)
+
+
+def test_the_complete_answer_in_any_property_order_is_accepted(tmp_path):
+    host = tmp_path / "host"
+    host.mkdir()
+    reordered = [tuple(reversed(block)) for block in _complete()]
+    assert retired_deception_live.residue(
+        host, live=_live_tools(tmp_path, show=_blocks(*reordered))) == ()
+
+
+@pytest.mark.parametrize("tables", ["table inet\n", "chain inet filter input\n",
+                                    "table inet filter extra\n"],
+                         ids=["short", "not-a-table", "long"])
+def test_a_malformed_nft_answer_is_refused(tmp_path, tables):
+    host = tmp_path / "host"
+    host.mkdir()
+    assert retired_deception_live.residue(host, live=_live_tools(tmp_path, tables=tables)) == (
+        "nft:unverifiable",)
 
 
 def test_live_checks_are_only_for_the_installer_on_root():
