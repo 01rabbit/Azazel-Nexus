@@ -151,7 +151,7 @@ def project(view, *, origin: dict, served_at: str, setup=None,
         # on its own; this is never an authorization.
         "capabilities": {
             name: (capabilities or {}).get(name) if isinstance((capabilities or {}).get(name), bool) else None
-            for name in ("handoff", "full_context_from_observation")},
+            for name in ("handoff",)},
     }
     if setup is not None:
         model["setup"] = _setup(setup)

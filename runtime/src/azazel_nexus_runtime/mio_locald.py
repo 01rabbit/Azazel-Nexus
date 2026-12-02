@@ -258,7 +258,6 @@ class LocalRuntimeService:
                 assessment_deadline = (time.monotonic()
                                        + request.arguments["deadline_ms"] / 1000)
                 # Full Node Context is never queried: there is no broker.
-                fabric_context_response = None
                 context_status = FullNodeContextStatus.NOT_QUERIED
                 result = fast_assistance(
                     frame, deadline_s=max(
@@ -267,7 +266,6 @@ class LocalRuntimeService:
                     ),
                     knowledge_lookup=self._knowledge_lookup, knowledge_max_s=KNOWLEDGE_MAX_S,
                     core_reserve_s=FAST_CORE_RESERVE_S, situation_frame=situation,
-                    fabric_knowledge_context_response=fabric_context_response,
                     full_node_context_status=context_status)
             except Exception:
                 from .mio_socket_client import fast_assessment_degraded

@@ -253,35 +253,27 @@ const res = {};
   t = await fetched(b => withBinding(pk(b, { time: { last_seen: "1970-01-01T09:00:01+09:00" } }), "r1")); assert.match(t, /観測 4 項目一致（state/, "valid +09:00");
   t = await fetched(b => withBinding(pk(b, { time: { last_seen: "2024-02-29T00:00:00Z" } }), "r1")); assert.match(t, /別時点: 画面/, "leap day is valid (differs from row)");
   view = () => ok(model()); await advance(5000);
-  // 11. Full-query capability line: three values, rendered in the incident detail.
-  for (const [v, re] of [[false, /観測起点の Full 照会: 無効（規則ファイルなし）/], [true, /観測起点の Full 照会: 規則ファイルが有効（UI が読んだ時点。broker・grant・peer の状態は示しません）/], [null, /観測起点の Full 照会: 不明/], [undefined, /観測起点の Full 照会: 不明/]]) {
+  // 11. ADR-0013: no full-query capability line, whatever the model says.
+  for (const v of [false, true, null, undefined]) {
     CAPS = v === undefined ? {} : { handoff: true, full_context_from_observation: v }; view = () => ok(model()); await advance(5000);
-    assert.match(panel().textContent, re, String(v));
+    assert.ok(!/観測起点の Full 照会/.test(panel().textContent), String(v));
   }
-  CAPS = undefined; await advance(5000); assert.match(panel().textContent, /観測起点の Full 照会: 不明/, "old model without the key");
+  CAPS = undefined; await advance(5000);
   // 12. 421 discards (401 is not exercised here) capabilities and the held handoff; a late answer stays dropped; 503 keeps them.
   CAPS = { handoff: true, full_context_from_observation: false }; view = () => ok(model()); await advance(5000);
   view = () => ({ status: 503, body: {} }); await advance(5000); assert.equal(fetchButtons().length, 2, "503 keeps the view");
   const w5 = []; routes["/api/handoff/"] = () => new Promise(r => w5.push(r)); fetchButtons()[0].ls.click(); await flush();
   view = () => ({ status: 421, body: {} }); await advance(5000); assert.equal(fetchButtons().length, 0, "421 discards");
   w5[0](ok(handoff(ID1))); await flush(); assert.ok(!/取得済み/.test(panel().textContent), "late answer after 421 dropped");
-  // 13. U39 F: past full-node reference line (server word only), also without fast_assistance.
-  CAPS = { handoff: true, full_context_from_observation: false };
+  // 13. ADR-0013: an older build's full-node fields are never shown; the Knowledge dependency line stays.
+  CAPS = { handoff: true };
   const refText = async (extra) => { ROWX = extra; view = () => ok(model()); await advance(5000); return panel().textContent; };
-  for (const w of ["not_recorded", "none", "unknown", "expired", "set_changed", "in_window"]) {
-    const t = await refText({ full_node_reference: w });
-    assert.match(t, /過去のフルノード参照：/, w); assert.ok(t.includes(LABELS.fullnode_ref[w]), w);
-    assert.match(t, /fast_assistance なし/, "reference shown next to fast_missing: " + w);
-  }
-  let t13 = await refText({ full_node_reference: "in_window" });
-  assert.match(t13, /照会した集合と同じで期限内の過去の参照があります（未検証の助言。今回の照会結果ではありません）/);
-  assert.ok(!/(^|[^無])有効/.test(t13.replace(/観測起点[^\n]*/, "")), "in_window is not read as valid");
-  for (const w of ["not_recorded", "unknown", "expired", "set_changed"]) assert.ok(!/有効(です|な参照)/.test(LABELS.fullnode_ref[w]), w);
-  t13 = await refText({ full_node_reference: "bogus" }); assert.match(t13, /過去のフルノード参照：（未登録：bogus）/);
-  t13 = await refText({}); assert.match(t13, /過去のフルノード参照：不明（記録なし/);
-  const partial = await refText({ full_node_reference: "in_window", explanation: { fast_assistance: { full_node_context_status: "received",
-    full_node_context: { full_node_context_status: "received", outcome: "partial" } } } });
-  assert.match(partial, /過去のフルノード参照：照会した集合と同じ/); assert.match(partial, /今回の照会結果ではありません/);
+  let t13 = await refText({ full_node_reference: "in_window", technique_past_reference: { kind: "past_closed" },
+    explanation: { fast_assistance: { knowledge_dependency: "not_queried", full_node_context_status: "received",
+      full_node_context: { full_node_context_status: "received", outcome: "partial" } } } });
+  assert.ok(!/フルノード/.test(t13), "no full-node text");
+  assert.match(t13, /Knowledge 依存：/);
+  t13 = await refText({}); assert.match(t13, /fast_assistance なし/);
   ROWX = {};
   console.log(JSON.stringify(res));
 })().catch(e => { console.log(JSON.stringify({ harness_error: String(e && e.stack || e) })); process.exit(1); });

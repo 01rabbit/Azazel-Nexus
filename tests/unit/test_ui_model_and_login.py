@@ -235,9 +235,10 @@ def test_the_epoch_used_above_is_the_one_the_dates_name():
 
 def test_capabilities_default_unknown_and_other_keys_unchanged():
     old = ui_model.project(_demo(), origin={"kind": "live"}, served_at="t")
-    assert old["capabilities"] == {"handoff": None, "full_context_from_observation": None}
+    assert old["capabilities"] == {"handoff": None}
     new = ui_model.project(_demo(), origin={"kind": "live"}, served_at="t",
-                           capabilities={"handoff": True, "full_context_from_observation": False})
-    assert new["capabilities"] == {"handoff": True, "full_context_from_observation": False}
+                           capabilities={"handoff": True, "full_context_from_observation": True})
+    # Only the known capability is carried; a retired key is dropped (ADR-0013).
+    assert new["capabilities"] == {"handoff": True}
     assert {k: v for k, v in old.items() if k != "capabilities"} == \
         {k: v for k, v in new.items() if k != "capabilities"}

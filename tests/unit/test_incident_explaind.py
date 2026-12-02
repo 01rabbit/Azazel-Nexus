@@ -1344,7 +1344,7 @@ def _dsize(rows, written_at=0):
 
 def _scaled_row(n, fraction, bare=False):
     import math
-    from test_full_node_trace import _maximal_row
+    from _maximal_rows import _maximal_row
 
     steps = [0]
 
@@ -1597,7 +1597,7 @@ def _jb(r):
 
 def _old(n, **explanation):
     """A reader-valid row that sorts before every _fit_rows row (last_seen 0)."""
-    from test_full_node_trace import _maximal_row
+    from _maximal_rows import _maximal_row
     r = _maximal_row(n)
     r["last_seen"] = 0
     r["explanation"].update(explanation)
@@ -1743,7 +1743,7 @@ def test_window_stays_within_bound_s5_pending_rows_with_slow_are_untouched(tmp_p
 def test_window_stays_within_bound_s5_twenty_minimum_rows_fit_well_under_the_bound():
     """Pins a fact about the bound (design 6.4), not a daemon path: the library is called directly."""
     from azazel_nexus.incident_explain import RECENT_BYTES, build_recent_incidents
-    from test_full_node_trace import _maximal_row
+    from _maximal_rows import _maximal_row
     rows = []
     for n in range(1, 21):
         r = _maximal_row(n)                          # non-explanation fields and the largest trace stay

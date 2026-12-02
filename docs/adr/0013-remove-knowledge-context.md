@@ -53,20 +53,40 @@ continue with PR2 after Deception (ADR-0012).
   is present but cannot be installed from the pinned dependencies reads, to a
   person and to an agent, as pending work.
 
-## What stays for now (PR2b)
+## The readers (PR2b)
 
-The records that the removed producer wrote are still read: the
-`full_node_context` projection and trace on incident rows, the technique
-answer and its past reference (`technique_knowledge`,
+The first pull request left the readers of the records that the removed
+producer wrote: the `full_node_context` projection and trace on incident rows,
+the technique answer and its past reference (`technique_knowledge`,
 `technique_past_reference`), the full-context row of the handoff and the UI,
-and the `fabric_boundary` readers of a clock-lab response. Nothing in this
-build writes a new one. They are removed by the next pull request (PR2b),
-together with the golden status text that shows them, so that each change to
-the status read model can be reviewed on its own.
+and the `fabric_boundary` readers of a clock-lab response. The second pull
+request (PR2b) removed them, together with the lab clock candidate version that
+only commissioning proposal v4 recognised.
+
+The owner chose how an older build's records are treated (2026-12-02):
+**accepted and not shown**. Concretely:
+
+- The audit ledger keeps every record as it was written. Nothing deletes,
+  rewrites or migrates it.
+- A recent row or checkpoint that carries `full_node_trace`,
+  `technique_past_reference` or `fast_assistance.full_node_context` is read
+  without error; those keys are dropped from what is shown and are gone from
+  each row the next time it is rebuilt.
+- A ledger record whose `fast_assistance` carries the full-node keys or a
+  `technique_knowledge` answer still passes the strict reader, so the
+  incident is explained as before, without that part.
+- The status view, the UI, the handoff package (every principal) and the
+  Markdown show no full-node row. The golden status text did not change: no
+  golden fixture carried one.
+- The rollback conversions for the explainer
+  (`checkpoint_for_release_before_full_node_trace`,
+  `checkpoint_for_release_before_past_reference`) stay, because an older
+  checkpoint can still hold those keys.
 
 ## What changes in behaviour
 
-- `full_context_from_observation` in the UI's capabilities is always false.
+- `full_context_from_observation` in the UI's capabilities was always false
+  after the first pull request and is absent after PR2b.
 - The explainer records `rule_absent` for full-node context on every
   incident and makes no observation request.
 - Approval retirement moves from the recheck into the main pass. When the

@@ -4,7 +4,7 @@ import json
 import pytest
 from azazel_nexus.edge_intake import IncidentTracker
 from azazel_nexus.incident_explain import (
-    MAX_PENDING, Selection, build_frame, read_record, read_transition, explanation_input, private_text, POLICY_REASONS,
+    MAX_PENDING, Selection, build_frame, read_transition, explanation_input, private_text, POLICY_REASONS,
     pending_entry, read_fast_transition,
 )
 from azazel_nexus.local_advisory import read_frame
@@ -575,9 +575,11 @@ def _core_full_node_fast(case, *, lite=False):
             'limitations': ['Synthetic input.'],
         }
     if case in {'partial', 'stale'}:
-        from azazel_nexus.incident_explain import FULL_NODE_INCOMPLETE_CHECK
+        # What an older build's MIO core wrote for a partial or stale advisory.
         value['unknowns'] = [f'KNOWLEDGE_CONTEXT_{case.upper()}']
-        value['next_checks'] = [FULL_NODE_INCOMPLETE_CHECK]
+        value['next_checks'] = [
+            'Request an authorized current full-node Knowledge snapshot; this partial or stale '
+            'advisory is not a complete current snapshot.']
     if lite:
         value['knowledge'] = [{
             'kind': 'knowledge_lite_advisory', 'source_kind': 'knowledge_lite',
@@ -590,116 +592,6 @@ def _core_full_node_fast(case, *, lite=False):
             'source_citation': 'MITRE ATT&CK technique',
         }]
     return value
-
-
-@pytest.mark.parametrize('case', ['complete', 'partial', 'stale', 'expired', 'unavailable', 'not_queried'])
-def test_full_node_state_survives_record_and_recent_snapshot(case):
-    from azazel_nexus.incident_explain import build_recent_incident, build_recent_incidents, read_recent_incidents
-    fast = _core_full_node_fast(case)
-    if case in {'complete', 'partial', 'stale'}:
-        # Validated untrusted source prose must not reach the UI snapshot.
-        fast['fabric_knowledge_context_advisory']['limitations'] = ['<script>private.example</script>']
-    transition_record = _record({'route': 'unavailable', 'outcome': 'unavailable',
-                                 'reason': 'mio_unavailable', 'text': None,
-                                 'fast_assistance': fast})
-    transition_record['technique_ids'] = ['T1110.003']
-    transition_record['incident_id'] = _t1110()['incident_id']
-    assert read_record(transition_record)['mio']['fast_assistance'] == fast
-    row = build_recent_incident(_t1110(), record=transition_record)
-    snapshot = build_recent_incidents([row], 1)
-    assert read_recent_incidents(json.dumps(snapshot).encode()) == snapshot
-    projected = snapshot['incidents'][0]['explanation']['fast_assistance']['full_node_context']
-    assert projected['outcome'] == case
-    assert projected['full_node_context_status'] == (
-        'received' if case in {'complete', 'partial', 'stale', 'expired'} else case)
-    if case in {'complete', 'partial', 'stale'}:
-        assert projected['snapshot_state'] == case
-        assert projected['source_kind'] == 'fabric_knowledge_context_response_v1'
-        assert projected['claim_status'] == 'source_reported_unverified'
-        assert projected['trust'] == 'unverified_advisory_only'
-        assert projected['generated_at'] and projected['expires_at']
-        assert len(projected['limitations']) == 2
-    else:
-        assert projected['snapshot_state'] is None and projected['limitations'] == []
-    assert '<script>' not in json.dumps(snapshot)
-    assert 'private.example' not in json.dumps(snapshot)
-
-    for key in projected:
-        forged = json.loads(json.dumps(snapshot))
-        del forged['incidents'][0]['explanation']['fast_assistance']['full_node_context'][key]
-        assert read_recent_incidents(json.dumps(forged).encode()) is None
-    forged = json.loads(json.dumps(snapshot))
-    forged['incidents'][0]['explanation']['fast_assistance']['full_node_context']['outcome'] = 'healthy'
-    assert read_recent_incidents(json.dumps(forged).encode()) is None
-
-
-@pytest.mark.parametrize('kind', ['updated', 'closed'])
-def test_new_transition_does_not_retain_previous_full_node_advisory(kind):
-    from azazel_nexus.incident_explain import build_recent_incident
-    fast = _core_full_node_fast('partial', lite=True)
-    record = _record({'route': 'unavailable', 'outcome': 'unavailable',
-                      'reason': 'mio_unavailable', 'text': None, 'fast_assistance': fast})
-    t = _t1110()
-    record['incident_id'] = t['incident_id']
-    row = build_recent_incident(t, record=record)
-    previous = json.loads(json.dumps(row))
-    updated = dict(t, event_type='edge.incident.' + kind, most_severe=t['most_severe'])
-    if kind == 'closed':
-        updated['reason'] = 'idle'
-    next_row = build_recent_incident(updated, previous=row)
-    now = next_row['explanation']['fast_assistance']
-    assert now['full_node_context']['outcome'] == 'not_queried'
-    assert now['full_node_context']['snapshot_state'] is None
-    assert now['knowledge'] == previous['explanation']['fast_assistance']['knowledge']
-    assert 'KNOWLEDGE_CONTEXT_PARTIAL' not in now['unknowns']
-    assert row == previous
-
-
-def test_known_freshness_limitation_is_preserved_without_other_producer_prose():
-    from azazel_nexus.incident_explain import explanation_summary
-    fast = _core_full_node_fast('partial')
-    fast['fabric_knowledge_context_advisory']['limitations'] = [
-        'source-level freshness deadlines are not included in this projection']
-    fast['fabric_knowledge_context_advisory']['limitations'].append('private.example <script>')
-    record = _record({'route': 'unavailable', 'outcome': 'unavailable',
-                      'reason': 'mio_unavailable', 'text': None, 'fast_assistance': fast})
-    projection = explanation_summary(record)['fast_assistance']['full_node_context']
-    assert 'Source-level freshness deadlines are not included in this projection.' in projection['limitations']
-    assert 'private.example' not in json.dumps(projection)
-
-
-def test_new_unavailable_result_replaces_old_full_node_advisory():
-    from azazel_nexus.incident_explain import build_recent_incident, build_recent_incidents
-    old = _core_full_node_fast('complete')
-    failed = _core_full_node_fast('unavailable')
-    t = _t1110()
-    def record_for(fast):
-        r = _record({'route': 'unavailable', 'outcome': 'unavailable',
-                     'reason': 'mio_unavailable', 'text': None, 'fast_assistance': fast})
-        r['incident_id'] = t['incident_id']
-        return r
-    previous = build_recent_incident(t, record=record_for(old))
-    updated = dict(t, event_type='edge.incident.updated')
-    row = build_recent_incident(updated, previous=previous, record=record_for(failed))
-    snapshot = build_recent_incidents([row], 1)
-    full = snapshot['incidents'][0]['explanation']['fast_assistance']['full_node_context']
-    assert full['outcome'] == 'unavailable'
-    assert full['full_node_context_status'] == 'unavailable'
-    assert full['source_kind'] is None and full['snapshot_state'] is None
-    assert full['generated_at'] is None and full['expires_at'] is None
-    assert full['limitations'] == []
-
-
-@pytest.mark.parametrize(('field', 'value'), [
-    ('source_kind', 'untrusted_source'), ('snapshot_state', 'fresh'),
-    ('generated_at', '2026-99-01T00:00:00Z'), ('expires_at', '2020-01-01T00:00:00Z'),
-])
-def test_full_node_raw_reader_rejects_unknown_or_invalid_metadata(field, value):
-    from azazel_nexus.local_advisory import read_fast_assistance
-    fast = _core_full_node_fast('partial')
-    fast['fabric_knowledge_context_advisory'][field] = value
-    with pytest.raises(ValueError):
-        read_fast_assistance(fast)
 
 
 def test_fast_assistance_is_bound_to_incident_and_edge_sequence():
@@ -996,3 +888,45 @@ def test_optional_slow_analysis_is_validated_separately(shape):
     for slow in invalid:
         with pytest.raises(ValueError, match="mio_reply_refused"):
             read_mio_reply({**reply, "slow_analysis": slow})
+
+
+# -- an older build's full-node data (ADR-0013): accepted, never shown --------------
+
+
+@pytest.mark.parametrize('case', ['complete', 'partial', 'stale', 'expired', 'unavailable', 'not_queried'])
+def test_an_older_builds_full_node_record_is_read_and_not_shown(case):
+    from azazel_nexus.incident_explain import (
+        build_recent_incident, build_recent_incidents, read_record, read_recent_incidents,
+    )
+    fast = _core_full_node_fast(case)
+    record = _record({'route': 'unavailable', 'outcome': 'unavailable',
+                      'reason': 'mio_unavailable', 'text': None, 'fast_assistance': fast})
+    record['technique_ids'] = ['T1110.003']
+    record['incident_id'] = _t1110()['incident_id']
+    assert read_record(record)['mio']['fast_assistance'] == fast  # the ledger record reads
+    row = build_recent_incident(_t1110(), record=record)
+    assert 'full_node_context' not in row['explanation']['fast_assistance']
+    snapshot = build_recent_incidents([row], 1)
+    assert read_recent_incidents(json.dumps(snapshot).encode()) == snapshot
+    assert 'full_node' not in json.dumps(snapshot)
+
+
+def test_an_older_builds_snapshot_is_accepted_without_its_full_node_fields():
+    from azazel_nexus.incident_explain import (
+        build_recent_incident, build_recent_incidents, read_recent_incidents,
+    )
+    record = _record({'route': 'unavailable', 'outcome': 'unavailable',
+                      'reason': 'mio_unavailable', 'text': None,
+                      'fast_assistance': _core_full_node_fast('not_queried')})
+    record['technique_ids'] = ['T1110.003']
+    record['incident_id'] = _t1110()['incident_id']
+    snapshot = build_recent_incidents([build_recent_incident(_t1110(), record=record)], 1)
+    old = json.loads(json.dumps(snapshot))
+    row = old['incidents'][0]
+    # What an older build wrote: its shape is not read any more, only accepted.
+    row['full_node_trace'] = {'transition_query': 'rule_absent', 'last_attempt': None,
+                              'last_receipt': None, 'observed_sequence': 3}
+    row['technique_past_reference'] = {'kind': 'stub', 'reason': 'binding_missing'}
+    row['explanation']['fast_assistance']['full_node_context'] = {
+        'full_node_context_status': 'not_queried', 'outcome': 'not_queried'}
+    assert read_recent_incidents(json.dumps(old).encode()) == snapshot

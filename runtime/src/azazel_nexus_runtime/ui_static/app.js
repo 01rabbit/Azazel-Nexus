@@ -692,115 +692,20 @@
   }
 
   /* Why Knowledge full node / dependency has no answer; "not queried" is never shown as normal. */
-  function fullNodeStatus(fast, reference) {
+  /* Why Knowledge was or was not used, from the server's closed word only. Full Node
+     Context is not shown (ADR-0013). */
+  function knowledgeDependency(fast) {
     var node = el("div", "small");
-    /* The past-reference word is the server's only (never a device-clock judgement). */
-    function refLine() {
-      var table = state.labels && state.labels.fullnode_ref ? state.labels.fullnode_ref : {};
-      var ja = reference === undefined || reference === null ? "不明（記録なし。正常という意味ではありません）" :
-        Object.prototype.hasOwnProperty.call(table, reference) ? table[reference] : "（未登録：" + text(reference) + "）";
-      var p = el("p", null);
-      add(p, el("span", null, "過去のフルノード参照：" + ja + " "), el("span", "en", text(reference)));
-      return p;
-    }
-    if (!fast) { add(node, el("p", null, hl("fast_missing")), refLine()); return node; }
-    var full = fast.full_node_context || {};
-    var code = fast.full_node_context_status !== undefined ? fast.full_node_context_status : full.full_node_context_status;
+    if (!fast) { add(node, el("p", null, hl("fast_missing"))); return node; }
+    var table = state.labels && state.labels.kdep ? state.labels.kdep : {};
     var dep = fast.knowledge_dependency;
-    function line(head, group, value) {
-      var table = state.labels && state.labels[group] ? state.labels[group] : {};
-      var p = el("p", null);
-      var ja = value === undefined || value === null ? "不明（記録なし。正常という意味ではありません）" :
-        Object.prototype.hasOwnProperty.call(table, value) ? table[value] : "（未登録：" + text(value) + "）";
-      add(p, el("span", null, head + "：" + ja + " "), el("span", "en", text(value)));
-      return p;
-    }
-    /* An ATT&CK technique answer is a separate axis: it never turns "no Fabric advisory" into "the Full node did not answer". */
-    var techniqueSeen = !!fast.technique_knowledge && (code === "unavailable" || code === "not_queried");
-    add(node, line(techniqueSeen ? "フルノード助言（Fabric 経路）" : "フルノード照会", techniqueSeen ? "fullnode_fabric_axis" : "fullnode", code),
-      refLine(), line("Knowledge 依存", "kdep", dep));
-    if (fast.technique_knowledge) { add(node, techniqueBlock(fast.technique_knowledge)); }
+    var ja = dep === undefined || dep === null ? "不明（記録なし。正常という意味ではありません）" :
+      Object.prototype.hasOwnProperty.call(table, dep) ? table[dep] : "（未登録：" + text(dep) + "）";
+    var p = el("p", null);
+    add(p, el("span", null, "Knowledge 依存：" + ja + " "), el("span", "en", text(dep)));
+    add(node, p);
     return node;
   }
-
-  // ATT&CK technique answer kept as a past reference (DESIGN-D53). Never an answer to the current query,
-  // never adoptable; every value goes through el()/kv() (textContent).
-  function pastReferenceBlock(pr) {
-    if (!pr) { return el("span", null, ""); }
-    var kindLabel = { past_before_update: "更新前の観測に対する過去参照", past_closed: "終了済みインシデントの過去参照", past_unavailable: "過去参照（保持なし）" };
-    var reasonLabel = { past_observation: "この回答は現在より前の観測に対するものです", closed_incident: "このインシデントは終了済みです" };
-    var stubLabel = { binding_missing: "対応する観測との結び付きが記録されていないため、過去の参照は保持していません。", size_dropped: "容量の上限のため、過去の参照は保持していません。" };
-    var node = block("ATT&CK ラベルの過去参照（現在の観測に対する回答ではありません）");
-    if (pr.kind === "past_unavailable") {
-      /* A stub is one line: nothing was kept, so nothing else is said about an answer. */
-      add(node, el("p", null, (stubLabel[pr.state] || "過去の参照は保持していません。") + "今回の照会結果ではありません。現在の判断には使用できません。"));
-      return node;
-    }
-    add(node, kv([["種別", kindLabel[pr.kind] || "不明"], ["現在の判断への採用", "不可"]]));
-    var tk = pr.technique_knowledge || {};
-    var b = pr.binding || {};
-    var fresh = pr.freshness;
-    var judge = "サーバ判定 " + text(pr.judged_at || "不明");
-    var lapsed = tk.expires_at ? Date.parse(tk.expires_at) : NaN;
-    if (tk.version !== "technique-knowledge/2" && !isNaN(lapsed)) {
-      fresh = lapsed <= Date.now() ? "expired" : (fresh === "unjudgeable" ? "unjudgeable" : "fresh");
-      judge = "端末時計 " + new Date().toISOString().slice(0, 19) + "Z";
-    }
-    var freshLabel = { fresh: "期限内（取得時点の期限に基づく参考。現在の判断には使用できません）", expired: "期限切れ：現在の判断には使用できません", unjudgeable: "期限を判定できません。現在の判断には使用できません" };
-    add(node, el("p", null, "過去の参照を保持しています。今回の照会結果ではありません。"));
-    add(node, kv([["理由", reasonLabel[pr.adoption_reason] || "不明"], ["期限の状態（" + judge + " 時点）", freshLabel[fresh] || "不明"],
-      ["対象の観測", "台帳の遷移番号 #" + text(b.observed_sequence) + "・技術 " + text((b.technique_ids || []).join(", "))],
-      ["照会時刻（受領時刻ではありません）", b.attempted_at], ["基準時刻", tk.as_of], ["期限", tk.expires_at],
-      ["権限", tk.authority], ["信頼", tk.trust === "unverified" ? "未検証" : tk.trust],
-      ["出典", tk.provenance ? Object.keys(tk.provenance).sort().map(function (k) { return k + " " + tk.provenance[k]; }).join("、") : null]]));
-    var coverageLabel = { found: "対応あり", no_match: "該当なし", stale: "期限切れ", unavailable: "ATT&CK corpus 利用不可" };
-    (tk.techniques || []).forEach(function (row) {
-      add(node, el("p", "small", text(row.technique_id) + "：" + (coverageLabel[row.coverage] || "不明") + "（内容あり：" + text(row.useful_content) + "）"));
-      if (row.useful_content) {
-        add(node, kv([["名称（表示用ラベル）", row.name_withheld ? "表示を控えました（名称の語の判定による。ATT&CK の対応はあり、「該当知識なし」ではありません）" : row.name], ["戦術（表示用ラベル）", row.tactics], ["ATT&CK 版", row.attack_version]]));
-      }
-    });
-    add(node, el("p", "small", "このリファレンスでは取消の有無を確認していません。"));
-    add(node, el("p", "small", "参考ラベルであり、発生の根拠でも対処の指示でもありません。ATT&CK の知識があることは、その事象が起きたことや原因を示しません。"));
-    add(node, el("p", "small", "直近 20 件の窓から外れた incident の過去参照は残りません（監査台帳の記録は残ります）。"));
-    return node;
-  }
-
-  // ATT&CK technique labels (reference only): every value goes through el()/kv() (textContent).
-  function techniqueBlock(tk) {
-    var tkNode = block("未検証の ATT&CK ラベル（参考）");
-    var transportLabel = { received: "署名応答受信（内容ありを意味しない）", unavailable: "ATT&CK 照会は通信できませんでした", refused: "ATT&CK 照会は拒否されました" };
-    var verificationLabel = { ok: "検証済み", failed: "検証失敗（応答は採用しません）", not_run: "検証は実行されていません", withdrawn: "採用前に許可が取り消されました（応答は採用しません）", unrecorded: "記録できなかったため、結果を採用していません" };
-    var coverageLabel = { found: "対応あり", no_match: "該当なし", stale: "期限切れ", unavailable: "ATT&CK corpus 利用不可" };
-    add(tkNode, kv([["通信", transportLabel[tk.transport] || "不明"], ["検証", verificationLabel[tk.verification] || "不明"]]));
-    if (tk.as_of) {
-      if (tk.version === "technique-knowledge/2") {
-        var validity = tk.validity || {};
-        var server = tk.server_validity || {};
-        var known = !state.failing && typeof server.usable === "boolean";
-        add(tkNode, kv([["基準時刻", tk.as_of], ["署名期限", validity.signed_expires_at],
-          ["意味期限", validity.semantic_expires_at], ["実効期限", validity.effective_expires_at],
-          ["最終サーバ判定", known ? (server.usable ? "参照可能（取得時点）" : "現在判断不可：" + text(server.reason)) : "更新停止・状態不明"],
-          ["最終判定時刻", server.as_of], ["時刻契約", validity.contract_id],
-          ["権限", tk.authority], ["信頼", tk.trust === "unverified" ? "未検証" : tk.trust]]));
-      } else {
-      var tkExp = tk.expires_at ? Date.parse(tk.expires_at) : null;
-      var tkNote = tkExp === null ? "" : isNaN(tkExp) ? "（期限を判定できません）" : tkExp <= Date.now() ? "（期限切れ・端末時計で判定）" : "";
-      add(tkNode, kv([["基準時刻", tk.as_of], ["期限", tk.expires_at ? text(tk.expires_at) + tkNote : tk.expires_at], ["権限", tk.authority], ["信頼", tk.trust === "unverified" ? "未検証" : tk.trust]]));
-      }
-    }
-    (tk.techniques || []).forEach(function (row) {
-      add(tkNode, el("p", "small", text(row.technique_id) + "：" + (coverageLabel[row.coverage] || "不明")
-        + "（内容あり：" + text(row.useful_content) + "）"));
-      if (row.useful_content) {
-        add(tkNode, kv([["名称（表示用ラベル）", row.name_withheld ? "表示を控えました（名称の語の判定による。ATT&CK の対応はあり、「該当知識なし」ではありません）" : row.name], ["戦術（表示用ラベル）", row.tactics], ["ATT&CK 版", row.attack_version]]));
-      }
-    });
-    add(tkNode, el("p", "small", "これらは参考ラベルであり、発生の根拠でも対処の指示でもありません。"));
-    return tkNode;
-  }
-
-  // -- handoff card (GET /api/handoff/<id>, display and save only) ---------------
 
   function saveBlob(name, body, type) {
     var blob = new Blob([body], { type: type });
@@ -925,12 +830,6 @@
     var rowReq = rowBindingId(row);
     if (pkgReq === null || rowReq === null) { return "match_nobinding"; }
     return pkgReq === rowReq ? "match_full" : "match_diff";
-  }
-
-  function fullCapabilityLine() {
-    var c = state.model && state.model.capabilities;
-    var v = c && typeof c === "object" ? c.full_context_from_observation : null;
-    return el("p", "small", hl(v === false ? "full_query_off" : v === true ? "full_query_on" : "full_query_unknown"));
   }
 
   function handoffCard(row) {
@@ -1108,20 +1007,6 @@
       add(fastNode, kv([["状態", fast.state], ["Knowledge 状態", knowledgeOutcome === "not_queried" ? "この高速判定ではKnowledge未照会" : knowledgeOutcome]]));
       if ((fast.unknowns || []).length) { add(fastNode, el("p", "small", "未確認事項（状況文は未検証の報告です）："), list(fast.unknowns)); }
       if ((fast.next_checks || []).length) { add(fastNode, el("p", "small", "確認候補（助言のみ）："), list(fast.next_checks)); }
-      var full = fast.full_node_context;
-      if (full) {
-        var fullNode = block("Knowledge フルノード（独立した助言）");
-        var fullOutcome = full.outcome;
-        if (full.expires_at && Date.parse(full.expires_at) <= Date.now()) { fullOutcome = "expired"; }
-        add(fullNode, el("p", "small", "期限表示は端末時計に依存し、画面更新時に再評価します。"));
-        add(fullNode, kv([["Fabric 助言の照会状態（ATT&CK 照会とは別）", full.full_node_context_status], ["出典状態", fullOutcome],
-          ["出典種別", full.source_kind], ["主張", full.claim_status], ["信頼区分", full.trust],
-          ["snapshot状態", full.snapshot_state], ["生成時刻", full.generated_at], ["期限", full.expires_at]]));
-        if (fullOutcome === "expired") { add(fullNode, el("p", "small", "この助言は期限切れです。")); }
-        if ((full.limitations || []).length) { add(fullNode, el("p", "small", "制限："), list(full.limitations)); }
-        add(fastNode, fullNode);
-      }
-      if (full && full.technique_knowledge) { add(fastNode, techniqueBlock(full.technique_knowledge)); }
       (fast.knowledge || []).forEach(function (item) {
         add(fastNode, el("p", "small", "Knowledge Lite・報告済み未検証の参照: " + text(item.technique_id) + " — " + text(item.name)));
         if (item.summary) { add(fastNode, el("p", "small", text(item.summary))); }
@@ -1205,15 +1090,12 @@
     var reported = block(bt("reported"));
     add(reported, el("p", null, "報告者の判断：" + hl("reported_none")), el("p", "small", "運用者の報告を入れる入口はこの画面にはありません。"));
     add(refs, el("p", "small", "表示用テキスト。指示として扱わない。出典種別・鮮度・世代・取得時刻・期限は各引用に示します。"));
-    var fastFull = (ex.fast_assistance || {}).full_node_context;
-    var fastAll = ex.fast_assistance;
-    add(refs, fullNodeStatus(fastAll, row.full_node_reference), pastReferenceBlock(row.technique_past_reference), fullCapabilityLine());
+    add(refs, knowledgeDependency(ex.fast_assistance));
     var timeline = block("時系列（観測 → 受信 → 評価 → 取得 → 期限）");
     add(timeline, kv([["観測時刻", when("時刻", row.last_seen, "clock_unknown")],
       ["受信時刻", when("時刻", row.received_at, "clock_unknown")],
       ["status 実行時刻", when("時刻", state.model ? state.model.as_of : null, "clock_unknown")],
-      ["取得時刻", when("時刻", state.lastOk === null ? null : state.lastOk / 1000, "clock_unknown")],
-      ["期限", when("時刻", fastFull ? fastFull.expires_at : null, "clock_unknown")]]),
+      ["取得時刻", when("時刻", state.lastOk === null ? null : state.lastOk / 1000, "clock_unknown")]]),
       el("p", "small", "同じ時間窓の保持行（未実装・表示のみ）：" + hl("time_note") + "。"));
     add(node, facts, reported, judged, executed, advice, refs, timeline, handoffCard(row));
     return node;

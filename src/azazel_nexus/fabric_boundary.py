@@ -91,7 +91,6 @@ from azazel_nexus.inventory import InterfaceReadout
 
 __all__ = [
     "FABRIC_PIN",
-    "CLOCKLAB_CANDIDATE_FABRIC_VERSION",
     "PLANNED_FABRIC_MODULES",
     "REQUIRED_FABRIC_MODULES",
     "IdentityUnavailable",
@@ -115,11 +114,6 @@ __all__ = [
     "project_reviewed_topology",
     "project_hardware_inventory",
     "project_tested_tuple",
-    "KnowledgeContextUnavailable",
-    "KnowledgeContextInvalid",
-    "canonical_knowledge_context_request",
-    "validate_knowledge_context_request",
-    "validate_knowledge_context_response",
 ]
 
 
@@ -145,17 +139,10 @@ class IdentityUnavailable(Exception):
 #: `tests/unit/test_status_claims.py` keeps the retired phrasing out.
 FABRIC_PIN = "v0.10.0"
 
-#: The unpublished Fabric build that adds the explicit lab clock contract
-#: (Azazel-Fabric a4fa553). It is not the pin: `FABRIC_PIN` stays the published
-#: tag (ADR-0001, ADR-0009) and no extra, lock or wheelhouse installs this build.
-#: A lab installs it by hand, and only the commissioning projections -- the ones a
-#: v4 proposal needs -- recognise it, by this exact version string.
-CLOCKLAB_CANDIDATE_FABRIC_VERSION = "0.10.1.dev0"
-
-
 def _commissioning_fabric(fabric) -> bool:
-    return getattr(fabric, "__version__", None) in (
-        FABRIC_PIN.lstrip("v"), CLOCKLAB_CANDIDATE_FABRIC_VERSION)
+    # Only the pinned tag. The lab clock candidate (0.10.1.dev0) was recognised
+    # for commissioning proposal v4, which left with the clock lab (ADR-0013).
+    return getattr(fabric, "__version__", None) == FABRIC_PIN.lstrip("v")
 
 
 #: What this module needs to produce a projection at all.
@@ -214,86 +201,6 @@ def _import_fabric() -> tuple[Any | None, str]:
     except ImportError as exc:
         return None, f"azazel_fabric is not installed ({exc})"
     return azazel_fabric, ""
-
-
-class KnowledgeContextUnavailable(Exception):
-    """The pinned optional Fabric release does not expose Knowledge Context v1."""
-
-
-class KnowledgeContextInvalid(ValueError):
-    """Fabric rejected a Knowledge Context v1 payload or correlation."""
-
-
-def canonical_knowledge_context_request(request: Any) -> bytes:
-    """Serialize one exact Fabric v1 request with Fabric's canonical encoder."""
-    if _import_fabric()[0] is None:
-        raise KnowledgeContextUnavailable("pinned Fabric is unavailable")
-    try:
-        from azazel_fabric.knowledge_context import (  # noqa: PLC0415
-            KnowledgeContextRequestV1,
-            canonical_knowledge_context_bytes,
-        )
-    except ImportError as exc:
-        raise KnowledgeContextUnavailable(
-            "pinned Fabric does not provide Knowledge Context v1"
-        ) from exc
-    if type(request) is not KnowledgeContextRequestV1:
-        raise KnowledgeContextInvalid("Fabric refused Knowledge Context request")
-    try:
-        return canonical_knowledge_context_bytes(request)
-    except (TypeError, ValueError, RecursionError) as exc:
-        raise KnowledgeContextInvalid(
-            "Fabric could not canonicalize Knowledge Context request"
-        ) from exc
-
-
-def validate_knowledge_context_request(payload: dict) -> Any:
-    """Validate with Fabric's semantic request model, or fail as unavailable.
-
-    The new contract is developed separately from the currently released pin.
-    Until Nexus adopts a released Fabric tag containing it, this optional path
-    stays unavailable; CORE and the existing capability projection still work.
-    """
-    if _import_fabric()[0] is None:
-        raise KnowledgeContextUnavailable("pinned Fabric is unavailable")
-    try:
-        from azazel_fabric.knowledge_context import (  # noqa: PLC0415
-            KnowledgeContextRequestV1,
-        )
-    except ImportError as exc:
-        raise KnowledgeContextUnavailable(
-            "pinned Fabric does not provide Knowledge Context v1"
-        ) from exc
-    try:
-        return KnowledgeContextRequestV1.model_validate(payload)
-    except (TypeError, ValueError, RecursionError) as exc:
-        raise KnowledgeContextInvalid("Fabric refused Knowledge Context request") from exc
-
-
-def validate_knowledge_context_response(request: Any, payload: dict) -> Any:
-    """Validate and correlate a response through Fabric's exact v1 models."""
-    if _import_fabric()[0] is None:
-        raise KnowledgeContextUnavailable("pinned Fabric is unavailable")
-    try:
-        from azazel_fabric.knowledge_context import (  # noqa: PLC0415
-            KnowledgeContextRequestV1,
-            KnowledgeContextResponseV1,
-            assert_response_correlates,
-        )
-    except ImportError as exc:
-        raise KnowledgeContextUnavailable(
-            "pinned Fabric does not provide Knowledge Context v1"
-        ) from exc
-    try:
-        if type(request) is not KnowledgeContextRequestV1:
-            raise TypeError
-        response = KnowledgeContextResponseV1.model_validate(payload)
-        assert_response_correlates(request, response)
-        return response
-    except (TypeError, ValueError, RecursionError) as exc:
-        raise KnowledgeContextInvalid(
-            "Fabric refused or could not correlate Knowledge Context response"
-        ) from exc
 
 
 def _missing_planned() -> tuple[str, ...]:
@@ -1355,104 +1262,3 @@ def project_explanation(record) -> Projection:
         return Projection(available=False, reason="explanation claim projection unavailable")
     return Projection(available=True, reason="", fabric_version=fabric.__version__,
                       view=ExplanationProjection(claim_set=view, evidence_refs=refs))
-
-
-class ClocklabUnavailable(KnowledgeContextUnavailable, ImportError):
-    """The clock-contract module is absent, or this Fabric is not the lab candidate.
-
-    It is also an `ImportError`, so every caller that already refuses on a
-    missing module refuses on a wrong version the same way.
-    """
-
-
-def _clocklab():
-    """The clocklab module, only from the exact lab candidate Fabric (ADR-0011).
-
-    Importable is not enough: a Fabric of any other version that happens to
-    carry the module is refused, and nothing falls back to v1.
-    """
-    try:
-        import azazel_fabric
-        from azazel_fabric import knowledge_context_clocklab as module
-    except ImportError as exc:
-        raise ClocklabUnavailable("clocklab Fabric unavailable") from exc
-    if module is None:  # `from pkg import sub` yields None for a blocked submodule
-        raise ClocklabUnavailable("clocklab Fabric unavailable")
-    if getattr(azazel_fabric, "__version__", None) != CLOCKLAB_CANDIDATE_FABRIC_VERSION:
-        raise ClocklabUnavailable("clocklab Fabric version is not the lab candidate")
-    return module
-
-
-def validate_clocklab_request(payload, *, contract):
-    """Explicit v2 only; missing candidate Fabric never falls back to v1."""
-    try:
-        request = _clocklab().KnowledgeContextRequestV2.model_validate(payload)
-        if request.contract_id != contract.contract_id:
-            raise ValueError("clock contract mismatch")
-        return request
-    except KnowledgeContextUnavailable:
-        raise
-    except ImportError as exc:
-        raise KnowledgeContextUnavailable("clocklab Fabric unavailable") from exc
-    except (ValueError, TypeError) as exc:
-        raise KnowledgeContextInvalid("clocklab request refused") from exc
-
-
-def canonical_clocklab_request(request):
-    try:
-        return _clocklab().canonical_clocklab_bytes(request)
-    except KnowledgeContextUnavailable:
-        raise
-    except ImportError as exc:
-        raise KnowledgeContextUnavailable("clocklab Fabric unavailable") from exc
-    except (ValueError, TypeError) as exc:
-        raise KnowledgeContextInvalid("clocklab request refused") from exc
-
-
-def validate_clocklab_response(request, payload, *, contract):
-    try:
-        module = _clocklab()
-        response = module.KnowledgeContextResponseV2.model_validate(payload)
-        module.assert_response_correlates_v2(request, response, contract=contract)
-        return response
-    except KnowledgeContextUnavailable:
-        raise
-    except ImportError as exc:
-        raise KnowledgeContextUnavailable("clocklab Fabric unavailable") from exc
-    except (ValueError, TypeError) as exc:
-        raise KnowledgeContextInvalid("clocklab response refused") from exc
-
-
-def clock_contract(*, skew_budget_us):
-    """Fabric's `ClockContract` for a skew budget (lab candidate Fabric only).
-
-    The modules that need the contract (`commissioning_approval`,
-    `technique_knowledge`, and the runtime) reach it through here. Anything but
-    the candidate raises `ClocklabUnavailable`; nothing falls back to v1.
-    """
-    return _clocklab().ClockContract(skew_budget_us=skew_budget_us)
-
-
-def clock_contract_from_dict(body, *, consumer_revision):
-    """The contract named by a signed canonical body, at an explicit consumer revision."""
-    return _clocklab().ClockContract.from_dict(body, consumer_revision=consumer_revision)
-
-
-def clocklab_response_model(payload):
-    """A v2 response validated as Fabric's model (the caller binds it to validity)."""
-    return _clocklab().KnowledgeContextResponseV2.model_validate(payload)
-
-
-def clocklab_response_v1_projection(response):
-    """The v1-shaped dict the closed technique reader consumes, from a verified v2 model."""
-    return _clocklab().response_v1_projection(response).model_dump(mode="json")
-
-
-def clocklab_response_v1(payload):
-    """Validate a v2 response and return `(contract_id, expires_at, v1 projection)`.
-
-    The contract id and semantic expiry are returned so the caller can bind them
-    to the retained validity record.
-    """
-    semantic = clocklab_response_model(payload)
-    return (semantic.contract_id, semantic.expires_at, clocklab_response_v1_projection(semantic))

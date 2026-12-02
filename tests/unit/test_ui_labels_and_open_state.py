@@ -120,7 +120,8 @@ def test_handoff_card_uses_epoch_seq_and_labels():
     assert "取得できませんでした" in labels["handoff"]["failed"]
     assert set(labels["basis_titles"]) == {"observed", "reported", "mio_inference", "knowledge_ref",
                                            "edge_decision", "execution_result"}
-    assert "not_queried" in labels["fullnode"]
+    for group in ("fullnode", "fullnode_ref", "fullnode_fabric_axis"):
+        assert group not in labels  # Full Node Context is not shown (ADR-0013)
 
 
 def test_handoff_save_uses_server_strings_and_checks_digest():
@@ -131,14 +132,17 @@ def test_handoff_save_uses_server_strings_and_checks_digest():
     assert "r.status === 429" in js
 
 
-def test_knowledge_dependency_and_fullnode_vocabulary_is_labelled():
+def test_knowledge_dependency_vocabulary_is_labelled():
     import json
     labels = json.loads(_t("labels.json"))
-    assert {"not_queried", "received", "unavailable", "unknown"} <= set(labels["fullnode"])
     assert {"available", "partial", "absent", "not_queried", "timeout", "expired", "rejected",
             "unavailable", "unknown"} <= set(labels["kdep"])
     assert "fast_assistance なし" in labels["handoff"]["fast_missing"]
-    assert "fullNodeStatus(fastAll, row.full_node_reference)" in _t("app.js")
+    js = _t("app.js")
+    assert "knowledgeDependency(ex.fast_assistance)" in js
+    for removed in ("fullNodeStatus", "pastReferenceBlock", "techniqueBlock", "fullCapabilityLine",
+                    "full_node_context", "full_node_reference", "technique_past_reference"):
+        assert removed not in js, removed
 
 
 @pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
@@ -168,21 +172,3 @@ def test_incident_state_and_denied_labels_are_defined_and_apart_from_generic_wor
     assert len({t["mark"] for t in labels["tones"].values()}) == 5
 
 
-def test_fullnode_ref_vocabulary_never_reads_as_valid():
-    labels = json.loads(_t("labels.json"))
-    ref = labels["fullnode_ref"]
-    assert set(ref) == {"not_recorded", "none", "unknown", "expired", "set_changed", "in_window"}
-    assert "今回の照会結果ではありません" in ref["in_window"] and "未検証" in ref["in_window"]
-    for word in ("not_recorded", "unknown", "expired", "set_changed"):
-        assert "有効" not in ref[word].replace("有効という意味ではありません", "")
-
-
-def test_technique_axis_is_labelled_apart_from_the_fabric_advisory():
-    import json
-    js, labels = _t("app.js"), json.loads(_t("labels.json"))
-    assert {"not_queried", "unavailable"} <= set(labels["fullnode_fabric_axis"])
-    assert "fullnode_fabric_axis" in js and "techniqueSeen" in js
-    assert "ATT&CK technique 照会の成否ではありません" in labels["fullnode_fabric_axis"]["unavailable"]
-    assert "期限切れ・端末時計で判定" in js
-    assert "isNaN(tkExp)" in js and "期限を判定できません" in js  # an unparsable expiry is never shown as valid
-    assert "活用" not in labels["fullnode_fabric_axis"]["unavailable"]

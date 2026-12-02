@@ -70,11 +70,14 @@ controller's stop authority over the broker.
   the controller masks and confirms inactive, and stops nothing.
 - Approval retirement (a revoked operator's last granted approval) is the
   main pass's job now, not a separate root unit's; keep it there.
-- The records an older build wrote are still read (the `full_node_context`
-  projection and trace, `technique_knowledge`, `technique_past_reference`,
-  the full-context rows of the handoff and the UI, the `fabric_boundary`
-  clock-lab readers). Nothing writes new ones. They are the next removal
-  (PR2b), not work to extend.
+- The readers and displays of those records were removed too (PR2b): the
+  `full_node_context` projection and trace, `technique_knowledge`,
+  `technique_past_reference`, the full-context rows of the handoff and the UI,
+  the `fabric_boundary` clock-lab readers and the lab clock candidate version.
+  An older build's records are **accepted and not shown**: the strict readers
+  still accept them, nothing displays them, and the ledger keeps them as
+  written. Do not add a display back, and never delete or rewrite those
+  records.
 - Residue of the broker, the observation service and the recheck on an older
   host is refused by the same check as Deception Lite's (`install.sh`, and
   the health check `retired_knowledge_context`) and retired by hand
@@ -88,7 +91,6 @@ These parts are planned for removal after Deception, one pull request at a
 time. Do not add features to them, and do not make first-light work depend on
 them:
 
-- the readers of full-node Context records listed above (PR2b);
 - remote inference and remote M.I.O. (`mio-remoted`, the remote opt-in);
 - model fetching and local model admission (`model-fetchd`, model import);
 - the external integration broker (`integration_broker`).

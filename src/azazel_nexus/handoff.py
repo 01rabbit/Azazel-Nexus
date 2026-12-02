@@ -52,7 +52,6 @@ from __future__ import annotations
 import errno
 import hashlib
 import json
-import math
 import os
 import re
 import stat
@@ -232,63 +231,13 @@ def public_binding_id(text):
             and not [code for code in detect(text) if code != "host_port"])
 
 
-def _clock_contract_digest(value, *, past=False):
-    """Only the closed v2 technique projection's public policy digest.
-
-    This is display metadata, never a grant, signature or health acceptance.
-    Keep other hex values and digests in arbitrary fields under the leak scan.
-    """
-    from .technique_knowledge import read_projection
-    try:
-        context = value["knowledge"]["full_node_context"]
-        if past:
-            pr = context["technique_past_reference"]
-            if (type(pr) is not dict or set(pr) != {
-                    "adoption", "adoption_reason", "binding", "freshness", "judged_at",
-                    "kind", "retained", "revocation", "state", "technique_knowledge"}
-                    or pr["adoption"] != "not_adoptable" or pr["revocation"] != "not_checked"
-                    or pr["retained"] is not True or pr["state"] != "retained"
-                    or (pr["kind"], pr["adoption_reason"]) not in {
-                        ("past_before_update", "past_observation"),
-                        ("past_closed", "closed_incident")}):
-                return None
-            binding = pr["binding"]
-            if (type(binding) is not dict or set(binding) != {
-                    "incident_id", "observed_sequence", "technique_ids", "attempted_at"}
-                    or binding["incident_id"] != value["incident"]["incident_id"]
-                    or type(binding["observed_sequence"]) is not int
-                    or binding["observed_sequence"] < 1):
-                return None
-            tk = pr["technique_knowledge"]
-        else:
-            tk = context["technique_knowledge"]
-        stored = {k: v for k, v in tk.items() if k != "server_validity"}
-        read_projection(stored)
-        if past and binding["technique_ids"] != [r["technique_id"] for r in stored["techniques"]]:
-            return None
-        validity = stored["validity"]
-        if stored["version"] == "technique-knowledge/2":
-            return validity["contract_id"]
-    except (KeyError, TypeError, ValueError, AttributeError):
-        pass
-    return None
-
-
 def scan_package(value) -> list[str]:
     """Every category found in any string of a package or manifest value."""
     from .model_text import is_typed_content_digest
     found = []
     vocabulary = fixed_vocabulary()
-    clock_digests = {
-        ("knowledge", "full_node_context", "technique_knowledge", "validity", "contract_id"):
-            _clock_contract_digest(value),
-        ("knowledge", "full_node_context", "technique_past_reference", "technique_knowledge",
-         "validity", "contract_id"): _clock_contract_digest(value, past=True),
-    }
     for path, text in _walk(value):
         key = path[-1] if path else None
-        if (path in clock_digests and text == clock_digests[path] and _DIGEST.fullmatch(text)):
-            continue
         if (is_typed_content_digest(text)
                 and (path[-3:] == ("binding", "evidence_refs", "id")
                      or path[-2:] == ("binding", "advisory_refs"))):
@@ -832,8 +781,6 @@ def build_package(incident_id: str, *, now: float, principal: str, root=None,
 
     # Sections.
     knowledge = _knowledge(explanations, explanation_code, row, snaps, now, hide)
-    if ui:  # additional field for principal ui only (U39 E); root/operator bytes are unchanged
-        knowledge["full_node_context"] = _full_node_context(row, snaps, now)
     # Every reference read, before duplicates are merged or the display is
     # bounded: one future lookup time anywhere is a sign about the clock.
     every_ref = [ref for record in explanations for ref in record["knowledge_refs"]]
@@ -1293,194 +1240,6 @@ def _ai(explanations, explanation_code, row, mio, labels, hide, recent_fresh=Non
         "explanation_pending" if row is not None and row["explanation"]["state"] == "pending"
         else "no_explanation_recorded")
     return {**_unavailable(code), **base, "explanations": []}
-
-
-_FN_STATUS = ("not_queried", "received", "unavailable", "unknown")
-_FN_OUTCOME = ("not_queried", "unavailable", "rejected", "expired", "complete", "partial", "stale", "unknown")
-_FN_ORIGIN = ("observation_rule_v1", "observation_rule_v1_repeat", "none", "not_recorded")
-_FN_QUERY = ("queried", "repeat", "no_candidate", "rule_absent", "pending", "not_explained",
-             "closed", "not_recorded")
-_FN_RESULT = ("received", "received_not_adopted", "unavailable")
-_FN_RECEIPT_KEYS = ("source_kind", "claim_status", "trust", "snapshot_state")
-_FN_PAST_REFERENCE = ("The past reference is not an answer to the current query "
-                      "and has not been adopted without a new query.")
-FN_ISO = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?Z")
-
-
-def _withhold_unscannable_name(row):
-    """A name the leak scanner would refuse (for example `A/B`, read as a path or a
-    base64 value) is withheld the same way as `name_withheld`; the scan is not relaxed."""
-    name = row["name"]
-    if name is not None and (scan_package(name) or scan_markdown(_md(name))):
-        return {**row, "name": None, "name_withheld": True}
-    return row
-
-
-_PAST_KIND_JA = {"past_before_update": "更新前の観測に対する過去参照",
-                 "past_closed": "終了済みインシデントの過去参照",
-                 "past_unavailable": "過去参照（保持なし）"}
-_PAST_REASON_JA = {"past_observation": "この回答は現在より前の観測に対するものです",
-                   "closed_incident": "このインシデントは終了済みです"}
-_PAST_FRESH_JA = {"fresh": "期限内（取得時点の期限に基づく参考。現在の判断には使用できません）",
-                  "expired": "期限切れ：現在の判断には使用できません",
-                  "unjudgeable": "期限を判定できません。現在の判断には使用できません"}
-_PAST_STUB_JA = {"binding_missing": "対応する観測との結び付きが記録されていないため、過去の参照は保持していません。",
-                 "size_dropped": "容量の上限のため、過去の参照は保持していません。"}
-
-
-def _past_reference_md(pr, add):
-    """The Markdown of `technique_past_reference` (same values as the JSON, same words as the UI)."""
-    add("ATT&CK ラベルの過去参照（ui のみ・現在の観測に対する回答ではありません）")
-    if pr["kind"] == "past_unavailable":
-        # A stub is one line: nothing was kept, so nothing else is said about an answer.
-        add(f"- {_PAST_STUB_JA[pr['state']]}今回の照会結果ではありません。現在の判断には使用できません。")
-        add("")
-        return
-    add(f"- 種別: {_PAST_KIND_JA[pr['kind']]}")
-    add("- 現在の判断への採用: 不可")
-    add(f"- 理由: {_PAST_REASON_JA[pr['adoption_reason']]}")
-    add("- 過去の参照を保持しています。今回の照会結果ではありません。")
-    add(f"- 期限の状態（判定時刻 {_md(pr['judged_at'])} 時点）: {_PAST_FRESH_JA[pr['freshness']]}")
-    b, tk = pr["binding"], pr["technique_knowledge"]
-    add(f"- 対象の観測: 台帳の遷移番号 #{_md(b['observed_sequence'])}、技術 {_md(', '.join(b['technique_ids']))}、"
-        f"照会時刻 {_md(b['attempted_at'])}（受領時刻ではありません）")
-    add(f"- 基準時刻 {_md(tk['as_of'])}、期限 {_md(tk['expires_at'])}、"
-        f"権限 `{tk['authority']}`、信頼 `{tk['trust']}`")
-    add("- 出典: " + "、".join(f"{k} `{tk['provenance'][k]}`" for k in sorted(tk["provenance"])))
-    for row in tk["techniques"]:
-        add(f"- {_md(row['technique_id'])}: 対応 `{row['coverage']}`、内容あり `{row['useful_content']}`"
-            + (f"、名称 {_md(row['name'])}" if row["name"] else "")
-            + ("、名称は表示を控えました（引継ぎ資料の秘匿検査、または名称の語の判定に当たったため。"
-               "ATT&CK の対応はあります。「該当知識なし」ではありません）" if row["name_withheld"] else "")
-            + (f"、戦術 {_md(', '.join(row['tactics']))}" if row["tactics"] else "")
-            + (f"、版 {_md(row['attack_version'])}" if row["attack_version"] else ""))
-    add("- このリファレンスでは取消の有無を確認していません。")
-    add("- 参考ラベルであり、発生の根拠でも対処の指示でもありません。ATT&CK の知識があることは、その事象が起きたことや原因を示しません。")
-    add("- 直近 20 件の窓から外れた incident の過去参照は残りません（監査台帳の記録は残ります）。")
-    add("")
-
-
-def _technique_copy(tk, now=None):
-    """Fixed keys only, copied one by one after the closed reader; the name has the
-    same limit as the stored record and is a display label."""
-    result = {
-        "version": tk["version"], "transport": tk["transport"],
-        "verification": tk["verification"], "snapshot_state": tk["snapshot_state"],
-        "as_of": tk["as_of"], "expires_at": tk["expires_at"],
-        "provenance": None if tk["provenance"] is None else dict(tk["provenance"]),
-        "authority": tk["authority"], "trust": tk["trust"],
-        "techniques": [_withhold_unscannable_name(
-            {k: (list(row[k]) if k == "tactics" else row[k]) for k in (
-                "technique_id", "coverage", "useful_content", "name", "name_withheld",
-                "tactics", "attack_version")}) for row in tk["techniques"]]}
-    if tk.get("version") == "technique-knowledge/2":
-        from .technique_knowledge import display_projection
-        result["validity"] = dict(tk["validity"])
-        result["server_validity"] = display_projection(tk, now)["server_validity"]
-    return result
-
-
-def _full_node_context(row, snaps, now) -> dict:
-    """`knowledge.full_node_context` (principal ui only), built from a closed allow-list.
-
-    Everything is copied key by key from the row's closed projection and trace;
-    a value outside its range refuses the package.
-    """
-    from .incident_explain import FULL_NODE_LIMITATIONS, TECHNIQUE_ID, full_node_reference_state
-
-    def refuse():
-        raise HandoffRefused("full_node_context_refused")
-
-    def word(value, allowed):
-        if type(value) is not str or value not in allowed:
-            refuse()
-        return value
-
-    def stamp(value):
-        if type(value) is not str or not FN_ISO.fullmatch(value) or _epoch(value) is None:
-            refuse()
-        return value
-
-    def techniques(ids):
-        if (type(ids) is not list or not 1 <= len(ids) <= 8
-                or any(type(i) is not str or not TECHNIQUE_ID.fullmatch(i) for i in ids)):
-            refuse()
-        return list(ids)
-
-    fresh = snaps["recent_incidents_snapshot"][1]
-    full = None
-    if row is not None:
-        fast = (row.get("explanation") or {}).get("fast_assistance")
-        full = fast.get("full_node_context") if isinstance(fast, dict) else None
-    full = full if isinstance(full, dict) else None
-    status = word(full["full_node_context_status"], _FN_STATUS) if full else "unknown"
-    outcome = word(full["outcome"], _FN_OUTCOME) if full else "unknown"
-    origin = word(full.get("query_origin", "not_recorded"), _FN_ORIGIN) if full else "not_recorded"
-    trace = row.get("full_node_trace") if row is not None else None
-    current = list(row["technique_ids"]) if row is not None else []
-    out = {"full_node_context_status": status, "outcome": outcome, "query_origin": origin,
-           "transition_query": "not_recorded", "last_attempt": None, "last_receipt": None,
-           "reference_state": "not_recorded"}
-    if full and full.get("technique_knowledge") is not None:
-        # Fixed keys only, copied one by one after the closed reader; the name
-        # has the same limit as the stored record and is a display label.
-        from .technique_knowledge import read_projection
-        try:
-            tk = read_projection(full["technique_knowledge"])
-        except ValueError:
-            refuse()
-        out["technique_knowledge"] = _technique_copy(tk, now)
-    if row is not None and "technique_past_reference" in row:
-        # DESIGN-D53: a derived, closed view; the name goes through the same withholding
-        # as the current answer, on a copy (the recent row is never written back).
-        from . import technique_past_reference as _past
-        try:
-            _past.read(row["technique_past_reference"], row["incident_id"])
-        except ValueError:
-            refuse()
-        pv = _past.view(row["technique_past_reference"], row["state"], now, whole_seconds=True)
-        if "technique_knowledge" in pv:
-            pv["technique_knowledge"] = _technique_copy(pv["technique_knowledge"], now)
-        out["technique_past_reference"] = pv
-    if trace is not None:
-        out["transition_query"] = word(trace["transition_query"], _FN_QUERY)
-        attempt, receipt = trace["last_attempt"], trace["last_receipt"]
-        if attempt is not None:
-            out["last_attempt"] = {"attempted_at": stamp(attempt["attempted_at"]),
-                                   "result": word(attempt["result"], _FN_RESULT),
-                                   "technique_ids_at_query": techniques(attempt["technique_ids"])}
-        if receipt is not None:
-            limits = receipt["limitations"]
-            if (type(limits) is not list or any(l not in FULL_NODE_LIMITATIONS for l in limits)):
-                refuse()
-            expires = stamp(receipt["expires_at"])
-            ids = techniques(receipt["technique_ids"])
-            valid_now = type(now) in (int, float) and now == now and now not in (float("inf"), float("-inf")) and now >= 0
-            out["last_receipt"] = {
-                "received_at": stamp(receipt["received_at"]),
-                "outcome": word(receipt["outcome"], ("complete", "partial", "stale")),
-                "source_kind": word(receipt["source_kind"], ("fabric_knowledge_context_response_v1",)),
-                "claim_status": word(receipt["claim_status"], ("source_reported_unverified",)),
-                "trust": word(receipt["trust"], ("unverified_advisory_only",)),
-                "snapshot_state": word(receipt["snapshot_state"], (receipt["outcome"],)),
-                "generated_at": stamp(receipt["generated_at"]), "expires_at": expires,
-                "limitations": list(limits), "technique_ids_at_query": ids,
-                "expired_at_generation": (now >= _epoch(expires)) if valid_now else None,
-                "technique_set_relation": "same" if set(ids) == set(current) else "changed",
-                "received_in_current_transition": (
-                    out["transition_query"] == "queried" and attempt is not None
-                    and attempt["result"] == "received")}
-        out["reference_state"] = word(full_node_reference_state(trace, current, now),
-                                      ("none", "unknown", "expired", "set_changed", "in_window"))
-    limitations = full.get("limitations") if full else []
-    if type(limitations) is not list or any(type(l) is not str or l not in FULL_NODE_LIMITATIONS
-                                            for l in limitations):
-        refuse()
-    out["limitations"] = limitations + [_FN_PAST_REFERENCE]
-    out["basis"] = {"source": "recent_snapshot_row",
-                    "snapshot_freshness": fresh["freshness"] if fresh else None,
-                    "judged_at": _iso(now)}
-    return out
 
 
 def _knowledge(explanations, explanation_code, row, snaps, now, hide) -> dict:
@@ -2022,81 +1781,6 @@ def render_markdown(p: dict) -> str:
             f"参照時の鮮度 `{ref.get('freshness_at_lookup')}`、参照時刻 {_md(ref.get('looked_up_at'))}、"
             f"bundle `{digest}`" + superseded)
     add("")
-
-    fn = k.get("full_node_context")
-    if fn is not None:
-        add("### Full Node Context（ui のみ・未検証の助言）")
-        add("")
-        add("今回の遷移")
-        add(f"- Fabric 助言の照会状態（ATT&CK 照会とは別）: `{fn['full_node_context_status']}`、評価結果: `{fn['outcome']}`、"
-            f"照会の由来: `{fn['query_origin']}`、この遷移の照会: `{fn['transition_query']}`")
-        add("")
-        add("最後の照会（Fabric 助言の経路のみ。ATT&CK technique 照会の成否は、下の ATT&CK 参考欄の通信・検証）")
-        la = fn["last_attempt"]
-        add("- 記録なし" if la is None else
-            f"- 結果 `{la['result']}`、確定時刻 {_md(la['attempted_at'])}、"
-            f"技術 {_md(', '.join(la['technique_ids_at_query']))}")
-        add("")
-        add("最後に受け取った参照")
-        lr = fn["last_receipt"]
-        if lr is None:
-            add("- なし")
-        else:
-            add(f"- 評価 `{lr['outcome']}`、受信 {_md(lr['received_at'])}、生成 {_md(lr['generated_at'])}、"
-                f"期限 {_md(lr['expires_at'])}、技術 {_md(', '.join(lr['technique_ids_at_query']))}")
-            add(f"- 生成時点で期限切れ: `{lr['expired_at_generation']}`、集合: `{lr['technique_set_relation']}`、"
-                f"今回受信: `{lr['received_in_current_transition']}`")
-        add(f"- 参照の判定語: `{fn['reference_state']}`（判定時刻 {_md(fn['basis']['judged_at'])}）。"
-            "これは今回の照会の回答ではありません。")
-        add("")
-        tk = fn.get("technique_knowledge")
-        if tk is not None:
-            add("未検証の ATT&CK ラベル（参考）")
-            add(f"- 通信: `{tk['transport']}`、検証: `{tk['verification']}`、"
-                f"snapshot: `{tk['snapshot_state']}`（署名応答の受信は内容ありを意味しません）")
-            if tk["as_of"] is not None:
-                # judged_at is whole seconds (truncated), so the expiry is floored too: an
-                # answer is never shown as still valid after it lapsed; an unparsable time
-                # is said to be unjudgeable rather than treated as valid.
-                judged = _epoch(fn["basis"]["judged_at"])
-                expiry_value = tk.get("validity", {}).get("effective_expires_at", tk["expires_at"])
-                expires = _epoch(expiry_value) if expiry_value is not None else None
-                if tk["expires_at"] is None:
-                    lapse_note = ""
-                elif judged is None or expires is None:
-                    lapse_note = "（期限を判定できません）"
-                elif judged >= math.floor(expires):
-                    lapse_note = "（この資料の生成時点で期限切れ）"
-                else:
-                    lapse_note = ""
-                if "validity" in tk:
-                    v = tk["validity"]
-                    add(f"- 署名期限 {_md(v['signed_expires_at'])}、意味期限 {_md(v['semantic_expires_at'])}、実効期限 {_md(v['effective_expires_at'])}")
-                    # Display only closed labels: Markdown escaping a multi-underscore
-                    # code would resemble a Windows path to the final leak scan.
-                    reason_label = {"in_window": "期限内", "expired": "期限切れ",
-                                    "clock_unknown": "時刻未確認",
-                                    "clock_health_unavailable": "時刻監視未確認",
-                                    "clock_rollback": "時計逆行"}.get(
-                                        tk["server_validity"]["reason"], "未確認")
-                    add(f"- サーバ判定: usable={tk['server_validity']['usable']}、理由 {reason_label}、policy {_md(v['contract_id'])}")
-                add(f"- 基準時刻 {_md(tk['as_of'])}、期限 {_md(tk['expires_at'])}"
-                    + lapse_note + "、"
-                    f"権限 `{tk['authority']}`、信頼 `{tk['trust']}`")
-                if tk["provenance"] is not None:
-                    add("- 出典: " + "、".join(f"{k} `{tk['provenance'][k]}`" for k in sorted(tk["provenance"])))
-            for row in tk["techniques"]:
-                add(f"- {_md(row['technique_id'])}: 対応 `{row['coverage']}`、内容あり `{row['useful_content']}`"
-                    + (f"、名称 {_md(row['name'])}" if row["name"] else "")
-                    + ("、名称は表示を控えました（引継ぎ資料の秘匿検査、または名称の語の判定に当たったため。"
-                       "ATT&CK の対応はあります。「該当知識なし」ではありません）" if row["name_withheld"] else "")
-                    + (f"、戦術 {_md(', '.join(row['tactics']))}" if row["tactics"] else "")
-                    + (f"、版 {_md(row['attack_version'])}" if row["attack_version"] else ""))
-            add("")
-
-        pr = fn.get("technique_past_reference")
-        if pr is not None:
-            _past_reference_md(pr, add)
 
     op = p["operator_actions"]
     add("## 9. 担当者の操作（監査記録）")
