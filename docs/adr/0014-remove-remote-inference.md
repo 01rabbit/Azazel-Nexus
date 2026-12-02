@@ -60,9 +60,15 @@ next". The owner chose three things for this removal:
 ## What changes in behaviour
 
 - The entry service no longer reads a consent store. The remote admission it
-  passes to the router always reads as "no opt-in", so remote is never a
-  permitted route. A selection that named remote anyway is not attempted: the
-  router fails it closed (`remote_removed`) to the fallback or the handoff.
+  passes to the router always reads as "no opt-in".
+- The router does not take any caller's word for it either: an admission
+  that permits remote is replaced, before the selection is made and recorded,
+  by one that excludes remote (`excluded_by: no_endpoint`, "the remote
+  inference transport was removed"). So remote is never in a recorded
+  permitted set, never selected and never attempted, whoever calls the
+  router. Should a remote route reach the attempt loop anyway, it is recorded
+  as `mio.route.not_started` with `remote_removed`, counts as no AI attempt,
+  and the request goes to the handoff with that cause.
 - The capability reading keeps its shape until PR3b: the remote health is the
   fixed word `remote_unavailable`, which is what the removed probe read on
   every node (there was never a transport socket). The local probe alone uses
@@ -82,14 +88,30 @@ next". The owner chose three things for this removal:
   appends after them.
 - The consent store (`/var/lib/azazel/state/mio/remote-consent`: `opt-in.json`,
   `send.gate`, `send.seal`) is never read, changed or removed by this build.
-  It is audit evidence, not residue.
-- Nothing shows either: `status`, the UI and the handoff carry none of it.
+  It is audit evidence, not residue. A store that still holds a grant in force
+  permits nothing: nothing reads it.
+- Nothing shows either: `status`, the UI and the handoff for every principal
+  carry none of it.
+- **A withdrawal the old build committed and did not record.** The old build
+  wrote a withdrawal to the store first and its `mio.remote.opt_in.withdrawn`
+  row second; a stop between the two left the row missing, and its next start
+  wrote a late record from the store (#471). This build does not: the
+  recovery left with the opt-in, and this build never reads the store. Such
+  a host keeps the gap as it is. The withdrawal itself is recorded in the
+  store's last record (`opt-in.json`: generation, operator, time, reason),
+  which this build keeps unchanged; that record is the audit evidence for it,
+  and an auditor reading the route ledger of such a host reads the store
+  beside it. Nothing is lost by the gap: a withdrawal only ever narrowed, and
+  this build permits no remote route whatever either says.
 - `tests/unit/test_pre_pr3_records.py` checks this against state the build
   before PR3 (`bd70a5a`) wrote with its own writers
-  (`tests/fixtures/pre-pr3-mio/`): a restart, a request and a second restart
-  over a ledger with a granted, withdrawn and partly re-set opt-in, with the
-  ledger only appended to, its chain verifying, the store's bytes unchanged
-  and remote never permitted.
+  (`tests/fixtures/pre-pr3-mio/`), in three end states: a grant withdrawn and
+  partly re-set; a grant still in force; and a withdrawal committed to the
+  store whose row the old process never wrote. For each: a restart, a request
+  and a second restart, with the ledger only appended to (no late record, no
+  recovered row), its chain verifying, the store's bytes unchanged, remote
+  never permitted in any recorded selection, and `status`, `/api/view` and
+  the handoff for `root`, `operator` and `ui` showing none of it.
 
 ## Residue on an older host
 

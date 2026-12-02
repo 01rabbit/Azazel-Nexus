@@ -635,10 +635,12 @@ includes the local refusal that caused it. Malformed remote payloads record only
 the fixed `malformed_payload` reason, never parser exception text.
 
 **Remote permission recheck** (removed with the remote opt-in, ADR-0014).
-Entry passes a remote admission that always reads as no opt-in, so remote is
-never permitted and there is nothing to re-read. A selection that named remote
-anyway is not attempted: the router fails it closed with the fixed refusal
-`remote_removed` (`tests/unit/test_mio_router.py`).
+Entry passes a remote admission that always reads as no opt-in, and the router
+replaces any admission that permits remote with one that excludes it before
+selecting, so remote is never permitted and there is nothing to re-read. A
+remote route that reached the attempt loop anyway would be recorded as
+`mio.route.not_started` (`remote_removed`), never as an attempt
+(`tests/unit/test_mio_router.py`).
 
 **One deadline per request** (implemented; software evidence only). Entry
 measures the request's deadline once, on the monotonic clock, when the request

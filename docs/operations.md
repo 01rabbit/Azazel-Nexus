@@ -1499,7 +1499,11 @@ The remote opt-in records are audit evidence, not residue: the route
 ledger's `mio.remote.opt_in*` rows under `/var/lib/azazel/state/mio/route`
 and the consent store `/var/lib/azazel/state/mio/remote-consent`. This build
 never reads, changes or removes them, and they never block. Leave them where
-they are; do not delete them.
+they are; do not delete them. If the older build stopped between committing a
+withdrawal to the store and recording it, the route ledger has no
+`mio.remote.opt_in.withdrawn` row for it and this build does not add one; the
+store's `opt-in.json` holds that withdrawal and is its record
+([ADR-0014](adr/0014-remove-remote-inference.md#older-records)).
 
 Nothing is removed automatically. Retire it by hand, as root, in this order:
 

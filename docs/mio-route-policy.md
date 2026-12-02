@@ -150,8 +150,10 @@ recheck that refuses, raises or returns anything but a permitting
 refusal. Entry no longer passes a recheck: the remote opt-in, its consent store and
 the remote transport were removed on 2026-12-02
 ([ADR-0014](adr/0014-remove-remote-inference.md)). Entry's admission always
-reads as no opt-in, so remote is never selected, and a selection that named
-remote anyway is failed closed (`remote_removed`) without sending anything.
+reads as no opt-in, and the router replaces any admission that permits
+remote before selecting, so remote is never permitted or selected; a remote
+route that reached the attempt loop anyway is recorded as not started
+(`remote_removed`) and nothing is sent.
 The recheck machinery described above is kept in the route model only until
 PR3b removes remote from it.
 

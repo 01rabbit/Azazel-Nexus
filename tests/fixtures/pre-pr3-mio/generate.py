@@ -9,10 +9,9 @@ root of that checkout:
     PYTHONPATH=src:runtime/src:tests/unit:. python3 \
         <this repository>/tests/fixtures/pre-pr3-mio/generate.py <out-dir>
 
-and copy `<out-dir>/root` over `tests/fixtures/pre-pr3-mio/root`.
+and copy `<out-dir>/root*` over `tests/fixtures/pre-pr3-mio/`.
 
-What the old build writes, and the new build must accept, not act on and not
-show:
+Three roots, one per end state of the old opt-in. In `root`:
 
 - an operator sets the four remote prerequisites one by one; the fourth
   opens a grant that the build confirms (`mio.remote.opt_in.set`,
@@ -22,6 +21,14 @@ show:
   an incomplete opt-in, not a withdrawal;
 - two ordinary route requests, which record capability readings and the
   route chain around the opt-in rows.
+
+In `root-granted`, the same until the grant is confirmed, and no further: the
+store holds a grant in force (`granted`) when the new build starts.
+
+In `root-unrecorded`, the grant is confirmed and then withdrawn, and the old
+process ends between the store's commit and the ledger's
+`mio.remote.opt_in.withdrawn` row (as a stop would, #471): the store says
+`withdrawn` and the ledger has no row for it.
 
 The consent store stays under the entry service's state directory
 (`var/lib/azazel/state/mio/remote-consent`). Identifiers are synthetic.
@@ -41,7 +48,11 @@ OUT = Path(sys.argv[1]).resolve()
 NOW = 1_793_243_640.0
 
 
-def main() -> int:
+class Stopped(BaseException):
+    """The old process ending between the store's commit and its record."""
+
+
+def build(root: Path, scenario: str) -> dict:
     from azazel_nexus_runtime import mio_entryd as entry
     from azazel_nexus_runtime import mio_socket_client as client
     from azazel_nexus_runtime import runtime_paths
@@ -50,9 +61,6 @@ def main() -> int:
     from azazel_nexus.mio_profile import PREREQUISITES
     from azazel_nexus.sanitizer import PrivacyClass
 
-    if OUT.exists():
-        shutil.rmtree(OUT)
-    root = OUT / "root"
     root.mkdir(parents=True)
     os.environ["AZAZEL_ROOT"] = str(root)
     runtime_paths.ROOT = root
@@ -88,19 +96,47 @@ def main() -> int:
     granted = service.consent.reading()
     assert granted.permits, granted
     replies.append(route())
-    replies.append(verb(entry.OPT_IN_WITHDRAW_VERB, reason="operator_request"))
-    replies.append(verb(entry.OPT_IN_SET_VERB, prerequisite=list(PREREQUISITES)[0].value,
-                        expected_generation=service.consent.reading().generation))
-    replies.append(route())
-    status = service.status_snapshot()
-    (OUT / "generated.json").write_text(json.dumps({
-        "consent_status": service.consent.reading().status,
-        "routes": [r.get("route") for r in replies if "route" in r],
-        "events": sorted({item.event["event_type"] for item in service.router.ledger}),
-        "status_snapshot_state": (status.get("capability") or {}).get("state")
-        if isinstance(status.get("capability"), dict) else None,
-    }, indent=1) + "\n")
-    print("written", root)
+    stopped = False
+    if scenario == "reset":
+        replies.append(verb(entry.OPT_IN_WITHDRAW_VERB, reason="operator_request"))
+        replies.append(verb(entry.OPT_IN_SET_VERB, prerequisite=list(PREREQUISITES)[0].value,
+                            expected_generation=service.consent.reading().generation))
+        replies.append(route())
+    elif scenario == "unrecorded":
+        record = service.router._record
+
+        def stop_before_the_row(event, **kwargs):
+            if event.get("event_type") == "mio.remote.opt_in.withdrawn":
+                raise Stopped()
+            return record(event, **kwargs)
+
+        service.router._record = stop_before_the_row
+        try:
+            verb(entry.OPT_IN_WITHDRAW_VERB, reason="operator_request")
+        except Stopped:
+            stopped = True
+        assert stopped, "the withdrawal's row was written"
+    kinds = sorted({item.event["event_type"] for item in service.router.ledger})
+    if scenario == "unrecorded":
+        assert "mio.remote.opt_in.withdrawn" not in kinds
+    return {"consent_status": service.consent.reading().status,
+            "routes": [r.get("route") for r in replies if "route" in r],
+            "events": kinds, "stopped_before_the_row": stopped}
+
+
+def main() -> int:
+    if OUT.exists():
+        shutil.rmtree(OUT)
+    OUT.mkdir(parents=True)
+    report = {}
+    for name, scenario in (("root", "reset"), ("root-granted", "granted"),
+                           ("root-unrecorded", "unrecorded")):
+        report[name] = build(OUT / name, scenario)
+    assert report["root"]["consent_status"] == "incomplete", report
+    assert report["root-granted"]["consent_status"] == "granted", report
+    assert report["root-unrecorded"]["consent_status"] == "withdrawn", report
+    (OUT / "generated.json").write_text(json.dumps(report, indent=1) + "\n")
+    print("written", ", ".join(sorted(report)))
     return 0
 
 
