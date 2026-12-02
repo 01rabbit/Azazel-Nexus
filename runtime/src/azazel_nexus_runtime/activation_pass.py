@@ -177,6 +177,10 @@ class PassProducers:
     #: is in scope. Recorded and handed to the floor raise; it decides
     #: nothing here. None: not collected.
     edge_issuer: Optional[Callable[[], object]] = None
+    #: `operator_store.load_operator_trust`: read fresh by the pass for the
+    #: approval retirement (ADR-0013), apart from the approval's own check.
+    #: None: no trust is read, so nothing proves a revocation.
+    operator_trust: Optional[Callable[[], object]] = None
 
 
 @dataclass
@@ -496,6 +500,7 @@ def production_producers(*, commissioning_evidence: Callable[[], CommissioningEv
     """
     from azazel_nexus.activation_policy import load_activation_policy
     from azazel_nexus.activation_store import load_observe_baseline_approval
+    from azazel_nexus.operator_store import load_operator_trust
     from azazel_nexus.bootstrap_deployment_store import load_bootstrap_deployment
     from azazel_nexus.edge_package import (
         installed_baseline_state,
@@ -522,6 +527,7 @@ def production_producers(*, commissioning_evidence: Callable[[], CommissioningEv
         approval=load_observe_baseline_approval,
         health=lambda policy, ledger: collect_node_health(policy=policy, ledger=ledger),
         raise_high_water=raise_high_water,
+        operator_trust=load_operator_trust,
         # The fixed installed paths. The boot preflight wrote the probe result
         # before this pass (`Before=`); the pass only reads it.
         edge_package_digest=installed_package_digest,

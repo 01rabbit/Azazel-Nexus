@@ -243,6 +243,7 @@ class World:
             health=lambda policy, ledger: (
                 self.healthy, (("state_capacity", "ok" if self.healthy else "failed"),)),
             raise_high_water=raise_high_water,
+            operator_trust=lambda: self.trust,
             edge_package_digest=lambda: installed_package_digest(package_root=self.edge_root),
             edge_state=lambda *, now: installed_baseline_state(
                 now=now, package_root=self.edge_root, probe_path=self.probe_path,

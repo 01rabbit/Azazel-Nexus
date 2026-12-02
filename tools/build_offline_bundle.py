@@ -177,8 +177,8 @@ def _inputs(root: Path) -> list[tuple[Path, str]]:
         ),
         # install.sh's refusal of retired Deception Lite residue (ADR-0012).
         (
-            root / "tools" / "retired_deception_live.py",
-            "tools/retired_deception_live.py",
+            root / "tools" / "retired_residue_live.py",
+            "tools/retired_residue_live.py",
         ),
         (
             root / "tools" / "install_llama_runtime.py",

@@ -1,13 +1,14 @@
 #!/usr/bin/env python3
-"""The installer's residue check: files, then the running host (ADR-0012).
+"""The installer's residue check: files, then the running host (ADR-0012, ADR-0013).
 
 `packaging/install.sh` runs this, with `-IS`, before it writes anything.
-It loads `azazel_nexus_runtime.retired_deception` by path (the runtime is not
+It loads `azazel_nexus_runtime.retired_residue` by path (the runtime is not
 installed yet) for everything that can be read from files, and with `--live`
 adds what only the running host can answer:
 
-- the units systemd still has loaded or active (`systemctl show`), which can
-  outlive their unit files until a `daemon-reload` or a stop;
+- the units of every removed component that systemd still has loaded or
+  active (`systemctl show`), which can outlive their unit files until a
+  `daemon-reload` or a stop;
 - the `inet azazel_decoy` table in the kernel's ruleset (`nft list tables`),
   which an older build's network helper created at run time.
 
@@ -23,7 +24,7 @@ cannot be told from what is left on it, so a live install requires a running
 systemd and the `nft` tool (Debian package `nftables`) everywhere. The
 non-live path (DESTDIR staging, no service manager) checks files only.
 
-Usage: retired_deception_live.py [--live] [ROOT]   (--live only for /)
+Usage: retired_residue_live.py [--live] [ROOT]   (--live only for /)
 Exit 1 when anything is found, 0 when nothing is, 2 on bad arguments.
 """
 
@@ -38,14 +39,17 @@ from pathlib import Path
 from typing import Optional, Sequence
 
 _RUNTIME_MODULE = (Path(__file__).resolve().parents[1]
-                   / "runtime/src/azazel_nexus_runtime/retired_deception.py")
+                   / "runtime/src/azazel_nexus_runtime/retired_residue.py")
 _READ_LIMIT = 4 * 1024 * 1024
 _NFT_TABLE = b"azazel_decoy"
 
 
 def _load_runtime_module():
-    spec = importlib.util.spec_from_file_location("_retired_deception", _RUNTIME_MODULE)
+    name = "_retired_residue"
+    spec = importlib.util.spec_from_file_location(name, _RUNTIME_MODULE)
     module = importlib.util.module_from_spec(spec)
+    # Registered before it runs: its dataclass resolves its own module.
+    sys.modules[name] = module
     spec.loader.exec_module(module)
     return module
 
@@ -181,7 +185,7 @@ def main(argv: Optional[list[str]] = None) -> int:
         live = LiveTools()
         args = args[1:]
     if len(args) > 1 or (live is not None and args not in ([], ["/"])):
-        print("usage: retired_deception_live.py [--live] [ROOT]  (--live only for /)",
+        print("usage: retired_residue_live.py [--live] [ROOT]  (--live only for /)",
               file=sys.stderr)
         return 2
     found = residue(Path(args[0]) if args else Path("/"), live=live)

@@ -1,11 +1,14 @@
-"""A host that still carries a pre-first-light Deception Lite install is refused.
+"""A host that still carries a removed component from an older build is refused.
 
-Deception Lite was removed on 2026-12-02. This build installs and grants none
-of it, so what an older build left on a host would be outside the product's
-control. `retired_deception.residue` finds it; `packaging/install.sh` refuses
-to install over it and the activation pass reports the node unhealthy, so
-nothing is granted until the operator has retired it. Nothing is ever removed
-automatically, and the decoy's evidence is never residue.
+Deception Lite (ADR-0012) and the Knowledge Context broker, its observation
+service and the activation recheck (ADR-0013) were removed on 2026-12-02.
+This build installs and grants none of them, so what an older build left on
+a host would be outside the product's control. `retired_residue.residue`
+finds it; `packaging/install.sh` refuses to install over it and the
+activation pass reports the node unhealthy, so nothing is granted until the
+operator has retired it. Nothing is ever removed automatically, and audit
+evidence (the decoy's evidence, the broker's and observation service's
+ledgers) is never residue.
 """
 
 from __future__ import annotations
@@ -19,11 +22,14 @@ import sys
 import pytest
 
 from azazel_nexus.activation import CORE_UNITS, UnitState
-from azazel_nexus_runtime import activation_health, retired_deception
+from azazel_nexus_runtime import activation_health, retired_residue
 from azazel_nexus_runtime.activation_health import collect_node_health
-from azazel_nexus_runtime.retired_deception import LEGACY_UNITS, main, require_none, residue
-from tools import retired_deception_live
-from tools.retired_deception_live import LiveTools
+from azazel_nexus_runtime.retired_residue import (
+    DECEPTION, KNOWLEDGE_CONTEXT, LEGACY_UNITS, main, require_no_deception,
+    require_no_knowledge_context, require_none, residue,
+)
+from tools import retired_residue_live
+from tools.retired_residue_live import LiveTools
 
 REPO = Path(__file__).resolve().parents[2]
 
@@ -133,7 +139,7 @@ def test_main_prints_each_label_and_refuses(tmp_path, capsys):
 def test_the_module_runs_as_a_script_with_the_standard_library_only(tmp_path):
     """install.sh runs it with `-IS`, before anything is installed."""
     _touch(tmp_path, "run/netns/azazel-decoy")
-    script = REPO / "runtime/src/azazel_nexus_runtime/retired_deception.py"
+    script = REPO / "runtime/src/azazel_nexus_runtime/retired_residue.py"
     result = subprocess.run([sys.executable, "-IS", str(script), str(tmp_path)],
                             capture_output=True, text=True, timeout=30)
     assert result.returncode == 1
@@ -156,7 +162,7 @@ def _deny(monkeypatch, name, target):
     if name == "open":
         monkeypatch.setattr("builtins.open", denied)
     else:
-        monkeypatch.setattr(retired_deception.os, name, denied)
+        monkeypatch.setattr(retired_residue.os, name, denied)
 
 
 @pytest.mark.parametrize("call, target, label", [
@@ -190,10 +196,12 @@ def test_a_path_through_a_regular_file_is_absent_not_unverifiable(tmp_path):
 
 
 def test_an_oversized_passwd_is_unverifiable(tmp_path, monkeypatch):
-    monkeypatch.setattr(retired_deception, "_READ_LIMIT", 8)
+    monkeypatch.setattr(retired_residue, "_READ_LIMIT", 8)
     _touch(tmp_path, "etc/passwd")
     (tmp_path / "etc/passwd").write_text("root:x:0:0::/root:/bin/sh\n")
-    assert residue(tmp_path) == ("account:azdecoy:unverifiable",)
+    assert residue(tmp_path) == tuple(sorted(
+        f"account:{name}:unverifiable"
+        for name in DECEPTION.accounts + KNOWLEDGE_CONTEXT.accounts))
 
 
 # -- running units and the firewall, from files ------------------------------
@@ -259,7 +267,7 @@ def test_live_checks_pass_on_a_clean_running_host(tmp_path):
     host = tmp_path / "host"
     host.mkdir()
     tools = _live_tools(tmp_path, tables="table inet filter\ntable ip nat\n")
-    assert retired_deception_live.residue(host, live=tools) == ()
+    assert retired_residue_live.residue(host, live=tools) == ()
 
 
 @pytest.mark.parametrize("states, label", [
@@ -272,21 +280,21 @@ def test_live_checks_pass_on_a_clean_running_host(tmp_path):
 def test_a_unit_systemd_still_holds_is_found(tmp_path, states, label):
     host = tmp_path / "host"
     host.mkdir()
-    assert label in retired_deception_live.residue(host, live=_live_tools(tmp_path, show=_show(**states)))
+    assert label in retired_residue_live.residue(host, live=_live_tools(tmp_path, show=_show(**states)))
 
 
 def test_the_old_table_in_the_kernel_is_found(tmp_path):
     host = tmp_path / "host"
     host.mkdir()
     tools = _live_tools(tmp_path, tables="table inet filter\ntable inet azazel_decoy\n")
-    assert retired_deception_live.residue(host, live=tools) == ("nft:table inet azazel_decoy",)
+    assert retired_residue_live.residue(host, live=tools) == ("nft:table inet azazel_decoy",)
 
 
 def test_a_similar_table_name_is_not_the_old_table(tmp_path):
     host = tmp_path / "host"
     host.mkdir()
     tools = _live_tools(tmp_path, tables="table inet azazel_decoy2\ntable ip azazel_decoy\n")
-    assert retired_deception_live.residue(host, live=tools) == ()
+    assert retired_residue_live.residue(host, live=tools) == ()
 
 
 @pytest.mark.parametrize("prior", [True, False], ids=["prior-state", "no-prior-state"])
@@ -307,7 +315,7 @@ def test_a_host_that_cannot_answer_is_refused_whatever_it_has_left(tmp_path, whi
               "relative-path": (which,)}[failure]
     tools = LiveTools(systemctl=broken if which == "systemctl" else tools.systemctl,
                       nft=broken if which == "nft" else tools.nft)
-    assert retired_deception_live.residue(host, live=tools) == (
+    assert retired_residue_live.residue(host, live=tools) == (
         f"{'systemd' if which == 'systemctl' else 'nft'}:unverifiable",)
 
 
@@ -350,7 +358,7 @@ def test_an_incomplete_or_malformed_systemd_answer_is_refused(tmp_path, show):
     each value one systemd defines."""
     host = tmp_path / "host"
     host.mkdir()
-    assert retired_deception_live.residue(host, live=_live_tools(tmp_path, show=show)) == (
+    assert retired_residue_live.residue(host, live=_live_tools(tmp_path, show=show)) == (
         "systemd:unverifiable",)
 
 
@@ -358,7 +366,7 @@ def test_the_complete_answer_in_any_property_order_is_accepted(tmp_path):
     host = tmp_path / "host"
     host.mkdir()
     reordered = [tuple(reversed(block)) for block in _complete()]
-    assert retired_deception_live.residue(
+    assert retired_residue_live.residue(
         host, live=_live_tools(tmp_path, show=_blocks(*reordered))) == ()
 
 
@@ -368,23 +376,23 @@ def test_the_complete_answer_in_any_property_order_is_accepted(tmp_path):
 def test_a_malformed_nft_answer_is_refused(tmp_path, tables):
     host = tmp_path / "host"
     host.mkdir()
-    assert retired_deception_live.residue(host, live=_live_tools(tmp_path, tables=tables)) == (
+    assert retired_residue_live.residue(host, live=_live_tools(tmp_path, tables=tables)) == (
         "nft:unverifiable",)
 
 
 def test_live_checks_are_only_for_the_installer_on_root():
-    assert retired_deception_live.main(["--live", "/somewhere/else"]) == 2
+    assert retired_residue_live.main(["--live", "/somewhere/else"]) == 2
 
 
 def test_the_live_tool_includes_every_file_finding(tmp_path):
     _touch(tmp_path, "run/netns/azazel-decoy")
-    assert retired_deception_live.residue(tmp_path) == ("run/netns/azazel-decoy",)
+    assert retired_residue_live.residue(tmp_path) == ("run/netns/azazel-decoy",)
 
 
 def test_the_live_tool_runs_as_a_script_with_the_standard_library_only(tmp_path):
     """install.sh runs it with `-IS`, before the runtime is installed."""
     _touch(tmp_path, "run/netns/azazel-decoy")
-    result = subprocess.run([sys.executable, "-IS", str(REPO / "tools/retired_deception_live.py"),
+    result = subprocess.run([sys.executable, "-IS", str(REPO / "tools/retired_residue_live.py"),
                              str(tmp_path)], capture_output=True, text=True, timeout=30)
     assert result.returncode == 1
     assert result.stdout.splitlines() == ["run/netns/azazel-decoy"]
@@ -392,7 +400,7 @@ def test_the_live_tool_runs_as_a_script_with_the_standard_library_only(tmp_path)
 
 def test_the_runtime_module_starts_nothing():
     """The live answers are the installer's; the runtime imports no way to run a tool."""
-    source = (REPO / "runtime/src/azazel_nexus_runtime/retired_deception.py").read_text()
+    source = (REPO / "runtime/src/azazel_nexus_runtime/retired_residue.py").read_text()
     assert "subprocess" not in source
 
 
@@ -420,8 +428,10 @@ def test_residue_makes_the_node_unhealthy(tmp_path, monkeypatch):
     assert healthy is False and dict(findings)["retired_deception"] == "failed"
 
 
-def test_the_production_probe_is_the_residue_check():
-    assert activation_health.PRODUCTION_PROBES.retired_deception is retired_deception.require_none
+def test_the_production_probes_are_the_residue_checks():
+    probes = activation_health.PRODUCTION_PROBES
+    assert probes.retired_deception is require_no_deception
+    assert probes.retired_knowledge_context is require_no_knowledge_context
 
 
 def test_a_pass_on_a_host_with_residue_grants_nothing(tmp_path, monkeypatch):
@@ -476,7 +486,7 @@ def _copied_installer(tmp_path):
         "Path(os.environ['DESTDIR'], 'STAGER-RAN').write_text('ran')\n",
         encoding="utf-8",
     )
-    shutil.copy(REPO / "tools/retired_deception_live.py", tools)
+    shutil.copy(REPO / "tools/retired_residue_live.py", tools)
     shutil.copytree(REPO / "runtime", root / "runtime",
                     ignore=shutil.ignore_patterns("__pycache__", "*.egg-info", "build"))
     return root
@@ -500,7 +510,7 @@ def test_install_refuses_a_host_with_residue_and_changes_nothing(tmp_path):
     before = sorted(p.relative_to(destdir) for p in destdir.rglob("*"))
     result = _install(root, destdir)
     assert result.returncode == 1, result.stdout + result.stderr
-    assert "retired Deception Lite install" in result.stderr
+    assert "retired component" in result.stderr
     assert "etc/systemd/system/azazel-decoyd.service" in result.stderr
     assert "decoy-refusals" not in result.stderr
     assert "Nothing was changed." in result.stderr
@@ -514,5 +524,152 @@ def test_install_proceeds_past_the_check_on_a_clean_host(tmp_path):
     destdir = tmp_path / "image"
     destdir.mkdir()
     result = _install(root, destdir)
-    assert "retired Deception Lite install" not in result.stderr
+    assert "retired component" not in result.stderr
     assert (destdir / "STAGER-RAN").exists()
+
+
+# -- the Knowledge Context broker, its observation service and the recheck (ADR-0013) --
+
+
+@pytest.mark.parametrize("relative", [
+    *(f"{directory}/{name}" for directory in ("usr/lib/systemd/system", "etc/systemd/system",
+                                              "run/systemd/system", "lib/systemd/system")
+      for unit in KNOWLEDGE_CONTEXT.units for name in (unit, unit + ".d")),
+    "usr/libexec/azazel/az-knowledge-contextd",
+    "usr/libexec/azazel/az-mio-contextobsd",
+    "usr/libexec/azazel/az-activation-recheck",
+    "run/azazel-activation/granted/azazel-knowledge-contextd.service",
+    "run/azazel-activation/granted/azazel-mio-contextobsd.service",
+])
+def test_each_knowledge_context_file_an_older_build_left_is_found(tmp_path, relative):
+    _touch(tmp_path, relative)
+    assert residue(tmp_path) == (relative,)
+    with pytest.raises(RuntimeError):
+        require_no_knowledge_context(tmp_path)
+    require_no_deception(tmp_path)  # each check refuses only its own component
+
+
+@pytest.mark.parametrize("relative", ["etc/azazel/knowledge-context",
+                                      "var/lib/azazel/run/knowledge-context",
+                                      "var/lib/azazel/run/mio-contextobs"])
+def test_each_knowledge_context_directory_an_older_build_left_is_found(tmp_path, relative):
+    _touch(tmp_path, relative, directory=True)
+    assert residue(tmp_path) == (relative,)
+
+
+def test_the_broker_accounts_and_groups_are_found(tmp_path):
+    _touch(tmp_path, "etc/passwd")
+    (tmp_path / "etc/passwd").write_text(
+        "root:x:0:0::/root:/bin/sh\n"
+        "azknowledgeegress:x:991:991::/nonexistent:/usr/sbin/nologin\n"
+        "azmioctx:x:992:992::/nonexistent:/usr/sbin/nologin\n")
+    _touch(tmp_path, "etc/group")
+    (tmp_path / "etc/group").write_text(
+        "root:x:0:\nazknowledgeegress:x:991:\nazmioctx:x:992:\n"
+        "azknowledge-context-client:x:993:azmioctx\nazmio-contextobs:x:994:azmioentry\n"
+        "azazel-operator:x:995:azmioentry\n")
+    assert residue(tmp_path) == (
+        "account:azknowledgeegress", "account:azmioctx",
+        "group:azknowledge-context-client", "group:azknowledgeegress",
+        "group:azmio-contextobs", "group:azmioctx")
+
+
+def test_a_group_database_that_cannot_be_read_refuses(tmp_path, monkeypatch):
+    _touch(tmp_path, "etc/group")
+    _deny(monkeypatch, "open", "etc/group")
+    found = residue(tmp_path)
+    assert "group:azmio-contextobs:unverifiable" in found
+    with pytest.raises(RuntimeError):
+        require_no_knowledge_context(tmp_path)
+
+
+@pytest.mark.parametrize("unit", [u for u in KNOWLEDGE_CONTEXT.units if u.endswith(".service")])
+def test_a_running_knowledge_context_service_is_found_by_its_cgroup(tmp_path, unit):
+    (tmp_path / "sys/fs/cgroup/system.slice" / unit).mkdir(parents=True)
+    assert residue(tmp_path) == (f"running:{unit}",)
+
+
+def test_the_broker_and_observation_ledgers_are_kept_and_never_residue(tmp_path):
+    """Audit evidence from the old build stays where it was, and does not block."""
+    _touch(tmp_path, "var/lib/azazel/state/knowledge-context/audit.jsonl")
+    _touch(tmp_path, "var/lib/azazel/state/mio-contextobs/audit.jsonl")
+    before = sorted(p.relative_to(tmp_path) for p in tmp_path.rglob("*"))
+    assert residue(tmp_path) == ()
+    require_none(tmp_path)
+    assert sorted(p.relative_to(tmp_path) for p in tmp_path.rglob("*")) == before
+
+
+@pytest.mark.parametrize("states, label", [
+    ({"azazel-knowledge-contextd.service": ("loaded", "active")},
+     "active:azazel-knowledge-contextd.service"),
+    ({"azazel-activation-recheck.timer": ("loaded", "active")},
+     "loaded:azazel-activation-recheck.timer"),
+    ({"azazel-mio-contextobsd.service": ("not-found", "active")},
+     "active:azazel-mio-contextobsd.service"),
+], ids=["broker-running", "recheck-timer-loaded", "observer-running-without-file"])
+def test_a_knowledge_context_unit_systemd_still_holds_is_found(tmp_path, states, label):
+    host = tmp_path / "host"
+    host.mkdir()
+    found = retired_residue_live.residue(host, live=_live_tools(tmp_path, show=_show(**states)))
+    assert label in found
+
+
+def test_knowledge_context_residue_makes_only_its_check_fail(tmp_path, monkeypatch):
+    from azazel_nexus.audit import AuditLedger
+    from test_runtime_activation_health import POLICY, _probes
+
+    monkeypatch.setattr(activation_health, "_OWNER", os.getuid())
+    ledger = AuditLedger(tmp_path / "activation.jsonl", private=True)
+    host = tmp_path / "host"
+    host.mkdir()
+    probes, _ = _probes(retired_deception=lambda: require_no_deception(host),
+                        retired_knowledge_context=lambda: require_no_knowledge_context(host))
+    _touch(host, "usr/lib/systemd/system/azazel-activation-recheck.timer")
+    healthy, findings = collect_node_health(policy=POLICY, ledger=ledger, probes=probes)
+    findings = dict(findings)
+    assert healthy is False
+    assert (findings["retired_knowledge_context"], findings["retired_deception"]) == (
+        "failed", "ok")
+
+
+def test_a_pass_on_a_host_with_knowledge_context_residue_grants_nothing(tmp_path, monkeypatch):
+    from azazel_nexus_runtime import activated, activation_markers
+    from test_runtime_activation_health import _probes
+    from test_runtime_activation_pass import SCOPE, World, _assert_refused, _owned_by_the_test
+
+    monkeypatch.setattr(activation_markers, "_OWNER", os.getuid())
+    monkeypatch.setattr(activated, "_collect_input_status", lambda _root: {})
+    monkeypatch.setattr(activation_health, "_OWNER", os.getuid())
+    _owned_by_the_test(monkeypatch)
+    host = tmp_path / "host"
+    host.mkdir()
+
+    def health(policy, ledger):
+        probes, _ = _probes(retired_knowledge_context=lambda: require_no_knowledge_context(host))
+        return collect_node_health(policy=policy, ledger=ledger, probes=probes)
+
+    world = World(tmp_path / "node")
+    assert sorted(world.run(health=health).granted) == list(SCOPE)
+    _touch(host, "usr/libexec/azazel/az-knowledge-contextd")
+    world2 = World(tmp_path / "node2")
+    _assert_refused(world2, world2.run(health=health), ["node_health"])
+    assert all(world2.manager.state(d.name) is UnitState.MASKED for d in CORE_UNITS)
+    assert world2.markers() is None
+
+
+def test_install_refuses_knowledge_context_residue_and_keeps_its_ledgers(tmp_path):
+    root = _copied_installer(tmp_path)
+    destdir = tmp_path / "image"
+    _touch(destdir, "usr/lib/systemd/system/azazel-activation-recheck.timer")
+    _touch(destdir, "usr/libexec/azazel/az-knowledge-contextd")
+    _touch(destdir, "var/lib/azazel/state/knowledge-context/audit.jsonl")
+    before = sorted(p.relative_to(destdir) for p in destdir.rglob("*"))
+    result = _install(root, destdir)
+    assert result.returncode == 1, result.stdout + result.stderr
+    assert "retired component" in result.stderr
+    assert "usr/lib/systemd/system/azazel-activation-recheck.timer" in result.stderr
+    assert "usr/libexec/azazel/az-knowledge-contextd" in result.stderr
+    assert "state/knowledge-context" not in result.stderr
+    assert "Knowledge" in result.stderr and "Nothing was changed." in result.stderr
+    assert sorted(p.relative_to(destdir) for p in destdir.rglob("*")) == before
+    assert not (destdir / "STAGER-RAN").exists()

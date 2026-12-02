@@ -82,7 +82,8 @@ from .node_config import load_declared_node
 from .activation_markers import GRANTABLE_UNITS, reset_grant_markers, write_grant_markers
 from .activation_budget import PassBudgetExpired, bind_remaining, check_budget
 from .activation_retire import (
-    RetireRefused, read_accepted_grant, retirement_pending, write_accepted_grant,
+    RetireRefused, read_accepted_grant, resume_pending_retirement, retire_if_revoked,
+    retirement_pending, write_accepted_grant,
 )
 from .activation_lock import PassLockBusy, PassLockRefused, acquire_pass_lock
 from .units import (
@@ -678,6 +679,63 @@ def _emergency_narrow(manager: UnitManager, root: Path, message: str) -> None:
     raise error
 
 
+def _retire_revoked_approval(daemon, producers, *, root: Path, now: str, actor: str) -> str:
+    """Retire the last accepted approval once its operator is explicitly revoked.
+
+    The approval a grant was made under is recorded (`write_accepted_grant`).
+    When a freshly loaded operator trust lists that approval's operator in
+    `revoked`, the approval-sequence floor is raised past it and confirmed,
+    and the raise is recorded as a floor event
+    (`activation.approval_retired`). The floor is the persistent part: the
+    same approval stays refused after the operator is enrolled again, and a
+    ledger recovery never restores a floor below it. A retirement already
+    classified is finished first, whatever the trust says now.
+
+    Nothing here grants. A trust or policy that cannot be read proves no
+    revocation (the approval's own check still refuses a revoked operator).
+    A retirement that cannot be completed is recorded and leaves its pending
+    file, which withholds every grant until a later pass finishes it.
+    Returns `none`, `retired`, `resumed` or `failed`.
+    """
+    read_floor = producers.high_water
+    raise_floor = producers.raise_high_water
+    try:
+        outcome = resume_pending_retirement(root=root, read_floor=read_floor,
+                                            raise_floor=raise_floor, now=now)
+        if outcome == "none":
+            try:
+                trust = producers.operator_trust() if producers.operator_trust else None
+                skew = producers.policy().max_clock_skew_seconds
+            except Exception:  # noqa: BLE001 - nothing proves a revocation
+                trust = None
+            if trust is None:
+                return "none"
+            outcome = retire_if_revoked(root=root, trust=trust, read_floor=read_floor,
+                                        raise_floor=raise_floor, now=now, skew_seconds=skew)
+    except Exception:  # noqa: BLE001 - recorded; the pending file withholds grants
+        daemon._record({"event_type": "activation.approval_retirement_failed",
+                        "occurred_at": now, "actor": actor})
+        return "failed"
+    if outcome not in ("retired", "resumed"):
+        return "none"
+    floor = None
+    try:
+        floor = read_floor()
+    except Exception:  # noqa: BLE001 - recorded without the floor below
+        floor = None
+    event = {"event_type": "activation.approval_retired", "outcome": outcome,
+             "occurred_at": now, "actor": actor}
+    if floor is not None:
+        event["high_water"] = {
+            "security_epoch": floor.security_epoch,
+            "approval_seq": floor.approval_seq,
+            "generation": floor.generation,
+            "time_floor": floor.time_floor,
+        }
+    daemon._record(event)
+    return outcome
+
+
 def _run_once(
     *, manager: UnitManager, root: Path, now: str, actor: str, producers=None,
     deadline: Optional[float] = None, clock=time.monotonic, sleep=time.sleep,
@@ -755,15 +813,25 @@ def _run_once(
 
     check_budget(deadline, clock)
     inputs = None
+    producers_refused = False
     try:
-        from .activation_pass import (
-            collect_pass_inputs, production_producers, staged_inputs,
-        )
+        from .activation_pass import production_producers
         if producers is None and root == Path("/"):
             # The manager's own D-Bus session, for the loaded-unit check.
             producers = production_producers(commissioning_evidence=load_commissioning_evidence,
                                              systemd=getattr(manager, "call", None))
-        if producers is None:
+    except Exception:  # noqa: BLE001 - no producers is absent evidence
+        producers, producers_refused = None, True
+    if producers is not None:
+        # Before the inputs are read, so that a floor raised here already
+        # refuses the retired approval in this same pass.
+        _retire_revoked_approval(daemon, producers, root=root, now=now, actor=actor)
+    check_budget(deadline, clock)
+    try:
+        from .activation_pass import collect_pass_inputs, staged_inputs
+        if producers_refused:
+            inputs = None
+        elif producers is None:
             inputs = staged_inputs()
         else:
             inputs = collect_pass_inputs(producers=producers, generations=daemon.generations,
@@ -778,7 +846,7 @@ def _run_once(
     if lease is not None:
         # An approval retirement (operator revoked) that is unfinished, or an
         # accepted-grant record that is not exactly what a grant writes,
-        # withholds everything: nothing is granted until the recheck has
+        # withholds everything: nothing is granted until a later pass has
         # finished the retirement, or the record has been looked at. The
         # record is never overwritten here.
         try:

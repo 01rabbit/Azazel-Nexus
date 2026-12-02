@@ -52,7 +52,8 @@ decision (the ADR says how a restoration would have to be done).
 
 A host that ran an older build may still carry Deception Lite residue.
 `packaging/install.sh` refuses to install over it and the activation pass
-reports the node unhealthy (`retired_deception`); the operator retires it by
+reports the node unhealthy (`retired_deception`, from the common check in
+`retired_residue`); the operator retires it by
 hand ([operations](docs/operations.md#retiring-a-pre-first-light-deception-lite-install)).
 Do not make either of them remove residue automatically, and never delete the
 decoy's evidence or refusal logs.
@@ -67,14 +68,19 @@ controller's stop authority over the broker.
 - Do not add a full-node Context client, broker, egress path, observation
   verb or clock contract, and do not add a unit or verb that stops a unit:
   the controller masks and confirms inactive, and stops nothing.
+- Approval retirement (a revoked operator's last granted approval) is the
+  main pass's job now, not a separate root unit's; keep it there.
 - The records an older build wrote are still read (the `full_node_context`
   projection and trace, `technique_knowledge`, `technique_past_reference`,
   the full-context rows of the handoff and the UI, the `fabric_boundary`
   clock-lab readers). Nothing writes new ones. They are the next removal
   (PR2b), not work to extend.
-- Residue of the broker on an older host is retired by hand
-  ([operations](docs/operations.md#retiring-a-pre-first-light-knowledge-context-install));
-  nothing detects or removes it automatically.
+- Residue of the broker, the observation service and the recheck on an older
+  host is refused by the same check as Deception Lite's (`install.sh`, and
+  the health check `retired_knowledge_context`) and retired by hand
+  ([operations](docs/operations.md#retiring-a-pre-first-light-knowledge-context-install)).
+  Never make either remove it automatically, and never delete the broker's
+  or the observation service's ledgers.
 
 ## Being removed next: do not extend
 

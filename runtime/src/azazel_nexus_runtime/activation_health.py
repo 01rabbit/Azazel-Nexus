@@ -19,8 +19,12 @@ policy, in this order:
 6. ``watchdog_fences``: the watchdog fence store is readable and holds no
    fence;
 7. ``retired_deception``: nothing a pre-first-light Deception Lite install
-   left behind is present (`retired_deception.residue`). This build no longer
+   left behind is present (`retired_residue.DECEPTION`). This build no longer
    manages those units, so a host that still has one is not healthy.
+8. ``retired_knowledge_context``: nothing the removed Knowledge Context
+   broker, its observation service or the activation recheck left behind is
+   present (`retired_residue.KNOWLEDGE_CONTEXT`, ADR-0013), for the same
+   reason.
 
 It never asks a service how it is: no socket, status file or self-report is
 consulted, so a daemon cannot vouch for itself. Any exception, absence or
@@ -48,7 +52,7 @@ from azazel_nexus.operator_trust import OperatorTrust
 
 from .bootstrap_resources import BootstrapResourceThresholds, require_bootstrap_resources
 from .bootstrap_state_capacity import BootstrapStateFloors, require_bootstrap_state_capacity
-from .retired_deception import require_none as require_no_retired_deception
+from .retired_residue import require_no_deception, require_no_knowledge_context
 
 __all__ = [
     "HEALTH_CHECKS",
@@ -61,6 +65,7 @@ __all__ = [
 HEALTH_CHECKS = (
     "state_capacity", "resources", "activation_ledger",
     "operator_trust", "lab_marker", "watchdog_fences", "retired_deception",
+    "retired_knowledge_context",
 )
 _FENCE_LIMIT = 65536
 _FENCES = "fences.json"
@@ -136,6 +141,8 @@ class NodeHealthProbes:
     watchdog_fences: Callable[[], dict]
     #: Raises when retired Deception Lite residue is present.
     retired_deception: Callable[[], None]
+    #: Raises when retired Knowledge Context residue is present (ADR-0013).
+    retired_knowledge_context: Callable[[], None]
 
 
 PRODUCTION_PROBES = NodeHealthProbes(
@@ -144,7 +151,8 @@ PRODUCTION_PROBES = NodeHealthProbes(
     operator_trust=load_operator_trust,
     lab_host=is_lab_host,
     watchdog_fences=read_watchdog_fences,
-    retired_deception=require_no_retired_deception,
+    retired_deception=require_no_deception,
+    retired_knowledge_context=require_no_knowledge_context,
 )
 
 
@@ -225,6 +233,7 @@ def collect_node_health(
         "lab_marker": lambda: _lab(probes),
         "watchdog_fences": lambda: _fences(probes),
         "retired_deception": lambda: probes.retired_deception(),
+        "retired_knowledge_context": lambda: probes.retired_knowledge_context(),
     }
     findings = []
     for name in HEALTH_CHECKS:

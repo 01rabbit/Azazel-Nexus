@@ -1135,7 +1135,7 @@ jobs:
       - name: A clean host passes
         run: |
           sudo test ! -e /var/lib/azazel
-          sudo python3 -IS tools/retired_deception_live.py --live /
+          sudo python3 -IS tools/retired_residue_live.py --live /
 
       - name: A unit still loaded and running after its file is gone, and the old table, are found
         run: |
@@ -1147,7 +1147,7 @@ jobs:
           sudo rm "$unit"
           sudo nft add table inet azazel_decoy
           set +e
-          sudo python3 -IS tools/retired_deception_live.py --live / > /tmp/found.txt
+          sudo python3 -IS tools/retired_residue_live.py --live / > /tmp/found.txt
           status=$?
           set -e
           cat /tmp/found.txt
@@ -1168,7 +1168,40 @@ jobs:
           sudo systemctl daemon-reload
           sudo systemctl reset-failed azazel-decoyd.service 2>/dev/null || true
           sudo nft delete table inet azazel_decoy
-          sudo python3 -IS tools/retired_deception_live.py --live /
+          sudo python3 -IS tools/retired_residue_live.py --live /
+
+      # ADR-0013: the same check covers the Knowledge Context broker, its
+      # observation service and the activation recheck. The job keeps its
+      # name so that a required check of that name still matches.
+      - name: A Knowledge Context unit still running after its file is gone is found; its ledger is not
+        run: |
+          set -eu
+          unit=/etc/systemd/system/azazel-knowledge-contextd.service
+          printf '[Service]\nExecStart=/bin/sleep infinity\n' | sudo tee "$unit" >/dev/null
+          sudo systemctl daemon-reload
+          sudo systemctl start azazel-knowledge-contextd.service
+          sudo rm "$unit"
+          sudo mkdir -p /var/lib/azazel/state/knowledge-context
+          echo '{}' | sudo tee /var/lib/azazel/state/knowledge-context/audit.jsonl >/dev/null
+          set +e
+          sudo python3 -IS tools/retired_residue_live.py --live / > /tmp/found.txt
+          status=$?
+          set -e
+          cat /tmp/found.txt
+          test "$status" -eq 1
+          grep -qx 'loaded:azazel-knowledge-contextd.service' /tmp/found.txt
+          grep -qx 'active:azazel-knowledge-contextd.service' /tmp/found.txt
+          grep -qx 'running:azazel-knowledge-contextd.service' /tmp/found.txt
+          if grep -q 'state/knowledge-context' /tmp/found.txt; then
+            echo "the broker's ledger is audit evidence, not residue" >&2
+            exit 1
+          fi
+          sudo systemctl stop azazel-knowledge-contextd.service
+          sudo systemctl daemon-reload
+          sudo systemctl reset-failed azazel-knowledge-contextd.service 2>/dev/null || true
+          sudo python3 -IS tools/retired_residue_live.py --live /
+          sudo test -f /var/lib/azazel/state/knowledge-context/audit.jsonl
+          sudo rm -r /var/lib/azazel
 
       - name: A host that cannot answer is refused, with no Azazel state on it
         run: |
@@ -1176,7 +1209,7 @@ jobs:
           sudo test ! -e /var/lib/azazel
           sudo mv /usr/sbin/nft /usr/sbin/nft.hidden
           set +e
-          sudo python3 -IS tools/retired_deception_live.py --live / > /tmp/found.txt
+          sudo python3 -IS tools/retired_residue_live.py --live / > /tmp/found.txt
           status=$?
           set -e
           sudo mv /usr/sbin/nft.hidden /usr/sbin/nft

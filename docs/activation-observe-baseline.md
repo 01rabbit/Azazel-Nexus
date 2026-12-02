@@ -1078,10 +1078,28 @@ broker's egress allowance (§8.2.1, U49) were removed with the broker on
 2026-12-02 ([ADR-0013](adr/0013-remove-knowledge-context.md)). What stays from
 that work is generic: the pass lock (`activation_lock`), the 45 s main-pass
 budget inside the controller's 60 s start timeout, the narrowing on a fresh
-bus session, and the accepted-grant record (`activation_retire`): the main
-pass records the approval it granted under and grants nothing while a
-retirement is pending. No code in this build starts a retirement; a revoked
-operator's approval is refused at verification.
+bus session, and approval retirement (`activation_retire`), which the main
+pass now runs itself:
+
+- a grant records the approval it was made under (`accepted-grant.json`);
+- before it reads its inputs, the pass finishes a retirement already
+  classified, then loads the operator trust afresh. When that trust lists the
+  recorded approval's operator in `revoked` (an explicit entry; a trust that
+  cannot be read proves nothing), the approval-sequence floor is raised to
+  N+1, confirmed, and recorded as the floor event `activation.approval_retired`
+  with the floor it set. A ledger recovery therefore never restores a floor
+  below it;
+- the retired approval N stays refused after the operator is enrolled again
+  with the same key; a new approval at or above N+1 grants (`az-activation
+  install` takes only a sequence above the floor, so N+2 in practice);
+- a retirement that cannot be completed is recorded
+  (`activation.approval_retirement_failed`) and leaves its pending file, which
+  withholds every grant until a later pass finishes it.
+
+This replaces the periodic recheck that did the same between passes: a
+revocation now takes effect at the next pass (a boot or an operator's start
+of the controller), not within about 30 s. A grant still lasts for the boot
+(§10.2 M-2).
 
 ## 9. Review #251: low findings L-1–L-4, L-6
 

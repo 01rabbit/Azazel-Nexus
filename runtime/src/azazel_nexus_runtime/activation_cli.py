@@ -143,6 +143,7 @@ FLOOR_EVENTS = frozenset({
     "activation.unit_granted",
     "activation.high_water_raised",
     "activation.epoch_raised",
+    "activation.approval_retired",
 })
 
 

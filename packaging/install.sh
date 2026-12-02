@@ -177,14 +177,16 @@ done <<EOF
 $REQUIRED_TOOLS
 EOF
 
-# Deception Lite was removed on 2026-12-02 (AGENTS.md). A host that ran an
-# older build may still carry its units, wrappers, AppArmor profiles,
-# account, network namespace or grant markers, and nothing in this build
-# manages them any more. Refuse before anything is written, rather than leave
-# them on the host outside the product's control. Detection only: nothing is
-# stopped, removed or moved here, and the decoy's evidence and refusal logs
-# are not residue (they are kept). The procedure is docs/operations.md,
-# "Retiring a pre-first-light Deception Lite install".
+# Deception Lite (ADR-0012) and the Knowledge Context broker, its
+# observation service and the activation recheck (ADR-0013) were removed on
+# 2026-12-02 (AGENTS.md). A host that ran an older build may still carry
+# their units, wrappers, AppArmor profiles, accounts, groups, network
+# namespace, directories or grant markers, and nothing in this build manages
+# them any more. Refuse before anything is written, rather than leave them on
+# the host outside the product's control. Detection only: nothing is
+# stopped, removed or moved here, and audit evidence (the decoy's evidence
+# and refusal logs, the broker's and the observation service's ledgers) is
+# not residue (it is kept). The procedures are in docs/operations.md.
 # Installing onto this host with its service manager also asks the running
 # systemd and the kernel's nftables ruleset (--live): a unit can stay loaded
 # or running, and a table can stay in the kernel, after its files are gone.
@@ -195,11 +197,13 @@ RETIRED_LIVE=
 if [ -z "${DESTDIR:-}" ] && [ "$WITH_SERVICE_MANAGER" = yes ]; then
     RETIRED_LIVE=--live
 fi
-if ! RETIRED=$(python_fixed -IS "$REPO_ROOT/tools/retired_deception_live.py" $RETIRED_LIVE "$RETIRED_ROOT"); then
-    echo "refusing to install: this host still has a retired Deception Lite install:" >&2
+if ! RETIRED=$(python_fixed -IS "$REPO_ROOT/tools/retired_residue_live.py" $RETIRED_LIVE "$RETIRED_ROOT"); then
+    echo "refusing to install: this host still has a retired component installed" >&2
+    echo "by an older build (Deception Lite, ADR-0012; Knowledge Context, ADR-0013):" >&2
     printf '  %s\n' $RETIRED >&2
     echo "Retire it first (docs/operations.md, \"Retiring a pre-first-light" >&2
-    echo "Deception Lite install\"). Nothing was changed." >&2
+    echo "Deception Lite install\" and \"Retiring a pre-first-light Knowledge" >&2
+    echo "Context install\"). Nothing was changed." >&2
     exit 1
 fi
 

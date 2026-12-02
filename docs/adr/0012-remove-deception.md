@@ -82,7 +82,8 @@ The decoy's evidence and refusal logs are audit evidence and are kept.
 A node commissioned by an older build with a `deception_scope` is refused at
 the commissioning evidence, so the pass grants nothing; the operator
 commissions it again with this build. Both are tested in
-`tests/unit/test_retired_deception.py` and
+`tests/unit/test_retired_residue.py` (named `test_retired_deception.py` until
+ADR-0013 made the check common) and
 `tests/unit/test_deception_removal_migration.py`; the live half runs against a
 real systemd and kernel in CI (`retired-deception-live`). The v4 cases ran
 where the clock-lab candidate Fabric was installed until ADR-0013 removed it;

@@ -1362,7 +1362,7 @@ to install over it and the activation pass reports the node unhealthy
 labels; to list it yourself, as the installer does:
 
 ```
-sudo python3 -IS tools/retired_deception_live.py --live /
+sudo python3 -IS tools/retired_residue_live.py --live /
 ```
 
 `--live` also asks the running systemd (`systemctl show`) and the kernel's
@@ -1432,12 +1432,22 @@ The full-node Knowledge Context broker, its observation service, the
 activation recheck and the clock lab were removed on 2026-12-02
 ([ADR-0013](adr/0013-remove-knowledge-context.md)). An older build installed
 their units (the broker and the observation service masked, the recheck's
-timer enabled), two accounts and two groups, and their state and socket
-directories. This build does not install, check or remove any of it. The
-recheck's timer would start a service whose executable is gone; it fails and
-changes nothing, but it is a root unit you no longer need. The supported path
-for first light is a clean OS install; to reuse an older host, retire them by
-hand, as root:
+timer enabled), wrappers, two accounts and two groups, the broker's
+commissioning directory and two socket directories. This build does not
+manage any of it, so it refuses such a host the same way as Deception Lite
+residue, with the same check: `packaging/install.sh` refuses to install
+(with the running systemd's answer as well), and the activation pass reports
+the node unhealthy (`retired_knowledge_context`) and grants nothing. List the
+findings with `sudo python3 -IS tools/retired_residue_live.py --live /`. A
+location that cannot be examined counts as a finding.
+
+The broker's and the observation service's ledgers,
+`/var/lib/azazel/state/knowledge-context` and
+`/var/lib/azazel/state/mio-contextobs`, are audit evidence. They are not
+residue: this build never reads or removes them, and they never block. Keep
+them, or move them aside with the rest as below; do not delete them.
+
+Nothing is removed automatically. Retire it by hand, as root, in this order:
 
 1. Stop and disable the timer, and keep the units masked while you work:
 
@@ -1468,6 +1478,8 @@ hand, as root:
    `groupdel azmio-contextobs` (and a remaining `azknowledgeegress` or
    `azmioctx` group). Files they still own are the ones moved in step 2.
 5. Reboot. That clears any grant marker under `/run/azazel-activation/granted/`.
+6. Run the detection above, with `--live`, again. It must print nothing. Then
+   run `packaging/install.sh`, which runs the same check before it writes.
 
 ### Observe-baseline activation tooling (#206, P3)
 
@@ -1499,10 +1511,12 @@ Nothing it does starts or enables a unit itself.
    the only exception is installing the byte-identical installed pair again.
    So neither re-signing the same `--seq` to extend the expiry nor
    re-installing the same approval after its files were removed works any
-   more: request a higher `--seq` and sign it anew. After a retirement of approval N (made by the
-   activation recheck of an older build; ADR-0013 removed it) the floor is N+1,
-   so the next installable `--seq` is N+2 (docs/activation-observe-baseline.md,
-   section 8.3).
+   more: request a higher `--seq` and sign it anew. When the operator who
+   signed the granted approval N is revoked, the next activation pass retires
+   N: the floor becomes N+1 and is recorded (`activation.approval_retired`), so
+   N stays refused after the operator is enrolled again, and the next
+   installable `--seq` is N+2 (docs/activation-observe-baseline.md, section
+   8.3).
 5. **Raising the declared security epoch** (#251) ends every approval for
    the current epoch at once, the installed one included. It only raises
    and cannot be undone. `az-activation epoch-request --operator LABEL

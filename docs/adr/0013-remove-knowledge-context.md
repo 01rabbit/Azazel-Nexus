@@ -69,12 +69,14 @@ the status read model can be reviewed on its own.
 - `full_context_from_observation` in the UI's capabilities is always false.
 - The explainer records `rule_absent` for full-node context on every
   incident and makes no observation request.
-- An approval whose operator is later revoked is still refused at
-  verification (`OperatorTrust` refuses a revoked operator). What is gone is
-  the recheck that raised the approval-sequence floor on its own between
-  passes; the main pass still records the accepted grant and grants nothing
-  while a retirement is pending. Whether the main pass should raise the floor
-  itself is left to the owner.
+- Approval retirement moves from the recheck into the main pass. When the
+  operator of the last granted approval N is explicitly revoked, the next
+  pass raises the approval-sequence floor to N+1, confirms it and records it
+  as a floor event (`activation.approval_retired`). N stays refused after the
+  operator is enrolled again; a new approval above it grants. What changes is
+  when: at the next pass, not within about 30 s between passes. A grant
+  lasts for the boot, as for every other unit
+  ([activation-observe-baseline §8.3](../activation-observe-baseline.md)).
 
 ## Where the removed work is
 
@@ -93,9 +95,15 @@ the code as it is then, not reverted wholesale.
 
 A host installed by an older build may still have the broker's and the
 observation service's unit files (masked by that installer), the recheck
-service and its enabled timer, the two accounts and groups, and their state
-and socket directories. This build neither installs nor removes them. The
-recheck timer would start a service whose executable is gone, which fails
-and changes nothing. The pilot machine is installed from a clean OS, so first
-light does not meet this case; an operator reusing an older host retires them
-by hand ([operations](../operations.md#retiring-a-pre-first-light-knowledge-context-install)).
+service and its enabled timer, their wrappers, the two accounts and groups,
+the broker's commissioning directory and the socket directories, and a unit
+may still be loaded or running. This build does not manage them, so it
+refuses such a host with the check ADR-0012 introduced, now common to both
+removed components (`retired_residue`): `packaging/install.sh` refuses to
+install (asking the running systemd as well), and the activation pass reports
+the node unhealthy (`retired_knowledge_context`) and grants nothing. A
+location that cannot be examined refuses like a finding. The broker's and
+the observation service's ledgers are audit evidence and never block. The
+operator retires the rest by hand
+([operations](../operations.md#retiring-a-pre-first-light-knowledge-context-install));
+nothing is removed automatically.
