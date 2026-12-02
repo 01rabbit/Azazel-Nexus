@@ -54,7 +54,9 @@ SPECS = {
                    status="audit.verify"),
     "mio-entryd": dict(dirs=[f"{STATE}/mio", f"{APP}/run/mio-entry", f"{APP}/run/mio-advise"],
                        socket=("mio-entry", "mio-entry"), ledger=f"{STATE}/mio/route",
-                       status="mio.remote.opt_in.status"),
+                       # The opt-in status verb, its one diagnostic verb, was
+                       # removed with the remote opt-in (ADR-0014).
+                       status=None),
     "mio-locald": dict(dirs=[f"{APP}/mio", f"{APP}/run/mio"], socket=("mio", "mio"),
                        ledger=f"{APP}/mio", status="mio.local.admission"),
     "mio-referenced": dict(dirs=[f"{STATE}/mio-reference", f"{APP}/run/mio-reference"],
@@ -80,20 +82,6 @@ def request_for(daemon: str, entry: str, variant: int = 0, expected: int | None 
     """The frame one entry sends. `refusal` is the transport's refusal path."""
     if entry == "refusal":
         return {"verb": "w467.no.such.verb", "arguments": {}}
-    if entry in ("opt_in_set", "opt_in_set_other", "opt_in_withdraw"):
-        from azazel_nexus.mio_profile import PREREQUISITES
-        from azazel_nexus_runtime.mio_entryd import WITHDRAWAL_REASONS
-
-        if entry == "opt_in_withdraw":
-            return {"verb": "mio.remote.opt_in.withdraw",
-                    "arguments": {"reason": WITHDRAWAL_REASONS[0]}}
-        index = 1 if entry == "opt_in_set_other" else 0
-        return {"verb": "mio.remote.opt_in.set",
-                # The warm-up (variant 0) sets on an empty store; every later set
-                # in these cases follows exactly one committed set (#470).
-                "arguments": {"prerequisite": list(PREREQUISITES)[index].value,
-                              "expected_generation": (expected if expected is not None
-                                                      else 0 if variant == 0 else 1)}}
     if entry == "verify":
         return {"verb": "audit.verify", "arguments": {}}
     if daemon == "auditd":
@@ -113,7 +101,7 @@ def request_for(daemon: str, entry: str, variant: int = 0, expected: int | None 
 
 ENTRIES = {
     "auditd": ["append", "verify"],
-    "mio-entryd": ["advise", "refusal", "opt_in_set", "opt_in_withdraw", "tick"],
+    "mio-entryd": ["advise", "refusal", "tick"],
     "mio-locald": ["infer", "refusal"],
     "mio-referenced": ["reference", "refusal"],
 }
@@ -332,19 +320,13 @@ def measure(daemon: str, entry: str, case: str, n: int = 1) -> dict:
             result["status_verb"] = "daemon not running"
         # Fault removed; one legitimate request.
         harness.arm("off")
-        # entryd also settles on its tick, so which of the tick and the next
-        # request settles first would depend on timing. Its status verb settles
-        # first, deterministically (`_status_reply` calls `_settle_audit`), so the
-        # recovery request always meets a settled ledger. The other daemons
-        # settle at their next request.
-        if daemon == "mio-entryd" and status is not None and harness.alive():
-            result["settled_by_status"] = harness.ask({"verb": status, "arguments": {}})
+        # entryd also settles on its tick; whichever of the tick and the next
+        # request comes first, `handle` settles what is owed before it serves,
+        # so the recovery request always meets a settled ledger. The other
+        # daemons settle at their next request.
         ops_mid = len(harness.log_lines("ops.log"))
         again = RECOVERY.get((daemon, entry), entry)
         expected = None
-        if again == "opt_in_set" and harness.alive():
-            # A `set` names the generation in force (#470): read it, as a caller does.
-            expected = harness.ask({"verb": status, "arguments": {}})["reply"]["result"]["generation"]
         if harness.alive():
             result["recovery"] = {"via": "same process",
                                   "reply": harness.ask(request_for(daemon, again, 2, expected))}
@@ -384,9 +366,7 @@ def measure(daemon: str, entry: str, case: str, n: int = 1) -> dict:
 
 #: Request sent before the fault, and the one sent after it is lifted, when
 #: they differ from the entry's own request.
-WARMUP = {("auditd", "verify"): "append", ("mio-entryd", "refusal"): None, ("mio-entryd", "tick"): None,
-          ("mio-entryd", "opt_in_set"): "opt_in_set_other",
-          ("mio-entryd", "opt_in_withdraw"): "opt_in_set"}
+WARMUP = {("auditd", "verify"): "append", ("mio-entryd", "refusal"): None, ("mio-entryd", "tick"): None}
 RECOVERY = {("mio-entryd", "refusal"): "advise", ("mio-entryd", "tick"): "advise"}
 
 
@@ -399,8 +379,7 @@ SYSTEM = frozenset({"audit.outcome_settled", "audit.late_record", "runtime.reque
                     "mio.local.readiness"})
 
 #: Entries whose success needs a record: a success reply there is an unaudited result.
-NEEDS_RECORD = {("auditd", "append"), ("mio-entryd", "advise"), ("mio-entryd", "opt_in_set"),
-                ("mio-entryd", "opt_in_withdraw"), ("mio-locald", "infer"),
+NEEDS_RECORD = {("auditd", "append"), ("mio-entryd", "advise"), ("mio-locald", "infer"),
                 ("mio-referenced", "reference")}
 
 
@@ -441,12 +420,6 @@ def expected_records(daemon: str, entry: str, case: str, n: int) -> tuple[int, i
     """(settlement records, late records) the whole run must end with, exactly."""
     if (daemon, entry) in NO_WRITE:
         return 0, 0
-    if (daemon, entry) == ("mio-entryd", "opt_in_withdraw"):
-        # The withdrawal is made first and its record follows; its marker owes nothing.
-        if case == "pre":
-            return (0, 1) if n == 2 else (0, 0)
-        if case == "persist":
-            return 0, 2          # one late record for each request made while the fault lasted
     return (1 if case == "fsync" else 0), 0
 
 
@@ -572,26 +545,6 @@ def check(result: dict, *, clean: dict) -> None:
         assert assess == 2 + (1 if during.get("peer-call:locald.assess") else 0), (where, ops, during)
         if case == "persist" or n == 1:
             assert not during, (where, during)
-    if daemon == "mio-entryd" and entry == "opt_in_set":
-        # Not committed: the record comes first, and the grant is unchanged.
-        final = result["status_after_recovery"]["reply"]["result"]
-        assert final["generation"] == 2 and final["granted"] == ["privacy policy", "remote use"], (where, final)
-        after = result["status_verb"]["reply"]["result"]
-        assert after.get("generation") == 1 and after["granted"] == ["privacy policy"], (where, after)
-    if daemon == "mio-entryd" and entry == "opt_in_withdraw":
-        after = result["status_verb"]["reply"]["result"]
-        assert after["status"] == "withdrawn", (where, after)
-        # A withdrawal narrows whatever the ledger does, so each request commits (the fault
-        # request, the second one while the fault continues, the recovery). Each generation
-        # it made is recorded exactly once: as its line, or as one late record or settlement.
-        generations = [r["generation"] for r in records
-                       if r["event_type"] == "mio.remote.opt_in.withdrawn"]
-        generations += [r["late_event"]["generation"] for r in late
-                        if r["late_event"].get("event_type") == "mio.remote.opt_in.withdrawn"]
-        generations += [r["late_event"]["generation"] for r in settled
-                        if r.get("late_event", {}).get("event_type") == "mio.remote.opt_in.withdrawn"]
-        made = 3 if case == "persist" else 2
-        assert sorted(generations) == list(range(2, 2 + made)), (where, generations, kinds)
     if daemon == "mio-entryd" and entry == "tick":
         assert kinds.count("mio.capability.transition") == 2, (where, kinds)
     if daemon == "auditd" and entry == "append":
