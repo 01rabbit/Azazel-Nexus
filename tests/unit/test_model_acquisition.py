@@ -431,7 +431,7 @@ def test_the_library_cannot_speak_to_a_network() -> None:
     } == set(), sorted(imported)
 
 
-@pytest.mark.parametrize("module", ["route_selection", "remote_trust"])
+@pytest.mark.parametrize("module", ["route_selection"])
 def test_the_judgement_layers_still_hold_no_client(module) -> None:
     """#93's premise: they are pure judgement, and acquisition did not
     change that by arriving next door."""

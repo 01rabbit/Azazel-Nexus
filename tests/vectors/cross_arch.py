@@ -927,7 +927,7 @@ def platform_profile_selection(ctx: Context):
             "profiles": profiles}
 
 
-# -- M.I.O. route decision and consent gate -----------------------------------
+# -- M.I.O. route decision ------------------------------------------------------
 
 
 def _predictions(**by_route):
@@ -943,27 +943,17 @@ def _predictions(**by_route):
                         queue_depth=0, cold_start=False)
             for i in range(count)
         ]
-        built[Route.LOCAL if name == "local" else Route.REMOTE] = predict(
-            observations, candidate=name, as_of="2026-09-21T12:00:00Z")
+        built[Route(name)] = predict(observations, candidate=name, as_of="2026-09-21T12:00:00Z")
     return built
 
 
 def mio_route(ctx: Context):
-    from azazel_nexus.edge_package import Evidence
-    from azazel_nexus.mio_profile import (
-        NO_OPT_IN,
-        PREREQUISITES,
-        MioProfile,
-        RemoteOptIn,
-        Withdrawal,
-    )
-    from azazel_nexus.remote_trust import (
-        RemoteAdmission,
-        RemoteTrustReading,
-        TrustSignal,
-        remote_admission,
-        unchecked_reading,
-    )
+    """Selection, the one fallback and the terminal words, local route only.
+
+    The remote admission vectors and the remote cases left with the remote
+    route (PR3b); the history entry in `digests.json` says so.
+    """
+    from azazel_nexus.mio_profile import MioProfile
     from azazel_nexus.route_selection import (
         TerminalEvent,
         fallback_once,
@@ -974,66 +964,28 @@ def mio_route(ctx: Context):
     from azazel_nexus.sanitizer import PrivacyClass
     from azazel_nexus_runtime.mio_router import terminal_for
 
-    granted = RemoteOptIn(granted=frozenset(PREREQUISITES), operator="op", at=CLOCK_AT)
-    withdrawn = RemoteOptIn(granted=frozenset(PREREQUISITES), operator="op", at=CLOCK_AT,
-                            withdrawn=Withdrawal(operator="op", at=CLOCK_AT,
-                                                 reason="policy change"))
-    partial = RemoteOptIn(granted=frozenset(list(PREREQUISITES)[:2]), operator="op",
-                          at=CLOCK_AT)
-    passed = RemoteTrustReading(signals={s: Evidence.PASSED for s in TrustSignal},
-                                reasons={s: "vector" for s in TrustSignal})
-    opt_ins = {"none": NO_OPT_IN, "partial": partial, "granted": granted,
-               "withdrawn": withdrawn}
-    trusts = {"unchecked": unchecked_reading(), "passed": passed}
-
-    admissions = []
-    for profile in MioProfile:
-        for privacy in PrivacyClass:
-            for opt_name, opt_in in opt_ins.items():
-                for trust_name, trust in trusts.items():
-                    for sanitised in (False, True):
-                        admission = remote_admission(profile=profile, opt_in=opt_in,
-                                                     trust=trust, privacy_class=privacy,
-                                                     sanitised=sanitised)
-                        admissions.append({"profile": profile.value, "privacy": privacy.value,
-                                           "opt_in": opt_name, "trust": trust_name,
-                                           "sanitised": sanitised, **admission.as_event()})
-
     hg05 = "the Core reserve is unmeasured (HG-05), so no local provider is admitted"
-    fixture_permit = RemoteAdmission(permitted=True, excluded_by=None,
-                                     reason="permitted by a vector fixture")
-    real = remote_admission(profile=MioProfile.FASTEST_PERMITTED, opt_in=granted, trust=passed,
-                            privacy_class=PrivacyClass.P0_PUBLIC, sanitised=True)
     cases = {
-        "nothing_permitted": dict(remote=real, local=False, predictions={}),
-        "local_unpredictable": dict(remote=real, local=True,
-                                    predictions=_predictions(local=(300, 5, 5))),
-        "local_selected": dict(remote=real, local=True,
-                               predictions=_predictions(local=(300, 20, 20))),
-        "local_misses_deadline": dict(remote=real, local=True,
+        "nothing_permitted": dict(local=False, predictions={}),
+        "local_unpredictable": dict(local=True, predictions=_predictions(local=(300, 5, 5))),
+        "local_selected": dict(local=True, predictions=_predictions(local=(300, 20, 20))),
+        "local_misses_deadline": dict(local=True,
                                       predictions=_predictions(local=(1500, 20, 20))),
-        "local_below_success_floor": dict(remote=real, local=True,
+        "local_below_success_floor": dict(local=True,
                                           predictions=_predictions(local=(300, 20, 17))),
-        "remote_faster": dict(remote=fixture_permit, local=True,
-                              predictions=_predictions(local=(600, 20, 20),
-                                                       remote=(200, 20, 20))),
-        "tie_to_narrower": dict(remote=fixture_permit, local=True,
-                                predictions=_predictions(local=(400, 20, 20),
-                                                         remote=(400, 20, 20))),
     }
     selections = {}
     for name, case in cases.items():
         selection = select(profile=MioProfile.FASTEST_PERMITTED,
-                           privacy_class=PrivacyClass.P0_PUBLIC, remote=case["remote"],
+                           privacy_class=PrivacyClass.P0_PUBLIC,
                            local_admitted=case["local"], local_refusal=hg05,
                            predictions=case["predictions"], deadline_ms=1000)
         fallbacks = []
-        for failed in (Route.LOCAL, Route.REMOTE):
-            for spent in (False, True):
-                for narrowed in ((), (Route.LOCAL,), (Route.DETERMINISTIC_HANDOFF,)):
-                    fallbacks.append(fallback_once(selection=selection, failed=failed,
-                                                   already_spent=spent,
-                                                   still_permitted=narrowed).as_event())
+        for spent in (False, True):
+            for narrowed in ((), (Route.LOCAL,), (Route.DETERMINISTIC_HANDOFF,)):
+                fallbacks.append(fallback_once(selection=selection, failed=Route.LOCAL,
+                                               already_spent=spent,
+                                               still_permitted=narrowed).as_event())
         selections[name] = {
             "selection": selection.as_event(),
             "predictions": {route.value: p.as_event()
@@ -1048,8 +1000,7 @@ def mio_route(ctx: Context):
                {"outcome": "not_advice"}, {"outcome": "not_sent", "refusal": "malformed_payload"},
                {"outcome": "not_sent", "refusal": "something_else"}, {"outcome": "ready"}, {}]
     terminals = [{"reply": reply, "terminal": terminal_for(reply).value} for reply in replies]
-    return {"admissions": admissions, "selections": selections, "outcomes": outcomes,
-            "terminals": terminals}
+    return {"selections": selections, "outcomes": outcomes, "terminals": terminals}
 
 
 # -- the registry ------------------------------------------------------------

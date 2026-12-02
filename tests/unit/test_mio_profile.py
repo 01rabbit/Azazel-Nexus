@@ -1,17 +1,16 @@
 """The cognition ceiling an operator sets, and what it does not grant (#82).
 
-`docs/mio-route-policy.md` §2. Three things are under test and the third is
+`docs/mio-route-policy.md` §2. Two things are under test and the second is
 the one that would be easy to lose:
 
 *The path an operator takes* -- `CORE` until commissioned, and
-`FASTEST_PERMITTED` recommended once all four prerequisites are explicitly
-set.
+`FASTEST_PERMITTED` recommended once the Core reserve is measured.
 
-*Withdrawal removes rather than fails* -- immediately, and never completing a
-request by the route just withdrawn.
+*A profile grants nothing.* No value of it moves Edge readiness, action
+authority, an activation lease, or enforcement.
 
-*A profile grants nothing.* No value of it, and no state of consent, moves
-Edge readiness, action authority, an activation lease, or enforcement.
+The remote opt-in, its prerequisites, its withdrawal and the
+`remote-disabled` profile left with the remote route (ADR-0014, PR3b).
 """
 
 from __future__ import annotations
@@ -25,37 +24,14 @@ from azazel_nexus import mio_profile
 REPOSITORY = pathlib.Path(__file__).resolve().parents[2]
 
 from azazel_nexus.mio_profile import (
-    NO_OPT_IN,
     OFFERED,
-    PREREQUISITES,
-    InFlightDisposition,
     MioProfile,
     ProfileRefused,
-    RemoteOptIn,
-    RemotePrerequisite,
-    Withdrawal,
     admits_any_provider,
-    disposition_on_withdrawal,
     profile_in_force,
     profile_rows,
     recommend_profile,
-    remote_reachable,
 )
-
-
-def an_opt_in(*, granted=None, withdrawn=None) -> RemoteOptIn:
-    return RemoteOptIn(
-        granted=frozenset(PREREQUISITES if granted is None else granted),
-        operator="operator-1",
-        at="2026-09-21T00:00:00Z",
-        withdrawn=withdrawn,
-    )
-
-
-def a_withdrawal() -> Withdrawal:
-    return Withdrawal(
-        operator="operator-1", at="2026-09-21T01:00:00Z", reason="policy change"
-    )
 
 
 # -- the path an operator takes -------------------------------------------
@@ -84,171 +60,56 @@ def test_a_commissioned_node_operates_under_what_it_selected() -> None:
         assert profile_in_force(commissioned=True, selected=selected) is selected
 
 
-def test_all_four_prerequisites_recommend_fastest_permitted() -> None:
+def test_a_measured_reserve_recommends_fastest_permitted() -> None:
     """The standard path for a normal deployment, not an advanced option."""
 
-    recommendation = recommend_profile(opt_in=an_opt_in(), reserve_measured=True)
+    recommendation = recommend_profile(reserve_measured=True)
     assert recommendation.profile is MioProfile.FASTEST_PERMITTED
     assert recommendation.blocked_by == ()
-
-
-@pytest.mark.parametrize("withheld", PREREQUISITES)
-def test_each_missing_prerequisite_independently_withholds_remote(withheld) -> None:
-    """Each of the four, on its own. Three set is not "partially enabled"."""
-
-    opt_in = an_opt_in(granted=[p for p in PREREQUISITES if p is not withheld])
-    recommendation = recommend_profile(opt_in=opt_in, reserve_measured=True)
-    assert recommendation.profile is MioProfile.LOCAL_ONLY
-    assert withheld.value in recommendation.blocked_by
-    assert withheld.value in recommendation.reason
 
 
 def test_an_unmeasured_reserve_recommends_core_not_local_only() -> None:
     """`HG-05` first: no provider of any kind can be admitted.
 
-    Proposing `LOCAL_ONLY` here would send an operator to configure a model
+    Proposing a wider ceiling here would send an operator to configure a model
     that nothing on this node would accept.
     """
 
-    for opt_in in (NO_OPT_IN, an_opt_in()):
-        recommendation = recommend_profile(opt_in=opt_in, reserve_measured=False)
-        assert recommendation.profile is MioProfile.CORE
-        assert "HG-05" in recommendation.reason
-        assert any("HG-05" in blocker for blocker in recommendation.blocked_by)
+    recommendation = recommend_profile(reserve_measured=False)
+    assert recommendation.profile is MioProfile.CORE
+    assert "HG-05" in recommendation.reason
+    assert any("HG-05" in blocker for blocker in recommendation.blocked_by)
 
 
 def test_the_recommendation_always_says_what_would_widen_it() -> None:
     """A dead end an operator cannot act on is worse than a refusal."""
 
     for reserve in (True, False):
-        for opt_in in (NO_OPT_IN, an_opt_in(granted=[]), an_opt_in()):
-            recommendation = recommend_profile(opt_in=opt_in, reserve_measured=reserve)
-            if recommendation.profile is not MioProfile.FASTEST_PERMITTED:
-                assert recommendation.blocked_by, recommendation
+        recommendation = recommend_profile(reserve_measured=reserve)
+        if recommendation.profile is not MioProfile.FASTEST_PERMITTED:
+            assert recommendation.blocked_by, recommendation
 
 
-# -- absence is never consent ---------------------------------------------
+# -- the remote vocabulary is gone ----------------------------------------
 
 
-def test_a_prerequisite_never_set_is_missing_and_not_permissive() -> None:
-    opt_in = an_opt_in(granted=[RemotePrerequisite.REMOTE_USE])
-    assert opt_in.complete is False
-    assert opt_in.active() is False
-    assert set(opt_in.missing) == set(PREREQUISITES) - {RemotePrerequisite.REMOTE_USE}
+def test_there_are_three_profiles_and_remote_disabled_is_not_one() -> None:
+    """`remote-disabled` was retired with the remote route (PR3b).
 
-
-def test_the_missing_ones_are_named_not_counted() -> None:
-    """An operator with "3 of 4 set" has nothing to act on."""
-
-    opt_in = an_opt_in(granted=[RemotePrerequisite.REMOTE_USE])
-    reason = opt_in.reason()
-    for prerequisite in opt_in.missing:
-        assert prerequisite.value in reason
-
-
-def test_an_unknown_prerequisite_is_refused() -> None:
-    with pytest.raises(ProfileRefused):
-        RemoteOptIn(granted=frozenset({"invented"}), operator="o", at="t")  # type: ignore[arg-type]
-
-
-# -- withdrawal -----------------------------------------------------------
-
-
-def test_withdrawal_stops_permitting_immediately() -> None:
-    """Not at the next restart and not at the next commissioning."""
-
-    withdrawn = an_opt_in(withdrawn=a_withdrawal())
-    assert withdrawn.complete is True  # the prerequisites really were set
-    assert withdrawn.active() is False  # and it no longer permits
-    assert recommend_profile(opt_in=withdrawn, reserve_measured=True).profile is (
-        MioProfile.LOCAL_ONLY
-    )
-
-
-def test_a_withdrawn_opt_in_keeps_its_record() -> None:
-    """Erasing it would lose the fact an audit reader needs."""
-
-    withdrawn = an_opt_in(withdrawn=a_withdrawal())
-    event = withdrawn.as_event()
-    assert sorted(event["granted"]) == sorted(p.value for p in PREREQUISITES)
-    assert event["withdrawn"]["operator"] == "operator-1"
-    assert event["withdrawn"]["reason"] == "policy change"
-
-
-def test_withdrawn_and_never_given_are_different_words() -> None:
-    """The operator's next action differs, and so does what the audit says."""
-
-    withdrawn = profile_rows(
-        profile=MioProfile.LOCAL_ONLY,
-        opt_in=an_opt_in(withdrawn=a_withdrawal()),
-        reserve_measured=True,
-    )
-    never = profile_rows(
-        profile=MioProfile.LOCAL_ONLY, opt_in=NO_OPT_IN, reserve_measured=True
-    )
-    consent = {row["axis"]: row["value"] for row in withdrawn}["mio_remote_consent"]
-    absent = {row["axis"]: row["value"] for row in never}["mio_remote_consent"]
-    assert consent == "withdrawn"
-    assert absent == "not-given"
-    assert consent != absent
-
-
-@pytest.mark.parametrize(
-    "local_available, expected",
-    [(True, InFlightDisposition.LOCAL_FALLBACK), (False, InFlightDisposition.REFUSED)],
-)
-def test_an_in_flight_request_falls_back_or_is_refused(local_available, expected) -> None:
-    assert disposition_on_withdrawal(local_available=local_available) is expected
-
-
-def test_there_is_no_disposition_that_completes_remotely() -> None:
-    """The one outcome withdrawal exists to prevent is absent from the vocabulary.
-
-    Absent rather than forbidden by a check: a check can be edited, and a
-    member that does not exist cannot be returned by anything.
+    The three that stay keep their words, because commissioning records and
+    the capability ceiling are read by them.
     """
 
-    assert {d.value for d in InFlightDisposition} == {"local fallback", "refused"}
-    source = pathlib.Path(mio_profile.__file__).read_text(encoding="utf-8")
-    tree = ast.parse(source)
-    members = {
-        node.targets[0].id
-        for node in ast.walk(tree)
-        if isinstance(node, ast.Assign)
-        and isinstance(node.targets[0], ast.Name)
-        and node.targets[0].id in {"LOCAL_FALLBACK", "REFUSED", "COMPLETED"}
-    }
-    assert "COMPLETED" not in members
-
-
-def test_an_unexplained_withdrawal_is_refused() -> None:
-    for blank in ("", "   "):
-        with pytest.raises(ProfileRefused):
-            Withdrawal(operator="o", at="t", reason=blank)
-        with pytest.raises(ProfileRefused):
-            Withdrawal(operator=blank, at="t", reason="why")
+    assert [p.value for p in MioProfile] == ["core", "local-only", "fastest-permitted"]
+    with pytest.raises(ValueError):
+        MioProfile("remote-disabled")
+    for name in ("RemoteOptIn", "RemotePrerequisite", "Withdrawal", "NO_OPT_IN",
+                 "PREREQUISITES", "remote_reachable", "InFlightDisposition",
+                 "disposition_on_withdrawal"):
+        assert not hasattr(mio_profile, name), name
 
 
 # -- a profile is a ceiling, not a grant ----------------------------------
-
-
-def test_only_fastest_permitted_can_even_consider_remote() -> None:
-    assert remote_reachable(MioProfile.FASTEST_PERMITTED) is True
-    for profile in (MioProfile.CORE, MioProfile.LOCAL_ONLY, MioProfile.REMOTE_DISABLED):
-        assert remote_reachable(profile) is False
-
-
-def test_local_only_and_remote_disabled_stay_different_words() -> None:
-    """Both refuse remote; an operator's next action differs."""
-
-    assert MioProfile.LOCAL_ONLY.value != MioProfile.REMOTE_DISABLED.value
-    rows = {
-        profile: {row["axis"]: row["value"] for row in profile_rows(
-            profile=profile, opt_in=NO_OPT_IN, reserve_measured=True
-        )}["mio_profile"]
-        for profile in (MioProfile.LOCAL_ONLY, MioProfile.REMOTE_DISABLED)
-    }
-    assert rows[MioProfile.LOCAL_ONLY] != rows[MioProfile.REMOTE_DISABLED]
 
 
 def test_the_widest_profile_admits_nothing_by_itself() -> None:
@@ -257,37 +118,27 @@ def test_the_widest_profile_admits_nothing_by_itself() -> None:
     assert admits_any_provider(MioProfile.FASTEST_PERMITTED) is True
     assert admits_any_provider(MioProfile.CORE) is False
     # And on this build the reserve is unmeasured, so the row says refused
-    # even under the widest profile with consent given.
+    # even under the widest profile.
     rows = {
         row["axis"]: row["value"]
-        for row in profile_rows(
-            profile=MioProfile.FASTEST_PERMITTED,
-            opt_in=an_opt_in(),
-            reserve_measured=False,
-        )
+        for row in profile_rows(profile=MioProfile.FASTEST_PERMITTED, reserve_measured=False)
     }
-    assert rows["mio_profile"] == "fastest-permitted"
-    assert rows["mio_remote_consent"] == "permitted"
-    assert rows["mio_provider_admission"] == "refused"
+    assert rows == {"mio_profile": "fastest-permitted", "mio_provider_admission": "refused"}
 
 
-def test_the_three_status_facts_do_not_collapse_into_one() -> None:
+def test_the_two_status_facts_do_not_collapse_into_one() -> None:
     """A single summary word would send an operator after the wrong thing."""
 
-    rows = profile_rows(
-        profile=MioProfile.FASTEST_PERMITTED,
-        opt_in=an_opt_in(),
-        reserve_measured=False,
-    )
-    assert len({row["axis"] for row in rows}) == 3
+    rows = profile_rows(profile=MioProfile.FASTEST_PERMITTED, reserve_measured=False)
+    assert len({row["axis"] for row in rows}) == 2
     assert all(str(row["reason"]).strip() for row in rows)
 
 
 # -- nothing here grants authority ----------------------------------------
 
 
-def test_no_profile_or_consent_state_moves_the_edge_answer() -> None:
-    """Driven over every profile and both consent states, not asserted.
+def test_no_profile_moves_the_edge_answer() -> None:
+    """Driven over every profile, not asserted.
 
     M.I.O. is an advisory plane; the Azazel-Edge arbiter is the sole decider.
     A ceiling on what cognition may be consulted is not a share of that.
@@ -304,14 +155,11 @@ def test_no_profile_or_consent_state_moves_the_edge_answer() -> None:
     assert baseline == (False, "absent", False), baseline
 
     for profile in MioProfile:
-        for opt_in in (NO_OPT_IN, an_opt_in(), an_opt_in(withdrawn=a_withdrawal())):
-            for reserve in (True, False):
-                profile_in_force(commissioned=True, selected=profile)
-                recommend_profile(opt_in=opt_in, reserve_measured=reserve)
-                profile_rows(
-                    profile=profile, opt_in=opt_in, reserve_measured=reserve
-                )
-                assert edge_answer(root) == baseline, (profile, opt_in, reserve)
+        for reserve in (True, False):
+            profile_in_force(commissioned=True, selected=profile)
+            recommend_profile(reserve_measured=reserve)
+            profile_rows(profile=profile, reserve_measured=reserve)
+            assert edge_answer(root) == baseline, (profile, reserve)
 
 
 def test_the_module_defines_no_verb_that_could_execute_or_egress() -> None:
@@ -341,7 +189,7 @@ def test_the_module_defines_no_verb_that_could_execute_or_egress() -> None:
 # -- commissioning is where a profile is first offered --------------------
 
 
-def a_commissioning(answer="core", confirmed=True, opt_in=None, reserve_measured=False):
+def a_commissioning(answer="core", confirmed=True, reserve_measured=False):
     from azazel_nexus.mio_profile import commission_profile
 
     seen = {}
@@ -354,7 +202,6 @@ def a_commissioning(answer="core", confirmed=True, opt_in=None, reserve_measured
     record = commission_profile(
         ask=ask,
         confirm=lambda _summary: confirmed,
-        opt_in=opt_in if opt_in is not None else NO_OPT_IN,
         reserve_measured=reserve_measured,
         operator="operator-1",
         at="2026-09-21T00:00:00Z",
@@ -380,7 +227,7 @@ def test_installation_offers_nothing_and_leaves_core() -> None:
         )
 
 
-def test_all_four_profiles_are_offered() -> None:
+def test_all_three_profiles_are_offered() -> None:
     """Offering only the recommended one would make the recommendation a decision."""
 
     _record, seen = a_commissioning()
@@ -402,12 +249,10 @@ def test_the_recommendation_and_its_reason_travel_with_the_question() -> None:
     assert "HG-05" in seen["prompt"]
 
 
-def test_fastest_permitted_is_recommended_once_everything_is_set() -> None:
-    """The standard path, and it needs the reserve as well as the consent."""
+def test_fastest_permitted_is_recommended_once_the_reserve_is_measured() -> None:
+    """The standard path."""
 
-    record, seen = a_commissioning(
-        answer="fastest-permitted", opt_in=an_opt_in(), reserve_measured=True
-    )
+    record, seen = a_commissioning(answer="fastest-permitted", reserve_measured=True)
     assert record.recommended is MioProfile.FASTEST_PERMITTED
     assert record.chosen is MioProfile.FASTEST_PERMITTED
     assert record.overrode_recommendation is False
@@ -425,9 +270,7 @@ def test_an_override_that_widens_is_recorded_as_such() -> None:
 
 
 def test_an_override_that_narrows_is_not_reported_as_widening() -> None:
-    record, _seen = a_commissioning(
-        answer="core", opt_in=an_opt_in(), reserve_measured=True
-    )
+    record, _seen = a_commissioning(answer="core", reserve_measured=True)
     assert record.recommended is MioProfile.FASTEST_PERMITTED
     assert record.overrode_recommendation is True
     assert record.widened is False
@@ -461,14 +304,10 @@ def test_an_answer_outside_the_offer_is_refused_rather_than_taken() -> None:
 def test_a_commissioning_still_admits_nothing() -> None:
     """Even the widest choice. Every admission gate runs afterwards."""
 
-    record, _seen = a_commissioning(
-        answer="fastest-permitted", opt_in=an_opt_in(), reserve_measured=False
-    )
+    record, _seen = a_commissioning(answer="fastest-permitted", reserve_measured=False)
     rows = {
         row["axis"]: row["value"]
-        for row in profile_rows(
-            profile=record.chosen, opt_in=an_opt_in(), reserve_measured=False
-        )
+        for row in profile_rows(profile=record.chosen, reserve_measured=False)
     }
     assert rows["mio_profile"] == "fastest-permitted"
     assert rows["mio_provider_admission"] == "refused"

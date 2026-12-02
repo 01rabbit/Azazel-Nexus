@@ -35,7 +35,7 @@ from azazel_nexus import lite_service as lite_service_module
 from azazel_nexus import routing as routing_module
 from azazel_nexus import sanitizer as sanitizer_module
 from azazel_nexus.capability import CapabilityState
-from azazel_nexus.cognition import CognitionState, RemoteState, read_cognition
+from azazel_nexus.cognition import CognitionState, read_cognition
 from azazel_nexus.compatibility import TestedTupleSet
 from azazel_nexus.functional_readiness import (
     CONTROL_PLANE_ONLY,
@@ -113,7 +113,7 @@ def view(*, knowledge_reading, capability=CapabilityState.CORE, **kwargs):
     )
 
 
-# -- the six configurations -------------------------------------------------
+# -- the five configurations -------------------------------------------------
 #
 # Each row is (name, knowledge reading, expected knowledge word). The
 # expectations are written out rather than derived, so that a change in the
@@ -125,7 +125,6 @@ CONFIGURATIONS = [
     ("none present", knowledge(LiteState.UNAVAILABLE), "unavailable"),
     ("knowledge stale", knowledge(LiteState.STALE), "stale"),
     ("knowledge quarantined", knowledge(LiteState.QUARANTINED), "quarantined"),
-    ("remote not permitted", knowledge(LiteState.AVAILABLE), "available"),
 ]
 
 
@@ -185,10 +184,11 @@ def test_a_quarantined_cache_supplies_nothing(functional) -> None:
     assert built.row("knowledge_supplier", "knowledge").value == "none"
 
 
-def test_remote_is_disabled_rather_than_attempted_in_every_configuration() -> None:
+def test_no_configuration_names_a_remote_route() -> None:
+    """The remote route was removed (ADR-0014, PR3b); no row speaks of one."""
     for name, knowledge_reading, _k in CONFIGURATIONS:
         built = view(knowledge_reading=knowledge_reading)
-        assert "remote M.I.O. disabled" in built.row("cognition_route", "mio").value, name
+        assert "remote" not in built.row("cognition_route", "mio").value, name
 
 
 def test_a_node_with_no_provider_never_routes_a_request_off_the_node() -> None:
@@ -200,7 +200,6 @@ def test_a_node_with_no_provider_never_routes_a_request_off_the_node() -> None:
             expiry="2099-01-01T00:00:00Z",
         ),
         admissions=[],
-        remote_enabled=False,
         now="2026-09-21T00:00:00Z",
         budgets=Budgets(
             max_request_bytes=1,

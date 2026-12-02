@@ -19,8 +19,7 @@
         "extended_knowledge",
         "knowledge_lite",
         "full_host_redirect",
-        "local_cognition",
-        "remote_cognition"
+        "local_cognition"
       ],
       "reason_code": null,
       "retained": [
@@ -388,13 +387,6 @@
         "state": "absent",
         "withheld": [],
         "working": false
-      },
-      {
-        "name": "Remote M.I.O.",
-        "reason": "no remote cognition route is configured on this node",
-        "state": "absent",
-        "withheld": [],
-        "working": false
       }
     ],
     "fabric": {
@@ -494,7 +486,7 @@
           "defect": false,
           "reason": null,
           "subject": "mio",
-          "value": "CORE ONLY; remote M.I.O. disabled; local M.I.O. control-plane-only",
+          "value": "CORE ONLY; local M.I.O. control-plane-only",
           "withheld": [
             "reason"
           ]
@@ -646,13 +638,10 @@
         "observed_at": "2026-09-21T04:00:00+00:00",
         "reasons": {
           "health": {
-            "local": "not_admitted",
-            "remote": "unavailable"
+            "local": "not_admitted"
           },
           "profile": "LITE",
-          "resource": "core_reserve_unmeasured",
-          "topology": "no_verified_egress",
-          "trust": "not-checked"
+          "resource": "core_reserve_unmeasured"
         },
         "record_uncertain": false,
         "recorded": true,
@@ -1169,8 +1158,7 @@
       "inputs": {
         "core_reserve": "readable",
         "mio_entry_record": "absent",
-        "model_store": "readable",
-        "remote_consent": "not_read"
+        "model_store": "readable"
       },
       "models_omitted": 0,
       "operations": [
@@ -1179,12 +1167,6 @@
           "confirmation": "profile",
           "reason": "an operator may set the ceiling at any time. It admits nothing by itself",
           "transition": "mio.profile.commissioned"
-        },
-        {
-          "available": false,
-          "confirmation": "remote opt-in",
-          "reason": "not shown: the profile or the remote consent was not read by this account. Run azazel-nexus status as root on the terminal",
-          "transition": "mio.remote.opt_in"
         },
         {
           "available": false,
@@ -1228,12 +1210,6 @@
             {
               "axis": "mio_profile",
               "reason": "the commissioned ceiling was not read by this account",
-              "reason_code": "not_read",
-              "value": null
-            },
-            {
-              "axis": "mio_remote_consent",
-              "reason": "the remote consent record was not read by this account",
               "reason_code": "not_read",
               "value": null
             },
@@ -1468,14 +1444,6 @@
             "status": "read",
             "sub_state": "running",
             "unit": "azazel-mio-referenced.service"
-          },
-          {
-            "active_state": "active",
-            "load_state": "loaded",
-            "reason_code": null,
-            "status": "read",
-            "sub_state": "running",
-            "unit": "azazel-mio-remoted.service"
           },
           {
             "active_state": "active",

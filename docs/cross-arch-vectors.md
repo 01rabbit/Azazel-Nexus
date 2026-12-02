@@ -39,13 +39,12 @@ Rosetta 変換によるコンテナ）で同じ digest になることを確認�
 | `audit.chain` | 同じ 4 イベントから同じ監査チェーン（各 link、head、ファイルの sha256）になること。改変 5 種（イベントの編集、前の hash の差替え、hash の改変、sequence の飛び、sequence の重複）を 3 か所（1・2・4 番目）に入れ、検証が壊れたと報告する sequence（`broken_at`）と固定文を記録する | 監査 |
 | `status.read_model` | `azazel-nexus status --json` の read model。[`test_status_view.py`](../tests/unit/test_status_view.py) の golden 10 場面 | 状態表示 |
 | `platform_profile.selection` | `select_profile` の入力 12 通りに対する profile と拒否理由、production use ごとの可否、境界名の対応と読取りの拒否 | 認可（実行基盤） |
-| `mio.route` | `remote_admission` の全組合せ、route の `select` 7 場面と `fallback_once`、`outcome_for`、`terminal_for` | M.I.O. の経路判定 |
+| `mio.route` | route の `select` 5 場面（local のみ）と `fallback_once`、`outcome_for`、`terminal_for` | M.I.O. の経路判定 |
 | `mio.consent`（退役） | 対象の `ConsentStore` は ADR-0014 で削除した。計算はせず、固定値と履歴を `digests.json` の `retired_vectors` に残す | （削除済み）M.I.O. の同意ゲート |
 
-`mio.route` の `remote_faster` と `tie_to_narrower` の 2 場面だけは、remote を
-許可された候補として与えている（このビルドの endpoint allowlist は空なので、実際の
-入力からは remote が許可されない）。経路の順序付けを固定するためで、許可の判断は
-同じベクトルの `admissions` が実際の入力で固定している。
+`mio.route` からは、remote の許可の組合せ（`admissions`）と、remote を許可した
+2 場面（`remote_faster`・`tie_to_narrower`）を外した。リモートの候補を経路モデルから
+削除したため（ADR-0014 の PR3b）。理由は `digests.json` の history にある。
 
 ## 3. 比較条件と除外したもの
 

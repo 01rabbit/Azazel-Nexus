@@ -21,7 +21,7 @@ to confirm `enp3s0` is being asked about something they cannot check against
 the machine in front of them (`docs/commissioning.md` §4, Nexus#9).
 
 *Degradation.* A report that lists what was lost and nothing that continues is
-refused. Losing the remote cognition path and rendering a screen of red is a
+refused. Losing an optional component and rendering a screen of red is a
 node telling its operator it is broken when it is doing its job.
 
 Nothing here reads a clock, a network, or a default route. A status command
@@ -181,8 +181,8 @@ class CapabilityReport:
     """What is available, what is not, and what continues regardless.
 
     `retained` is not decoration. Issue #29: a degraded node must show what is
-    still working, not only what it lost. A node that lost its remote
-    cognition path and renders a screen of red is telling its operator it is
+    still working, not only what it lost. A node that lost an optional
+    component and renders a screen of red is telling its operator it is
     broken while it is doing its job.
 
     The invariant that makes that possible is that `retained` is never empty

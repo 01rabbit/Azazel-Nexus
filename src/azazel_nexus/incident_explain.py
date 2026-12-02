@@ -717,7 +717,10 @@ def _read_provenance(m):
 
 
 _REASON_WORD = re.compile(r"[a-z][a-z0-9_]{0,63}")
-_HANDOFF_FAILURE_ROUTES = {"local", "remote"}
+#: The routes an entry's handoff may name as failed: the local model only.
+#: There is no remote route (ADR-0014, PR3b); this reads the live reply of
+#: this build's entry service, never an older build's record.
+_HANDOFF_FAILURE_ROUTES = {"local"}
 
 
 def _read_handoff(reply, base):

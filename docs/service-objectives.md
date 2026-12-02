@@ -216,9 +216,11 @@ For Knowledge and M.I.O. only the socket transport under the production
 clients is replaced, because the real one verifies service accounts. The
 clients' deadline argument, error classification and reply validation run
 unchanged; `hanging` uses harness-owned virtual time, as above. The shipped
-M.I.O. entry never admits the remote route (it passes no remote request and no
-opt-in), so a remote loss could reach this loop only through `mio.advise`.
-Faulting that boundary covers more than remote loss does. The decoy's
+M.I.O. entry has no remote route ([ADR-0014](adr/0014-remove-remote-inference.md):
+the transport went in PR3, the candidate in PR3b), so this case, still keyed
+`remote_path_unreachable`, faults the one boundary through which the loop
+reaches cognition, `mio.advise`. Whether to rename it, and whether R6 remote
+cognition stays a requirement, is an open owner decision. The decoy's
 `hanging` uses the intake's real read deadline.
 
 The adapter checks each fault against an independent table of where it must be

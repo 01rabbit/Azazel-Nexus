@@ -1189,8 +1189,7 @@ def _ai(explanations, explanation_code, row, mio, labels, hide, recent_fresh=Non
             # yet (a model id is free text to this package's leak scan).
             "model_identity": _unavailable(
                 "model_identity_not_included_in_package" if recorded
-                else "model_identity_not_recorded_in_explanation_ledger"),
-            "remote_route": "not_used_by_incident_explainer"}
+                else "model_identity_not_recorded_in_explanation_ledger")}
     base["deterministic_guidance"] = _guidance_block(explanations, row)
     if explanations:
         items = []

@@ -50,7 +50,6 @@ EVERYTHING = frozenset(CORE_CAPABILITIES) | {
     "extended_knowledge",
     "knowledge_lite",
     "local_cognition",
-    "remote_cognition",
     "edge_baseline",
 }
 
@@ -484,12 +483,18 @@ def test_releasing_nothing_releases_nothing():
 
 
 def test_a_degraded_outcome_reports_what_continues():
-    outcome = assess(EVERYTHING, {"remote_path_unreachable": FailureMode.HANGING})
+    outcome = assess(EVERYTHING, {"local_model_absent": FailureMode.HANGING})
     assert outcome.retained, "a degraded node must say what still works"
-    assert "remote_cognition" in outcome.lost
-    assert "local_cognition" in outcome.retained, (
-        "the row says local advice continues when the remote path is unreachable"
-    )
+    assert "local_cognition" in outcome.lost
+    assert "knowledge_lite" in outcome.retained
+
+
+def test_the_mio_advise_boundary_sources_no_capability():
+    """The SO-06 case keeps its key; the remote route it once named is gone
+    (ADR-0014, PR3b), so faulting mio.advise subtracts nothing."""
+    outcome = assess(EVERYTHING, {"remote_path_unreachable": FailureMode.HANGING})
+    assert outcome.lost == ()
+    assert "local_cognition" in outcome.retained
 
 
 def test_degradation_is_a_capability_state_and_not_an_authority():

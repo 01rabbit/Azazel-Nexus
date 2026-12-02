@@ -24,12 +24,17 @@ that no longer matches the code is a failing test, not a stale document.
 | Condition | Degrades | Beyond the core capabilities, also continues |
 | --- | --- | --- |
 | `local_model_absent` | the depth of explanation and advice | — |
-| `remote_path_unreachable` | remote advice | `local_cognition` |
+| `remote_path_unreachable` | M.I.O. advice over mio.advise | `local_cognition` |
 | `knowledge_node_absent` | extended threat context | — |
 | `knowledge_lite_absent` | the tactical cache | — |
 | `knowledge_lite_expired` | the tactical cache, which is present and must be shown as stale | — |
 | `edge_core_absent` | the deterministic baseline this node may claim | — |
 | `audit_pressure` | records with the longest retention. The chain itself does not stop | — |
+
+`remote_path_unreachable` keeps the key SO-06 names its case by. What it
+faults is the `mio.advise` boundary; the remote route it once named was removed
+([ADR-0014](adr/0014-remove-remote-inference.md) PR3b), so it has no component
+and removes no capability.
 
 `knowledge_lite` appears under two conditions on purpose: one says there is no
 tactical cache, the other says there is one and it has lapsed. A table that

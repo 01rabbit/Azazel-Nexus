@@ -157,7 +157,7 @@ AUDIT_CAPACITY_FIELDS = ("chain_verified", "chain_bytes", "segments", "filesyste
                          "rate_limit_summaries_dropped")
 ISSUER_LABEL_FIELDS = ("digest_verified", "issuer_authenticated", "issuer_status",
                        "revocation_status", "revoked", "floor_status", "notes")
-MIO_REASON_KEYS = frozenset({"profile", "resource", "trust", "health", "topology"})
+MIO_REASON_KEYS = frozenset({"profile", "resource", "health"})
 
 LAB_HOST_STEPS = (
     ("azazel-nexus commission", "commissioning"),
@@ -316,8 +316,7 @@ def _profile(report, terminal) -> dict:
 def _mio_reading(summary: dict) -> dict:
     """The route-ledger reading, checked against its own vocabulary, or refused."""
     from .capability import CapabilityState
-    from .edge_package import Evidence
-    from .mio_status import HEALTH_REASONS, NOTICE, RESOURCE_REASONS, TOPOLOGY_REASONS, UNKNOWN
+    from .mio_status import NOTICE, UNKNOWN, read_reasons
 
     levels = {state.value for state in CapabilityState}
     _require(type(summary) is dict and summary.get("source") == "route-ledger"
@@ -332,13 +331,7 @@ def _mio_reading(summary: dict) -> dict:
         _require(availability == "last recorded observation"
                  and summary["state"] in levels and summary.get("ceiling") in levels
                  and type(reasons) is dict and set(reasons) == MIO_REASON_KEYS
-                 and reasons["profile"] in levels
-                 and reasons["resource"] in RESOURCE_REASONS
-                 and reasons["trust"] in {value.value for value in Evidence}
-                 and reasons["topology"] in TOPOLOGY_REASONS
-                 and type(reasons["health"]) is dict
-                 and set(reasons["health"]) == {"local", "remote"}
-                 and all(v in HEALTH_REASONS for v in reasons["health"].values())
+                 and read_reasons(reasons) == reasons
                  and type(summary.get("observed_at")) is str)
     return {key: _plain(summary[key]) for key in
             ("ceiling", "state", "reasons", "source", "observed_at", "availability", "notice")}
@@ -351,7 +344,7 @@ def _mio(summary: dict, now, terminal, snapshot_section=None) -> dict:
     age, age_reason = None, None
     try:
         reading = _mio_reading(summary)
-    except (_Refused, KeyError, TypeError):
+    except (_Refused, KeyError, TypeError, ValueError):
         reading = {"ceiling": None, "state": None, "reasons": {}, "source": "route-ledger",
                    "observed_at": None, "availability": UNKNOWN, "notice": NOTICE}
         status, reason = "unknown", "reading_refused"

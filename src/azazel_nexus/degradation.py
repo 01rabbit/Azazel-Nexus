@@ -139,10 +139,15 @@ CONDITIONS = (
         OptionalComponent.LOCAL_MODEL,
         "the depth of explanation and advice",
     ),
+    # The key is kept from the remote route's time because SO-06 names its
+    # case by it (`tools/service_objectives.py`). What it faults is the one
+    # boundary through which this loop reaches cognition at all, `mio.advise`;
+    # the remote route itself was removed (ADR-0014, PR3b), so it sources no
+    # capability and losing it removes none.
     Condition(
         "remote_path_unreachable",
-        OptionalComponent.REMOTE_COGNITION,
-        "remote advice",
+        None,
+        "M.I.O. advice over mio.advise",
         also_continues=("local_cognition",),
     ),
     Condition(

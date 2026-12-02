@@ -22,7 +22,7 @@ from pathlib import Path
 from azazel_nexus import degradation, integration
 from azazel_nexus.audit import AuditLedger, canonical_event_bytes
 from azazel_nexus.capability import CORE_CAPABILITIES
-from azazel_nexus.cognition import CognitionReading, CognitionState, RemoteState
+from azazel_nexus.cognition import CognitionReading, CognitionState
 from tools import so06_edge, so06_lease, so06_loop
 from tools.service_objectives import (
     CASES,
@@ -170,7 +170,6 @@ def nexus_adapter(events: list, case: str, edge: tuple | None = None) -> dict:
         CORE_CAPABILITIES
         | {
             "extended_knowledge",
-            "remote_cognition",
             "local_cognition",
         },
         failures,
@@ -180,9 +179,7 @@ def nexus_adapter(events: list, case: str, edge: tuple | None = None) -> dict:
         knowledge=None,
         cognition=CognitionReading(
             state=CognitionState.CORE_ONLY,
-            remote=RemoteState.UNAVAILABLE if failures else RemoteState.DISABLED,
             resource_reason="no measured reserve",
-            topology_reason="replay boundary",
             asset_reason="no model",
             trust_health_reason="no provider",
         ),

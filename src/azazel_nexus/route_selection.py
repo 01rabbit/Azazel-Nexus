@@ -3,14 +3,18 @@
 `docs/mio-route-policy.md` §3–§8. A **pure decision layer**: it takes readings
 and returns a decision. There is no client here, no socket, no HTTP, no TLS
 and no provider execution — `tests/unit/test_route_selection.py` scans for
-them. Like `remote_trust`, it must be able to say *"here is why this candidate
-cannot be chosen"* on a node that cannot talk to anything.
+them. It must be able to say *"here is why this candidate cannot be chosen"*
+on a node that cannot talk to anything.
+
+There are two candidates: the deterministic handoff and the local model. The
+remote candidate was removed with the remote inference transport (ADR-0014,
+PR3b); an older build's selection rows that list it are verified with their
+chain and never read here.
 
 ## The order is fixed
 
-1. **Permit.** Privacy class, profile, opt-in, trust signals, allowlist,
-   health, and provider admission (`HG-05`). A candidate that fails any of
-   these is excluded **before speed is looked at**.
+1. **Permit.** Provider admission (`HG-05`). A candidate that fails it is
+   excluded **before speed is looked at**.
 2. **Predict.** Only permitted candidates, and only from fresh observations
    meeting the sample floor, the success floor and the deadline.
 3. **Degrade honestly.** With nothing predictable, no candidate is called
@@ -19,16 +23,16 @@ cannot be chosen"* on a node that cannot talk to anything.
    to finish inside the deadline, with a stated tie-break.
 5. **Fall back once.** At most one fallback per request, from the *original*
    permitted set, and never to the provider that just failed.
-6. **Never say a withdrawn route completed.** Cancellation, failure, timeout,
-   a withdrawn opt-in and a policy change each have their own terminal word.
+6. **Never say a failed route completed.** Cancellation, failure, timeout
+   and a policy change each have their own terminal word.
 
 ## The tie-break is stated, not discovered
 
 Equal predictions resolve to the **narrower** route, by
-`routing.ROUTE_ORDER`. Local before remote, and the deterministic handoff
-before either. Two candidates predicted to answer equally soon are not equal
-in what they disclose, so the tie is broken by disclosure rather than by
-whichever the iteration happened to reach first.
+`routing.ROUTE_ORDER`: the deterministic handoff before local. The handoff is
+never predicted, so with one predicted candidate the rule cannot fire today;
+it is kept so that a tie is never broken by whichever the iteration happened
+to reach first.
 
 That also makes the choice replay: the same readings give the same route,
 which §8 needs for a decision to be auditable at all.
@@ -51,7 +55,6 @@ from enum import Enum
 from typing import Mapping, Optional, Sequence
 
 from .mio_profile import MioProfile
-from .remote_trust import RemoteAdmission
 from .route_evidence import Prediction
 from .routing import ROUTE_ORDER, Route
 from .sanitizer import PrivacyClass
@@ -173,7 +176,6 @@ def select(
     *,
     profile: MioProfile,
     privacy_class: PrivacyClass,
-    remote: RemoteAdmission,
     local_admitted: bool,
     local_refusal: str,
     predictions: Mapping[Route, Prediction],
@@ -181,10 +183,9 @@ def select(
 ) -> Selection:
     """Pick a route, and account for every candidate that was not picked.
 
-    `remote` is the whole of the remote permit decision (`remote_trust`), and
     `local_admitted` is whether the resource gate admitted a local provider —
     which is `False` on every node in this build, because the Core reserve is
-    unmeasured. Both are **supplied**: this layer decides nothing about
+    unmeasured. It is **supplied**: this layer decides nothing about
     permission, it only orders what permission has already allowed.
     """
 
@@ -195,7 +196,7 @@ def select(
     permitted: list[Route] = []
 
     # 1. Permit. The deterministic handoff is always permitted and is never
-    #    removed; it is the floor the other two stand on.
+    #    removed; it is the floor the local route stands on.
     permitted.append(Route.DETERMINISTIC_HANDOFF)
 
     if not local_admitted:
@@ -209,21 +210,10 @@ def select(
     else:
         permitted.append(Route.LOCAL)
 
-    if not remote.permitted:
-        readings.append(
-            CandidateReading(
-                candidate=Route.REMOTE,
-                disposition=Disposition.EXCLUDED,
-                reason=remote.reason,
-            )
-        )
-    else:
-        permitted.append(Route.REMOTE)
-
     # 2. Predict, over the permitted candidates only. Speed is never asked
     #    about a candidate that could not be used anyway.
     eligible: list[tuple[Route, int]] = []
-    for candidate in (Route.LOCAL, Route.REMOTE):
+    for candidate in (Route.LOCAL,):
         if candidate not in permitted:
             continue
         prediction = predictions.get(candidate)
@@ -387,9 +377,9 @@ def fallback_once(
     **Once.** A second failure lands on the deterministic handoff, which is
     always available and is never removed.
 
-    `still_permitted` narrows the set further — a remote opt-in withdrawn
-    between the decision and the failure removes that route here, so a
-    withdrawn route is never the thing a fallback lands on.
+    `still_permitted` narrows the set further — a route whose permission was
+    removed between the decision and the failure is dropped here, so it is
+    never the thing a fallback lands on.
     """
 
     if already_spent:
@@ -447,24 +437,13 @@ class TerminalEvent(str, Enum):
     FAILED = "failed"
     TIMED_OUT = "timed out"
     CANCELLED = "cancelled"
-    OPT_IN_WITHDRAWN = "remote opt-in withdrawn"
     POLICY_CHANGED = "policy changed"
-    #: The handshake, the chain, the name or the pin did not hold (#98).
-    #:
-    #: Not folded into `FAILED`. A provider that is up and answering with the
-    #: wrong key is a different fact from one that is down, and an operator
-    #: who sees "failed" for both will go and check whether the service is
-    #: running -- which it is.
-    TLS_FAILED = "mutual TLS did not hold"
-    #: The sanitizer boundary produced nothing to send, or what it produced
-    #: was not believed at the transport (#98).
-    #:
-    #: Also not `FAILED`. Nothing went wrong with the provider or the link;
-    #: this node declined to send, and reporting that as a failure of the
-    #: route is how a refusal comes to look like an outage somebody should
-    #: fix by loosening something.
-    SANITIZER_FAILED = "sanitisation did not hold"
     #: The response came back and was not advice (#98).
+    #:
+    #: The remote-only words (`remote opt-in withdrawn`, `mutual TLS did not
+    #: hold`, `sanitisation did not hold`) left with the remote route (PR3b).
+    #: An older build's terminal rows that carry them are verified with their
+    #: chain and never read here.
     #:
     #: A provider that answers with a command has answered. It has not
     #: advised, and `ANSWERED` is the word for having advised.
@@ -475,9 +454,9 @@ class RequestOutcome(str, Enum):
     """How a request ended on a route.
 
     There is deliberately **no `COMPLETED`**. "Completed" is the word that
-    would let a cancelled, failed, timed-out, withdrawn or re-policied request
-    be reported as though the route had done its job. Success has its own
-    word, `ANSWERED`, and the five others have theirs — so the ambiguous one
+    would let a cancelled, failed, timed-out or re-policied request be
+    reported as though the route had done its job. Success has its own word,
+    `ANSWERED`, and the others have theirs — so the ambiguous one
     is absent from the vocabulary rather than forbidden by a check that could
     be edited.
     """
@@ -494,10 +473,7 @@ NEVER_ANSWERED = (
     TerminalEvent.FAILED,
     TerminalEvent.TIMED_OUT,
     TerminalEvent.CANCELLED,
-    TerminalEvent.OPT_IN_WITHDRAWN,
     TerminalEvent.POLICY_CHANGED,
-    TerminalEvent.TLS_FAILED,
-    TerminalEvent.SANITIZER_FAILED,
     TerminalEvent.NOT_ADVICE,
 )
 
@@ -517,13 +493,7 @@ def outcome_for(
         return RequestOutcome.ANSWERED
     if event is TerminalEvent.NO_ANSWER:
         return RequestOutcome.REFUSED
-    if event is TerminalEvent.SANITIZER_FAILED:
-        # This node declined to send. Falling back to a *different remote*
-        # would be this node trying again elsewhere with something it just
-        # decided must not leave -- so a sanitisation that did not hold ends
-        # the remote attempt outright, whatever else is available.
-        return RequestOutcome.REFUSED
-    if event in (TerminalEvent.OPT_IN_WITHDRAWN, TerminalEvent.POLICY_CHANGED):
+    if event is TerminalEvent.POLICY_CHANGED:
         # A permit change, not a failure. The route is removed rather than
         # retried, and the request is answered elsewhere or not at all.
         return RequestOutcome.FELL_BACK if fallback_available else RequestOutcome.REFUSED

@@ -353,14 +353,12 @@ def test_a_storm_of_malformed_frames_leaves_no_process_behind():
 
 
 def test_edge_authority_is_unchanged_by_every_malformed_case():
-    from azazel_nexus.cognition import CognitionReading, CognitionState, RemoteState
+    from azazel_nexus.cognition import CognitionReading, CognitionState
 
     _refuse_all()
     reading = CognitionReading(
         state=CognitionState.CORE_ONLY,
-        remote=RemoteState.DISABLED,
         resource_reason="unmeasured",
-        topology_reason="unmeasured",
         asset_reason="none",
         trust_health_reason="none",
     )

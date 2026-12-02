@@ -85,7 +85,6 @@ __all__ = ["main"]
 #: missing from a status screen is a module an operator believes is fine.
 EXTERNAL_MODULES = (
     ("AZ-04 Knowledge", "no module endpoint is configured on this node"),
-    ("Remote M.I.O.", "no remote cognition route is configured on this node"),
 )
 
 #: Where the embedded stores live (`IMPLEMENTATION_SPEC.md` §3).
@@ -120,7 +119,6 @@ def _capability_report() -> CapabilityReport:
             "extended_knowledge",
             "knowledge_lite",
             "local_cognition",
-            "remote_cognition",
         ),
     )
 

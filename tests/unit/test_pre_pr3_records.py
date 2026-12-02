@@ -59,9 +59,8 @@ FIXTURE_SHA256 = {
     },
 }
 #: Nothing of the old opt-in history may be shown: its rows, its store, its
-#: operator. (The operator view's fixed vocabulary, such as the name of the
-#: "remote opt-in" confirmation, is this build's own text, not old data; it
-#: goes with the route model in PR3b.)
+#: operator. Since PR3b the operator view has no remote opt-in confirmation
+#: either, so no text of this build names it.
 RETIRED_TEXT = ("opt_in.set", "opt_in.withdrawn", "opt_in.not_committed", "remote-consent",
                 "uid:1001", "operator_request", "mio-remote-opt-in")
 
@@ -137,7 +136,7 @@ def upgraded(request, tmp_path, monkeypatch):
         arguments={"privacy_class": PrivacyClass.P0_PUBLIC.value, "deadline_ms": 1000}))
     again = start()                           # and once more on what this build wrote
     return {"name": name, "root": root, "before": before, "reply": reply,
-            "admission": seen["remote"], "service": service, "again": again}
+            "arguments": seen, "service": service, "again": again}
 
 
 def test_the_old_ledger_is_kept_and_only_appended(upgraded):
@@ -169,16 +168,18 @@ def test_the_consent_store_is_never_read_or_changed(upgraded):
 def test_remote_is_never_permitted_whatever_the_old_store_says(upgraded):
     from azazel_nexus.routing import Route
 
-    assert upgraded["admission"].permitted is False
-    # Even the store that still holds a grant in force sends nothing: no
-    # remote candidate is permitted in any recorded selection.
+    # No remote admission is passed at all (PR3b), and even the store that
+    # still holds a grant in force sends nothing: no remote candidate is
+    # permitted, or even considered, in any recorded selection.
+    assert not any("remote" in name for name in upgraded["arguments"])
     selected = [e for e in _events(upgraded["root"] / SEGMENT)[
         len(upgraded["before"][SEGMENT].splitlines()):]
         if e["event_type"] == "mio.route.selected"]
     assert selected and all("remote" not in e["permitted"] for e in selected)
+    assert all(c["candidate"] != "remote" for e in selected for c in e["candidates"])
     assert upgraded["reply"]["route"] == Route.DETERMINISTIC_HANDOFF.value
     reading = upgraded["again"].capability()
-    assert reading["reasons"]["health"]["remote"] == "unavailable"
+    assert reading["reasons"]["health"] == {"local": "unavailable"}
 
 
 @pytest.mark.parametrize("argv", [["status", "--json"], ["status"],
@@ -198,10 +199,9 @@ def test_status_shows_none_of_the_opt_in_history(upgraded, argv):
     if argv[-1] == "--json":
         view = json.loads(out.getvalue())
         operations = view["sections"]["operator_view"]["operations"]
-        remote = next(o for o in operations if o["confirmation"] == "remote opt-in")
-        # The consent store is not read: the opt-in the old store holds is
-        # never offered as given or as an operation to take back.
-        assert remote["available"] is False and "not read" in remote["reason"]
+        # The consent store is not read, and since PR3b there is no remote
+        # opt-in operation to offer or take back at all.
+        assert all("remote" not in o["confirmation"] for o in operations)
 
 
 def test_the_ui_view_shows_none_of_the_opt_in_history(upgraded, tmp_path):

@@ -40,7 +40,6 @@ class OptionalComponent(str, Enum):
     EXTERNAL_KNOWLEDGE_NODE = "external_knowledge_node"
     KNOWLEDGE_LITE = "knowledge_lite"
     LOCAL_MODEL = "local_model"
-    REMOTE_COGNITION = "remote_cognition"
     #: The local Edge Core. Optional to *this* node's capability set and not
     #: to the product: without it Nexus keeps inventory, commissioning, audit
     #: and status, and claims no deterministic baseline.
@@ -66,11 +65,14 @@ CORE_CAPABILITIES = frozenset(
 
 #: Which component each non-core capability depends on. A capability absent
 #: from this map is a core capability and cannot be subtracted here.
+#:
+#: `remote_cognition` is not among them: the remote route was removed
+#: (ADR-0014, PR3b), so it is no capability this node could have, and `FULL`
+#: is every capability listed here.
 _CAPABILITY_SOURCE = {
     "extended_knowledge": OptionalComponent.EXTERNAL_KNOWLEDGE_NODE,
     "knowledge_lite": OptionalComponent.KNOWLEDGE_LITE,
     "local_cognition": OptionalComponent.LOCAL_MODEL,
-    "remote_cognition": OptionalComponent.REMOTE_COGNITION,
     "edge_baseline": OptionalComponent.EDGE_CORE,
 }
 

@@ -10,15 +10,18 @@ the Nexus-owned runtime control plane for M.I.O.
 | §4 confinement | not implemented; needs a running provider, which §3 does not yet admit — and will not until approval and staged activation are implemented, one gate past the reserve |
 | §5 route selection | implemented (`routing.py`) as the local-first ladder, with the envelope and budgets declared rather than discovered. Remote is `disabled`: the remote inference transport (#98) was removed on 2026-12-02 ([ADR-0014](adr/0014-remove-remote-inference.md)), so nothing can be sent. **Being replaced by policy-first / fastest-permitted** — [the route policy](mio-route-policy.md), Nexus#81 |
 | §6 deterministic sanitizer | implemented (`sanitizer.py`) — see [the sanitizer](mio-sanitizer.md), which records three points the contract leaves open |
-| §7 fallback | implemented (`routing.py`): all eight triggers, each with what it must never do. The invariant that a fallback never widens is checked over all 8 × 3 pairings |
-| §8 publishing state and reasons | implemented (`CognitionReading`, four independent reasons) |
+| §7 fallback | implemented (`routing.py`): all eight triggers, each with what it must never do. The invariant that a fallback never widens is checked over all 8 × 2 pairings |
+| §8 publishing state and reasons | implemented (`CognitionReading`, three independent reasons: resource, asset, trust/health; the topology reason left with the remote route) |
 | §9 audit visibility | route selection and terminal outcomes are written to the entry daemon’s own verified chain; the broader audit producers below remain incomplete |
 
 **Remote assistance is removed.** The library has no network client; the
 runtime entry uses only local Unix socket clients. The remote inference
 transport, its opt-in and its consent store were removed on 2026-12-02
-([ADR-0014](adr/0014-remove-remote-inference.md)). The route model still names
-a remote candidate, which is never permitted; PR3b removes it.
+([ADR-0014](adr/0014-remove-remote-inference.md)), and the remote candidate
+after them (PR3b, same ADR): the route model has the deterministic handoff and
+the local model, and nothing else. Passages below that describe a remote
+provider, its egress or its trust are the original contract and are retired,
+not pending work.
 
 Related: [M.I.O. dual cognition doctrine](mio-dual-cognition.md) (Edge-owned
 semantics) · [the deterministic sanitizer](mio-sanitizer.md) ·
@@ -261,9 +264,11 @@ an admission grant. Entryd independently reports these closed reason sets:
 | Dimension | Codes / current evidence |
 | --- | --- |
 | resource | `core_reserve_unmeasured`: HG-05 reserve/headroom is not established |
-| trust | existing `Evidence.NOT_CHECKED` code `not-checked`: remote trust is unchecked |
-| health | separate `local` and `remote`: `unavailable`, `not_admitted`, `no_admission_evidence`, `invalid_observation`, from the existing bounded Unix socket probes |
-| topology | `no_verified_egress`: entryd has no verified commissioned egress evidence |
+| health | `local` only: `unavailable`, `not_admitted`, `no_admission_evidence`, `invalid_observation`, from the existing bounded Unix socket probe |
+
+An older build's records also carried `trust` (`not-checked`), `topology`
+(`no_verified_egress`) and `health.remote`. They are accepted and those
+dimensions are not shown (`mio_status.read_reasons`, ADR-0014 PR3b).
 
 Every dimension is evaluated even if another already requires CORE. Malformed
 observations and reader failures become conservative fixed codes without parser
@@ -459,9 +464,8 @@ explainer's and intake's `DailySegments` rotation, ageing and clock guards.
   well under an hour and then waits for the next day; the disk does not
   grow.
 
-Before selecting, the entry records bounded availability observations from
-locald (`mio`); the remote observation is the fixed `remote_unavailable` (the
-transport was removed, ADR-0014). The fixed probe uses uncommissioned
+Before selecting, the entry records a bounded availability observation from
+locald (`mio`); there is no remote observation (ADR-0014). The fixed probe uses uncommissioned
 identifiers, carry no payload and never confer admission. They authenticate
 socket ownership/group and server peer UID, use the existing length-prefixed
 framing and EOF rule, and each have a 500 ms I/O budget. These probe budgets
@@ -593,8 +597,7 @@ CORE. Proposal, node and public-trust snapshots refresh on every entryd restart;
 snapshot's lifetime. Restart entryd through the existing operational procedure
 after any trust change. This historical ceiling supplies no activation,
 current-hardware or provider-admission evidence.
-Remote admission is computed by `remote_trust.remote_admission` with
-`unchecked_reading()`, no opt-in and no sanitised frame. Local admission is
+There is no remote admission (ADR-0014, PR3b). Local admission is
 always false with the explicit HG-05 unmeasured Core reserve reason, and
 predictions are empty. Even reachable provider sockets cannot lift these
 gates. The router consequently records deterministic handoff and refusal,
@@ -602,8 +605,8 @@ with each candidate’s reason, and replies with `route`, `outcome`, `reason`
 and `ledger_seq`. No handoff claims an advisory answer or changes Edge
 authority.
 
-The shared `runtime_paths` declares socket leaves `mio-entry`, `mio` and
-`remote`; unit/account/layout/script declarations use the same contract.
+The shared `runtime_paths` declares socket leaves `mio-entry` and `mio`;
+unit/account/layout/script declarations use the same contract.
 Entry tests exercise those shared helpers under `AZAZEL_ROOT`. Entry routing
 does not consult `knowledge.status`; Knowledge availability is independent.
 Linux-only tests exercise a real entry socket exchange and a fake locald
@@ -621,12 +624,12 @@ a selection append failure dispatches nothing, and an envelope audit failure
 prevents transport. Transport outcomes are appended before reply classification.
 No prompt, request body, response text or credential is copied into these events.
 
-Timeout maps to `TIMED_OUT`, TLS failure to `TLS_FAILED`, envelope refusals to
-`SANITIZER_FAILED`, rejected advice to `NOT_ADVICE`, and validated advisory to
-`ANSWERED`. Other failures map to `FAILED`. Exact mismatch/refusal reasons remain
-separate records. Only a `FELL_BACK` outcome records a `fallback_once` decision, once,
-before dispatching its target from the original permitted set. A sanitizer
-refusal ends the attempt without fallback, as required by `outcome_for`.
+Timeout maps to `TIMED_OUT`, rejected advice to `NOT_ADVICE`, and validated
+advisory to `ANSWERED`. Other failures map to `FAILED` (the remote-only words
+`TLS_FAILED` and `SANITIZER_FAILED` left with the remote route, PR3b). Exact
+mismatch/refusal reasons remain separate records. Only a `FELL_BACK` outcome
+records a `fallback_once` decision, once, before dispatching its target from
+the original permitted set.
 A local readiness reply that is not a refusal (`ready`, unassessed) records
 `local_ready_no_answer` (or the unassessed reason) as `NO_ANSWER` / `REFUSED` with
 `fallback_available=False` and no remote call. Only a real local readiness
@@ -634,13 +637,10 @@ refusal permits one fallback within the original permitted set; its audit reason
 includes the local refusal that caused it. Malformed remote payloads record only
 the fixed `malformed_payload` reason, never parser exception text.
 
-**Remote permission recheck** (removed with the remote opt-in, ADR-0014).
-Entry passes a remote admission that always reads as no opt-in, and the router
-replaces any admission that permits remote with one that excludes it before
-selecting, so remote is never permitted and there is nothing to re-read. A
-remote route that reached the attempt loop anyway would be recorded as
-`mio.route.not_started` (`remote_removed`), never as an attempt
-(`tests/unit/test_mio_router.py`).
+**Remote permission recheck** (removed with the remote opt-in, ADR-0014). The
+remote admission and the `remote_removed` not-started path that PR3 kept went
+with the remote candidate (PR3b); an older build's rows that carry them are
+verified with the chain and never read.
 
 **One deadline per request** (implemented; software evidence only). Entry
 measures the request's deadline once, on the monotonic clock, when the request

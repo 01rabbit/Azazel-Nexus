@@ -125,9 +125,7 @@ def _local_imports(module, tree, packages=()):
 # their complete AST bodies: changing any statement invalidates this exception.
 # The only importlib use is find_spec over PLANNED_FABRIC_MODULES; no dynamic
 # module execution is authorized. Privileged names/calls remain scanned here.
-REVIEWED_PURE_BODIES = {'33fbaff835f33066544564df181cfdac1a84c790c04277f6f46c90c64816a4de': 'mio_profile.__post_init__',
- '579fd732d0649db3a7e06cf946dba96cde0748545077dfb62282c8ca505c363b': 'mio_profile.__post_init__',
- '7ace2b97884230200c3ff06ed376ff682cf7eaeaca91bd8b69f45932f9ae4170': 'fabric_boundary._missing_planned',
+REVIEWED_PURE_BODIES = {'7ace2b97884230200c3ff06ed376ff682cf7eaeaca91bd8b69f45932f9ae4170': 'fabric_boundary._missing_planned',
  'b06b058cee681cb88d520e89c80c5d21d457cf768cbd4b5c4cca3fe388f7fa0c': 'fabric_boundary.confirm_role',
  'eccf48b015a912e199a2be5d222520882e667e7ffad455600ea42e2f5618bcdd': 'fabric_boundary.project_hardware_inventory',
  'bff8b4c3e8a4245fc398dbb0cdf0b53d4d1be294a089d99249a6de44485b211a': 'model_catalog.__post_init__',
@@ -440,7 +438,7 @@ def test_runtime_scan_checks_module_even_with_innocent_function_name():
 def test_reviewed_pure_body_exception_is_invalidated_by_a_change():
     sources = source_map()
     sources["azazel_nexus.mio_profile"] = sources["azazel_nexus.mio_profile"].replace(
-        "getattr(self, field)", "getattr(self, supplied_name)")
+        "getattr(self, field_name)", "getattr(self, supplied_name)")
     assert any(item[0] == "azazel_nexus.mio_profile" and item[2] == "dynamic_attribute"
                for item in scan(sources)[0])
 

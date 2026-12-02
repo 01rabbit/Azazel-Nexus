@@ -192,22 +192,17 @@ _ISO = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\.[0
 
 
 def _check_reasons(state, reasons) -> None:
-    """The route ledger's transition shape, exactly as `mio_status` checks it."""
+    """The route ledger's capability shape, exactly as this build writes it.
+
+    An older build's shape (with the remote route's dimensions) is converted
+    by `mio_status.read_reasons` before this check, where it is read at all.
+    """
 
     from .capability import CapabilityState
-    from .edge_package import Evidence
-    from .mio_status import HEALTH_REASONS, RESOURCE_REASONS, TOPOLOGY_REASONS
+    from .mio_status import read_reasons
 
     levels = {item.value for item in CapabilityState}
-    if (state not in levels or type(reasons) is not dict
-            or set(reasons) != {"profile", "resource", "trust", "health", "topology"}
-            or reasons["profile"] not in levels
-            or reasons["resource"] not in RESOURCE_REASONS
-            or reasons["trust"] not in {item.value for item in Evidence}
-            or reasons["topology"] not in TOPOLOGY_REASONS
-            or type(reasons["health"]) is not dict
-            or set(reasons["health"]) != {"local", "remote"}
-            or any(value not in HEALTH_REASONS for value in reasons["health"].values())):
+    if state not in levels or read_reasons(reasons) != reasons:
         raise ValueError("reasons")
 
 
@@ -248,9 +243,14 @@ def mio_snapshot(reading, observed_at, *, uncertain: bool, written_at: float) ->
              "record_uncertain": bool(uncertain)}
     try:
         if reading is not None:
+            # The reading is the ledger's last record. One an older build
+            # wrote still carries the remote route's dimensions; they are
+            # accepted and not shown (PR3b).
+            from .mio_status import read_reasons
+
+            reasons = read_reasons(json.loads(json.dumps(reading["reasons"])))
             candidate = dict(value, recorded=True, state=reading["state"],
-                             ceiling=reading["reasons"]["profile"],
-                             reasons=json.loads(json.dumps(reading["reasons"])),
+                             ceiling=reasons["profile"], reasons=reasons,
                              observed_at=datetime.fromisoformat(observed_at).isoformat())
             _check_mio(candidate)
             value = candidate
@@ -264,6 +264,12 @@ def read_mio_status(raw) -> Optional[dict]:
 
     def read():
         value = _decode(raw, MIO_BYTES, _MIO_KEYS, MIO_SCHEMA)
+        if value["recorded"] is True:
+            # A snapshot an older build wrote, before its first rewrite by
+            # this one: the remote dimensions are accepted and not shown.
+            from .mio_status import read_reasons
+
+            value["reasons"] = read_reasons(value["reasons"])
         _check_mio(value)
         return value
     return _guard(read)

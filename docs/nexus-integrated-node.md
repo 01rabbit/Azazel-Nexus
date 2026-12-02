@@ -190,7 +190,7 @@ The top-level UI presents actual capability rather than merely process health:
 ```text
 SYSTEM      READY                 NETWORK    PROTECTED
 EDGE        READY                 RISK       NORMAL
-M.I.O.      LOCAL / HYBRID
+M.I.O.      CORE ONLY / LOCAL
 KNOWLEDGE   LITE / LITE + FULL
 ```
 

@@ -1,7 +1,8 @@
 # ADR-0014 — Remove the remote inference transport and the remote M.I.O. opt-in
 
 Status: **accepted (2026-12-02), owner decision.** Recorded by PR3 of the
-first-light clean-up.
+first-light clean-up; the remote candidate's removal (PR3b) is recorded
+[below](#pr3b-the-remote-candidate).
 
 ## Decision
 
@@ -112,6 +113,93 @@ next". The owner chose three things for this removal:
   recovered row), its chain verifying, the store's bytes unchanged, remote
   never permitted in any recorded selection, and `status`, `/api/view` and
   the handoff for `root`, `operator` and `ui` showing none of it.
+
+## PR3b: the remote candidate
+
+PR3b removes what PR3 left in the route model and the status read model. The
+owner chose, on 2026-12-02 before the change:
+
+1. **`FULL` without `remote_cognition`.** The capability is taken out of the
+   list, not kept as one that is always unavailable. `FULL` is every
+   capability that is left (`extended_knowledge`, `knowledge_lite`,
+   `local_cognition`, `edge_baseline`), and status no longer lists
+   `remote_cognition` as lost.
+2. **Three profile words, and `remote-disabled` retired.** `core`,
+   `local-only` and `fastest-permitted` keep their values, and commissioning
+   keeps mapping `CORE`/`LITE`/`FULL` to them. `fastest-permitted` is the
+   soonest of the permitted routes, which are now the local model and the
+   deterministic handoff. `remote-disabled` is no longer a profile; no path
+   ever produced it on a node.
+3. **Every remote-only dimension and display removed.** A new capability
+   reading has the ceiling, the resource gate and the local route's health,
+   and no `trust`, `topology` or remote health. Status and the UI show no
+   remote line or word, and the golden text and the shared vectors are
+   regenerated with a history entry.
+
+### What is removed
+
+- `Route.REMOTE`, the remote branch of `select_route` and its
+  `remote_enabled` input, the remote candidate of `route_selection.select`,
+  the remote-only terminal words (`remote opt-in withdrawn`, `mutual TLS did
+  not hold`, `sanitisation did not hold`) and "remote work" in the shedding
+  order;
+- `remote_trust` (the remote permit layer), and in `mio_profile` the opt-in,
+  its prerequisites, its withdrawal, the in-flight disposition and
+  `remote_reachable`;
+- in the router, the remote admission it took and replaced, and the
+  `remote_removed` not-started path; in the entry service, the remote health
+  word and the `remote` and `remote_trust` fields of `mio.entry.availability`;
+- in the cognition reading, the `remote` field, the `HYBRID` state and the
+  topology reason;
+- in status and the UI: `Remote M.I.O.` under external modules, "remote
+  M.I.O. disabled" in the cognition row, `remote_cognition` among the lost
+  capabilities, and in the operator view the remote consent input and row
+  and the remote opt-in operation; in the handoff package, its
+  `remote_route` note.
+
+The degradation condition `remote_path_unreachable` keeps its key because
+SO-06 names its case by it ([service objectives](../service-objectives.md));
+what it faults is the `mio.advise` boundary, and it now sources no capability.
+Renaming the case or retiring SO-06's remote cognition requirement (R6) is a
+separate decision.
+
+### Versions
+
+The status read model stays `status-view/1`, its operator view
+`operator-view/1`, and entryd's snapshot `mio-status/v1`, as in PR2b. What
+leaves is either a list entry (a row, an operation, a module, a lost
+capability), a key of the closed `reasons` object that this build's reader
+converts (below), or the operator view's `inputs.remote_consent`, which every
+reader copies by allowlist and treats as absent. The snapshot and the readers
+that read it come from the same install. A reviewer who reads ADR-0007 D6 as
+requiring a new major version for any removed key may ask for `/2`; this
+change does not take that step.
+
+### Older records
+
+- **Capability records** in the route ledger with the old shape (`trust`,
+  `topology` and `health.remote` beside the rest) are accepted:
+  `mio_status.read_reasons` checks them against the old build's vocabulary
+  in full and returns them without the remote dimensions. `status`, the UI
+  and entryd's snapshot show only the profile, the resource reason and the
+  local health. A mix of the two shapes is refused, as any record outside its
+  vocabulary is.
+- **The entry service** restores such a record as written, so a carried
+  record that opens a new day repeats it exactly; its first sample, which has
+  no remote dimension, differs and is recorded as a change in this build's
+  shape. Nothing is rewritten.
+- **An operator snapshot** an older build left on disk (`mio-status/v1` with
+  the remote dimensions) is read the same way until entryd's first rewrite.
+- **Selection, availability, terminal and not-started rows** that name the
+  remote route, the `remote-disabled` profile or a retired terminal word are
+  verified with the chain and never read; nothing in this build parses them.
+- `tests/unit/test_pre_pr3b_records.py` checks this against state the build
+  before PR3b (`fbd6d87`) wrote with its own entry service, router and
+  snapshot writer (`tests/fixtures/pre-pr3b-mio/`): status and `/api/view`
+  for the operator and the UI copy before entryd restarts, a restart, a
+  request and a second restart with the ledger only appended to, and status
+  after it. `tests/unit/test_pre_pr3_records.py` keeps running against the
+  older PR3 fixture.
 
 ## Residue on an older host
 

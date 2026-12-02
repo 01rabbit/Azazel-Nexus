@@ -6,7 +6,6 @@ import pytest
 
 from azazel_nexus.audit import AuditLedger, AuditUnavailable
 from azazel_nexus.mio_profile import MioProfile
-from azazel_nexus.remote_trust import Exclusion, RemoteAdmission
 from azazel_nexus.route_audit import (
     fallback_and_record,
     outcome_and_record,
@@ -19,14 +18,6 @@ from azazel_nexus.sanitizer import PrivacyClass
 NOW = "2026-10-08T00:00:00Z"
 
 
-def remote_refused() -> RemoteAdmission:
-    return RemoteAdmission(
-        permitted=False,
-        excluded_by=Exclusion.PROFILE,
-        reason="remote was not commissioned",
-    )
-
-
 def test_selection_fallback_and_terminal_state_form_one_audit_chain(tmp_path) -> None:
     ledger = AuditLedger(tmp_path / "audit.jsonl")
     selection = select_and_record(
@@ -34,7 +25,6 @@ def test_selection_fallback_and_terminal_state_form_one_audit_chain(tmp_path) ->
         occurred_at=NOW,
         profile=MioProfile.LOCAL_ONLY,
         privacy_class=PrivacyClass.P2_MISSION,
-        remote=remote_refused(),
         local_admitted=True,
         local_refusal="not refused",
         predictions={},
@@ -78,7 +68,6 @@ def test_a_route_decision_is_not_returned_when_audit_is_unavailable(tmp_path) ->
             occurred_at=NOW,
             profile=MioProfile.CORE,
             privacy_class=PrivacyClass.P2_MISSION,
-            remote=remote_refused(),
             local_admitted=False,
             local_refusal="HG-05 is open",
             predictions={},
@@ -94,7 +83,6 @@ def test_an_audit_event_without_an_instant_is_refused_before_append(tmp_path) ->
             occurred_at=" ",
             profile=MioProfile.CORE,
             privacy_class=PrivacyClass.P2_MISSION,
-            remote=remote_refused(),
             local_admitted=False,
             local_refusal="HG-05 is open",
             predictions={},

@@ -3,8 +3,8 @@
 `docs/mio-runtime.md` §5 and §7. Two rules hold over everything here, and both
 are checked over *every* case rather than a representative one.
 
-**A fallback never escalates.** `DETERMINISTIC_HANDOFF -> LOCAL -> REMOTE` is
-ordered, and every fallback lands at or below the route it fell back from.
+**A fallback never escalates.** `DETERMINISTIC_HANDOFF -> LOCAL` is ordered,
+and every fallback lands at or below the route it fell back from.
 A fallback that widened the route would turn a failure into a reason to
 disclose more, which is the direction that must be impossible.
 
@@ -33,9 +33,14 @@ input that was the wall clock is not an input anyone can check later.
 No provider is ever selected, because no provider can be admitted while the
 Core reserve is unmeasured (`docs/hardware-gates.md` HG-05). `select_route`
 therefore answers `DETERMINISTIC_HANDOFF` on the product path today, with a
-reason naming why — and the `LOCAL` and `REMOTE` branches exist, are reached
-by the tests, and are what HG-05 closing turns on. No egress function exists
-in this module or anywhere else in the package.
+reason naming why — and the `LOCAL` branch exists, is reached by the tests,
+and is what HG-05 closing turns on. No egress function exists in this module
+or anywhere else in the package.
+
+There is no remote route. The remote inference transport was removed
+(ADR-0014) and the remote candidate with it (PR3b): `Route` has two members,
+and an older build's ledger rows that name `remote` are verified with their
+chain and not read here.
 """
 
 from __future__ import annotations
@@ -66,12 +71,11 @@ class Route(str, Enum):
 
     DETERMINISTIC_HANDOFF = "deterministic handoff"
     LOCAL = "local"
-    REMOTE = "remote"
 
 
 #: Narrowest to widest. `ROUTE_ORDER.index` is how "never escalates" is
 #: expressed as a comparison rather than as a set of special cases.
-ROUTE_ORDER = (Route.DETERMINISTIC_HANDOFF, Route.LOCAL, Route.REMOTE)
+ROUTE_ORDER = (Route.DETERMINISTIC_HANDOFF, Route.LOCAL)
 
 
 def _narrower_or_equal(result: Route, origin: Route) -> bool:
@@ -156,7 +160,6 @@ def select_route(
     *,
     envelope: RequestEnvelope,
     admissions: Sequence[ProviderAdmission],
-    remote_enabled: bool,
     now: str,
     budgets: Budgets,
     counters: Mapping[str, int] = {},
@@ -176,7 +179,6 @@ def select_route(
         "admitted_providers": sorted(
             outcome.provider for outcome in admissions if outcome.admitted
         ),
-        "remote_enabled": remote_enabled,
     }
 
     if envelope.expired_at(now):
@@ -209,36 +211,11 @@ def select_route(
             inputs=inputs,
         )
 
-    if not remote_enabled or envelope.privacy_class not in _REMOTE_ELIGIBLE:
-        return RouteDecision(
-            route=Route.LOCAL,
-            reason=(
-                f"{len(admitted)} provider(s) admitted and remote is "
-                + (
-                    "not enabled"
-                    if not remote_enabled
-                    else f"not eligible for {envelope.privacy_class.value}"
-                )
-                + "; local answers and nothing leaves"
-            ),
-            inputs=inputs,
-        )
-
     return RouteDecision(
-        route=Route.REMOTE,
-        reason=(
-            f"remote is enabled and {envelope.privacy_class.value} is remote-eligible; "
-            "the local answer is produced regardless and remote is additive"
-        ),
+        route=Route.LOCAL,
+        reason=f"{len(admitted)} provider(s) admitted; local answers and nothing leaves",
         inputs=inputs,
     )
-
-
-#: The classes a remote route may ever carry. `P2-mission` and `P3-restricted`
-#: are absent, and `sanitizer.NEVER_REMOTE` says the same thing at the egress
-#: boundary -- two independent refusals, because one of them being edited
-#: should not silently open the other.
-_REMOTE_ELIGIBLE = frozenset({PrivacyClass.P0_PUBLIC, PrivacyClass.P1_SANITIZED})
 
 
 @dataclass(frozen=True)
@@ -336,7 +313,7 @@ _FALLBACKS = (
     Fallback(
         FallbackTrigger.RESOURCE_PRESSURE,
         Route.DETERMINISTIC_HANDOFF,
-        "remote work is shed, then optional model work, then the local model",
+        "optional model work is shed, then the local model",
         "capture, evidence, audit and lease expiry are never shed",
     ),
     Fallback(
@@ -352,7 +329,7 @@ FALLBACKS: Mapping[FallbackTrigger, Fallback] = {
 }
 
 #: What resource pressure sheds, in order. `docs/mio-runtime.md` §7.
-SHEDDING_ORDER = ("remote work", "optional model work", "the local model")
+SHEDDING_ORDER = ("optional model work", "the local model")
 
 #: What it never sheds, at any pressure. These are not last in the order --
 #: they are absent from it, which is a stronger statement than being last.

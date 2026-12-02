@@ -7,56 +7,42 @@ provider, because every admission gate still runs afterwards
 measured).
 
 `docs/mio-route-policy.md` §2 is the specification. This module is its
-foundation: the profile, what the operator explicitly set, how a profile is
-recommended at commissioning, and what withdrawing consent does.
+foundation: the profile, how a profile is recommended at commissioning, and
+what status shows about it.
 
 ## The path an operator actually takes
 
-1. **Immediately after install, uncommissioned: `CORE`.** Remote is disabled
-   and no provider is admitted. `profile_in_force` returns `CORE` for an
-   uncommissioned node whatever is written in a file -- "it is in the config"
-   is not a grant.
-2. **At commissioning, with all four prerequisites explicitly set, the
-   recommendation is `FASTEST_PERMITTED`.** That is the standard path for a
-   normal deployment, not an advanced option behind a flag.
-3. **Anything missing, or the Core reserve unmeasured, and remote leaves the
-   candidate set** -- `LOCAL_ONLY`, or `CORE` when no provider could be
-   admitted at all.
+1. **Immediately after install, uncommissioned: `CORE`.** No provider is
+   admitted. `profile_in_force` returns `CORE` for an uncommissioned node
+   whatever is written in a file -- "it is in the config" is not a grant.
+2. **At commissioning, with the Core reserve measured, the recommendation is
+   `FASTEST_PERMITTED`.** That is the standard path for a normal deployment,
+   not an advanced option behind a flag.
+3. **The Core reserve unmeasured, and the recommendation is `CORE`**, because
+   no provider could be admitted at all.
 
-## `FASTEST_PERMITTED` does not mean "prefer remote"
+## `FASTEST_PERMITTED` means the soonest permitted route
 
-It means: of the candidates that are *permitted*, take the one predicted to
-answer soonest **within the deadline**. When local is sooner, local is chosen.
-A profile that preferred remote would be a permanent setting, and a permanent
-setting is exactly what a measured prediction exists to replace.
+Of the candidates that are *permitted* -- the local model and the
+deterministic handoff -- take the one predicted to answer soonest **within the
+deadline**. There is no remote candidate: the remote inference transport was
+removed (ADR-0014) and the remote route with it (PR3b), so this profile never
+reaches off the node. The word is kept so that commissioning records and the
+capability ceiling (`CORE`/`LITE`/`FULL`) keep their meaning.
 
-What it does deliver is the thing an operator reasonably expects: when a
-permitted online provider really is faster, it is used, and the record says
-why.
+## A retired word
 
-## Absence is never consent
-
-`RemoteOptIn` records the prerequisites the operator **explicitly set**. A
-prerequisite that was never answered is missing, not permissive. The four are
-listed rather than counted, so a missing one can be named to the operator
-instead of reported as "incomplete".
-
-## Withdrawal is a permit change, not a failure
-
-An operator may withdraw remote consent at any time. Withdrawal **removes**
-the remote candidate rather than failing it -- immediately, not at the next
-restart and not at the next commissioning. An in-flight request on that route
-either falls back to local once or is refused. It is never completed by the
-route the operator has just withdrawn; that is the one outcome withdrawal
-exists to prevent.
+`remote-disabled` was the fourth profile: the absence of a remote route. With
+no remote route anywhere it says nothing the other three do not, and no path
+ever produced it on a node. It is no longer a profile. An older build's route
+ledger rows that carry it are verified with their chain and never read.
 
 ## Nothing here grants authority
 
-No profile, no opt-in and no withdrawal changes Edge readiness, action
-authority, an activation lease, or enforcement. M.I.O. is an advisory plane
-and the Azazel-Edge arbiter is the sole decider.
-`tests/unit/test_mio_profile.py` drives every profile and both consent states
-and asserts the Edge answer is identical throughout.
+No profile changes Edge readiness, action authority, an activation lease, or
+enforcement. M.I.O. is an advisory plane and the Azazel-Edge arbiter is the
+sole decider. `tests/unit/test_mio_profile.py` drives every profile and
+asserts the Edge answer is identical throughout.
 """
 
 from __future__ import annotations
@@ -66,23 +52,16 @@ from enum import Enum
 from typing import Mapping, Optional
 
 __all__ = [
-    "InFlightDisposition",
-    "NO_OPT_IN",
     "MioProfile",
-    "PREREQUISITES",
-    "profile_rows",
+    "OFFERED",
+    "ProfileCommissioning",
     "ProfileRefused",
     "Recommendation",
-    "RemoteOptIn",
-    "RemotePrerequisite",
-    "Withdrawal",
-    "ProfileCommissioning",
     "admits_any_provider",
     "commission_profile",
-    "disposition_on_withdrawal",
     "profile_in_force",
+    "profile_rows",
     "recommend_profile",
-    "remote_reachable",
 ]
 
 
@@ -97,128 +76,9 @@ class MioProfile(str, Enum):
     CORE = "core"
     #: Approved on-premises models only.
     LOCAL_ONLY = "local-only"
-    #: The earliest-answering of the permitted candidates, local or remote.
+    #: The earliest-answering of the permitted candidates: the local model or
+    #: the deterministic handoff. Never a remote route; there is none.
     FASTEST_PERMITTED = "fastest-permitted"
-    #: The remote route is disabled in configuration **and** at runtime.
-    REMOTE_DISABLED = "remote-disabled"
-
-
-class RemotePrerequisite(str, Enum):
-    """What an operator must explicitly set before remote may be considered.
-
-    Four separate facts, not one switch. An operator who set three of them has
-    not "partially enabled remote" -- they have a node where remote is not
-    permitted and one named thing left to do.
-    """
-
-    REMOTE_USE = "remote use"
-    PRIVACY_POLICY = "privacy policy"
-    PROVIDER = "provider"
-    COMMS_PERMISSION = "comms permission"
-
-
-#: All four, in the order an operator is asked. Listed rather than derived
-#: from the enum so that adding a fifth is a deliberate edit here.
-PREREQUISITES = (
-    RemotePrerequisite.REMOTE_USE,
-    RemotePrerequisite.PRIVACY_POLICY,
-    RemotePrerequisite.PROVIDER,
-    RemotePrerequisite.COMMS_PERMISSION,
-)
-
-
-@dataclass(frozen=True)
-class Withdrawal:
-    """An operator taking remote consent back. Who, when, and why."""
-
-    operator: str
-    at: str
-    reason: str
-
-    def __post_init__(self) -> None:
-        for field in ("operator", "at", "reason"):
-            if not str(getattr(self, field)).strip():
-                raise ProfileRefused(
-                    f"a withdrawal records {field}; an unexplained withdrawal is "
-                    "indistinguishable from a fault, and the operator who has to "
-                    "undo it cannot tell which it was"
-                )
-
-    def as_event(self) -> dict:
-        return {
-            "event_type": "mio.remote.opt_in.withdrawn",
-            "operator": self.operator,
-            "at": self.at,
-            "reason": self.reason,
-        }
-
-
-@dataclass(frozen=True)
-class RemoteOptIn:
-    """What the operator explicitly set, and whether it still stands."""
-
-    #: Only the prerequisites explicitly set. Never inferred from a default.
-    granted: frozenset[RemotePrerequisite]
-    operator: str
-    at: str
-    withdrawn: Optional[Withdrawal] = None
-
-    def __post_init__(self) -> None:
-        for field in ("operator", "at"):
-            if not str(getattr(self, field)).strip():
-                raise ProfileRefused(f"a remote opt-in records {field}")
-        unknown = set(self.granted) - set(PREREQUISITES)
-        if unknown:
-            raise ProfileRefused(f"unknown prerequisite(s): {sorted(unknown)}")
-
-    @property
-    def missing(self) -> tuple[RemotePrerequisite, ...]:
-        """Which prerequisites were never set, in the order they are asked."""
-
-        return tuple(p for p in PREREQUISITES if p not in self.granted)
-
-    @property
-    def complete(self) -> bool:
-        return not self.missing
-
-    def active(self) -> bool:
-        """Whether remote may be considered at all.
-
-        Complete **and** not withdrawn. A withdrawn opt-in keeps its record --
-        the prerequisites were genuinely set once, and erasing that would lose
-        the fact an audit reader needs -- but it stops permitting.
-        """
-
-        return self.complete and self.withdrawn is None
-
-    def reason(self) -> str:
-        if self.withdrawn is not None:
-            return (
-                f"remote consent was withdrawn by {self.withdrawn.operator} at "
-                f"{self.withdrawn.at}: {self.withdrawn.reason}"
-            )
-        if self.complete:
-            return f"all four remote prerequisites were set by {self.operator} at {self.at}"
-        return (
-            "remote is not permitted; "
-            f"{[p.value for p in self.missing]} were never set. Absence of a "
-            "setting is not consent to it"
-        )
-
-    def as_event(self) -> dict:
-        return {
-            "event_type": "mio.remote.opt_in",
-            "operator": self.operator,
-            "at": self.at,
-            "granted": sorted(p.value for p in self.granted),
-            "missing": [p.value for p in self.missing],
-            "withdrawn": self.withdrawn.as_event() if self.withdrawn else None,
-        }
-
-
-#: An opt-in nobody has made. Distinct from a withdrawn one on purpose: the
-#: operator's next action differs, and so does what the audit should say.
-NO_OPT_IN = RemoteOptIn(granted=frozenset(), operator="(none)", at="(none)")
 
 
 @dataclass(frozen=True)
@@ -241,18 +101,16 @@ class Recommendation:
         }
 
 
-def recommend_profile(
-    *, opt_in: RemoteOptIn, reserve_measured: bool
-) -> Recommendation:
+def recommend_profile(*, reserve_measured: bool) -> Recommendation:
     """What commissioning should propose for this node.
 
     `reserve_measured` is the `HG-05` fact and is supplied, never read here:
     this module owns no measurement and must not appear to.
 
-    The order matters. An unmeasured reserve means no provider of any kind can
-    be admitted, so the honest proposal is `CORE` -- proposing `LOCAL_ONLY` to
-    a node that can admit no local model sends an operator to configure a
-    model nothing would accept.
+    An unmeasured reserve means no provider can be admitted, so the honest
+    proposal is `CORE` -- proposing a wider ceiling to a node that can admit
+    no local model sends an operator to configure a model nothing would
+    accept.
     """
 
     if not reserve_measured:
@@ -260,26 +118,19 @@ def recommend_profile(
             profile=MioProfile.CORE,
             reason=(
                 "the Core reserve is unmeasured (docs/hardware-gates.md HG-05), "
-                "so no provider -- local or remote -- can be admitted. "
-                "Deterministic explanations continue unchanged"
+                "so no local provider can be admitted. Deterministic "
+                "explanations continue unchanged"
             ),
             blocked_by=("the Core reserve is unmeasured (HG-05)",),
         )
-    if opt_in.active():
-        return Recommendation(
-            profile=MioProfile.FASTEST_PERMITTED,
-            reason=(
-                f"{opt_in.reason()}. Permitted local and remote candidates are "
-                "compared on observed evidence and the one predicted to answer "
-                "soonest within the deadline is chosen -- which is local "
-                "whenever local is sooner"
-            ),
-        )
     return Recommendation(
-        profile=MioProfile.LOCAL_ONLY,
-        reason=f"{opt_in.reason()}; local providers may still be admitted",
-        blocked_by=tuple(p.value for p in opt_in.missing)
-        or ("remote consent was withdrawn",),
+        profile=MioProfile.FASTEST_PERMITTED,
+        reason=(
+            "the Core reserve is measured, so a local provider may be admitted. "
+            "The local model and the deterministic handoff are compared on "
+            "observed evidence and the one predicted to answer soonest within "
+            "the deadline is chosen"
+        ),
     )
 
 
@@ -302,24 +153,6 @@ def profile_in_force(
     return selected
 
 
-#: The profiles under which a remote candidate may be considered **at all**.
-#: `REMOTE_DISABLED` is absent by not being in the table, which is the only
-#: way in.
-_REMOTE_REACHABLE = frozenset({MioProfile.FASTEST_PERMITTED})
-
-
-def remote_reachable(profile: MioProfile) -> bool:
-    """Whether this profile lets route selection even look at a remote route.
-
-    `LOCAL_ONLY` and `REMOTE_DISABLED` both answer `False` and are still
-    **different words**: the first prefers local and the second is the absence
-    of a remote route. An operator's next action differs, so the status
-    vocabulary keeps them apart even where this predicate does not.
-    """
-
-    return profile in _REMOTE_REACHABLE
-
-
 def admits_any_provider(profile: MioProfile) -> bool:
     """Whether any provider may be admitted under this profile.
 
@@ -332,38 +165,15 @@ def admits_any_provider(profile: MioProfile) -> bool:
     return profile is not MioProfile.CORE
 
 
-class InFlightDisposition(str, Enum):
-    """What happens to a request already on the remote route when consent goes.
-
-    There is deliberately no `COMPLETED` member. Completing a request by the
-    route an operator has just withdrawn is the single outcome withdrawal
-    exists to prevent, so it is absent from the vocabulary rather than
-    forbidden by a check somewhere.
-    """
-
-    LOCAL_FALLBACK = "local fallback"
-    REFUSED = "refused"
-
-
-def disposition_on_withdrawal(*, local_available: bool) -> InFlightDisposition:
-    """Fall back to local once if there is a local answer; otherwise refuse."""
-
-    return (
-        InFlightDisposition.LOCAL_FALLBACK
-        if local_available
-        else InFlightDisposition.REFUSED
-    )
-
-
 def profile_rows(
-    *, profile: MioProfile, opt_in: RemoteOptIn, reserve_measured: bool
+    *, profile: MioProfile, reserve_measured: bool
 ) -> tuple[Mapping[str, object], ...]:
     """What status shows about the cognition ceiling.
 
-    Three separate facts. One word cannot carry them: a node may be on
-    `FASTEST_PERMITTED`, have remote permitted, and still admit nothing
-    because the reserve is unmeasured -- and an operator reading a single
-    summary word would go looking for the wrong thing.
+    Two separate facts. One word cannot carry them: a node may be on
+    `FASTEST_PERMITTED` and still admit nothing because the reserve is
+    unmeasured -- and an operator reading a single summary word would go
+    looking for the wrong thing.
     """
 
     return (
@@ -374,15 +184,6 @@ def profile_rows(
                 "the ceiling on what route selection may consider; it admits "
                 "nothing by itself"
             ),
-        },
-        {
-            "axis": "mio_remote_consent",
-            "value": (
-                "permitted"
-                if opt_in.active()
-                else ("withdrawn" if opt_in.withdrawn else "not-given")
-            ),
-            "reason": opt_in.reason(),
         },
         {
             "axis": "mio_provider_admission",
@@ -454,17 +255,15 @@ class ProfileCommissioning:
 #: "wider than recommended" is a comparison rather than a set of cases.
 _WIDTH = {
     MioProfile.CORE: 0,
-    MioProfile.REMOTE_DISABLED: 1,
     MioProfile.LOCAL_ONLY: 1,
     MioProfile.FASTEST_PERMITTED: 2,
 }
 
-#: The order the four are offered in. Narrowest first: a list that opens with
+#: The order the three are offered in. Narrowest first: a list that opens with
 #: the widest option is a list that recommends it by placement.
 OFFERED = (
     MioProfile.CORE,
     MioProfile.LOCAL_ONLY,
-    MioProfile.REMOTE_DISABLED,
     MioProfile.FASTEST_PERMITTED,
 )
 
@@ -478,26 +277,23 @@ def commission_profile(
     *,
     ask,
     confirm,
-    opt_in: RemoteOptIn,
     reserve_measured: bool,
     operator: str,
     at: str,
 ) -> ProfileCommissioning:
-    """Offer the four profiles, record which one an operator settled on.
+    """Offer the three profiles, record which one an operator settled on.
 
     **This is the first time a profile is presented.** Installation leaves
     `CORE` in force and asks nothing; a node that has not been commissioned
     is `CORE` whatever a file says (`profile_in_force`).
 
-    All four are always offered. Offering only the recommended one would make
+    All three are always offered. Offering only the recommended one would make
     the recommendation a decision, and the operator is the one deciding --
     but the recommendation, and the reason for it, travel with the question
     and into the record.
     """
 
-    recommendation = recommend_profile(
-        opt_in=opt_in, reserve_measured=reserve_measured
-    )
+    recommendation = recommend_profile(reserve_measured=reserve_measured)
     choices = tuple(profile.value for profile in OFFERED)
     prompt = (
         "Which cognition profile should this node operate under? "

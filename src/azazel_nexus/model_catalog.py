@@ -270,8 +270,7 @@ class ModelEntry:
     #: the internet, and the signer would hold that power over every node
     #: their catalog reaches. The symbol resolves against a table fixed in
     #: the build, so the most a catalog can do is **choose among sources this
-    #: build already knows** -- the discipline `remote_trust` holds for
-    #: endpoints, applied one layer up.
+    #: build already knows**.
     #:
     #: The field is required in the document and may be `null`. Required so
     #: that "no online source" is something a catalog author stated rather

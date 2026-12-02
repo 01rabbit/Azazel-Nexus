@@ -25,8 +25,7 @@ from azazel_nexus.local_advisory import (
     read_fast_assistance,
     request_event,
 )
-from azazel_nexus.mio_profile import NO_OPT_IN, MioProfile
-from azazel_nexus.remote_trust import remote_admission, unchecked_reading
+from azazel_nexus.mio_profile import MioProfile
 from azazel_nexus.routing import Route
 from azazel_nexus.sanitizer import PrivacyClass
 
@@ -93,11 +92,8 @@ POLL_GENERATION_RESULT_VERB = EpochVerb(
 #: No remote opt-in verbs (`mio.remote.opt_in.status`, `.set`, `.withdraw`):
 #: the remote inference transport and its consent store were removed on
 #: 2026-12-02 (ADR-0014). An older build's opt-in rows stay in the route
-#: ledger as written; nothing reads them.
-#: The remote route's health, as the removed probe read it on every node
-#: (no transport socket): kept as a constant so the capability reading keeps
-#: its shape until the route model drops remote (PR3b).
-REMOTE_HEALTH = "remote_unavailable"
+#: ledger as written; nothing reads them. The remote route itself went in
+#: PR3b: no remote health is observed or recorded.
 REGISTRY = VerbRegistry([ROUTE_VERB, ADVISE_VERB])
 #: The explainer's own listener (`mio-advise`, group azmio-advise): advice
 #: only. Its client holds that group and not the operator group (#213 O1).
@@ -298,7 +294,10 @@ class MioEntryService:
         event = item.event
         kind = event.get("event_type")
         # An older build's remote opt-in rows (ADR-0014) are verified with the
-        # chain like every row and otherwise left alone.
+        # chain like every row and otherwise left alone. Its capability rows
+        # carry the remote dimensions (trust, topology, remote health); they
+        # are kept as written, so a carried record repeats them exactly, and
+        # the next sample, which has no remote dimension, is a change.
         if kind not in CAPABILITY_EVENTS:
             return
         # A hash-valid but malformed record is a broken history, not a
@@ -468,9 +467,8 @@ class MioEntryService:
 
     def _sample(self, probe_s: float = PROBE_MAX_S):
         local = self._observe(lambda: self.local.observe(deadline_s=probe_s))
-        remote = REMOTE_HEALTH
-        reading = read_capability(self._observe(self._profile_reader), local, remote)
-        return reading.as_dict(), (local, remote)
+        reading = read_capability(self._observe(self._profile_reader), local)
+        return reading.as_dict(), local
 
     def status_snapshot(self) -> dict:
         """The operator-readable capability snapshot (U2).
@@ -494,8 +492,8 @@ class MioEntryService:
     def reconcile_capability(self, probe_s: float = PROBE_MAX_S):
         """Sample at most every ten seconds; append before accepting a change.
 
-        Returns the `(local, remote)` observations taken, or None when no
-        sample was due, so a request can reuse them rather than probe twice.
+        Returns the local observation taken, or None when no sample was due,
+        so a request can reuse it rather than probe twice.
         """
         now = self._clock()
         if now < self._next_capability_check:
@@ -659,16 +657,15 @@ class MioEntryService:
         except Exception:  # noqa: BLE001 - an unreadable admission is no admission
             return False
 
-    def _observe_within(self, deadline_at: float, reads: int = 2) -> tuple[str, str]:
+    def _observe_within(self, deadline_at: float, reads: int = 2) -> str:
         each = self.probe_share_s(deadline_at, reads)
         if each < MIN_PROBE_S:
             # No probe fits; the periodic tick keeps the capability record.
-            return "not_observed_deadline", "not_observed_deadline"
-        # Either the capability sample or the availability probes run, never
-        # both for one daemon, so the two probes together stay within 2*each.
-        local, _ = self.reconcile_capability(probe_s=each) or (None, None)
-        return (local if local is not None else self.local.observe(deadline_s=each),
-                REMOTE_HEALTH)
+            return "not_observed_deadline"
+        # Either the capability sample or the availability probe runs, never
+        # both, so the probe stays within `each`.
+        local = self.reconcile_capability(probe_s=each)
+        return local if local is not None else self.local.observe(deadline_s=each)
 
     def _shared_fast_assistance(self, frame: dict, budget_s: float) -> dict:
         """The shared model-free core, run in this process: no socket, no network.
@@ -770,7 +767,7 @@ class MioEntryService:
             # Give the model-free shared core first use of a small, fixed
             # portion of this request's deadline. The result remains its own
             # `fast_assistance` field; it neither selects a route nor replaces
-            # the router's optional deep local/remote advisory attempt.
+            # the router's optional deep local advisory attempt.
             remaining = (deadline_at - self.router.monotonic()
                          - ENTRY_DELIVERY_RESERVE_MS / 1000)
             # Cap the optional fast lane by the slack left after reserving the
@@ -827,33 +824,24 @@ class MioEntryService:
             privacy = PrivacyClass(request.arguments["privacy_class"])
             self._mark(key)
         # Observations remain separate from admission and prediction. Even a
-        # reachable daemon cannot lift HG-05 or establish remote trust. A
-        # capability sample taken for this request is reused, so both records
-        # describe the same observation and the request probes each daemon once.
+        # reachable daemon cannot lift HG-05. A capability sample taken for
+        # this request is reused, so both records describe the same
+        # observation and the request probes the local daemon once.
         # Probe time comes out of this request's deadline (`MIN_PROBE_S`).
         budgeted = self._reads_admission(is_advice)
-        local, remote = self._observe_within(deadline_at, 3 if budgeted else 2)
+        local = self._observe_within(deadline_at, 3 if budgeted else 2)
         profile = self._profile_reader()
         self.router._record({
             "event_type": "mio.entry.availability",
             "local": local,
-            "remote": remote,
             "local_refusal": LOCAL_REFUSAL,
-            "remote_trust": "unchecked",
         })
-        # There is no remote opt-in any more (ADR-0014): the admission always
-        # reads as no opt-in, so remote is never a permitted route.
-        remote = remote_admission(
-            profile=profile, opt_in=NO_OPT_IN,
-            trust=unchecked_reading(), privacy_class=privacy, sanitised=False,
-        )
 
         # Read last, nearest the selection it informs; only advice may go LOCAL.
         local_admitted = is_advice and self._local_admission(deadline_at, budgeted)
         result = self.router.handle(
             local_request=local_request,
             profile=profile, privacy_class=privacy,
-            remote=remote,
             local_admitted=local_admitted, local_refusal=LOCAL_REFUSAL,
             predictions=self._predictions_reader() if is_advice else {},
             deadline_ms=request.arguments["deadline_ms"],

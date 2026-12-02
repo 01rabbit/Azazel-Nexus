@@ -198,7 +198,7 @@ def project(view, *, origin: dict, served_at: str, setup=None,
 OPERATOR_VIEW_SCHEMA = "azazel-nexus/status-view/operator-view/1"
 _OV_SCALARS = ("status", "reason_code", "admission_build_switch", "models_omitted",
                "status_sentence")
-_OV_INPUTS = ("model_store", "core_reserve", "mio_entry_record", "remote_consent")
+_OV_INPUTS = ("model_store", "core_reserve", "mio_entry_record")
 _OV_ROW = ("axis", "value", "reason", "reason_code", "model_id", "refused_by", "admitted",
            "nominal_gib", "profile", "is_this_node", "note")
 _OV_ROW_LISTS = ("reason_codes", "entries")

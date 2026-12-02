@@ -20,8 +20,7 @@ node at any host on the internet**, and whoever signs catalogs would hold
 that power over every node their catalog reaches.
 
 So the catalog chooses *among sources this build already knows*, and knows
-none it was not built with. That is the discipline `remote_trust` holds for
-endpoints, applied one layer up.
+none it was not built with.
 
 This module holds the symbols. It does **not** hold the endpoints: the
 resolution from symbol to host lives in the runtime distribution, with the
@@ -32,10 +31,9 @@ be a library one import away from using it.
 
 "Default off" is a setting, and a setting is a thing that can be set. There
 is no fetch in this distribution: no `socket`, no `ssl`, no `http`, no
-`urllib`, in this module or anywhere `route_selection` or `remote_trust` can
-reach. `tests/unit/test_model_acquisition.py` scans for their absence rather
+`urllib`, in this module or anywhere `route_selection` can reach. `tests/unit/test_model_acquisition.py` scans for their absence rather
 than for a flag's value, the same way `test_cognition.py` scans for the
-absence of a remote client.
+absence of a client.
 
 What this module produces is a **plan**: a decided, bounded description of a
 fetch that some other component, running with different privileges and

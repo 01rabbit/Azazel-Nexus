@@ -76,7 +76,7 @@ def test_main_real_round_trip_records_handoff(root):
         assert response["result"]["ledger_seq"] == len(events)
         availability = next(e for e in events if e["event_type"] == "mio.entry.availability")
         assert availability["local"] == "local_unavailable"
-        assert availability["remote"] == "remote_unavailable"
+        assert "remote" not in availability
         assert response["result"]["reason"]
         # The explainer's listener registers mio.advise alone: routing is not a verb there.
         with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as connection:

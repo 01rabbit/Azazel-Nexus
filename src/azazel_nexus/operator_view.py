@@ -21,9 +21,10 @@ confirmation somebody has to stand behind.
 
 ## Every confirmation is its own operation and its own audit transition
 
-Profile, remote opt-in, licence acknowledgement, model import, model
-acquisition and provider admission are **separate**. Collapsed into one
-"yes", an operator consents to six things believing they consented to one.
+Profile, licence acknowledgement, model import, model acquisition and
+provider admission are **separate**. Collapsed into one "yes", an operator
+consents to five things believing they consented to one. (The remote opt-in
+was a sixth; it left with the remote route, ADR-0014 and PR3b.)
 Each is its own row here with its own transition, and a new one is added as
 a new member rather than folded into an existing one's wording -- which is
 how `model acquisition` arrived (#96).
@@ -56,8 +57,8 @@ irreversible step.
 ## A fact this account could not read is said so
 
 The status read model builds this screen as whichever account runs
-`status` -- the read-only UI's `azui` reads none of the model store, the
-remote consent or the commissioning proposal (ADR-0007). A fact the caller
+`status` -- the read-only UI's `azui` reads none of the model store or the
+commissioning proposal (ADR-0007). A fact the caller
 could not read is passed as `None` (or `catalog_access` other than `read`),
 and the row says *not read* with a code: never `absent`, `empty`, `refused`
 or zero, which would each be an answer to a question nobody could ask.
@@ -68,7 +69,7 @@ or zero, which would each be an answer to a question nobody could ask.
 this node (`AdmissionFacts`): the build switch
 (`model_admission.LOCAL_MODEL_ADMISSION_ENABLED`, off until the hardware
 gates close), the measured Core reserve (HG-05), and what the M.I.O. entry
-service last recorded for the local and remote routes. Every gate that
+service last recorded for the local route. Every gate that
 refuses is listed by code (`reason_codes`); none is inferred from a profile
 or from an installed artifact.
 
@@ -88,7 +89,7 @@ from enum import Enum
 from typing import Mapping, Optional, Sequence
 
 from .model_catalog import CatalogState, ModelReading, Refusal
-from .mio_profile import MioProfile, RemoteOptIn, profile_rows
+from .mio_profile import MioProfile, profile_rows
 from .resource_profile import (
     PROFILE_ORDER,
     ResourceProfile,
@@ -154,13 +155,11 @@ class Confirmation(str, Enum):
     where it gets its own row, its own reason and its own audit transition --
     never folded into an existing member's wording. `model acquisition`
     arrived that way (#96): downloading gibibytes onto this disk is not
-    covered by having consented to route a sanitised question off-node, and a
-    member whose text had grown to cover both would have been one consent
-    wearing two names.
+    covered by having consented to a profile, and a member whose text had
+    grown to cover both would have been one consent wearing two names.
     """
 
     PROFILE = "profile"
-    REMOTE_OPT_IN = "remote opt-in"
     LICENSE_ACKNOWLEDGEMENT = "license acknowledgement"
     MODEL_IMPORT = "model import"
     MODEL_ACQUISITION = "model acquisition"
@@ -173,7 +172,6 @@ class Confirmation(str, Enum):
 #: would be one confirmation with five labels.
 TRANSITION_FOR = {
     Confirmation.PROFILE: "mio.profile.commissioned",
-    Confirmation.REMOTE_OPT_IN: "mio.remote.opt_in",
     Confirmation.LICENSE_ACKNOWLEDGEMENT: "mio.model.license_acknowledged",
     Confirmation.MODEL_IMPORT: "mio.model.import.promoted",
     Confirmation.MODEL_ACQUISITION: "mio.model.acquisition.planned",
@@ -303,8 +301,6 @@ class ViewFacts:
 
     #: `None`: the commissioned ceiling could not be read by this account.
     profile: Optional[MioProfile]
-    #: `None`: the remote consent record could not be read by this account.
-    opt_in: Optional[RemoteOptIn]
     #: `None`: the Core reserve record could not be read by this account.
     reserve_measured: Optional[bool]
     resources: NodeResources
@@ -367,7 +363,6 @@ def gather_facts(
     service,
     *,
     profile: MioProfile,
-    opt_in: RemoteOptIn,
     reserve_measured: bool,
     resources: NodeResources,
     model_ids: Sequence[str] = (),
@@ -398,7 +393,6 @@ def gather_facts(
         catalog_state = max((r.state for r in readings), key=order.index)
     return ViewFacts(
         profile=profile,
-        opt_in=opt_in,
         reserve_measured=reserve_measured,
         resources=resources,
         catalog_state=catalog_state,
@@ -432,9 +426,9 @@ def build_view(facts: ViewFacts) -> OperatorView:
 
 
 def _cognition_section(facts: ViewFacts) -> Section:
-    """Profile, consent and admission as three facts, never one word."""
+    """Profile and admission as separate facts, never one word."""
 
-    if None in (facts.profile, facts.opt_in, facts.reserve_measured):
+    if None in (facts.profile, facts.reserve_measured):
         rows = [
             {"axis": "mio_profile",
              "value": facts.profile.value if facts.profile is not None else None,
@@ -442,18 +436,10 @@ def _cognition_section(facts: ViewFacts) -> Section:
                         "nothing by itself") if facts.profile is not None
              else "the commissioned ceiling was not read by this account",
              **({} if facts.profile is not None else {"reason_code": "not_read"})},
-            {"axis": "mio_remote_consent",
-             "value": None if facts.opt_in is None else (
-                 "permitted" if facts.opt_in.active()
-                 else ("withdrawn" if facts.opt_in.withdrawn else "not-given")),
-             "reason": "the remote consent record was not read by this account"
-             if facts.opt_in is None else facts.opt_in.reason(),
-             **({"reason_code": "not_read"} if facts.opt_in is None else {})},
         ]
     else:
         rows = [row for row in profile_rows(
             profile=facts.profile,
-            opt_in=facts.opt_in,
             reserve_measured=facts.reserve_measured,
         ) if row["axis"] != "mio_provider_admission"]
     rows.append(
@@ -610,42 +596,10 @@ def _operations(facts: ViewFacts) -> tuple:
                 "nothing by itself"
             ),
         ),
-        _remote_operation(facts),
         _license_operation(facts),
         _import_operation(facts),
         _acquisition_operation(facts),
         _admission_operation(facts),
-    )
-
-
-def _remote_operation(facts: ViewFacts) -> Operation:
-    if facts.profile is None or facts.opt_in is None:
-        return Operation(
-            confirmation=Confirmation.REMOTE_OPT_IN,
-            available=False,
-            reason=("not shown: the profile or the remote consent was not read by "
-                    "this account. Run azazel-nexus status as root on the terminal"),
-        )
-    if facts.profile in (MioProfile.CORE, MioProfile.REMOTE_DISABLED):
-        return Operation(
-            confirmation=Confirmation.REMOTE_OPT_IN,
-            available=False,
-            reason=(
-                f"the profile is {facts.profile.value}, which excludes the "
-                "remote route regardless of consent. Widening the profile is "
-                "a separate confirmation"
-            ),
-        )
-    if facts.opt_in.active():
-        return Operation(
-            confirmation=Confirmation.REMOTE_OPT_IN,
-            available=True,
-            reason="given, and revocable at any time with immediate effect",
-        )
-    return Operation(
-        confirmation=Confirmation.REMOTE_OPT_IN,
-        available=True,
-        reason=facts.opt_in.reason(),
     )
 
 

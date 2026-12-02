@@ -23,7 +23,7 @@ is what lets the rules below be tested as rules rather than as strings.
 | --- | --- |
 | `capability` | `CORE` / `LITE` / `FULL` |
 | `freshness` | `available` / `stale` / `unavailable` / `quarantined` / `missing` / `control-plane-only` |
-| `cognition_route` | `CORE ONLY` / `LOCAL` / `HYBRID`, with remote `disabled` / `unavailable` |
+| `cognition_route` | `CORE ONLY` / `LOCAL` (the `HYBRID` state and the remote `disabled` / `unavailable` words left with the remote route, [ADR-0014](adr/0014-remove-remote-inference.md) PR3b) |
 | `knowledge_supplier` | `Knowledge Lite` / `AZ-04 peer` / `none` |
 | `edge` | `absent` / `corrupt` / `version-mismatch` / `digest-mismatch` / `unhealthy` / `not-running` / `unknown` / `verified-ready` ([Edge package verification](edge-package-verification.md)) |
 
@@ -137,8 +137,8 @@ integration:
         an embedded feature that cannot supply its capability, which is not
         the same fact as an external peer being absent. The cache itself
         reports: no Knowledge Lite artifact has been admitted ...
-    cognition_route [mio]: CORE ONLY; remote M.I.O. disabled; local M.I.O. control-plane-only
-        ... (Nexus#68) | resource: ... | topology: ... | trust: ...
+    cognition_route [mio]: CORE ONLY; local M.I.O. control-plane-only
+        ... (Nexus#68) | resource: ... | trust: ...
     knowledge_supplier [knowledge]: none
         ... AZ-04 peer is a capability extension and its absence is
         unavailable, not a defect

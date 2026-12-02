@@ -56,7 +56,7 @@ Three things it establishes that the per-feature tests cannot:
   is asserted to be JSON, with nothing to invoke.
 - **A failure propagates no further than the feature that had it.** A
   quarantined decoy leaves the Knowledge row and the cognition row byte-identical.
-- **Degradation only ever narrows**, over all 8 × 3 trigger/route pairings.
+- **Degradation only ever narrows**, over all 8 × 2 trigger/route pairings.
 
 ## It establishes nothing about hardware, and nothing about systemd
 

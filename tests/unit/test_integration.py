@@ -30,7 +30,6 @@ from azazel_nexus.cognition import (
     CognitionReading,
     CognitionState,
     ProviderAdmission,
-    RemoteState,
 )
 from azazel_nexus.integration import (
     AXES,
@@ -60,9 +59,7 @@ REFUSED = ProviderAdmission(
 def a_cognition(**overrides) -> CognitionReading:
     fields = {
         "state": CognitionState.CORE_ONLY,
-        "remote": RemoteState.DISABLED,
         "resource_reason": "envelope 'lite'; headroom undecidable",
-        "topology_reason": "no commissioned egress path is required",
         "asset_reason": "1 declared provider, none admitted",
         "trust_health_reason": "no provider is running",
         "admissions": (REFUSED,),
@@ -158,7 +155,7 @@ def test_the_embedded_cache_gets_its_own_freshness_row() -> None:
         ({"knowledge": a_knowledge(LiteState.QUARANTINED)}, {("freshness", "knowledge_lite")}),
         ({"knowledge_peer": True}, {("knowledge_supplier", "knowledge")}),
         (
-            {"cognition": a_cognition(remote=RemoteState.UNAVAILABLE)},
+            {"cognition": a_cognition(state=CognitionState.LOCAL)},
             {("cognition_route", "mio")},
         ),
     ],
@@ -188,15 +185,14 @@ def test_an_available_knowledge_cache_moves_both_its_freshness_and_its_supplier(
     assert changed == {("freshness", "knowledge_lite"), ("knowledge_supplier", "knowledge")}
 
 
-def test_the_five_state_words_are_five_distinct_words() -> None:
+def test_the_four_state_words_are_four_distinct_words() -> None:
     words = {
-        RemoteState.DISABLED.value,
         LiteState.UNAVAILABLE.value,
         LiteState.STALE.value,
         LiteState.QUARANTINED.value,
         MISSING,
     }
-    assert len(words) == 5, words
+    assert len(words) == 4, words
 
 
 @pytest.mark.parametrize(
@@ -214,13 +210,10 @@ def test_each_knowledge_state_renders_as_its_own_word(state, expected: str, func
     assert view.row("freshness", "knowledge_lite").value == expected
 
 
-def test_remote_disabled_and_remote_unavailable_render_differently() -> None:
-    disabled = a_view().row("cognition_route", "mio").value
-    unavailable = a_view(cognition=a_cognition(remote=RemoteState.UNAVAILABLE)).row(
-        "cognition_route", "mio"
-    ).value
-    assert "disabled" in disabled and "unavailable" in unavailable
-    assert disabled != unavailable
+def test_the_mio_row_names_no_remote_route() -> None:
+    """The remote route was removed (ADR-0014, PR3b); its words left with it."""
+    row = a_view().row("cognition_route", "mio")
+    assert "remote" not in row.value and "topology" not in row.reason
 
 
 # -- an absent peer and an absent embedded feature are not the same fact ---
@@ -436,7 +429,6 @@ def test_control_plane_only_is_not_any_of_the_other_words() -> None:
     """Six words, six operator actions."""
 
     words = {
-        RemoteState.DISABLED.value,
         LiteState.AVAILABLE.value,
         LiteState.UNAVAILABLE.value,
         LiteState.STALE.value,
@@ -444,7 +436,7 @@ def test_control_plane_only_is_not_any_of_the_other_words() -> None:
         MISSING,
         CONTROL_PLANE_ONLY,
     }
-    assert len(words) == 7, words
+    assert len(words) == 6, words
 
 
 def test_control_plane_only_is_not_missing_and_is_not_a_defect() -> None:

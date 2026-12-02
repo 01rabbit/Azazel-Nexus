@@ -526,11 +526,11 @@ def assert_no_content(root: Path, observed, extra=()):
 
 
 def edge_reading():
-    from azazel_nexus.cognition import CognitionReading, CognitionState, RemoteState
+    from azazel_nexus.cognition import CognitionReading, CognitionState
 
     return CognitionReading(
-        state=CognitionState.CORE_ONLY, remote=RemoteState.DISABLED,
-        resource_reason="fixture", topology_reason="fixture",
+        state=CognitionState.CORE_ONLY,
+        resource_reason="fixture",
         asset_reason="fixture", trust_health_reason="fixture",
     )
 

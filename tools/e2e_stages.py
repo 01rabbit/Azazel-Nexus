@@ -425,7 +425,7 @@ def _audit(harness: Harness) -> str:
 
 
 def _lite_matrix(harness: Harness) -> str:
-    """Run the six CORE + Lite configurations through the integration view.
+    """Run the five CORE + Lite configurations through the integration view.
 
     The assertions live in `tests/unit/test_core_lite_integration.py`; this
     stage exists so the matrix appears in the harness report alongside the
@@ -454,7 +454,6 @@ def _lite_matrix(harness: Harness) -> str:
         ("none present", reading(LiteState.UNAVAILABLE)),
         ("knowledge stale", reading(LiteState.STALE)),
         ("knowledge quarantined", reading(LiteState.QUARANTINED)),
-        ("remote not permitted", reading(LiteState.AVAILABLE)),
     )
 
     cognition = read_cognition(
@@ -1256,7 +1255,7 @@ def _mio_entry(harness: Harness) -> str:
         assert terminal["outcome"] == reply["result"]["outcome"]
     availability = [e for e in events if e["event_type"] == "mio.entry.availability"]
     assert len(availability) == 2
-    assert all(e["local"] == "local_unavailable" and e["remote"] == "remote_unavailable"
+    assert all(e["local"] == "local_unavailable" and "remote" not in e
                and "unmeasured" in e["local_refusal"] for e in availability)
     assert not any(e["event_type"] in {"mio.local.readiness", "mio.remote.response"}
                    for e in events)

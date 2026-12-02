@@ -59,8 +59,7 @@ def test_each_changed_reason_records_once_even_at_same_state(owner):
     assert events[1]["from"] == events[1]["to"] == "CORE"
     assert events[1]["reasons"] == {
         "profile": "FULL", "resource": "core_reserve_unmeasured",
-        "trust": "not-checked", "topology": "no_verified_egress",
-        "health": {"local": "not_admitted", "remote": "unavailable"},
+        "health": {"local": "not_admitted"},
     }
     assert model_admission.LOCAL_MODEL_ADMISSION_ENABLED is False
 
@@ -97,13 +96,12 @@ def test_flapping_is_sampled_at_most_once_per_ten_seconds(owner):
 
 @pytest.mark.parametrize("profile", [None, {}, "FULL", MioProfile.FASTEST_PERMITTED])
 def test_absent_malformed_inputs_are_core_with_independent_reasons(profile):
-    reading = read_capability(profile, {}, None).as_dict()
+    reading = read_capability(profile, {}).as_dict()
     assert reading["state"] == "CORE"
-    assert reading["reasons"]["health"] == {
-        "local": "invalid_observation", "remote": "invalid_observation"}
+    assert reading["reasons"]["health"] == {"local": "invalid_observation"}
     assert reading["reasons"]["resource"] == "core_reserve_unmeasured"
-    assert reading["reasons"]["trust"] == "not-checked"
-    assert reading["reasons"]["topology"] == "no_verified_egress"
+    # The remote route's dimensions left with it (PR3b).
+    assert set(reading["reasons"]) == {"profile", "resource", "health"}
 
 
 def test_failed_read_does_not_mask_other_dimension(owner):
@@ -114,8 +112,7 @@ def test_failed_read_does_not_mask_other_dimension(owner):
     service.local.observe = broken
     reading = service.capability()
     assert reading["reasons"]["profile"] == "CORE"
-    assert reading["reasons"]["health"]["local"] == "invalid_observation"
-    assert reading["reasons"]["health"]["remote"] == "unavailable"
+    assert reading["reasons"]["health"] == {"local": "invalid_observation"}
 
 
 def test_audit_failure_never_advances_comparison_basis_or_dispatches(owner, monkeypatch):
@@ -175,7 +172,7 @@ def test_restart_keeps_the_rate_bound_from_the_last_transition(owner):
     assert len(transitions(service)) == 2
 
 
-def test_a_request_probes_each_daemon_once_and_both_records_agree(owner):
+def test_a_request_probes_the_local_daemon_once_and_both_records_agree(owner):
     from azazel_nexus.sanitizer import PrivacyClass
 
     service, time = owner
@@ -183,11 +180,42 @@ def test_a_request_probes_each_daemon_once_and_both_records_agree(owner):
     service.local.observe = lambda **_: calls.append("local") or "local_not_admitted"
     service.handle(SimpleNamespace(arguments={
         "privacy_class": PrivacyClass.P0_PUBLIC.value, "deadline_ms": 1000}))
-    # Only locald is probed: the remote transport was removed (ADR-0014) and
-    # its health is the fixed word the probe read on every node.
+    # Only locald is probed: there is no remote route (ADR-0014, PR3b).
     assert calls == ["local"]
     events = [item.event for item in service.router.ledger]
     availability = next(e for e in events if e["event_type"] == "mio.entry.availability")
     assert availability["local"] == "local_not_admitted"
-    assert availability["remote"] == "remote_unavailable"
+    assert set(availability) == {"event_type", "local", "local_refusal", "occurred_at"}
     assert transitions(service)[0]["reasons"]["health"]["local"] == "not_admitted"
+
+
+#: A capability record as the build before PR3b wrote it: the remote route's
+#: trust, topology and health beside the local dimensions.
+OLD_REASONS = {"profile": "CORE", "resource": "core_reserve_unmeasured",
+               "trust": "not-checked", "topology": "no_verified_egress",
+               "health": {"local": "unavailable", "remote": "unavailable"}}
+
+
+def test_an_older_builds_record_is_kept_and_the_next_sample_drops_remote(owner):
+    """Accepted and not shown (PR3b): the old record restores, is never
+    rewritten, and the first sample, which has no remote dimension, is a
+    change recorded in this build's shape."""
+    service, time = owner
+    stamp = datetime.fromtimestamp(time[0] - 60, UTC).isoformat()
+    service.router.ledger.append({"event_type": "mio.capability.transition", "from": None,
+                                  "to": "CORE", "reasons": OLD_REASONS, "occurred_at": stamp})
+    before = service.router.ledger.path.read_bytes()
+    restarted = MioEntryService(router=service.router, profile_reader=lambda: MioProfile.CORE,
+                                clock=lambda: time[0], wall_clock=lambda: time[0])
+    restarted.local.observe = lambda **_: "local_unavailable"
+    assert restarted._last_capability == {"state": "CORE", "reasons": OLD_REASONS}
+    snapshot = restarted.status_snapshot()
+    assert snapshot["recorded"] is True
+    assert snapshot["reasons"] == {"profile": "CORE", "resource": "core_reserve_unmeasured",
+                                   "health": {"local": "unavailable"}}
+    restarted.reconcile_capability()
+    assert service.router.ledger.path.read_bytes().startswith(before)
+    events = transitions(service)
+    assert [e["reasons"] for e in events] == [OLD_REASONS, {
+        "profile": "CORE", "resource": "core_reserve_unmeasured",
+        "health": {"local": "unavailable"}}]

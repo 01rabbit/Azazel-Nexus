@@ -35,9 +35,8 @@ this module loading: an address nothing can name is an address nobody chose.
 ## The library holds the symbols, this holds the addresses
 
 Deliberately not together. A library that knew the address would be a
-library one import away from using it, and `route_selection` and
-`remote_trust` -- pure judgement layers with no client -- are reachable from
-the library.
+library one import away from using it, and `route_selection` -- a pure
+judgement layer with no client -- is reachable from the library.
 """
 
 from __future__ import annotations

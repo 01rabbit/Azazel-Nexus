@@ -19,9 +19,9 @@ Production reads the M.I.O. profile ceiling through
 as `LoadCredential=` inputs of `azazel-mio-entryd.service`. A missing
 credential, a failed verification, an unknown schema, inputs that change
 during verification, or a lab host select CORE. The profile is a ceiling,
-not admission: there is no remote opt-in (`az-mio-entryd` always passes
-`NO_OPT_IN`, ADR-0014), so a FULL ceiling (`mio_profile: FULL`, which maps to
-`MioProfile.FASTEST_PERMITTED`) still yields no remote route.
+not admission: there is no remote route at all (ADR-0014; the candidate was
+removed in PR3b), so a FULL ceiling (`mio_profile: FULL`, which maps to
+`MioProfile.FASTEST_PERMITTED`) permits at most the local model.
 HG-05 remains unmeasured and provider admission remains fail-closed.
 
 `az-knowledge-lited` serves only `knowledge.status` from

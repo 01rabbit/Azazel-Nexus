@@ -31,9 +31,12 @@ from test_knowledge_lited import node  # noqa: F401 - the fixture, reused
 REPO = Path(__file__).resolve().parents[2]
 NOW = 1_790_000_000.0
 
-REASONS = {"profile": "LITE", "resource": "core_reserve_unmeasured", "trust": "not-checked",
-           "topology": "no_verified_egress",
-           "health": {"local": "not_admitted", "remote": "unavailable"}}
+REASONS = {"profile": "LITE", "resource": "core_reserve_unmeasured",
+           "health": {"local": "not_admitted"}}
+#: What the build before PR3b recorded: the remote route's dimensions too.
+OLD_REASONS = {"profile": "LITE", "resource": "core_reserve_unmeasured", "trust": "not-checked",
+               "topology": "no_verified_egress",
+               "health": {"local": "not_admitted", "remote": "unavailable"}}
 
 
 def _raw(value) -> bytes:
@@ -131,11 +134,27 @@ def test_a_knowledge_summary_outside_the_vocabulary_is_written_as_unrecognised()
     {"observed_at": "2026-09-21 04:00:00"}, {"observed_at": "2026-09-21T04:00:00\n+00:00"},
     {"observed_at": None}, {"reasons": {**REASONS, "trust": "trusted"}},
     {"reasons": {**REASONS, "extra": 1}},
-    {"reasons": {**REASONS, "health": {"local": "admitted", "remote": "unavailable"}}},
+    {"reasons": {**REASONS, "health": {"local": "admitted"}}},
+    {"reasons": {**REASONS, "health": {"local": "not_admitted", "remote": "unavailable"}}},
+    {"reasons": {**OLD_REASONS, "trust": "trusted"}},
+    {"reasons": {**OLD_REASONS, "health": {"local": "not_admitted"}}},
     {"recorded": False},
 ])
 def test_mio_vocabulary_is_closed(change):
     assert snap.read_mio_status(_raw(_mio(**change))) is None
+
+
+def test_an_older_builds_reading_and_snapshot_show_no_remote_dimension():
+    """PR3b: an older build's record is accepted and its remote dimensions are
+    not shown -- whether entryd restored it from the ledger or its snapshot
+    file is still on disk."""
+    written = snap.mio_snapshot({"state": "CORE", "reasons": OLD_REASONS},
+                                "2026-09-21T04:00:00+00:00", uncertain=False, written_at=NOW)
+    assert written["recorded"] is True and written["reasons"] == REASONS
+    old_file = dict(written, reasons=OLD_REASONS)
+    read = snap.read_mio_status(_raw(old_file))
+    assert read == written
+    assert "remote" not in json.dumps(read) and "topology" not in json.dumps(read)
 
 
 def test_mio_snapshot_before_any_record_and_with_a_malformed_reading():
