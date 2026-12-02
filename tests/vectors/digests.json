@@ -131,8 +131,8 @@
       ]
     },
     "mio.route": {
-      "sha256": "cefe0a3f354deedffed7ce715afdf7469b538c99996aba80df166cab4a537135",
-      "covers": "remote_admission の全組合せ（profile×privacy×opt-in×trust×sanitised）、route select 7 場面と fallback_once、outcome_for、terminal_for",
+      "sha256": "9d9b54f23ccbcc176045c2e0f688e22bd87807a5298a0f6a2754d95ec134f7e4",
+      "covers": "route select 5 場面（local のみ）と fallback_once、outcome_for、terminal_for",
       "history": [
         {
           "date": "2026-10-29",
@@ -145,6 +145,12 @@
           "sha256": "cefe0a3f354deedffed7ce715afdf7469b538c99996aba80df166cab4a537135",
           "commit_note": "PR3: remote inference transport removed (ADR-0014)",
           "reason": "リモート推論の転送を削除した（ADR-0014、#478 の PR3）。`not_sent` を返す送信路がなくなったため、`terminal_for` は `not_sent` を「サニタイズが成立しなかった」と読まず、他の未知の応答と同じ `failed` にする。ベクトルで変わったのは `terminals` の `{\"outcome\":\"not_sent\",\"refusal\":\"malformed_payload\"}` の 1 件だけで、選択・フォールバック・結果の表は変わらない。"
+        },
+        {
+          "date": "2026-12-02",
+          "sha256": "9d9b54f23ccbcc176045c2e0f688e22bd87807a5298a0f6a2754d95ec134f7e4",
+          "commit_note": "PR3b: remote candidate removed from the route model (ADR-0014)",
+          "reason": "リモートの候補を経路モデルから外した（ADR-0014、#478 の PR3b）。remote_admission の組合せの表と、remote を許可した 2 場面（remote_faster・tie_to_narrower）、remote が失敗した場合の fallback がベクトルから消えた。選択の候補と permitted に remote が載らなくなり、TerminalEvent から remote 専用の 3 語（remote opt-in withdrawn・mutual TLS did not hold・sanitisation did not hold）が消えたため outcomes の表も縮んだ。terminal_for は tls_failed を他の未知の応答と同じ failed にする。local と決定論の引き継ぎの判断は変えていない。"
         }
       ]
     },
@@ -185,8 +191,8 @@
       ]
     },
     "status.read_model": {
-      "sha256": "1c9fe8ac8bfe37a2f1cf1b4681bd0cdb6ffe8d65aeb05ab1c514ac93e6f2688d",
-      "covers": "status --json の read model（test_status_view の golden 10 場面）。float の時刻は除外し、その path を記録",
+      "sha256": "a7aee1dc4f2f7f3c28194856fcec9600bbe32c105f054720b0fa6f6e3cf38b2e",
+      "covers": "status --json の read model（status-view/2）（test_status_view の golden 10 場面）。float の時刻は除外し、その path を記録",
       "history": [
         {
           "date": "2026-10-29",
@@ -217,6 +223,18 @@
           "sha256": "1c9fe8ac8bfe37a2f1cf1b4681bd0cdb6ffe8d65aeb05ab1c514ac93e6f2688d",
           "commit_note": "Deception Lite を削除し、開発を first light（#478）に絞る",
           "reason": "製品の意味を意図して変えた。Deception Lite と外部 AZ-06 を削除したため、read model の integration 節から freshness [deception_lite] と deception_supplier の行、continues の local-only decoy observation、capability 節の lost から full_host_redirect と deception_lite、external_modules から AZ-06 Deception が消えた。intake の decoy 欄と decoy の拒否コードも無くなり、ベクトルの元になる test_status_view の場面からも decoy の入力を外した。--show で変更前と比べ、差がこれらだけであることを確認した"
+        },
+        {
+          "date": "2026-12-02",
+          "sha256": "c763b137b1f7cfc80d5ed9273615537e22908c51259626c3cd12e57bfc9395e9",
+          "commit_note": "PR3b: remote candidate removed from the status read model (ADR-0014)",
+          "reason": "製品の意味を意図して変えた（ADR-0014、#478 の PR3b）。read model から remote の表示を外した：capability 節の lost から remote_cognition、external_modules から Remote M.I.O.、integration 節の cognition_route の値から「remote M.I.O. disabled」、operator_view 節から remote consent の入力・行と remote opt-in の操作。--show で変更前と比べ、差がこれらと、それに伴う一覧の位置のずれだけであることを確認した"
+        },
+        {
+          "date": "2026-12-02",
+          "sha256": "a7aee1dc4f2f7f3c28194856fcec9600bbe32c105f054720b0fa6f6e3cf38b2e",
+          "commit_note": "PR3b review: status-view/2 and operator-view/2 (ADR-0007 D6)",
+          "reason": "#487 のレビューを受けて版を上げた。remote の欄を read model から外したことは ADR-0007 D6 の「欄の削除」に当たるため、read model の schema を status-view/2 に、operator_view 節の schema を operator-view/2 にした。--show で直前の pin と比べ、差がこの 2 つの schema の文字列だけであることを確認した"
         }
       ]
     }

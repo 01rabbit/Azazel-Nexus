@@ -30,7 +30,7 @@ from azazel_nexus.routing import (
     fallback_for,
     select_route,
 )
-from azazel_nexus.sanitizer import NEVER_REMOTE, PrivacyClass
+from azazel_nexus.sanitizer import PrivacyClass
 
 NOW = "2026-09-21T00:00:00Z"
 LATER = "2026-09-21T01:00:00Z"
@@ -69,7 +69,6 @@ def route(**overrides):
     call = {
         "envelope": an_envelope(),
         "admissions": [REFUSED],
-        "remote_enabled": False,
         "now": NOW,
         "budgets": BUDGETS,
         "counters": {},
@@ -97,38 +96,19 @@ def test_the_refused_provider_does_not_count_as_admitted() -> None:
 # -- the ladder, reached with a hypothetical admitted provider -------------
 
 
-def test_an_admitted_provider_with_remote_off_routes_local() -> None:
-    decision = route(admissions=[ADMITTED], remote_enabled=False)
+@pytest.mark.parametrize("privacy_class", list(PrivacyClass))
+def test_an_admitted_provider_routes_local_for_every_class(privacy_class) -> None:
+    """There is no remote route (ADR-0014, PR3b); nothing leaves."""
+
+    decision = route(admissions=[ADMITTED], envelope=an_envelope(privacy_class=privacy_class))
     assert decision.route is Route.LOCAL
     assert "nothing leaves" in decision.reason
 
 
-@pytest.mark.parametrize("privacy_class", sorted(NEVER_REMOTE, key=lambda c: c.value))
-def test_a_never_remote_class_stays_local_even_with_remote_enabled(privacy_class) -> None:
-    """Two independent refusals: here, and again at the egress boundary."""
-
-    decision = route(
-        admissions=[ADMITTED],
-        remote_enabled=True,
-        envelope=an_envelope(privacy_class=privacy_class),
-    )
-    assert decision.route is Route.LOCAL
-    assert privacy_class.value in decision.reason
-
-
-@pytest.mark.parametrize(
-    "privacy_class", [PrivacyClass.P0_PUBLIC, PrivacyClass.P1_SANITIZED]
-)
-def test_an_eligible_class_with_remote_enabled_routes_remote(privacy_class) -> None:
-    """So the tests above are about eligibility and not about remote never firing."""
-
-    decision = route(
-        admissions=[ADMITTED],
-        remote_enabled=True,
-        envelope=an_envelope(privacy_class=privacy_class),
-    )
-    assert decision.route is Route.REMOTE
-    assert "additive" in decision.reason
+def test_the_route_vocabulary_has_no_remote() -> None:
+    assert ROUTE_ORDER == (Route.DETERMINISTIC_HANDOFF, Route.LOCAL)
+    with pytest.raises(TypeError):
+        route(remote_enabled=True)
 
 
 # -- expiry ----------------------------------------------------------------
@@ -137,7 +117,6 @@ def test_an_eligible_class_with_remote_enabled_routes_remote(privacy_class) -> N
 def test_an_expired_request_is_not_routed_anywhere() -> None:
     decision = route(
         admissions=[ADMITTED],
-        remote_enabled=True,
         envelope=an_envelope(expiry="2020-01-01T00:00:00Z"),
     )
     assert decision.route is Route.DETERMINISTIC_HANDOFF
@@ -146,7 +125,7 @@ def test_an_expired_request_is_not_routed_anywhere() -> None:
 
 def test_an_unreadable_expiry_counts_as_expired() -> None:
     decision = route(
-        admissions=[ADMITTED], remote_enabled=True, envelope=an_envelope(expiry="soon")
+        admissions=[ADMITTED], envelope=an_envelope(expiry="soon")
     )
     assert decision.route is Route.DETERMINISTIC_HANDOFF
 
@@ -183,7 +162,7 @@ def test_an_envelope_missing_a_field_is_refused(field: str) -> None:
 def test_an_exhausted_budget_narrows_to_the_deterministic_handoff(
     counters: dict, expected: str
 ) -> None:
-    decision = route(admissions=[ADMITTED], remote_enabled=True, counters=counters)
+    decision = route(admissions=[ADMITTED], counters=counters)
     assert decision.route is Route.DETERMINISTIC_HANDOFF
     assert expected in decision.reason
     assert "not widened" in decision.reason
@@ -255,7 +234,7 @@ def test_every_trigger_has_a_fallback() -> None:
 def test_no_fallback_from_any_route_ever_widens(
     trigger: FallbackTrigger, from_route: Route
 ) -> None:
-    """All 8 x 3 pairings. The invariant is over the whole table or nowhere."""
+    """All 8 x 2 pairings. The invariant is over the whole table or nowhere."""
 
     result = fallback_for(trigger, from_route=from_route)
     assert ROUTE_ORDER.index(result.ceiling) <= ROUTE_ORDER.index(from_route), (
@@ -304,7 +283,7 @@ def test_each_trigger_lands_where_the_contract_says(
 ) -> None:
     """Pinned per row, so "never widens" is not satisfied by collapsing them all."""
 
-    assert fallback_for(trigger, from_route=Route.REMOTE).ceiling is expected
+    assert fallback_for(trigger, from_route=Route.LOCAL).ceiling is expected
 
 
 def test_a_fallback_from_a_narrower_route_stays_narrow() -> None:
@@ -325,7 +304,7 @@ def test_an_authentication_failure_never_retries_with_relaxed_trust() -> None:
 
 
 def test_shedding_goes_widest_first() -> None:
-    assert SHEDDING_ORDER == ("remote work", "optional model work", "the local model")
+    assert SHEDDING_ORDER == ("optional model work", "the local model")
 
 
 @pytest.mark.parametrize("protected", sorted(PROTECTED_FROM_SHEDDING))
@@ -358,10 +337,9 @@ def test_the_protected_set_is_the_contract_s_four_things() -> None:
 # -- nothing here acts, and nothing here reads a clock ---------------------
 
 
-@pytest.mark.parametrize("remote_enabled", [True, False])
-def test_no_decision_blocks_the_deterministic_path(remote_enabled: bool) -> None:
+def test_no_decision_blocks_the_deterministic_path() -> None:
     for admissions in ([REFUSED], [ADMITTED], []):
-        decision = route(admissions=admissions, remote_enabled=remote_enabled)
+        decision = route(admissions=admissions)
         assert decision.blocks_deterministic_path() is False
 
 
@@ -408,13 +386,13 @@ def test_the_module_defines_no_verb_that_could_execute() -> None:
 def test_the_route_event_carries_the_inputs_that_produced_it() -> None:
     """§9: the decision *and the inputs*. A decision alone cannot be checked."""
 
-    event = route(admissions=[ADMITTED], remote_enabled=True).as_event()
+    event = route(admissions=[ADMITTED]).as_event()
     assert event["event_type"] == "mio.route.selected"
-    assert event["route"] == "remote"
+    assert event["route"] == "local"
     assert event["inputs"]["correlation_id"] == "corr-1"
     assert event["inputs"]["now"] == NOW
     assert event["inputs"]["admitted_providers"] == ["local-model"]
-    assert event["inputs"]["remote_enabled"] is True
+    assert "remote_enabled" not in event["inputs"]
 
 
 def test_the_route_event_is_the_same_for_the_same_inputs() -> None:
@@ -424,7 +402,7 @@ def test_the_route_event_is_the_same_for_the_same_inputs() -> None:
 
 
 def test_the_fallback_event_names_the_trigger_and_the_ceiling() -> None:
-    event = fallback_for(FallbackTrigger.RESOURCE_PRESSURE, from_route=Route.REMOTE).as_event()
+    event = fallback_for(FallbackTrigger.RESOURCE_PRESSURE, from_route=Route.LOCAL).as_event()
     assert event["trigger"] == "resource pressure"
     assert event["ceiling"] == "deterministic handoff"
     assert "never shed" in event["never"]

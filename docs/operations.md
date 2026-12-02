@@ -45,7 +45,7 @@ profile is selected or its reader fails. Status does not
 query systemd, and audit-chain health is unknown without an explicit `--ledger`.
 
 `azazel-nexus status --json` prints the read model the text screen is rendered
-from, schema `azazel-nexus/status-view/1` (`src/azazel_nexus/status_view.py`),
+from, schema `azazel-nexus/status-view/2` (`src/azazel_nexus/status_view.py`),
 instead of the text. It reads exactly what `status` reads, through the same
 strict snapshot readers, and is built by allowlist: each section carries a
 `status` word, a `reason_code` for anything unknown, unmeasured, refused or
@@ -93,7 +93,7 @@ so that an account that is not root reads what root would:
 | Section | Source | Leaf (`install.sh`) | Stale after |
 | --- | --- | --- | --- |
 | `knowledge_status` | `az-knowledge-lited` writes `knowledge.status` as codes (`knowledge-status/v1`) after READY and every 30 s; its `freshness` is as of the write (`content_freshness_evaluated_at`) | `run/knowledge-status`, `2750 azknowledge:azazel-operator` | 150 s |
-| `mio_status` | `az-mio-entryd` writes the last **recorded** capability reading (`mio-status/v1`) at start, on each recorded change and every 60 s; the route ledger stays `0700` | `run/mio-status`, `2750 azmioentry:azazel-operator` | 300 s |
+| `mio_status` | `az-mio-entryd` writes the last **recorded** capability reading (`mio-status/v2`; an older build's `v1` is read until the first rewrite) at start, on each recorded change and every 60 s; the route ledger stays `0700` | `run/mio-status`, `2750 azmioentry:azazel-operator` | 300 s |
 | `services` | `azazel-units-observe.timer` runs `az-units-observe` (as `azprobe`, `AF_UNIX` only) every 30 s; it reads `LoadState`/`ActiveState`/`SubState` of the packaged services through a read-only reader (`units-status/v1`) | `run/units-status`, `2750 azprobe:azazel-operator` | 120 s |
 | `noc` | `azazel-noc-observe.timer` runs `az-noc-observe` (as `aznoc`, `AF_NETLINK AF_UNIX`, `IPAddressDeny=any`) every 60 s: the passive collection of `az-nexus-noc`, projected to counts and codes by ifindex (`noc-status/v1`, [NOC observation](noc-observation.md) §7a) | `run/noc-status`, `2750 aznoc:azazel-operator` | 300 s |
 | `storage` | `statvfs` at read time under fixed labels (`state_root`, `audit`, `edge_incidents`, `models`, `mission_data`); no path is reported | none | measured now |

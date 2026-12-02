@@ -10,21 +10,18 @@ M.I.O. is advisory. Nothing here authorizes or executes an Edge action, in any
 state, under any resource profile. `CognitionState` names what the node can
 currently *say*, never what it may decide.
 
-## Local-first, and remote off
+## Local only
 
     deterministic no-model handoff   always available, never removed
             -> local M.I.O.          when a local provider is admitted and healthy
-            -> remote assistance     optional; never required, never blocking
 
-Remote assistance is **disabled by default and has no code path here**. It is
-not "configured off"; there is no client, no socket, no URL and no egress
-function in this module, and `tests/unit/test_cognition.py` scans for their
-absence. The send path that existed elsewhere (the runtime's remote inference
-transport) was removed on 2026-12-02 (ADR-0014), so **this build cannot
-send** at all, and there is no setting that turns it on. `remote`
-therefore reads `disabled`, which is a decision, not a failure -- and
-`disabled` and `unavailable` are different words here, as they are
-everywhere else in this product.
+There is no remote assistance. There is no client, no socket, no URL and no
+egress function in this module, and `tests/unit/test_cognition.py` scans for
+their absence. The send path that existed elsewhere (the runtime's remote
+inference transport) was removed on 2026-12-02 (ADR-0014), and the remote
+route with its reading -- the `remote` field, the `HYBRID` state and the
+topology reason -- went after it (PR3b). This build cannot send at all, and
+there is no setting that turns it on.
 
 ## The Core reserve is unmeasured, so the resource gate refuses
 
@@ -59,7 +56,6 @@ __all__ = [
     "CognitionState",
     "LocalModelProvider",
     "ProviderAdmission",
-    "RemoteState",
     "ResourceEvidence",
     "admit_local_model",
     "read_cognition",
@@ -73,18 +69,6 @@ class CognitionState(str, Enum):
     CORE_ONLY = "CORE ONLY"
     #: A local model is admitted and healthy.
     LOCAL = "LOCAL"
-    #: Local plus admitted remote assistance. Unreachable in this build.
-    HYBRID = "HYBRID"
-
-
-class RemoteState(str, Enum):
-    """Why remote assistance is not in use. The two are not the same fact."""
-
-    #: A decision: it is not enabled, and this build cannot send -- no
-    #: inference transport, no Provider Registry, no sanitizer signer.
-    DISABLED = "disabled"
-    #: Enabled and not reachable or not healthy. Unreachable in this build.
-    UNAVAILABLE = "unavailable"
 
 
 class AdmissionGate(str, Enum):
@@ -325,9 +309,7 @@ class CognitionReading:
     """
 
     state: CognitionState
-    remote: RemoteState
     resource_reason: str
-    topology_reason: str
     asset_reason: str
     trust_health_reason: str
     admissions: tuple[ProviderAdmission, ...] = ()
@@ -345,22 +327,11 @@ class CognitionReading:
         return {
             "event_type": "cognition.state",
             "state": self.state.value,
-            "remote": self.remote.value,
             "resource_reason": self.resource_reason,
-            "topology_reason": self.topology_reason,
             "asset_reason": self.asset_reason,
             "trust_health_reason": self.trust_health_reason,
             "providers": [admission.as_event() for admission in self.admissions],
         }
-
-
-#: Why remote assistance is off, stated once so every caller says it the same
-#: way. Each of the three refuses on its own; none is a failure of this node.
-REMOTE_DISABLED_REASON = (
-    "remote assistance is disabled and cannot send in this build: the send-path "
-    "code ships with no inference transport, no commissioned Provider Registry "
-    "and no sanitizer signer"
-)
 
 
 def read_cognition(
@@ -407,12 +378,7 @@ def read_cognition(
 
     return CognitionReading(
         state=state,
-        remote=RemoteState.DISABLED,
         resource_reason=_resource_reason(profile, resources),
-        topology_reason=(
-            "no commissioned egress path is required, because no remote provider "
-            "is enabled; topology neither permits nor blocks anything here"
-        ),
         asset_reason=asset_reason,
         trust_health_reason=(
             "no provider is running, so there is no health window to report; an "

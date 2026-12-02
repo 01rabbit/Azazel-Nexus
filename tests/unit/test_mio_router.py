@@ -1,7 +1,7 @@
 """Real in-process producer -> persisted, verified chain; no transport at all.
 
-The remote inference transport was removed (ADR-0014). The router still takes a
-remote admission for the selection record; nothing it does can send.
+The remote inference transport was removed (ADR-0014) and the remote route with
+it (PR3b): the router takes no remote admission and nothing it does can send.
 """
 
 from types import SimpleNamespace
@@ -14,7 +14,6 @@ from azazel_nexus import model_runtime
 from azazel_nexus.audit import AuditLedger, AuditUnavailable
 from azazel_nexus.core_reserve import CoreReserve
 from azazel_nexus.mio_profile import MioProfile
-from azazel_nexus.remote_trust import Exclusion, RemoteAdmission
 from azazel_nexus.resource_profile import ResourceProfile
 from azazel_nexus.route_evidence import Prediction
 from azazel_nexus.route_ledger import RouteChain
@@ -23,9 +22,6 @@ from azazel_nexus.routing import Route
 from azazel_nexus.sanitizer import PrivacyClass
 
 NOW = '2026-07-06T12:00:00+00:00'
-NOT_PERMITTED = RemoteAdmission(False, Exclusion.CONSENT, 'fixture: no opt-in')
-#: What no caller can produce any more; used to show the router still sends nothing.
-FORCED = RemoteAdmission(True, None, 'fixture permitted')
 
 
 @pytest.fixture
@@ -40,17 +36,16 @@ def setup_router(tmp_path, monkeypatch):
 
 
 def invoke(router, *, local=False, privacy_class=PrivacyClass.P1_SANITIZED,
-           local_admitted=True, remote=NOT_PERMITTED, **extra):
+           local_admitted=True, **extra):
     return router.handle(
         local_request=SimpleNamespace(arguments={'model_id': 'test-model', 'runtime_id': 'fixture'}),
         profile=MioProfile.FASTEST_PERMITTED,
         privacy_class=privacy_class,
-        remote=remote,
         local_admitted=local_admitted,
         local_refusal='fixture local admitted' if local_admitted else 'fixture local not admitted',
         predictions={
             route: Prediction(route.value, True, ms, 10, 10, False, 'fixture observations')
-            for route, ms in [(Route.LOCAL, 1 if local else 20), (Route.REMOTE, 10)]
+            for route, ms in [(Route.LOCAL, 1 if local else 20)]
         },
         deadline_ms=1000,
         **extra,
@@ -75,7 +70,10 @@ def events(router):
 def test_the_router_has_no_remote_service():
     router_args = mio_router.MioRouter.__init__.__code__.co_varnames
     assert 'remote' not in router_args
-    assert not hasattr(mio_router, 'RemoteInferenceService')
+    assert 'remote' not in mio_router.MioRouter.handle.__code__.co_varnames
+    for name in ('RemoteInferenceService', 'REMOTE_REMOVED', 'REMOTE_REMOVED_ADMISSION'):
+        assert not hasattr(mio_router, name), name
+    assert not hasattr(mio_router.MioRouter, '_without_remote')
 
 
 def test_local_selected_records_real_readiness_without_claiming_an_answer(
@@ -120,64 +118,14 @@ def test_local_selected_records_real_readiness_without_claiming_an_answer(
 
 
 
-def test_a_remote_admission_that_permits_is_replaced_before_the_selection(setup_router):
-    """No caller can permit remote now; the router does not take its word for it."""
-    router, calls = setup_router()
-    result = invoke(router, local_admitted=False, remote=FORCED)
-    recorded = events(router)
-    assert Route.REMOTE not in result.selection.permitted
-    assert result.selection.route is Route.DETERMINISTIC_HANDOFF
-    assert result.ai_attempts == 0 and result.failures == ()
-    selected = next(e for e in recorded if e['event_type'] == 'mio.route.selected')
-    assert Route.REMOTE.value not in selected['permitted']
-    remote = next(c for c in selected['candidates'] if c['candidate'] == Route.REMOTE.value)
-    assert remote['disposition'] == 'excluded'
-    assert 'removed (ADR-0014)' in remote['reason']
-    assert not any(e['event_type'].startswith('mio.remote.') for e in recorded)
-    assert not any(e['event_type'] == 'mio.route.terminal' and e['route'] == 'remote'
-                   for e in recorded)
-
-
-@pytest.mark.parametrize('admission', [FORCED, None, 'permitted'])
-def test_anything_but_a_non_permitting_admission_is_the_removed_one(admission):
-    assert mio_router.MioRouter._without_remote(admission) is mio_router.REMOTE_REMOVED_ADMISSION
-    assert mio_router.MioRouter._without_remote(NOT_PERMITTED) is NOT_PERMITTED
-
-
-def test_a_remote_route_that_reached_the_loop_is_not_started_not_attempted(
-        setup_router, monkeypatch):
-    """Unreachable through `select`; forced here to pin what the record says."""
-    from azazel_nexus.route_selection import Selection
-
-    router, calls = setup_router()
-    real = mio_router.select_and_record
-
-    def forced(**kwargs):
-        selection = real(**kwargs)
-        return Selection(route=Route.REMOTE, reason='fixture: forced',
-                         candidates=selection.candidates, profile=selection.profile,
-                         privacy_class=selection.privacy_class,
-                         permitted=(Route.DETERMINISTIC_HANDOFF, Route.REMOTE))
-
-    monkeypatch.setattr(mio_router, 'select_and_record', forced)
-    monkeypatch.setattr(router._local, 'handle', lambda *a, **k: pytest.fail('local called'))
-    result = invoke(router)
-    recorded = events(router)
-    assert result.route is Route.DETERMINISTIC_HANDOFF
-    assert result.ai_attempts == 0 and result.failures == ()
-    not_started = [e for e in recorded if e['event_type'] == 'mio.route.not_started']
-    assert [(e['route'], e['reason']) for e in not_started] == [('remote', 'remote_removed')]
-    handoff = next(e for e in recorded if e['event_type'] == 'mio.route.handoff')
-    assert handoff['cause'] == 'remote_removed' and handoff['ai_attempts'] == 0
-    assert not any(e['event_type'] == 'mio.route.terminal' and e['route'] == 'remote'
-                   for e in recorded)
-
-
-def test_remote_is_never_permitted_and_local_refusal_hands_off(setup_router):
+def test_no_remote_candidate_is_recorded_and_local_refusal_hands_off(setup_router):
     router, calls = setup_router()
     result = invoke(router, local=True)
     recorded = events(router)
-    assert Route.REMOTE not in result.selection.permitted
+    assert result.selection.permitted == (Route.DETERMINISTIC_HANDOFF, Route.LOCAL)
+    selected = next(e for e in recorded if e['event_type'] == 'mio.route.selected')
+    assert {c['candidate'] for c in selected['candidates']} <= {'local', 'deterministic handoff'}
+    assert not any(e.get('route') == 'remote' for e in recorded)
     assert result.route is Route.DETERMINISTIC_HANDOFF
     assert not any(e['event_type'].startswith('mio.remote.') for e in recorded)
 
@@ -193,7 +141,7 @@ def test_unwritable_ledger_dispatches_nothing(setup_router, monkeypatch, tmp_pat
 
 
 @pytest.mark.parametrize(('reply', 'expected'), [
-    ({'outcome': 'tls_failed'}, TerminalEvent.TLS_FAILED),
+    ({'outcome': 'tls_failed'}, TerminalEvent.FAILED),
     ({'outcome': 'not_advice'}, TerminalEvent.NOT_ADVICE),
     ({'outcome': 'interrupted'}, TerminalEvent.FAILED),
     ({'outcome': 'not_sent', 'refusal': 'class_not_permitted'}, TerminalEvent.FAILED),
@@ -208,7 +156,6 @@ def test_real_local_refusal_hands_off_for_restricted_classes(setup_router, priva
     result = invoke(router, local=True, privacy_class=privacy_class)
     recorded = events(router)
     assert result.selection.route is Route.LOCAL
-    assert Route.REMOTE not in result.selection.permitted
     assert result.route is Route.DETERMINISTIC_HANDOFF
     assert result.outcome is RequestOutcome.REFUSED
     fallback = next(e for e in recorded if e['event_type'] == 'mio.route.fallback')

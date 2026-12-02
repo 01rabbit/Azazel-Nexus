@@ -11,14 +11,11 @@ for one, and a reply that arrives after the deadline is discarded. At most two
 AI attempts are made. Every request that no AI answered ends in the
 deterministic handoff, which calls no AI and records why it was reached.
 
-There is no remote transport (ADR-0014). The selection still takes a remote
-admission and records it, but the router itself never lets it permit remote:
-a permitting admission from any caller is replaced, before the selection is
-made and recorded, by one that excludes remote (`REMOTE_REMOVED_ADMISSION`).
-So remote is never in a recorded permitted set and never selected. Should a
-route ever reach the attempt loop as remote anyway, it is not attempted: the
-router records `mio.route.not_started` with `remote_removed`, counts no AI
-attempt and hands off.
+There is no remote route (ADR-0014; the candidate itself went in PR3b): the
+only AI route is the local model, and the selection has no remote candidate
+to record. An older build's ledger rows that name the remote route (its
+exclusion in a selection, a `remote_removed` not-started row) are verified
+with the chain and never read here.
 """
 
 from __future__ import annotations
@@ -33,7 +30,6 @@ from types import SimpleNamespace
 from typing import Any
 
 from azazel_nexus.mio_profile import MioProfile
-from azazel_nexus.remote_trust import Exclusion, RemoteAdmission
 from azazel_nexus.route_audit import (
     outcome_and_record,
     select_and_record,
@@ -66,15 +62,6 @@ HANDOFF_RESERVE_MS = 200
 #: starting one would only spend the time the handoff needs.
 MIN_AI_ATTEMPT_MS = 100
 _FIXED_REFUSAL = re.compile(r"[a-z][a-z0-9_]{0,63}")
-#: The fixed reason a remote route is never attempted: the transport was
-#: removed (ADR-0014).
-REMOTE_REMOVED = "remote_removed"
-#: What the router selects with in place of any admission that permits remote.
-REMOTE_REMOVED_ADMISSION = RemoteAdmission(
-    permitted=False, excluded_by=Exclusion.NO_ENDPOINT,
-    reason="the remote inference transport was removed (ADR-0014); "
-           "no remote endpoint exists on this node",
-)
 
 
 @dataclass(frozen=True)
@@ -96,7 +83,6 @@ def terminal_for(reply: Mapping[str, Any]) -> TerminalEvent:
     return {
         "advisory": TerminalEvent.ANSWERED,
         "timed_out": TerminalEvent.TIMED_OUT,
-        "tls_failed": TerminalEvent.TLS_FAILED,
         "not_advice": TerminalEvent.NOT_ADVICE,
     }.get(outcome, TerminalEvent.FAILED)
 
@@ -159,13 +145,6 @@ class MioRouter:
         fields["arguments"] = {**arguments, "deadline_ms": budget_ms}
         return SimpleNamespace(**fields)
 
-    @staticmethod
-    def _without_remote(remote: RemoteAdmission) -> RemoteAdmission:
-        """The admission the selection is made with: never one that permits remote."""
-        if type(remote) is RemoteAdmission and not remote.permitted:
-            return remote
-        return REMOTE_REMOVED_ADMISSION
-
     def _attempt(self, route: Route, local_request: Any, budget_ms: int) -> dict:
         request = self._bounded(local_request, budget_ms)
         if getattr(getattr(request, "verb", None), "name", None) == "mio.local.infer":
@@ -178,7 +157,6 @@ class MioRouter:
         local_request: Any,
         profile: MioProfile,
         privacy_class: PrivacyClass,
-        remote: RemoteAdmission,
         local_admitted: bool,
         local_refusal: str,
         predictions: Mapping[Route, Prediction],
@@ -194,7 +172,6 @@ class MioRouter:
             occurred_at=self._clock(),
             profile=profile,
             privacy_class=privacy_class,
-            remote=self._without_remote(remote),
             local_admitted=local_admitted,
             local_refusal=local_refusal,
             predictions=predictions,
@@ -211,17 +188,6 @@ class MioRouter:
         # Two AI attempts maximum. There is no retry to the failed provider,
         # and the fallback target comes from the permitted set recorded above.
         while route is not Route.DETERMINISTIC_HANDOFF and attempts < MAX_AI_ATTEMPTS:
-            if route is Route.REMOTE:
-                # Unreachable: remote is never in the permitted set. Recorded
-                # as not started, never as an attempt, and nothing is called.
-                self._record({
-                    "event_type": "mio.route.not_started",
-                    "route": route.value,
-                    "reason": REMOTE_REMOVED,
-                    "remaining_ms": self.remaining_ms(deadline_at),
-                })
-                cause = REMOTE_REMOVED
-                break
             budget = self.remaining_ms(deadline_at) - HANDOFF_RESERVE_MS
             if budget < MIN_AI_ATTEMPT_MS:
                 # Not started: an attempt with no room cannot answer, and it
@@ -278,8 +244,7 @@ class MioRouter:
                 failure["refusal"] = refusal
             failures.append(failure)
             if outcome is not RequestOutcome.FELL_BACK:
-                # A refusal (a sanitiser that did not hold, no answer, or the
-                # second failure) ends the AI path here. It is not retried and
+                # A refusal (no answer, or the second failure) ends the AI path here. It is not retried and
                 # nothing wider is tried in its place.
                 cause = "ai_attempts_ended"
                 break

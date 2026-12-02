@@ -2,6 +2,13 @@
 
 Status: **implementation specification. Not implemented.**
 
+**The remote candidate is removed** ([ADR-0014](adr/0014-remove-remote-inference.md):
+the transport and opt-in in PR3, the candidate in PR3b). The candidates are
+the deterministic handoff and the local model. Every passage below about a
+remote route, its opt-in, its trust signals, its comms state or its
+withdrawal is the original specification and is **retired, not pending
+work**; where it disagrees with the code, the code and ADR-0014 hold.
+
 This document specifies how Nexus selects a cognition route once route
 selection stops being fixed local-first. It replaces the routing clause of
 [Nexus #5](https://github.com/01rabbit/Azazel-Nexus/issues/5) and is tracked by
@@ -92,20 +99,26 @@ Selected at install and recorded at commissioning ([#82](https://github.com/01ra
 | --- | --- |
 | `core` | no M.I.O. provider is admitted; explanation and status only |
 | `local-only` | approved on-premises models only |
-| `fastest-permitted` | the earliest-answering of the permitted candidates, local or remote |
-| `remote-disabled` | the remote route is disabled in configuration **and** at runtime |
+| `fastest-permitted` | the earliest-answering of the permitted candidates: the local model or the deterministic handoff |
+
+`remote-disabled`, the absence of a remote route, was the fourth profile. It
+is retired (PR3b): with no remote route it says nothing the other three do
+not. An older build's route rows that carry it are verified with the chain
+and never read.
 
 ### The path
 
-1. **Immediately after install, uncommissioned: `core`.** Remote is disabled
-   and no provider is admitted. "It is written in the config" is not a grant.
-2. **At commissioning, when the operator explicitly configures remote use, the
-   privacy policy, the provider and the comms permission, the recommended
-   profile is `fastest-permitted`.** This is the standard path for a normal
+1. **Immediately after install, uncommissioned: `core`.** No provider is
+   admitted. "It is written in the config" is not a grant.
+2. **At commissioning, with the Core reserve measured, the recommended profile
+   is `fastest-permitted`.** This is the standard path for a normal
    commissioned deployment, not an advanced option buried behind a flag.
-3. **Otherwise — remote not opted into, or policy / health / sanitizer / trust
-   incomplete, or `HG-05` unmet — remote is excluded from the candidate set**
-   and the node degrades to `local-only` or `CORE`.
+3. **With `HG-05` unmet, the recommendation is `core`**, because no provider
+   could be admitted at all.
+
+(The original path recommended `fastest-permitted` only once remote use, the
+privacy policy, the provider and the comms permission were explicitly set.
+Those prerequisites left with the remote route.)
 
 ### `fastest-permitted` is not "prefer online"
 
@@ -154,8 +167,9 @@ reads as no opt-in, and the router replaces any admission that permits
 remote before selecting, so remote is never permitted or selected; a remote
 route that reached the attempt loop anyway is recorded as not started
 (`remote_removed`) and nothing is sent.
-The recheck machinery described above is kept in the route model only until
-PR3b removes remote from it.
+The recheck machinery described above, and the remote admission and
+`remote_removed` path that PR3 kept, were removed with the remote candidate
+(PR3b).
 
 ### A profile is a ceiling, not a grant
 
@@ -163,10 +177,8 @@ Selecting `fastest-permitted` admits nothing; every admission gate still runs.
 A node on `fastest-permitted` with no admitted provider answers
 deterministically, exactly as `core` does — and says so for a different reason.
 
-`local-only` and `remote-disabled` are **not the same word**. The first prefers
-local; the second is the absence of a remote route. An operator's next action
-differs, which is the discipline that keeps `disabled` and `unavailable` apart
-in the status vocabulary.
+(`local-only` and `remote-disabled` were kept apart as different words while
+both existed; `remote-disabled` is retired.)
 
 ## 3. Stage one — permit
 
@@ -176,7 +188,7 @@ if it is the fastest*.
 
 | condition | today |
 | --- | --- |
-| privacy class | implemented, doubly (`routing._REMOTE_ELIGIBLE` and `sanitizer.NEVER_REMOTE`) |
+| privacy class | the remote-eligibility refusal (`routing._REMOTE_ELIGIBLE`) left with the remote route (PR3b); `sanitizer.NEVER_REMOTE` remains as the sanitizer's own classification |
 | operator setting | **absent** — arrives with the profile (#82) |
 | mission policy | **absent** |
 | trust state | **absent** — [#84](https://github.com/01rabbit/Azazel-Nexus/issues/84) |
@@ -324,8 +336,8 @@ Degradation gains rows for: profile narrowed, remote excluded by trust state,
 remote excluded by comms state, and no candidate predictable. Every row states
 **what continues** — the deterministic path, always.
 
-`remote M.I.O. disabled` and `remote M.I.O. unavailable` stay distinct, and a
-third fact — *permitted but not predictable* — is neither of them.
+*Permitted but not predictable* is its own fact. (`remote M.I.O. disabled`
+and `remote M.I.O. unavailable` left status with the remote route, PR3b.)
 
 ## 10. What stays refused until `HG-05`
 

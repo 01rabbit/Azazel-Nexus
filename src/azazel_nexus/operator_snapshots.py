@@ -10,7 +10,7 @@ pattern as auditd's capacity snapshot (#211, `audit_status`):
 | Snapshot | Writer | Leaf (`install.sh`) |
 | --- | --- | --- |
 | `knowledge-status/v1` | `az-knowledge-lited` | `2750 azknowledge:azazel-operator` |
-| `mio-status/v1` | `az-mio-entryd` | `2750 azmioentry:azazel-operator` |
+| `mio-status/v2` | `az-mio-entryd` | `2750 azmioentry:azazel-operator` |
 | `units-status/v1` | `az-units-observe` (oneshot, timer) | `2750 azprobe:azazel-operator` |
 
 Writer and reader share the builders and readers here, so a writer cannot
@@ -50,6 +50,8 @@ __all__ = [
     "FUTURE_S",
     "KNOWLEDGE_SCHEMA",
     "MIO_SCHEMA",
+    "MIO_SCHEMAS",
+    "MIO_SCHEMA_V1",
     "OBSERVED_UNITS",
     "STORAGE_LOCATIONS",
     "UNITS_SCHEMA",
@@ -79,11 +81,13 @@ def _object(pairs):
     return result
 
 
-def _decode(raw, limit: int, keys: tuple, schema: str) -> dict:
+def _decode(raw, limit: int, keys: tuple, schema) -> dict:
+    """`schema` is one version, or the tuple of exactly the versions accepted."""
+    schemas = (schema,) if isinstance(schema, str) else tuple(schema)
     if type(raw) is not bytes or len(raw) > limit:
         raise ValueError("size")
     value = json.loads(raw.decode("utf-8"), object_pairs_hook=_object)
-    if type(value) is not dict or set(value) != set(keys) or value["schema"] != schema:
+    if type(value) is not dict or set(value) != set(keys) or value["schema"] not in schemas:
         raise ValueError("shape")
     at = value["written_at"]
     if type(at) not in (int, float) or not math.isfinite(at) or at < 0:
@@ -178,7 +182,14 @@ def read_knowledge_status(raw) -> Optional[dict]:
 
 # -- M.I.O. capability --------------------------------------------------------
 
-MIO_SCHEMA = "azazel-nexus/mio-status/v1"
+#: What entryd writes. `v2` dropped the remote route's dimensions from the
+#: reasons (`trust`, `topology`, `health.remote`; ADR-0014 PR3b).
+MIO_SCHEMA = "azazel-nexus/mio-status/v2"
+#: What an older build wrote, with those dimensions. Read until entryd's first
+#: rewrite of the file, strictly in its own shape, and shown without them.
+MIO_SCHEMA_V1 = "azazel-nexus/mio-status/v1"
+#: Exactly the versions the reader accepts.
+MIO_SCHEMAS = (MIO_SCHEMA_V1, MIO_SCHEMA)
 MIO_BYTES = 4096
 #: entryd rewrites the snapshot at start and then this often (its serve
 #: loop ticks every accept timeout; the capability itself is sampled at most
@@ -192,22 +203,17 @@ _ISO = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\.[0
 
 
 def _check_reasons(state, reasons) -> None:
-    """The route ledger's transition shape, exactly as `mio_status` checks it."""
+    """The capability shape exactly as this build writes it (`mio-status/v2`).
+
+    A `v1` snapshot's reasons are converted by `mio_status.read_reasons`
+    (retired shape only) before this check.
+    """
 
     from .capability import CapabilityState
-    from .edge_package import Evidence
-    from .mio_status import HEALTH_REASONS, RESOURCE_REASONS, TOPOLOGY_REASONS
+    from .mio_status import read_reasons
 
     levels = {item.value for item in CapabilityState}
-    if (state not in levels or type(reasons) is not dict
-            or set(reasons) != {"profile", "resource", "trust", "health", "topology"}
-            or reasons["profile"] not in levels
-            or reasons["resource"] not in RESOURCE_REASONS
-            or reasons["trust"] not in {item.value for item in Evidence}
-            or reasons["topology"] not in TOPOLOGY_REASONS
-            or type(reasons["health"]) is not dict
-            or set(reasons["health"]) != {"local", "remote"}
-            or any(value not in HEALTH_REASONS for value in reasons["health"].values())):
+    if state not in levels or read_reasons(reasons, shapes=("current",)) != reasons:
         raise ValueError("reasons")
 
 
@@ -248,9 +254,14 @@ def mio_snapshot(reading, observed_at, *, uncertain: bool, written_at: float) ->
              "record_uncertain": bool(uncertain)}
     try:
         if reading is not None:
+            # The reading is the ledger's last record. One an older build
+            # wrote still carries the remote route's dimensions; they are
+            # accepted and not shown (PR3b).
+            from .mio_status import read_reasons
+
+            reasons = read_reasons(json.loads(json.dumps(reading["reasons"])))
             candidate = dict(value, recorded=True, state=reading["state"],
-                             ceiling=reading["reasons"]["profile"],
-                             reasons=json.loads(json.dumps(reading["reasons"])),
+                             ceiling=reasons["profile"], reasons=reasons,
                              observed_at=datetime.fromisoformat(observed_at).isoformat())
             _check_mio(candidate)
             value = candidate
@@ -260,10 +271,21 @@ def mio_snapshot(reading, observed_at, *, uncertain: bool, written_at: float) ->
 
 
 def read_mio_status(raw) -> Optional[dict]:
-    """Decode entryd's snapshot, or `None` outside its closed shape."""
+    """Decode entryd's snapshot, or `None` outside its closed shape.
+
+    `v2` is read in this build's shape and nothing else. `v1` (an older
+    build's file, before entryd's first rewrite) is read in that build's
+    shape and nothing else, and returned with its own schema and without the
+    remote route's dimensions: accepted and not shown. A `v1` file in the
+    `v2` shape, or the reverse, is refused.
+    """
 
     def read():
-        value = _decode(raw, MIO_BYTES, _MIO_KEYS, MIO_SCHEMA)
+        value = _decode(raw, MIO_BYTES, _MIO_KEYS, MIO_SCHEMAS)
+        if value["schema"] == MIO_SCHEMA_V1 and value["recorded"] is True:
+            from .mio_status import read_reasons
+
+            value["reasons"] = read_reasons(value["reasons"], shapes=("retired",))
         _check_mio(value)
         return value
     return _guard(read)

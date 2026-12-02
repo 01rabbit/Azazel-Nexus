@@ -30,7 +30,6 @@ from azazel_nexus.cognition import (
     AdmissionGate,
     CognitionState,
     LocalModelProvider,
-    RemoteState,
     ResourceEvidence,
     admit_local_model,
     read_cognition,
@@ -401,9 +400,7 @@ def test_a_reading_without_host_facts_still_reports_every_dimension() -> None:
     assert set(reading.as_event()) == {
         "event_type",
         "state",
-        "remote",
         "resource_reason",
-        "topology_reason",
         "asset_reason",
         "trust_health_reason",
         "providers",
@@ -434,47 +431,27 @@ def test_a_declared_but_unadmitted_provider_is_still_core_only() -> None:
     assert "resource/topology admission" in reading.asset_reason
 
 
-def test_remote_is_disabled_and_that_is_not_unavailable() -> None:
-    """A decision and a failure are different facts with different words."""
+def test_there_is_no_remote_state_and_no_hybrid() -> None:
+    """The remote route was removed (ADR-0014, PR3b): nothing reads it."""
 
-    reading = read([])
-    assert reading.remote is RemoteState.DISABLED
-    assert reading.remote is not RemoteState.UNAVAILABLE
-    assert RemoteState.DISABLED.value != RemoteState.UNAVAILABLE.value
-
-
-def test_remote_disabled_reason_says_it_cannot_send_not_how_to_enable() -> None:
-    """The status names the three refusals and offers no way to turn it on.
-
-    `docs/mio-sanitizer.md` §5: send-path code exists, but the shipped
-    transport is `None` and no registry or sanitizer signer is commissioned.
-    """
-
-    reason = cognition.REMOTE_DISABLED_REASON
-    assert "cannot send" in reason
-    for refusal in ("inference transport", "Provider Registry", "sanitizer signer"):
-        assert refusal in reason
-    assert "enabl" not in reason.lower()
-    assert "no egress path" not in reason
-
-
-def test_hybrid_is_unreachable_while_remote_is_disabled() -> None:
     reading = read([a_provider()])
-    assert reading.state is not CognitionState.HYBRID
+    assert {state.value for state in CognitionState} == {"CORE ONLY", "LOCAL"}
+    assert not hasattr(reading, "remote") and not hasattr(reading, "topology_reason")
+    assert not hasattr(cognition, "RemoteState")
+    assert not hasattr(cognition, "REMOTE_DISABLED_REASON")
 
 
-def test_the_four_reasons_are_independent_and_none_is_empty() -> None:
+def test_the_three_reasons_are_independent_and_none_is_empty() -> None:
     """§8: a summary state without reasons hides which dimension failed."""
 
     reading = read([a_provider()])
     reasons = [
         reading.resource_reason,
-        reading.topology_reason,
         reading.asset_reason,
         reading.trust_health_reason,
     ]
     assert all(reason.strip() for reason in reasons)
-    assert len(set(reasons)) == 4, "two dimensions sharing a reason are one dimension"
+    assert len(set(reasons)) == 3, "two dimensions sharing a reason are one dimension"
 
 
 def test_the_resource_reason_never_claims_the_envelope_is_evidence() -> None:
@@ -524,7 +501,7 @@ def test_no_state_blocks_the_deterministic_path() -> None:
 
 
 def test_the_module_contains_no_egress_path() -> None:
-    """Remote is not "configured off". There is nothing here to configure.
+    """There is no egress to configure off. There is nothing here to configure.
 
     Scanned as imports rather than as text, so a mention in a docstring --
     and this module's docstring does mention sockets -- is not mistaken for a
@@ -584,13 +561,10 @@ def test_the_state_event_carries_every_dimension() -> None:
     assert set(event) == {
         "event_type",
         "state",
-        "remote",
         "resource_reason",
-        "topology_reason",
         "asset_reason",
         "trust_health_reason",
         "providers",
     }
     assert event["state"] == "CORE ONLY"
-    assert event["remote"] == "disabled"
     assert len(event["providers"]) == 1

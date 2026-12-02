@@ -52,7 +52,6 @@
       "status": "unavailable"
     },
     "reason_code": null,
-    "remote_route": "not_used_by_incident_explainer",
     "route_capability_now": {
       "reason_code": "snapshot_unavailable",
       "status": "unavailable"

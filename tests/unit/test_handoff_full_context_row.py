@@ -37,8 +37,8 @@ FULL_ONLY = ("full_node_context", "fabric_knowledge_context_response_v1",
              "source_reported_unverified", "unverified_advisory_only",
              "Producer limitations were reported", "2026-10-29T04:15:00Z")
 GOLDEN_FULL_ROW = {
-    "root": {"handoff.json": "361bf176dcdf2714da8e17e92dc7049bae7bd1a684490330b41a1da3e26990ea", "handoff.ja.md": "214ab83ac9227ca332d7cc45fd9163ef95fadf728eb9c5b7fffce8d6b059aa6a", "manifest.json": "6e66e03ad9a47f115e25ba881506f350dfed56f83af9a3281c230d8853021e2a"},
-    "operator": {"handoff.json": "83b18e63fea9607b40ad424ad750777b753fd6ac5e3ae41e7422f52e2cc08c7a", "handoff.ja.md": "8bb7e6dc5b657665b8409ee5949bd2d9aadda9aca73ab5619f23e6780ca0463e", "manifest.json": "4636ca4a74713bf76f5829c7b65dc1f6476ef99cfa383fee6131ede0430d37fc"},
+    "root": {"handoff.json": "017534868eee91e94d215105f691a71d5e49bc2514ffc5ae6e0c49e3f04640b5", "handoff.ja.md": "214ab83ac9227ca332d7cc45fd9163ef95fadf728eb9c5b7fffce8d6b059aa6a", "manifest.json": "013962ad82aa2b0fa977c9e7744349ab8207eb2ccf347f0a4c257324fce8b450"},
+    "operator": {"handoff.json": "855986ea4f837658c6c9490d8c45ededd8d06a5672299e13cf6b29f456ab580f", "handoff.ja.md": "8bb7e6dc5b657665b8409ee5949bd2d9aadda9aca73ab5619f23e6780ca0463e", "manifest.json": "6e5609d30726f0bcc5e0f61ef9f27a04b54129c68637d92557e57cb890a65cbb"},
 }
 
 

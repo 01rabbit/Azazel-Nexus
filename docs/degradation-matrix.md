@@ -24,12 +24,21 @@ that no longer matches the code is a failing test, not a stale document.
 | Condition | Degrades | Beyond the core capabilities, also continues |
 | --- | --- | --- |
 | `local_model_absent` | the depth of explanation and advice | — |
-| `remote_path_unreachable` | remote advice | `local_cognition` |
+| `remote_path_unreachable` | M.I.O. advice over mio.advise (the local model may still be running, and its advice reaches nothing) | — |
 | `knowledge_node_absent` | extended threat context | — |
 | `knowledge_lite_absent` | the tactical cache | — |
 | `knowledge_lite_expired` | the tactical cache, which is present and must be shown as stale | — |
 | `edge_core_absent` | the deterministic baseline this node may claim | — |
 | `audit_pressure` | records with the longest retention. The chain itself does not stop | — |
+
+`remote_path_unreachable` keeps the key SO-06 names its case by. What it
+faults is the M.I.O. entry service's `mio.advise` boundary (component
+`mio_entry`); the remote route it once named was removed
+([ADR-0014](adr/0014-remove-remote-inference.md) PR3b). `local_cognition`
+depends on both the local model and that boundary, so this condition loses it
+even when the model is running, and says so; `local_model_absent` is the model
+itself. SO-06 checks the loss against its own written-out table
+(`tools/so06_replay.py`, `EXPECTED_LOST`).
 
 `knowledge_lite` appears under two conditions on purpose: one says there is no
 tactical cache, the other says there is one and it has lapsed. A table that

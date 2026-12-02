@@ -144,6 +144,13 @@ is `pending` with `section_version_unsupported` and is not shown (R389-05). A sn
 (`.../v1`); a snapshot that changes shape bumps its own schema and its reader
 lists exactly the versions it accepts (`operator_snapshots`, unchanged).
 
+*Applied in PR3b (2026-12-02,
+[ADR-0014](0014-remove-remote-inference.md#versions)):* removing the remote
+route's fields made the read model `status-view/2`, its operator view
+`operator-view/2`, and entryd's snapshot `mio-status/v2`. The reader of the
+snapshot lists `v1` and `v2`; `ui_model` accepts `status-view/2` and
+`operator-view/2` only.
+
 **D7. The normal screen answers four questions; the rest is the detail
 screen.** `ui_model.summarize` projects, from the sections above and nothing
 else: is communication being kept (the passive NOC observation's default

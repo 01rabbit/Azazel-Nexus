@@ -27,12 +27,7 @@ from azazel_nexus.model_catalog import (
     Refusal,
     catalog_payload,
 )
-from azazel_nexus.mio_profile import (
-    NO_OPT_IN,
-    PREREQUISITES,
-    MioProfile,
-    RemoteOptIn,
-)
+from azazel_nexus.mio_profile import MioProfile
 from azazel_nexus.model_import import CommissionedModels, ModelImport
 from azazel_nexus.operator_view import (
     PROVIDER_REASON_CODES,
@@ -117,7 +112,6 @@ def some_resources(usable_mib=16384):
 def facts(**overrides) -> ViewFacts:
     base = {
         "profile": MioProfile.CORE,
-        "opt_in": NO_OPT_IN,
         "reserve_measured": False,
         "resources": some_resources(),
         "catalog_state": CatalogState.ABSENT,
@@ -135,12 +129,6 @@ def a_reading(state=CatalogState.DECLARED, refused_by=Refusal.ARTIFACT_ABSENT,
               model_id="small-advisor", reason="fixture reading") -> ModelReading:
     return ModelReading(
         model_id=model_id, state=state, refused_by=refused_by, reason=reason
-    )
-
-
-def full_opt_in() -> RemoteOptIn:
-    return RemoteOptIn(
-        granted=frozenset(PREREQUISITES), operator="an-operator", at=NOW
     )
 
 
@@ -373,7 +361,7 @@ def test_an_operation_cannot_be_built_without_a_reason() -> None:
 
 
 def test_every_confirmation_is_its_own_operation_and_its_own_transition() -> None:
-    """Collapsed into one "yes", an operator consents to six things
+    """Collapsed into one "yes", an operator consents to five things
     believing they consented to one.
 
     The count is pinned alongside the identity so that adding a consent by
@@ -382,7 +370,7 @@ def test_every_confirmation_is_its_own_operation_and_its_own_transition() -> Non
     """
 
     expected = len(Confirmation)
-    assert expected == 6
+    assert expected == 5
     view = build_view(facts())
     assert len(view.operations) == expected
     confirmations = [o.confirmation for o in view.operations]
@@ -394,13 +382,14 @@ def test_every_confirmation_is_its_own_operation_and_its_own_transition() -> Non
 def test_each_confirmation_names_exactly_one_thing() -> None:
     """A sixth consent folded into a fifth is a sixth consent nobody sees.
 
+    The remote opt-in left with the remote route (ADR-0014, PR3b).
+
     The values are pinned rather than counted: five members whose wording
     quietly grew to cover two things each would still be five members.
     """
 
     assert {c.value for c in Confirmation} == {
         "profile",
-        "remote opt-in",
         "license acknowledgement",
         "model import",
         "model acquisition",
@@ -410,14 +399,14 @@ def test_each_confirmation_names_exactly_one_thing() -> None:
         assert " and " not in confirmation.value, confirmation
 
 
-def test_no_operation_reason_offers_to_do_another_ones_job() -> None:
-    """Widening the profile is not consenting to remote; importing is not
-    admitting."""
+def test_the_screen_names_no_remote_consent() -> None:
+    """The remote opt-in, its row and its operation left with the remote
+    route (ADR-0014, PR3b)."""
 
-    view = build_view(facts(profile=MioProfile.CORE))
-    remote = view.operation(Confirmation.REMOTE_OPT_IN)
-    assert remote.available is False
-    assert "a separate confirmation" in remote.reason
+    view = build_view(facts(profile=MioProfile.FASTEST_PERMITTED))
+    document = json.dumps(view.as_document())
+    assert "remote" not in document
+    assert not hasattr(Confirmation, "REMOTE_OPT_IN")
 
 
 def test_a_licence_is_asked_for_only_when_one_is_waiting() -> None:
@@ -440,7 +429,7 @@ def test_a_licence_is_asked_for_only_when_one_is_waiting() -> None:
 
 @pytest.mark.parametrize("profile", list(MioProfile))
 def test_no_profile_admits_a_provider_while_the_reserve_is_unmeasured(profile) -> None:
-    view = build_view(facts(profile=profile, opt_in=full_opt_in(), reserve_measured=False))
+    view = build_view(facts(profile=profile, reserve_measured=False))
     admission = view.operation(Confirmation.PROVIDER_ADMISSION)
     assert admission.available is False
     assert "HG-05" in admission.reason
@@ -451,13 +440,12 @@ def test_no_profile_admits_a_provider_while_the_reserve_is_unmeasured(profile) -
     assert provider_row["value"] == ProviderState.NOT_ADMITTED.value
 
 
-def test_fastest_permitted_with_every_prerequisite_still_admits_nothing() -> None:
+def test_fastest_permitted_still_admits_nothing() -> None:
     """The case an operator is most likely to read as "ready"."""
 
     view = build_view(
         facts(
             profile=MioProfile.FASTEST_PERMITTED,
-            opt_in=full_opt_in(),
             reserve_measured=False,
             catalog_state=CatalogState.PRESENT,
             readings=(a_reading(state=CatalogState.PRESENT, refused_by=None),),
@@ -474,7 +462,7 @@ def test_the_sentence_does_not_move_on_any_path(measured) -> None:
     for profile in MioProfile:
         for state in CatalogState:
             view = build_view(
-                facts(profile=profile, opt_in=full_opt_in(),
+                facts(profile=profile,
                       reserve_measured=measured, catalog_state=state)
             )
             assert view.status_sentence == STATUS_SENTENCE
@@ -531,11 +519,11 @@ def test_no_reading_entryd_can_record_admits_a_provider(build_enabled, measured,
     assert row["reason_codes"]
 
 
-def test_an_unread_store_profile_or_consent_is_said_and_never_absent_or_zero() -> None:
-    """S-04: the UI's account reads none of the model store, the commissioned
-    ceiling or the consent. Each row says *not read* with a code -- never
+def test_an_unread_store_or_profile_is_said_and_never_absent_or_zero() -> None:
+    """S-04: the UI's account reads none of the model store or the
+    commissioned ceiling. Each row says *not read* with a code -- never
     `absent`, `empty`, `refused` or a count of zero."""
-    view = build_view(facts(profile=None, opt_in=None, reserve_measured=None,
+    view = build_view(facts(profile=None, reserve_measured=None,
                             catalog_access="permission_denied"))
     document = view.as_document()
     catalog = view.section("catalog").rows
@@ -546,10 +534,9 @@ def test_an_unread_store_profile_or_consent_is_said_and_never_absent_or_zero() -
         assert row["value"] is None and row["reason_code"] == "catalog_permission_denied"
     rows = {r["axis"]: r for r in view.section("cognition").rows}
     assert rows["mio_profile"]["value"] is None and rows["mio_profile"]["reason_code"] == "not_read"
-    assert rows["mio_remote_consent"]["value"] is None
+    assert "mio_remote_consent" not in rows
     assert "core_reserve_unread" in rows["provider_state"]["reason_codes"]
-    for confirmation in (Confirmation.MODEL_IMPORT, Confirmation.LICENSE_ACKNOWLEDGEMENT,
-                         Confirmation.REMOTE_OPT_IN):
+    for confirmation in (Confirmation.MODEL_IMPORT, Confirmation.LICENSE_ACKNOWLEDGEMENT):
         operation = view.operation(confirmation)
         assert operation.available is False and "not read by this account" in operation.reason
     assert "absent" not in json.dumps(view.section("catalog").as_document())
@@ -634,7 +621,6 @@ def test_building_the_screen_over_a_real_node_changes_nothing(node) -> None:
         gathered = gather_facts(
             watched,
             profile=MioProfile.FASTEST_PERMITTED,
-            opt_in=full_opt_in(),
             reserve_measured=False,
             resources=some_resources(),
             model_ids=("small-advisor", "never-declared"),
@@ -665,7 +651,6 @@ def test_a_first_generation_offers_no_rollback_target(node) -> None:
     gathered = gather_facts(
         service,
         profile=MioProfile.CORE,
-        opt_in=NO_OPT_IN,
         reserve_measured=False,
         resources=some_resources(),
         model_ids=("small-advisor",),
@@ -691,7 +676,6 @@ def test_gathering_reports_the_strongest_state_the_node_holds(node) -> None:
     gathered = gather_facts(
         service,
         profile=MioProfile.CORE,
-        opt_in=NO_OPT_IN,
         reserve_measured=False,
         resources=some_resources(),
         model_ids=("never-declared", "small-advisor"),
@@ -720,20 +704,18 @@ def test_no_state_of_this_screen_moves_the_edge_answer(node) -> None:
     for profile in MioProfile:
         for catalog_state in CatalogState:
             for measured in (False, True):
-                for opt_in in (NO_OPT_IN, full_opt_in()):
-                    view = build_view(
-                        facts(
-                            profile=profile,
-                            opt_in=opt_in,
-                            reserve_measured=measured,
-                            catalog_state=catalog_state,
-                            readings=(a_reading(state=catalog_state, refused_by=None),),
-                            installed={"small-advisor": an_entry().digest},
-                            rollback_target=1,
-                        )
+                view = build_view(
+                    facts(
+                        profile=profile,
+                        reserve_measured=measured,
+                        catalog_state=catalog_state,
+                        readings=(a_reading(state=catalog_state, refused_by=None),),
+                        installed={"small-advisor": an_entry().digest},
+                        rollback_target=1,
                     )
-                    json.dumps(view.as_document())
-                    assert edge_answer() == baseline
+                )
+                json.dumps(view.as_document())
+                assert edge_answer() == baseline
 
     service = ModelImport(node)
     (node.inbox / "model.bin").write_bytes(WEIGHTS)
@@ -745,7 +727,6 @@ def test_no_state_of_this_screen_moves_the_edge_answer(node) -> None:
         gather_facts(
             service,
             profile=MioProfile.FASTEST_PERMITTED,
-            opt_in=full_opt_in(),
             reserve_measured=True,
             resources=some_resources(),
             model_ids=("small-advisor",),

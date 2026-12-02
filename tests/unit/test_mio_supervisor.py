@@ -152,16 +152,14 @@ def test_a_process_killed_by_a_signal_is_a_crash_and_names_the_signal():
 def test_a_crash_does_not_stop_the_deterministic_path():
     """The whole doctrine, against a process that really died."""
 
-    from azazel_nexus.cognition import CognitionReading, CognitionState, RemoteState
+    from azazel_nexus.cognition import CognitionReading, CognitionState
 
     report = run("crash")
     assert report.state is LifecycleState.CRASHED
 
     reading = CognitionReading(
         state=CognitionState.CORE_ONLY,
-        remote=RemoteState.DISABLED,
         resource_reason="unmeasured",
-        topology_reason="unmeasured",
         asset_reason="the provider crashed",
         trust_health_reason="none",
     )
@@ -798,14 +796,12 @@ def test_a_budget_fence_widens_nothing(tmp_path):
 
 @real_process
 def test_edge_authority_is_unchanged_by_a_budget_fence(tmp_path):
-    from azazel_nexus.cognition import CognitionReading, CognitionState, RemoteState
+    from azazel_nexus.cognition import CognitionReading, CognitionState
 
     supervise(_supervision(tmp_path))
     reading = CognitionReading(
         state=CognitionState.CORE_ONLY,
-        remote=RemoteState.DISABLED,
         resource_reason="the provider is fenced",
-        topology_reason="unmeasured",
         asset_reason="none",
         trust_health_reason="none",
     )
@@ -1023,14 +1019,12 @@ def test_the_rolled_back_generation_gets_its_own_budget(tmp_path):
 
 @real_process
 def test_edge_authority_is_unchanged_across_a_rollback(tmp_path):
-    from azazel_nexus.cognition import CognitionReading, CognitionState, RemoteState
+    from azazel_nexus.cognition import CognitionReading, CognitionState
 
     for outcome in (_roll(), _roll(target_verdict=_verdict(False, "bad"))):
         reading = CognitionReading(
             state=CognitionState.CORE_ONLY,
-            remote=RemoteState.DISABLED,
             resource_reason=str(outcome.running_generation),
-            topology_reason="unmeasured",
             asset_reason="none",
             trust_health_reason="none",
         )

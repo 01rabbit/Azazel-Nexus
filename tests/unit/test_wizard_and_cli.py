@@ -332,19 +332,20 @@ def _module_section(text: str) -> list[str]:
 def test_status_never_calls_an_absent_module_connected(tmp_path):
     _, text = _run(["status"], tmp_path)
     section = _module_section(text)
-    # Two rows. The local Edge Core used to be listed here, when all this node
+    # One row. The local Edge Core used to be listed here, when all this node
     # could say about it was that it had not looked; #44 gives it its own
     # section, because `ModuleState` has four words for a peer and the Edge
-    # Core needs eight. AZ-06 Deception left with Deception (2026-12-02).
-    # Pinned so that a row disappearing is a failure rather than a smaller
-    # number nobody notices.
-    assert len(section) == 2
+    # Core needs eight. AZ-06 Deception left with Deception (2026-12-02), and
+    # Remote M.I.O. with the remote route (ADR-0014, PR3b). Pinned so that a
+    # row disappearing is a failure rather than a smaller number nobody
+    # notices.
+    assert len(section) == 1
     named = [
         line
         for line in section
-        if any(name in line for name in ("AZ-04", "Remote M.I.O."))
+        if "AZ-04" in line
     ]
-    assert len(named) == 2
+    assert len(named) == 1
     for line in section:
         assert "absent" in line
         assert "--" in line, "an absent module must carry the reason it is absent"
@@ -1106,17 +1107,13 @@ def test_status_works_without_an_as_of_by_reading_the_clock_in_main(tmp_path):
 
 
 def test_the_status_screen_keeps_the_words_apart(tmp_path):
-    """`disabled` and `control-plane-only` appear, and are not one word.
-
-    Both are on the M.I.O. row and they are different facts: remote is off by
-    decision, and the local side has no functional layer.
-    """
+    """The M.I.O. row says the local side has no functional layer, and says
+    nothing about a remote route: there is none (ADR-0014, PR3b)."""
 
     text = _status(tmp_path)
-    assert "remote M.I.O. disabled" in text
     assert "local M.I.O. control-plane-only" in text
-    assert "remote M.I.O. unavailable" not in text
-    assert "remote M.I.O. control-plane-only" not in text
+    assert "remote M.I.O." not in text
+    assert "Remote M.I.O." not in text
 
 
 def test_a_defect_row_is_marked_on_the_screen(tmp_path):

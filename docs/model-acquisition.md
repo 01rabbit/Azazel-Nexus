@@ -37,14 +37,12 @@ over *which models are offered*, not over *where this node connects*.
 
 So a catalog chooses **among sources this build already knows**, and knows
 none it was not built with. An unknown symbol is a refusal, not a lookup.
-That is the discipline `remote_trust` holds for endpoints, applied one layer
-up.
 
 The library holds the symbols (`KNOWN_SOURCES`). The runtime holds the
 addresses (`ENDPOINT_FOR`). Deliberately not together: a library that knew
 the address would be a library one import away from using it, and
-`route_selection` and `remote_trust` — pure judgement layers with no client —
-are reachable from the library.
+`route_selection` — a pure judgement layer with no client — is reachable from
+the library.
 
 The two tables are **one fact recorded twice**, and an import-time check is
 what keeps them one fact. A symbol in one and not the other stops the runtime

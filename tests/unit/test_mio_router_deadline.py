@@ -15,7 +15,6 @@ import pytest
 from azazel_nexus_runtime import mio_router, runtime_paths
 
 from azazel_nexus.mio_profile import MioProfile
-from azazel_nexus.remote_trust import Exclusion, RemoteAdmission
 from azazel_nexus.route_evidence import Prediction
 from azazel_nexus.route_ledger import RouteChain
 from azazel_nexus.route_selection import RequestOutcome, TerminalEvent
@@ -63,12 +62,11 @@ def invoke(target, *, deadline_ms=1000, deadline_at=None, **extra):
         local_request=local_request(deadline_ms),
         profile=MioProfile.FASTEST_PERMITTED,
         privacy_class=PrivacyClass.P1_SANITIZED,
-        remote=RemoteAdmission(False, Exclusion.CONSENT, "fixture: no opt-in"),
         local_admitted=True,
         local_refusal="fixture local admitted",
         predictions={
             route: Prediction(route.value, True, ms, 10, 10, False, "fixture observations")
-            for route, ms in [(Route.LOCAL, 20), (Route.REMOTE, 10)]
+            for route, ms in [(Route.LOCAL, 20)]
         },
         deadline_ms=deadline_ms,
         deadline_at=deadline_at,

@@ -298,15 +298,10 @@ def test_an_unknown_feature_is_refused_rather_than_assumed_functional() -> None:
 
 
 def test_the_word_is_not_one_the_other_vocabularies_use() -> None:
-    from azazel_nexus.cognition import RemoteState
     from azazel_nexus.integration import MISSING
     from azazel_nexus.lite_service import LiteState
 
-    taken = (
-        {state.value for state in LiteState}
-        | {state.value for state in RemoteState}
-        | {MISSING}
-    )
+    taken = {state.value for state in LiteState} | {MISSING}
     assert CONTROL_PLANE_ONLY not in taken
 
 

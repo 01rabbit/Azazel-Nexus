@@ -39,7 +39,6 @@ FULL_SET = frozenset(
         "extended_knowledge",
         "knowledge_lite",
         "local_cognition",
-        "remote_cognition",
     }
 )
 

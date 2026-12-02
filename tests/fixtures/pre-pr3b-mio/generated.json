@@ -1,0 +1,30 @@
+{
+ "root": {
+  "events": [
+   "mio.capability.transition",
+   "mio.entry.availability",
+   "mio.entry.request",
+   "mio.entry.started",
+   "mio.route.handoff",
+   "mio.route.selected",
+   "mio.route.terminal"
+  ],
+  "last_capability": {
+   "reasons": {
+    "health": {
+     "local": "not_admitted",
+     "remote": "unavailable"
+    },
+    "profile": "CORE",
+    "resource": "core_reserve_unmeasured",
+    "topology": "no_verified_egress",
+    "trust": "not-checked"
+   },
+   "state": "CORE"
+  },
+  "routes": [
+   "deterministic handoff",
+   "deterministic handoff"
+  ]
+ }
+}

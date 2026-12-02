@@ -40,7 +40,10 @@ class OptionalComponent(str, Enum):
     EXTERNAL_KNOWLEDGE_NODE = "external_knowledge_node"
     KNOWLEDGE_LITE = "knowledge_lite"
     LOCAL_MODEL = "local_model"
-    REMOTE_COGNITION = "remote_cognition"
+    #: The M.I.O. entry service's advice boundary (`mio.advise`): the only way
+    #: the integrated loop reaches cognition. The local model can be running
+    #: while this is down, and then its advice reaches nothing.
+    MIO_ENTRY = "mio_entry"
     #: The local Edge Core. Optional to *this* node's capability set and not
     #: to the product: without it Nexus keeps inventory, commissioning, audit
     #: and status, and claims no deterministic baseline.
@@ -64,21 +67,29 @@ CORE_CAPABILITIES = frozenset(
     }
 )
 
-#: Which component each non-core capability depends on. A capability absent
-#: from this map is a core capability and cannot be subtracted here.
+#: Which components each non-core capability depends on; losing any one of
+#: them removes it. A capability absent from this map is a core capability
+#: and cannot be subtracted here.
+#:
+#: `local_cognition` needs both the local model and the entry service's
+#: advice boundary: a model that is running and that the loop cannot reach is
+#: no cognition the node has, and is not reported as one.
+#:
+#: `remote_cognition` is not among them: the remote route was removed
+#: (ADR-0014, PR3b), so it is no capability this node could have, and `FULL`
+#: is every capability listed here.
 _CAPABILITY_SOURCE = {
-    "extended_knowledge": OptionalComponent.EXTERNAL_KNOWLEDGE_NODE,
-    "knowledge_lite": OptionalComponent.KNOWLEDGE_LITE,
-    "local_cognition": OptionalComponent.LOCAL_MODEL,
-    "remote_cognition": OptionalComponent.REMOTE_COGNITION,
-    "edge_baseline": OptionalComponent.EDGE_CORE,
+    "extended_knowledge": frozenset({OptionalComponent.EXTERNAL_KNOWLEDGE_NODE}),
+    "knowledge_lite": frozenset({OptionalComponent.KNOWLEDGE_LITE}),
+    "local_cognition": frozenset({OptionalComponent.LOCAL_MODEL, OptionalComponent.MIO_ENTRY}),
+    "edge_baseline": frozenset({OptionalComponent.EDGE_CORE}),
 }
 
 
 def degrade(
     available: frozenset[str], lost: OptionalComponent | frozenset[OptionalComponent]
 ) -> frozenset[str]:
-    """Remove exactly the capabilities the lost component sourced.
+    """Remove exactly the capabilities that depend on a lost component.
 
     A core capability is never removed, whatever is lost. If this ever stops
     holding, an optional component has become load-bearing for the
@@ -90,8 +101,8 @@ def degrade(
         lost = frozenset({lost})
     removed = {
         capability
-        for capability, source in _CAPABILITY_SOURCE.items()
-        if source in lost
+        for capability, sources in _CAPABILITY_SOURCE.items()
+        if sources & lost
     }
     return frozenset(available - removed) | (available & CORE_CAPABILITIES)
 

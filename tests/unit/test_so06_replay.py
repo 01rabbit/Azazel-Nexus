@@ -114,6 +114,35 @@ def test_each_fault_is_consumed_where_it_is_injected(captured):
         assert loop["intake"]["accepted"] == 2 and not loop["intake"]["storage_failed"]
 
 
+def test_a_faulted_mio_advise_reports_local_cognition_lost(captured):
+    """Independent of `degradation`: `so06_replay.EXPECTED_LOST` is written out."""
+    runs = captured["scenarios"][0]["runs"]
+    assert runs["healthy"]["observed"]["lost"] == []
+    for case in CASES[1:]:
+        dependency, _mode = case.split("/")
+        observed = runs[case]["observed"]
+        assert set(observed["lost"]) == so06_replay.EXPECTED_LOST[dependency]
+        if dependency == "remote_path_unreachable":
+            assert "local cognition" not in " ".join(observed["continues"])
+            assert "local_cognition" in observed["lost"]
+        assert observed["expected_behaviour"]
+
+
+def test_reporting_local_cognition_as_continuing_fails_the_oracle(monkeypatch):
+    """A `degradation` that kept local cognition when mio.advise is down is
+    caught by the oracle rather than recorded as a pass."""
+    from azazel_nexus import capability
+
+    monkeypatch.setitem(capability._CAPABILITY_SOURCE, "local_cognition",
+                        frozenset({capability.OptionalComponent.LOCAL_MODEL}))
+    record = emit(so06_replay.capture_replays(scenarios()))
+    runs = record["configuration"]["replay_inputs"]["scenarios"][0]["runs"]
+    for case, run in runs.items():
+        failed = case.startswith("remote_path_unreachable/")
+        assert run["observed"]["expected_behaviour"] is not failed, case
+    assert record["execution_result"] == "FAIL"
+
+
 def test_changed_production_mapping_fails_the_oracle(monkeypatch):
     # Knowledge refs silently dropped: every run becomes no_context.
     monkeypatch.setattr(incident_explaind, "read_knowledge_refs", lambda rows: ())

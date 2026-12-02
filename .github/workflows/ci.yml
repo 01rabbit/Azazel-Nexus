@@ -341,8 +341,8 @@ jobs:
               )
           # The cognition ceiling (#82). An uncommissioned node with nothing
           # installed is exactly the node an operator asks "what may this
-          # consult", and the answer has to be available there. `CORE` with no
-          # consent is that answer, and no profile written anywhere changes it.
+          # consult", and the answer has to be available there. `CORE` is that
+          # answer, and no profile written anywhere changes it.
           import azazel_nexus.mio_profile as mio_profile  # noqa: F401
           if mio_profile.profile_in_force(
               commissioned=False, selected=mio_profile.MioProfile.FASTEST_PERMITTED
@@ -351,59 +351,23 @@ jobs:
                   "an uncommissioned node adopted a profile it was never "
                   "commissioned for; being written down is not a grant"
               )
-          if mio_profile.remote_reachable(mio_profile.MioProfile.CORE):
-              raise SystemExit("a CORE node can reach a remote cognition route")
-          if mio_profile.NO_OPT_IN.active():
-              raise SystemExit("remote is permitted with no opt-in; absence is not consent")
-          unmeasured = mio_profile.recommend_profile(
-              opt_in=mio_profile.NO_OPT_IN, reserve_measured=False
-          )
+          unmeasured = mio_profile.recommend_profile(reserve_measured=False)
           if unmeasured.profile is not mio_profile.MioProfile.CORE:
               raise SystemExit(
                   "with the Core reserve unmeasured the recommendation was "
                   f"{unmeasured.profile.value!r}, not core"
               )
-          if "COMPLETED" in {d.name for d in mio_profile.InFlightDisposition}:
-              raise SystemExit(
-                  "a withdrawn remote route can still complete a request; that is "
-                  "the one outcome withdrawal exists to prevent"
-              )
-          # The remote trust plane (#84). The node with nothing installed is
-          # the one that must answer "no, and here is which condition is
-          # missing" without being able to talk to anything. All four signals
-          # are not-checked here, which is not a failure and not a pass.
-          import azazel_nexus.remote_trust as remote_trust  # noqa: F401
-          from azazel_nexus.edge_package import Evidence
-          from azazel_nexus.sanitizer import NEVER_REMOTE, PrivacyClass as _PC
-          unchecked = remote_trust.unchecked_reading()
-          if unchecked.established:
-              raise SystemExit("a node that checked nothing reports remote trust established")
-          if remote_trust.ENDPOINT_ALLOWLIST != ():
-              raise SystemExit(
-                  f"the endpoint allowlist is {remote_trust.ENDPOINT_ALLOWLIST!r}; "
-                  "this build admits no provider to name one"
-              )
-          # And the class refusal survives every other condition being met --
-          # the third independent refusal, checked here where nothing else is.
-          from azazel_nexus.mio_profile import PREREQUISITES as _PRE, RemoteOptIn as _OptIn
-          _consent = _OptIn(granted=frozenset(_PRE), operator="ci", at="ci")
-          _all_passed = remote_trust.RemoteTrustReading(
-              signals={s: Evidence.PASSED for s in remote_trust.TrustSignal},
-              reasons={s: "ci" for s in remote_trust.TrustSignal},
-          )
-          for _class in NEVER_REMOTE:
-              _outcome = remote_trust.remote_admission(
-                  profile=mio_profile.MioProfile.FASTEST_PERMITTED,
-                  opt_in=_consent,
-                  trust=_all_passed,
-                  privacy_class=_class,
-                  sanitised=True,
-              )
-              if _outcome.permitted or _outcome.excluded_by is not remote_trust.Exclusion.PRIVACY_CLASS:
-                  raise SystemExit(
-                      f"{_class.value} reached a remote route with every other "
-                      f"condition met; excluded_by={_outcome.excluded_by}"
-                  )
+          # There is no remote route (ADR-0014; the candidate went in PR3b):
+          # the route vocabulary, the profiles and the package say so.
+          from azazel_nexus.routing import Route as _Route
+          import importlib.util as _ilu
+          if {r.value for r in _Route} != {"deterministic handoff", "local"}:
+              raise SystemExit(f"the route vocabulary is {[r.value for r in _Route]}")
+          if "remote-disabled" in {p.value for p in mio_profile.MioProfile}:
+              raise SystemExit("the retired profile remote-disabled came back")
+          if _ilu.find_spec("azazel_nexus.remote_trust") is not None:
+              raise SystemExit("the remote permit layer remote_trust came back")
+          from azazel_nexus.sanitizer import PrivacyClass as _PC
           # Route evidence (#83). The node with nothing installed has observed
           # nothing, so nothing is predictable and no candidate can be called
           # fastest. That is the state this job exists to check, and it is the
@@ -434,17 +398,9 @@ jobs:
           # with a reason, because an operator who cannot see why a route was
           # not used cannot act on it.
           import azazel_nexus.route_selection as route_selection  # noqa: F401
-          from azazel_nexus.routing import Route as _Route
           _decision = route_selection.select(
               profile=mio_profile.MioProfile.CORE,
               privacy_class=_PC.P0_PUBLIC,
-              remote=remote_trust.remote_admission(
-                  profile=mio_profile.MioProfile.CORE,
-                  opt_in=mio_profile.NO_OPT_IN,
-                  trust=remote_trust.unchecked_reading(),
-                  privacy_class=_PC.P0_PUBLIC,
-                  sanitised=False,
-              ),
               local_admitted=False,
               local_refusal="the Core reserve is unmeasured (HG-05)",
               predictions={},
@@ -460,8 +416,8 @@ jobs:
               raise SystemExit("a candidate was excluded with no reason")
           if "COMPLETED" in {o.name for o in route_selection.RequestOutcome}:
               raise SystemExit(
-                  "a cancelled, failed, timed-out or withdrawn route can be "
-                  "reported as completed"
+                  "a cancelled, failed or timed-out route can be reported "
+                  "as completed"
               )
           for _event in route_selection.NEVER_ANSWERED:
               for _available in (True, False):
@@ -487,8 +443,8 @@ jobs:
           )
           if nothing.state is not cognition.CognitionState.CORE_ONLY:
               raise SystemExit(f"a node with no provider must be CORE ONLY, got {nothing.state!r}")
-          if nothing.remote is not cognition.RemoteState.DISABLED:
-              raise SystemExit("remote assistance must read disabled, not unavailable")
+          if hasattr(nothing, "remote") or hasattr(cognition, "RemoteState"):
+              raise SystemExit("the cognition reading names a remote route again")
           if nothing.blocks_deterministic_path():
               raise SystemExit("the cognition plane blocks the deterministic path")
           # The sanitizer (#5). It is the egress boundary, so the one thing to
@@ -526,7 +482,6 @@ jobs:
                   expiry="2099-01-01T00:00:00Z",
               ),
               admissions=[],
-              remote_enabled=False,
               now="2026-01-01T00:00:00Z",
               budgets=routing.Budgets(
                   max_request_bytes=1,
@@ -869,7 +824,6 @@ jobs:
               )
           bare_facts = operator_view.ViewFacts(
               profile=mio_profile.MioProfile.FASTEST_PERMITTED,
-              opt_in=mio_profile.NO_OPT_IN,
               reserve_measured=False,
               resources=operator_view.NodeResources(16384, 512000, 400000),
               catalog_state=model_catalog.CatalogState.PRESENT,
@@ -902,7 +856,8 @@ jobs:
           # Online acquisition (#96). The path a node without connectivity
           # must not have, checked on the job that has no connectivity.
           import azazel_nexus.model_acquisition as model_acquisition
-          if len(operator_view.Confirmation) != 6:
+          # Five since the remote opt-in left with the remote route (PR3b).
+          if len(operator_view.Confirmation) != 5:
               raise SystemExit(
                   "the confirmations changed count; a consent was added or "
                   "folded rather than given its own member"

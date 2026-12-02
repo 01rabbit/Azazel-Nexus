@@ -469,14 +469,12 @@ def _verdict_for(state: str, tmp_path, monkeypatch):
 
 @pytest.mark.parametrize("state", LOCAL_RUNTIME_STATES)
 def test_the_deterministic_path_is_never_blocked(state, tmp_path, monkeypatch):
-    from azazel_nexus.cognition import CognitionReading, CognitionState, RemoteState
+    from azazel_nexus.cognition import CognitionReading, CognitionState
 
     _verdict_for(state, tmp_path, monkeypatch)
     reading = CognitionReading(
         state=CognitionState.CORE_ONLY,
-        remote=RemoteState.DISABLED,
         resource_reason=state,
-        topology_reason=state,
         asset_reason=state,
         trust_health_reason=state,
     )
@@ -556,20 +554,17 @@ def test_the_answer_is_the_same_whatever_the_runtime_is_doing(
     only checked it still ran would pass on a node where it ran differently.
     """
 
-    from azazel_nexus.cognition import CognitionReading, CognitionState, RemoteState
+    from azazel_nexus.cognition import CognitionReading, CognitionState
 
     _verdict_for(state, tmp_path, monkeypatch)
     reading = CognitionReading(
         state=CognitionState.CORE_ONLY,
-        remote=RemoteState.DISABLED,
         resource_reason="unmeasured",
-        topology_reason="unmeasured",
         asset_reason="none",
         trust_health_reason="none",
     )
     assert reading.state is CognitionState.CORE_ONLY
     assert reading.sources_local_cognition is False
-    assert reading.remote is RemoteState.DISABLED
 
 
 def test_the_state_list_covers_a_crash_and_a_rollback():

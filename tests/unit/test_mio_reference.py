@@ -418,7 +418,7 @@ def test_the_handoff_reaches_the_explainer_before_it_gives_up(frame, tmp_path, m
     target._local_admitted = lambda: True
     target._predictions_reader = lambda: {
         route: Prediction(route.value, True, ms, 10, 10, False, "fixture observations")
-        for route, ms in [(Route.REMOTE, 10), (Route.LOCAL, 20)]}
+        for route, ms in [(Route.LOCAL, 20)]}
     attempts = []
 
     def local(request, audit=None):

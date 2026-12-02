@@ -22,7 +22,7 @@ from pathlib import Path
 from azazel_nexus import degradation, integration
 from azazel_nexus.audit import AuditLedger, canonical_event_bytes
 from azazel_nexus.capability import CORE_CAPABILITIES
-from azazel_nexus.cognition import CognitionReading, CognitionState, RemoteState
+from azazel_nexus.cognition import CognitionReading, CognitionState
 from tools import so06_edge, so06_lease, so06_loop
 from tools.service_objectives import (
     CASES,
@@ -42,6 +42,14 @@ EXPECTED = {
     "hanging": "deadline_exceeded",
     "corrupt": "quarantined",
     "expired": "stale",
+}
+#: Independent oracle for what each faulted dependency costs the node, written
+#: out rather than derived from `degradation`. `mio.advise` down means no
+#: cognition reaches the loop, whatever the local model is doing, so
+#: `local_cognition` must be reported lost and never as continuing.
+EXPECTED_LOST = {
+    "knowledge_node_absent": {"extended_knowledge"},
+    "remote_path_unreachable": {"local_cognition"},
 }
 BUDGET_MS = 10
 INPUT_SCHEMA = "azazel-nexus/so06-input/v3"
@@ -170,7 +178,6 @@ def nexus_adapter(events: list, case: str, edge: tuple | None = None) -> dict:
         CORE_CAPABILITIES
         | {
             "extended_knowledge",
-            "remote_cognition",
             "local_cognition",
         },
         failures,
@@ -180,9 +187,7 @@ def nexus_adapter(events: list, case: str, edge: tuple | None = None) -> dict:
         knowledge=None,
         cognition=CognitionReading(
             state=CognitionState.CORE_ONLY,
-            remote=RemoteState.UNAVAILABLE if failures else RemoteState.DISABLED,
             resource_reason="no measured reserve",
-            topology_reason="replay boundary",
             asset_reason="no model",
             trust_health_reason="no provider",
         ),
@@ -215,12 +220,15 @@ def nexus_adapter(events: list, case: str, edge: tuple | None = None) -> dict:
             for e in ledger
         ]
     retained = sorted(CORE_CAPABILITIES & set(outcome.retained))
+    lost = sorted(outcome.lost)
     disposition = outcome.reasons[0].disposition.value if failures else "healthy"
     continues = list(view.row("capability").continues)
     expected = (
         set(retained) == CORE_CAPABILITIES
         and set(integration.NEXUS_ALWAYS) <= set(continues)
         and disposition == (EXPECTED[mode] if mode else "healthy")
+        and set(lost) == (EXPECTED_LOST[dependency] if mode else set())
+        and not set(lost) & set(outcome.retained)
         and not view.enforcement_capable
         and (view.row("knowledge_supplier").value == "AZ-04 peer")
         == ("extended_knowledge" in outcome.retained)
@@ -234,6 +242,7 @@ def nexus_adapter(events: list, case: str, edge: tuple | None = None) -> dict:
         "paths": paths,
         "observed": {
             "core_retained": retained,
+            "lost": lost,
             "disposition": disposition,
             "continues": continues,
             "expected_behaviour": expected,

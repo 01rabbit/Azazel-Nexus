@@ -89,14 +89,25 @@ The remote inference transport and the remote M.I.O. opt-in were removed on
 2026-12-02 ([ADR-0014](docs/adr/0014-remove-remote-inference.md)):
 `mio-remoted`, its egress client and signed envelope, the `azremote` account,
 the opt-in verbs and consent store on the entry service, the router's remote
-attempt and recheck, and the activation capability for the transport.
+attempt and recheck, and the activation capability for the transport. The
+remote candidate followed (PR3b, same ADR): `Route` is the deterministic
+handoff and the local model, `remote_trust` and the opt-in vocabulary are
+gone, `FULL` no longer needs `remote_cognition`, the profile
+`remote-disabled` is retired, and status and the UI show no remote line.
 
 - Do not add a remote inference transport, an egress path for inference, an
   opt-in verb or a consent store. The artifact fetcher is the only unit with
   an internet address family.
-- The route model still names a remote candidate that is never permitted, and
-  the status read model still shows it; they are the next removal (PR3b), not
-  work to extend.
+- Do not add a remote route, a remote candidate, a remote capability, trust
+  or topology dimension, or a remote line in status or the UI.
+- An older build's capability records and operator snapshot (with `trust`,
+  `topology` and remote health) are **accepted and not shown**:
+  `mio_status.read_reasons` reads them and drops those dimensions. Its route
+  rows that name the remote route or `remote-disabled` are verified with the
+  chain and never read. Never delete or rewrite them.
+- The SO-06 case `remote_path_unreachable` keeps its key and faults
+  `mio.advise` (component `mio_entry`; `local_cognition` needs it and the
+  local model). Renaming it and R6 are tracked in #488.
 - An older build's opt-in records (the route ledger's `mio.remote.opt_in*`
   rows, the consent store under `/var/lib/azazel/state/mio/remote-consent`) are
   **accepted and not shown**: entryd verifies the rows with the chain, never
@@ -113,7 +124,6 @@ These parts are planned for removal after Deception, one pull request at a
 time. Do not add features to them, and do not make first-light work depend on
 them:
 
-- the remote candidate in the route model and the status read model (PR3b);
 - model fetching and local model admission (`model-fetchd`, model import);
 - the external integration broker (`integration_broker`).
 

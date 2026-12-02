@@ -330,7 +330,6 @@ def test_router_keeps_local_advisory_after_explanation_failure(
 ):
     from azazel_nexus_runtime.mio_router import MioRouter
 
-    from azazel_nexus.remote_trust import Exclusion, RemoteAdmission
     from azazel_nexus.route_selection import TerminalEvent
 
     monkeypatch.setattr(runtime_paths, 'ROOT', tmp_path)
@@ -346,7 +345,6 @@ def test_router_keeps_local_advisory_after_explanation_failure(
     reply = router.handle(
         local_request=explanation_request(local),
         profile=MioProfile.FASTEST_PERMITTED, privacy_class=PrivacyClass.P2_MISSION,
-        remote=RemoteAdmission(False, Exclusion.PRIVACY_CLASS, 'fixture privacy'),
         local_admitted=True, local_refusal='fixture',
         predictions={Route.LOCAL: Prediction('local', True, 10, 10, 10, False, 'fixture')},
         deadline_ms=5000,

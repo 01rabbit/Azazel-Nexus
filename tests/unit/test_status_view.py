@@ -576,7 +576,7 @@ ALLOWED |= {"snapshot_reader"}
 _OV = "sections.operator_view"
 ALLOWED |= {_OV, *(f"{_OV}.{k}" for k in (
     "schema", "status", "reason_code", "inputs", "inputs.model_store", "inputs.core_reserve",
-    "inputs.mio_entry_record", "inputs.remote_consent", "unread_inputs", "unread_inputs[]",
+    "inputs.mio_entry_record", "unread_inputs", "unread_inputs[]",
     "provider", "provider.state", "provider.reason_codes", "provider.reason_codes[]",
     "admission_build_switch", "models_omitted", "status_sentence",
     "sections", "sections[]", "sections[].key", "sections[].title", "sections[].rows",
@@ -612,7 +612,7 @@ def _paths(value, prefix=""):
 @pytest.mark.parametrize("name", sorted(SCENARIOS))
 def test_every_key_in_the_view_is_on_the_allowlist(name, tmp_path, monkeypatch):
     view, _, _ = _view(name, tmp_path, monkeypatch)
-    assert view["schema"] == "azazel-nexus/status-view/1"
+    assert view["schema"] == "azazel-nexus/status-view/2"
     extra = sorted(set(_paths(view)) - ALLOWED)
     assert not extra, extra
 
@@ -905,8 +905,7 @@ def test_a_recorded_mio_reading_is_copied_field_by_field(tmp_path, monkeypatch):
                "observed_at": "2026-09-21T04:00:00+00:00", "notice": mio_status.NOTICE,
                "availability": "last recorded observation",
                "reasons": {"profile": "LITE", "resource": "core_reserve_unmeasured",
-                           "trust": "not-checked", "topology": "no_verified_egress",
-                           "health": {"local": "not_admitted", "remote": "unavailable"}},
+                           "health": {"local": "not_admitted"}},
                "credential": "SECRET"}
     monkeypatch.setattr(mio_status, "status_summary", lambda: dict(reading))
     out = io.StringIO()
@@ -953,8 +952,7 @@ def _recorded_mio(monkeypatch, observed_at):
                "observed_at": observed_at, "notice": mio_status.NOTICE,
                "availability": "last recorded observation",
                "reasons": {"profile": "LITE", "resource": "core_reserve_unmeasured",
-                           "trust": "not-checked", "topology": "no_verified_egress",
-                           "health": {"local": "not_admitted", "remote": "unavailable"}}}
+                           "health": {"local": "not_admitted"}}}
     monkeypatch.setattr(mio_status, "status_summary", lambda: json.loads(json.dumps(reading)))
     return reading
 
@@ -981,8 +979,12 @@ def test_mio_reading_freshness_is_judged_against_the_status_clock(
 
 
 @pytest.mark.parametrize("mutation", [
-    {"reasons": {"profile": "LITE", "resource": "anything at all", "trust": "not-checked",
-                 "topology": "no_verified_egress",
+    {"reasons": {"profile": "LITE", "resource": "anything at all",
+                 "health": {"local": "not_admitted"}}},
+    # An older build's shape is converted by `mio_status.status_summary`; the
+    # read model takes only this build's.
+    {"reasons": {"profile": "LITE", "resource": "core_reserve_unmeasured",
+                 "trust": "not-checked", "topology": "no_verified_egress",
                  "health": {"local": "not_admitted", "remote": "unavailable"}}},
     {"reasons": {"profile": "LITE", "extra": "SECRET"}},
     {"state": "SECRET"},
@@ -1363,8 +1365,7 @@ def _mio_snapshot(tmp_path, *, written_at, observed_at=THREE_DAYS_AGO, state="CO
     from azazel_nexus.runtime_paths import mio_status_path
 
     reasons = {"profile": "LITE", "resource": "core_reserve_unmeasured",
-               "trust": "not-checked", "topology": "no_verified_egress",
-               "health": {"local": "not_admitted", "remote": "unavailable"}}
+               "health": {"local": "not_admitted"}}
     value = snap.mio_snapshot({"state": state, "reasons": reasons} if recorded else None,
                               observed_at, uncertain=uncertain, written_at=written_at)
     path = mio_status_path(tmp_path)

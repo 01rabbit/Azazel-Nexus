@@ -64,13 +64,14 @@ confirmation somebody has to stand behind.
 | confirmation | what it consents to | audit transition |
 | --- | --- | --- |
 | `profile` | what route selection may consider | `mio.profile.commissioned` |
-| `remote opt-in` | requests may leave this node | `mio.remote.opt_in` |
 | `license acknowledgement` | the model's terms | `mio.model.license_acknowledged` |
 | `model import` | an artifact is brought in | `mio.model.import.promoted` |
+| `model acquisition` | a model may be fetched onto this disk | `mio.model.acquisition.planned` |
 | `provider admission` | something starts and uses resources | `mio.provider.admitted` |
 
-Collapsed into one "yes", an operator consents to five things believing they
-consented to one. `Confirmation` has exactly five members and each maps to a
+(The remote opt-in, `mio.remote.opt_in`, left with the remote route,
+[ADR-0014](adr/0014-remove-remote-inference.md) PR3b.) Collapsed into one "yes", an operator consents to five things believing
+they consented to one. `Confirmation` has exactly five members and each maps to a
 **distinct** transition, so "these are five separate consents" is checkable
 rather than asserted: five confirmations that wrote one event would be one
 confirmation with five labels.

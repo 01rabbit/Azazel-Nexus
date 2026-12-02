@@ -12,7 +12,6 @@ from typing import Mapping, Sequence
 
 from .audit import AuditLedger
 from .mio_profile import MioProfile
-from .remote_trust import RemoteAdmission
 from .route_evidence import Prediction
 from .route_selection import (
     FallbackDecision,
@@ -41,7 +40,6 @@ def select_and_record(
     occurred_at: str,
     profile: MioProfile,
     privacy_class: PrivacyClass,
-    remote: RemoteAdmission,
     local_admitted: bool,
     local_refusal: str,
     predictions: Mapping[Route, Prediction],
@@ -52,7 +50,6 @@ def select_and_record(
     decision = select(
         profile=profile,
         privacy_class=privacy_class,
-        remote=remote,
         local_admitted=local_admitted,
         local_refusal=local_refusal,
         predictions=predictions,

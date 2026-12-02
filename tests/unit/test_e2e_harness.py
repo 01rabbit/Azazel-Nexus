@@ -479,7 +479,7 @@ def test_the_lite_matrix_stage_actually_composes_six_configurations(short_root):
     from tools.e2e_stages import _lite_matrix
 
     detail = _lite_matrix(Harness(short_root))
-    assert detail.startswith("6 CORE + Lite configurations")
+    assert detail.startswith("5 CORE + Lite configurations")
     assert "enforcement or baseline readiness" in detail
     assert "what continues" in detail
 

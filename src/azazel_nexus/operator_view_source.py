@@ -27,19 +27,21 @@ A source the reading account may not open is said so: the section names the
 access word for each input (`readable`, `absent`, `permission_denied`,
 `refused`, `not_read`), and `operator_view` turns an unread input into a row
 that says *not read* -- never into `absent`, `empty` or zero. The UI's
-account `azui` reads none of the model store, the reserve record or the
-remote consent, so on a node the UI shows those rows as not read, while the
-admission gates it can read (the build switch, entryd's record through the
-UI copy of its snapshot) are shown as they are.
+account `azui` reads none of the model store or the reserve record, so on a
+node the UI shows those rows as not read, while the admission gates it can
+read (the build switch, entryd's record through the UI copy of its snapshot)
+are shown as they are.
 
-The remote consent record is the entry service's (root-only state); this
-adapter does not read it, and the consent row says not read.
+There is no remote consent row or input any more: the consent store left
+with the remote inference transport (ADR-0014) and the row with the remote
+route (PR3b). An older build's store on disk is never read.
 
 **Versioning (M23).** The section carries its own schema,
-`azazel-nexus/status-view/operator-view/1`, inside `status-view/1`. A field
+`azazel-nexus/status-view/operator-view/2`, inside `status-view/2`. A field
 added to it is additive (readers copy by allowlist and ignore what they do
-not list); a field removed or a word whose meaning changes is a new
-`/2`, which the UI refuses rather than misreads.
+not list); a field removed or a word whose meaning changes is a new major
+version, which a reader of the old one refuses rather than misreads. `/2`
+removed `inputs.remote_consent` with the remote route (ADR-0014, PR3b).
 """
 
 from __future__ import annotations
@@ -52,7 +54,7 @@ from typing import Optional
 
 __all__ = ["SCHEMA", "MAX_MODELS", "ACCESS_WORDS", "read_section"]
 
-SCHEMA = "azazel-nexus/status-view/operator-view/1"
+SCHEMA = "azazel-nexus/status-view/operator-view/2"
 
 #: At most this many catalog entries are shown; the rest are counted.
 MAX_MODELS = 16
@@ -61,9 +63,7 @@ MAX_MODELS = 16
 ACCESS_WORDS = frozenset({"readable", "absent", "permission_denied", "refused", "not_read",
                           "stale", "not_recorded", "unsigned", "invalid", "unreadable"})
 
-#: The inputs whose state decides what the section can say. The remote
-#: consent is the entry service's own state, which this adapter never reads;
-#: its row says so, and it does not make the section partial.
+#: The inputs whose state decides what the section can say.
 DECISIVE_INPUTS = ("model_store", "core_reserve", "mio_entry_record")
 
 #: entryd's recorded local-route reasons (`mio_capability.HealthReason`, the
@@ -319,14 +319,14 @@ def _read_section(*, usable_mib, mio_status_section, storage_section, root, mode
     profile = MioProfile(profile_word) if profile_word is not None else None
     admission = AdmissionFacts(build_enabled=bool(LOCAL_MODEL_ADMISSION_ENABLED), local=local)
     if service is not None:
-        facts = gather_facts(service, profile=profile, opt_in=None,
+        facts = gather_facts(service, profile=profile,
                              reserve_measured=reserve_measured, resources=resources,
                              model_ids=catalog["model_ids"], quarantined=catalog["quarantined"])
         # A trusted catalog that offers nothing is `empty`, not `absent`.
         facts = replace(facts, admission=admission, **(
             {"catalog_state": CatalogState.EMPTY} if catalog["empty"] else {}))
     else:
-        facts = ViewFacts(profile=profile, opt_in=None, reserve_measured=reserve_measured,
+        facts = ViewFacts(profile=profile, reserve_measured=reserve_measured,
                           resources=resources, catalog_state=CatalogState.ABSENT, readings=(),
                           inbox=(), quarantined=0, installed={}, rollback_target=None,
                           catalog_access=("read" if catalog_access == "readable"
@@ -335,7 +335,7 @@ def _read_section(*, usable_mib, mio_status_section, storage_section, root, mode
     document = build_view(facts).as_document()
     json.dumps(document, allow_nan=False)
     inputs = {"model_store": catalog_access, "core_reserve": reserve_access,
-              "mio_entry_record": entryd_access, "remote_consent": "not_read"}
+              "mio_entry_record": entryd_access}
     unread = sorted(name for name in DECISIVE_INPUTS if inputs[name] != "readable"
                     and not (name == "core_reserve" and inputs[name] == "absent"))
     cognition = next(s for s in document["sections"] if s["key"] == "cognition")

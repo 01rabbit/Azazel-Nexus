@@ -50,7 +50,8 @@ def test_absent_services_record_handoff_and_reasons(service):
     assert reply["ledger_seq"] == len(events)
     availability = next(e for e in events if e["event_type"] == "mio.entry.availability")
     assert availability["local"] == "local_unavailable"
-    assert availability["remote"] == "remote_unavailable"
+    # No remote observation or trust word: the remote route left in PR3b.
+    assert "remote" not in availability and "remote_trust" not in availability
     assert "HG-05" in availability["local_refusal"]
     decision = next(event for event in events if event["event_type"] == "mio.route.selected")
     assert decision["profile"] == MioProfile.CORE.value
@@ -300,11 +301,9 @@ def test_edge_sequence_outside_mio_trace_grammar_skips_only_fast_assistance(
 
 @pytest.mark.parametrize("profile", list(MioProfile))
 @pytest.mark.parametrize("privacy", list(PrivacyClass))
-def test_entry_never_permits_remote(service, monkeypatch, profile, privacy):
-    # No opt-in exists (ADR-0014): the admission entry passes never permits
-    # remote, and no recheck is passed because there is nothing to re-read.
-    from azazel_nexus.remote_trust import Exclusion
-
+def test_entry_never_names_a_remote_route(service, monkeypatch, profile, privacy):
+    # There is no remote route (ADR-0014, PR3b): the entry passes no remote
+    # admission, and no selection it records names a remote candidate.
     service._profile_reader = lambda: profile
     seen = {}
     original = service.router.handle
@@ -315,14 +314,14 @@ def test_entry_never_permits_remote(service, monkeypatch, profile, privacy):
 
     monkeypatch.setattr(service.router, "handle", spy)
     reply = service.handle(request(privacy=privacy))
-    assert seen["remote"].permitted is False
-    assert "remote_recheck" not in seen and "remote_request" not in seen
-    if privacy in {PrivacyClass.P0_PUBLIC, PrivacyClass.P1_SANITIZED} and profile in {
-        MioProfile.FASTEST_PERMITTED,
-    }:
-        assert seen["remote"].excluded_by is Exclusion.CONSENT
+    assert not any("remote" in name for name in seen)
     assert reply["route"] == Route.DETERMINISTIC_HANDOFF.value
-    assert not any(e["event_type"].startswith("mio.remote.") for e in recorded(service))
+    events = recorded(service)
+    assert not any(e["event_type"].startswith("mio.remote.") for e in events)
+    for event in events:
+        if event["event_type"] == "mio.route.selected":
+            assert "remote" not in event["permitted"]
+            assert all(c["candidate"] != "remote" for c in event["candidates"])
 
 
 def test_the_opt_in_verbs_are_gone():

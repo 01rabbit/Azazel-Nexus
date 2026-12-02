@@ -3,7 +3,7 @@
 `build` turns what `status` has read into a `StatusView`:
 
 * `view` -- the read model. A plain, JSON-serialisable dict, schema
-  `azazel-nexus/status-view/1`, built **by allowlist**: every value is copied
+  `azazel-nexus/status-view/2`, built **by allowlist**: every value is copied
   field by field from what a strict reader already checked (the snapshot
   readers in `edge_intake`, `incident_explain` and `audit_status`, the route
   ledger reader in `mio_status`, Knowledge Lite's `status_summary`) or from a
@@ -57,7 +57,11 @@ from typing import Optional, TextIO
 
 __all__ = ["SCHEMA", "StatusView", "build", "dumps", "render_text"]
 
-SCHEMA = "azazel-nexus/status-view/1"
+#: `/2` since PR3b (ADR-0014): the remote route's fields left the read model
+#: (the mio reasons' `trust`, `topology` and `health.remote`, and the
+#: operator view's `inputs.remote_consent`), which ADR-0007 D6 makes a new
+#: major version. A reader of `/1` refuses this one.
+SCHEMA = "azazel-nexus/status-view/2"
 
 #: Fixed statement of who decides; the view never derives authority.
 AUTHORITY = {
@@ -75,7 +79,7 @@ FUTURE_S = 5
 #: each daily segment with its original time), so an unchanged reading ages
 #: legitimately: how long it has been unchanged (`age_s`) is shown and never
 #: judged. What is judged is whether entryd, the ledger's writer, is shown to
-#: be alive (`liveness`). Its operator snapshot (`mio-status/v1`, rewritten
+#: be alive (`liveness`). Its operator snapshot (`mio-status/v2`, rewritten
 #: every minute from the serve loop) is the primary evidence, against its own
 #: `MIO_STALE_S`; the route ledger's newest capability record (a transition,
 #: or the carried record a day's first write opens a segment with) is the
@@ -157,7 +161,7 @@ AUDIT_CAPACITY_FIELDS = ("chain_verified", "chain_bytes", "segments", "filesyste
                          "rate_limit_summaries_dropped")
 ISSUER_LABEL_FIELDS = ("digest_verified", "issuer_authenticated", "issuer_status",
                        "revocation_status", "revoked", "floor_status", "notes")
-MIO_REASON_KEYS = frozenset({"profile", "resource", "trust", "health", "topology"})
+MIO_REASON_KEYS = frozenset({"profile", "resource", "health"})
 
 LAB_HOST_STEPS = (
     ("azazel-nexus commission", "commissioning"),
@@ -316,8 +320,7 @@ def _profile(report, terminal) -> dict:
 def _mio_reading(summary: dict) -> dict:
     """The route-ledger reading, checked against its own vocabulary, or refused."""
     from .capability import CapabilityState
-    from .edge_package import Evidence
-    from .mio_status import HEALTH_REASONS, NOTICE, RESOURCE_REASONS, TOPOLOGY_REASONS, UNKNOWN
+    from .mio_status import NOTICE, UNKNOWN, read_reasons
 
     levels = {state.value for state in CapabilityState}
     _require(type(summary) is dict and summary.get("source") == "route-ledger"
@@ -332,13 +335,7 @@ def _mio_reading(summary: dict) -> dict:
         _require(availability == "last recorded observation"
                  and summary["state"] in levels and summary.get("ceiling") in levels
                  and type(reasons) is dict and set(reasons) == MIO_REASON_KEYS
-                 and reasons["profile"] in levels
-                 and reasons["resource"] in RESOURCE_REASONS
-                 and reasons["trust"] in {value.value for value in Evidence}
-                 and reasons["topology"] in TOPOLOGY_REASONS
-                 and type(reasons["health"]) is dict
-                 and set(reasons["health"]) == {"local", "remote"}
-                 and all(v in HEALTH_REASONS for v in reasons["health"].values())
+                 and read_reasons(reasons) == reasons
                  and type(summary.get("observed_at")) is str)
     return {key: _plain(summary[key]) for key in
             ("ceiling", "state", "reasons", "source", "observed_at", "availability", "notice")}
@@ -351,7 +348,7 @@ def _mio(summary: dict, now, terminal, snapshot_section=None) -> dict:
     age, age_reason = None, None
     try:
         reading = _mio_reading(summary)
-    except (_Refused, KeyError, TypeError):
+    except (_Refused, KeyError, TypeError, ValueError):
         reading = {"ceiling": None, "state": None, "reasons": {}, "source": "route-ledger",
                    "observed_at": None, "availability": UNKNOWN, "notice": NOTICE}
         status, reason = "unknown", "reading_refused"
@@ -739,7 +736,7 @@ def _component(value, now, stale_after, fields, *, schema, extra=None, flags=())
         return {"status": "unavailable", "reason_code": "snapshot_absent_or_refused",
                 "conditions": [], "source": _absent_source(), "snapshot": None}
     try:
-        _require(value["schema"] == schema)
+        _require(value["schema"] in ((schema,) if isinstance(schema, str) else schema))
         source = _snapshot_source(value, now, stale_after)
         snapshot = _pick(value, fields)
         if extra:
@@ -1024,7 +1021,7 @@ def _mio_status(now, reader: str = "operator") -> dict:
 
     section = _snapshot_section(
         mio_status_path(reader=reader), snap.read_mio_status, snap.MIO_BYTES, now, snap.MIO_STALE_S,
-        MIO_SNAPSHOT_FIELDS, schema=snap.MIO_SCHEMA, writer="az-mio-entryd", leaf=reader)
+        MIO_SNAPSHOT_FIELDS, schema=snap.MIO_SCHEMAS, writer="az-mio-entryd", leaf=reader)
     snapshot = section["snapshot"]
     if _fresh(section):
         if not snapshot["recorded"]:

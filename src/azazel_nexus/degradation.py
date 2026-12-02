@@ -139,11 +139,17 @@ CONDITIONS = (
         OptionalComponent.LOCAL_MODEL,
         "the depth of explanation and advice",
     ),
+    # The key is kept from the remote route's time because SO-06 names its
+    # case by it (`tools/service_objectives.py`; renaming it is #488). What it faults is the one boundary through which the loop
+    # reaches cognition at all, `mio.advise`. The local model may still be
+    # running; its advice reaches nothing, so `local_cognition` is lost here
+    # and is not reported as continuing. `local_model_absent` is the model
+    # itself, a different condition.
     Condition(
         "remote_path_unreachable",
-        OptionalComponent.REMOTE_COGNITION,
-        "remote advice",
-        also_continues=("local_cognition",),
+        OptionalComponent.MIO_ENTRY,
+        "M.I.O. advice over mio.advise (the local model may still be running, "
+        "and its advice reaches nothing)",
     ),
     Condition(
         "knowledge_node_absent",

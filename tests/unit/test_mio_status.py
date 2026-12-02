@@ -3,26 +3,37 @@
 import pytest
 
 from azazel_nexus.audit import AuditLedger
-from azazel_nexus.mio_status import ROUTE_LEDGER, describe, status_summary
+from azazel_nexus.mio_status import ROUTE_LEDGER, describe, read_reasons, status_summary
+
+#: This build's capability reasons.
+REASONS = {"profile": "FULL", "resource": "core_reserve_unmeasured",
+           "health": {"local": "unavailable"}}
+#: An older build's, with the remote route's dimensions (PR3b removed them).
+OLD_REASONS = {"profile": "FULL", "resource": "core_reserve_unmeasured",
+               "trust": "not-checked", "topology": "no_verified_egress",
+               "health": {"local": "unavailable", "remote": "not_admitted"}}
 
 
+@pytest.mark.parametrize("old", [False, True])
 @pytest.mark.parametrize("ceiling", ["CORE", "LITE", "FULL"])
-def test_last_transition_ceiling_is_separate_from_capability(tmp_path, ceiling):
+def test_last_transition_ceiling_is_separate_from_capability(tmp_path, ceiling, old):
     path = tmp_path / ROUTE_LEDGER.lstrip("/")
     path.parent.mkdir(parents=True)
     ledger = AuditLedger(path)
     for profile in ("CORE", ceiling):
         ledger.append({"event_type": "mio.capability.transition", "to": "CORE",
                        "occurred_at": "2026-10-19T00:00:00Z",
-                       "reasons": {"profile": profile, "resource": "core_reserve_unmeasured",
-                                   "trust": "not-checked", "topology": "no_verified_egress",
-                                   "health": {"local": "unavailable", "remote": "not_admitted"}}})
+                       "reasons": dict(OLD_REASONS if old else REASONS, profile=profile)})
     ledger.append({"event_type": "mio.route"})
     before = (path.read_bytes(), path.stat().st_mtime_ns)
     reading = status_summary(root=tmp_path)
     assert reading["ceiling"] == ceiling
     assert reading["state"] == "CORE"
+    # An older build's record is accepted; its remote dimensions are not shown.
+    assert reading["reasons"] == dict(REASONS, profile=ceiling)
     text = describe(reading)
+    for retired in ("remote", "trust", "topology", "no_verified_egress", "not-checked"):
+        assert retired not in text
     assert "core_reserve_unmeasured" in text
     assert "not a grant or admission" in text
     assert "last recorded observation" in text
@@ -52,21 +63,42 @@ def test_unknown_evidence_never_infers_from_ram(tmp_path, monkeypatch, case):
 
 def test_reason_sets_match_runtime_enums():
     from azazel_nexus import mio_status
-    from azazel_nexus_runtime.mio_capability import HealthReason, ResourceReason, TopologyReason
+    from azazel_nexus_runtime import mio_capability
+    from azazel_nexus_runtime.mio_capability import HealthReason, ResourceReason
     for values, enum in ((mio_status.RESOURCE_REASONS, ResourceReason),
-                         (mio_status.TOPOLOGY_REASONS, TopologyReason),
                          (mio_status.HEALTH_REASONS, HealthReason)):
         assert values == {item.value for item in enum}
+    # The runtime writes exactly the keys the reader accepts as this build's.
+    written = mio_capability.read_capability(None, "local_unavailable").as_dict()["reasons"]
+    assert set(written) == mio_status.REASON_KEYS
+    assert set(written["health"]) == mio_status.HEALTH_KEYS
+    assert not hasattr(mio_capability, "TopologyReason")
 
 
-def transition():
+def test_the_two_shapes_and_nothing_else():
+    assert read_reasons(REASONS) == REASONS
+    assert read_reasons(OLD_REASONS) == REASONS
+    # A mix of the two is neither build's record.
+    for mixed in (dict(REASONS, trust="not-checked"),
+                  dict(REASONS, health={"local": "unavailable", "remote": "unavailable"}),
+                  dict(OLD_REASONS, health={"local": "unavailable"}),
+                  {k: v for k, v in OLD_REASONS.items() if k != "topology"}):
+        with pytest.raises(ValueError):
+            read_reasons(mixed)
+
+
+def transition(old=False):
     return {"event_type": "mio.capability.transition", "to": "CORE",
             "occurred_at": "2026-10-19T00:00:00Z",
-            "reasons": {"profile": "FULL", "resource": "core_reserve_unmeasured",
-                        "trust": "not-checked", "topology": "no_verified_egress",
-                        "health": {"local": "unavailable", "remote": "not_admitted"}}}
+            "reasons": json_copy(OLD_REASONS if old else REASONS)}
 
 
+def json_copy(value):
+    import json
+    return json.loads(json.dumps(value))
+
+
+@pytest.mark.parametrize("old", [False, True])
 @pytest.mark.parametrize("path,value", [
     (("to",), "FULL\x1b[31m"),
     (("occurred_at",), "2026-10-19T00:00:00Z\x1b[31m"),
@@ -82,9 +114,9 @@ def transition():
     (("reasons", "unexpected"), "private"),
     (("reasons",), {"profile": "FULL"}),
 ])
-def test_invalid_transition_is_redacted_in_text_and_json(tmp_path, path, value):
+def test_invalid_transition_is_redacted_in_text_and_json(tmp_path, path, value, old):
     import json
-    event = transition()
+    event = transition(old)
     target = event
     for key in path[:-1]:
         target = target[key]

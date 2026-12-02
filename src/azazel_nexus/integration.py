@@ -11,7 +11,7 @@ before it is lost on a screen.
 | --- | --- |
 | `capability` | `CORE` / `LITE` / `FULL` |
 | `freshness` | `available` / `stale` / `unavailable` / `quarantined` / `unverified` / `missing` / `control-plane-only` |
-| `cognition_route` | `CORE ONLY` / `LOCAL` / `HYBRID`, and remote `disabled` / `unavailable` |
+| `cognition_route` | `CORE ONLY` / `LOCAL` |
 | `knowledge_supplier` | `Knowledge Lite` / `AZ-04 peer` / `none` |
 | `edge` | `absent` / `corrupt` / `version-mismatch` / `digest-mismatch` / `unhealthy` / `not-running` / `unknown` / `verified-ready` |
 
@@ -20,10 +20,9 @@ Independent means an input that moves one axis moves **only** that one, and
 not follow. A summary that collapses two axes hides which one failed, which is
 the whole reason §8 of `docs/mio-runtime.md` demands per-dimension reasons.
 
-## Seven words that are not four
+## Six words that are not four
 
-`disabled` is a decision -- somebody chose not to connect. `unavailable` is an
-attempt that did not arrive. `stale` is having something too old to serve.
+`unavailable` is an attempt that did not arrive. `stale` is having something too old to serve.
 `quarantined` is having something that cannot be trusted. `unverified` means
 a revocation list lacks its commissioned signature threshold. `missing` is an
 **embedded** feature that is not there at all. **`control-plane-only`** is an
@@ -52,8 +51,8 @@ act on.
 ## What continues is not optional
 
 Every row carries what keeps working under that value, and no row may carry
-an empty list. A node that lost its remote cognition path and renders a
-screen of red is telling its operator it is broken while it is doing its job
+an empty list. A node that lost its local model and renders a screen of
+red is telling its operator it is broken while it is doing its job
 (`operator.CapabilityReport.retained`, issue #29, restated per axis).
 
 ## Two things this view never claims
@@ -79,7 +78,7 @@ from enum import Enum
 from typing import Optional, Sequence
 
 from .capability import CapabilityState
-from .cognition import CognitionReading, CognitionState, RemoteState
+from .cognition import CognitionReading, CognitionState
 from .functional_readiness import CONTROL_PLANE_ONLY, readiness_for
 from .lite_service import LiteReading, LiteReasonCode, LiteState
 
@@ -354,14 +353,11 @@ def _cognition_row(cognition: CognitionReading) -> Axis:
     return Axis(
         axis="cognition_route",
         subject="mio",
-        value=(
-            f"{cognition.state.value}; remote M.I.O. {cognition.remote.value}{suffix}"
-        ),
+        value=f"{cognition.state.value}{suffix}",
         reason=(
             ("" if readiness.functional else f"{readiness.reason()} | ")
             + f"{cognition.asset_reason} | resource: {cognition.resource_reason} | "
-            f"topology: {cognition.topology_reason} | trust: "
-            f"{cognition.trust_health_reason}"
+            f"trust: {cognition.trust_health_reason}"
         ),
         continues=NEXUS_ALWAYS + (("local M.I.O. explanations",) if local else ()),
     )

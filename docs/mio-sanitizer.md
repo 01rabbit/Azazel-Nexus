@@ -126,8 +126,10 @@ remote party counting, and a fine bucket does not.
 - **No send path anywhere.** The remote inference transport (`az-mio-remoted`,
   `inference_egress.py`) and the signed envelope this sanitizer's result was
   bound into were removed on 2026-12-02
-  ([ADR-0014](adr/0014-remove-remote-inference.md)). The classification here
-  stays until the route model drops remote (PR3b); nothing sends what it
+  ([ADR-0014](adr/0014-remove-remote-inference.md)), and the route model's
+  remote candidate after it (PR3b). The classification here stays because the
+  external integration broker still reads it (`knowledge_peer`,
+  `provider_registry`), which is a later removal; nothing sends what it
   allows.
 - **No response handling here.** §6's *"a remote response cannot request or
   trigger follow-up disclosure"* belonged to the removed transport; with no
