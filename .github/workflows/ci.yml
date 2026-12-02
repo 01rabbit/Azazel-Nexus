@@ -4,9 +4,9 @@ on:
   push:
     branches:
       - main
+  # Every pull request, whatever its base: a pull request stacked on another
+  # (first light, #478) needs its own result before it is retargeted to main.
   pull_request:
-    branches:
-      - main
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
