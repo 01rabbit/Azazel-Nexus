@@ -54,7 +54,6 @@ from datetime import datetime, timedelta, timezone
 from typing import Callable, Optional
 
 from azazel_nexus.activation import (
-    DECEPTION_EXPOSURE_UNITS,
     ActivationLease,
     EdgeBaselineState,
 )
@@ -99,11 +98,8 @@ __all__ = [
     "staged_inputs",
 ]
 
-#: The units a pass may grant: the five SUPPORTING loop units (§6.2, P4),
-#: edge-core (P5) and the three Deception Lite exposure units (#196). The
-#: same object as the tripwire's and the marker writer's. The policy is
-#: narrower: `ACTIVATION_UNIT_ALLOWLIST` cannot name the exposure units, so a
-#: lease never holds them, and the library withholds their tier anyway.
+#: The units a pass may grant: the SUPPORTING loop units (§6.2, P4) and
+#: edge-core (P5). The same object as the marker writer's.
 UNIT_SCOPE = GRANTABLE_UNITS
 
 #: Units whose vendor file and loaded systemd definition must be verified
@@ -111,11 +107,9 @@ UNIT_SCOPE = GRANTABLE_UNITS
 #: marker guard without becoming grantable or entering the policy scope.
 UNIT_CHECK_SCOPE = MARKER_GUARDED_UNITS
 
-#: The units a policy may name: the grantable set without the Deception Lite
-#: exposure units. The pass's own second check of a decoded policy, so that
-#: adding the exposure units to `GRANTABLE_UNITS` (for the #253 checks) did
-#: not widen what a policy may scope even if the decoder's allowlist did.
-POLICY_UNIT_SCOPE = GRANTABLE_UNITS - frozenset(DECEPTION_EXPOSURE_UNITS)
+#: The units a policy may name: the pass's own second check of a decoded
+#: policy, so the scope does not widen even if the decoder's allowlist did.
+POLICY_UNIT_SCOPE = GRANTABLE_UNITS
 
 #: The producers this pass runs, as named in `missing_producers`.
 PRODUCERS = (

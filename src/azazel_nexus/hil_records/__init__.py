@@ -21,8 +21,6 @@ from azazel_nexus import platform_profile
 from azazel_nexus.activation import (
     ACTIVATION_CONTROLLER_UNIT,
     CORE_UNITS,
-    DECOY_NAMESPACE_UNIT,
-    DECOY_NETWORK_HELPER_UNIT,
 )
 from azazel_nexus.core_reserve import ReserveRefused, parse_record
 from azazel_nexus.core_reserve import validate as validate_reserve
@@ -37,14 +35,11 @@ GATE_SCHEMA = "azazel-nexus/hil-gate/v1"
 BEHAVIOUR_SCHEMA = "azazel-nexus/hil-on-host/v1"
 DRILL_SCHEMA = "azazel-nexus/hil-degraded-drill/v1"
 SCHEMAS = (CAMPAIGN_SCHEMA, MIO_CAMPAIGN_SCHEMA, GATE_SCHEMA, BEHAVIOUR_SCHEMA, DRILL_SCHEMA)
-GATES = ("HG-01", "HG-02", "HG-04", "HG-06", "HG-07")
+GATES = ("HG-01", "HG-02", "HG-04", "HG-07")
 #: The governed units HG-02 does not observe, by name (#276 F7): the
-#: controller (the one unit allowed to unmask) and the two root decoy
-#: one-shots, which no daemon account runs. Any other unit, root or not, is
+#: controller, the one unit allowed to unmask. Any other unit, root or not, is
 #: expected in a record.
-HG02_EXCLUDED_UNITS = frozenset({
-    ACTIVATION_CONTROLLER_UNIT, DECOY_NAMESPACE_UNIT, DECOY_NETWORK_HELPER_UNIT,
-})
+HG02_EXCLUDED_UNITS = frozenset({ACTIVATION_CONTROLLER_UNIT})
 BEHAVIOURS = (
     "local_inference",
     "remote_fallback",
@@ -57,7 +52,6 @@ DRILLS = (
     "local_model_loss",
     "remote_loss",
     "knowledge_full_node_loss",
-    "deception_loss",
     "invalid_mission_pack",
     "storage_pressure",
     "service_restart",
@@ -317,14 +311,9 @@ def _gate(record: dict, reasons: list[str]) -> None:
         else:
             # Every governed daemon but the units named in
             # `HG02_EXCLUDED_UNITS`, by name (#276 F7): the runbook never
-            # runs the experiment as root, and the root governed units (the
-            # decoy namespace unit and network helper, #196 P1 and option
-            # (a)) are kept from the manager by their sandboxes (no AF_UNIX),
-            # not by their accounts. A unit is not left out for being root:
-            # a new root unit is expected here, as root, and the gate cannot
-            # pass until it is named below on review. A record captured
-            # before #196 P1 lacks azdecoy and must be recaptured; the
-            # namespace unit adds no account, so it changes no record.
+            # runs the experiment as root. A unit is not left out for being
+            # root: a new root unit is expected here, as root, and the gate
+            # cannot pass until it is named below on review.
             expected_accounts = {unit.name: unit.account for unit in CORE_UNITS
                                  if unit.name not in HG02_EXCLUDED_UNITS}
             seen = set()
@@ -361,31 +350,6 @@ def _gate(record: dict, reasons: list[str]) -> None:
             },
             reasons,
         )
-    elif gate == "HG-06":
-        _expected(
-            observations,
-            {
-                "bridge": "az-decoy0",
-                "namespace_capture": True,
-                "on_boot": True,
-                "before_exposure": True,
-                "failure_removes_eligibility": True,
-            },
-            reasons,
-        )
-        _descriptions(
-            observations, ("container_ref", "capture_ref", "exposure_ref"), reasons
-        )
-        paths = observations.get("denied_paths")
-        if not isinstance(paths, dict) or set(paths) != {
-            "protected_zone",
-            "management",
-            "control_plane",
-            "internet",
-        }:
-            reasons.append("observations.denied_paths: all four zones required")
-        else:
-            _expected(paths, dict.fromkeys(paths, True), reasons)
     else:
         _descriptions(
             observations,

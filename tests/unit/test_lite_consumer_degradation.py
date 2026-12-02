@@ -38,8 +38,6 @@ FULL_SET = frozenset(
     | {
         "extended_knowledge",
         "knowledge_lite",
-        "full_host_redirect",
-        "deception_lite",
         "local_cognition",
         "remote_cognition",
     }
@@ -96,7 +94,9 @@ def test_core_capabilities_survive_losing_knowledge_lite_entirely():
 
     assert CORE_CAPABILITIES <= remaining
     assert "knowledge_lite" not in remaining
-    assert state_for(remaining) is CapabilityState.LITE  # Deception Lite remains
+    # No other Lite service remains, so the node is CORE: what it can do,
+    # never what it may decide.
+    assert state_for(remaining) is CapabilityState.CORE
 
 
 def test_core_survives_losing_every_optional_component_at_once():

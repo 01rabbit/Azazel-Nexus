@@ -49,8 +49,6 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 EVERYTHING = frozenset(CORE_CAPABILITIES) | {
     "extended_knowledge",
     "knowledge_lite",
-    "full_host_redirect",
-    "deception_lite",
     "local_cognition",
     "remote_cognition",
     "edge_baseline",
@@ -61,7 +59,7 @@ EVERYTHING = frozenset(CORE_CAPABILITIES) | {
 
 
 def test_the_matrix_covers_every_condition_against_every_mode():
-    assert len(MATRIX) == len(CONDITIONS) * len(FailureMode) == 45
+    assert len(MATRIX) == len(CONDITIONS) * len(FailureMode) == 35
 
 
 def test_no_two_optional_components_are_the_same_member():
@@ -83,9 +81,9 @@ def test_no_two_optional_components_are_the_same_member():
 def test_the_matrix_covers_every_optional_component():
     """Every component `capability.py` sources a capability from has a row.
 
-    This is the test that found the gap: issue #30 lists the *external* AZ-06
-    node and not the embedded Deception Lite runtime, so `deception_lite`
-    survived a run in which every declared condition failed at once. A matrix
+    It found a gap once: issue #30 listed an external node and not the
+    embedded runtime beside it, so that runtime's capability survived a run in
+    which every declared condition failed at once. A matrix
     missing a component is a component whose failure nothing tests, and it
     reads as though that component were out of scope.
     """
@@ -125,10 +123,8 @@ PROMISED_BEYOND_CORE = {
     "local_model_absent": (),
     "remote_path_unreachable": ("local_cognition",),
     "knowledge_node_absent": (),
-    "deception_node_absent": (),
     "knowledge_lite_absent": (),
     "knowledge_lite_expired": (),
-    "deception_lite_absent": (),
     # Losing the local Edge Core costs the baseline this node may claim and
     # nothing else. What continues beyond the core set is named so that the
     # promise is checked rather than assumed (Nexus#44).

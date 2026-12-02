@@ -136,7 +136,6 @@ INTAKE_FIELDS = ("schema", "written_at", "last_accepted_at", "accepted", "proces
                  "last_processed_at", "refused", "open_incidents", "queue_drops",
                  "storage_failed", "ledger_recovered")
 EDGE_FORWARD_FIELDS = ("dropped", "failed", "sent", "since", "reported_at", "restarts")
-DECOY_FIELDS = ("accepted", "last_accepted_at")
 EXPLAINER_FIELDS = ("schema", "written_at", "last_explained_at", "explained", "refused",
                     "pending", "cursor_lag", "chain_broken", "recovery_hint", "storage_failed",
                     "mio_available", "knowledge_available", "audit_forward_dropped",
@@ -773,7 +772,7 @@ def _component(value, now, stale_after, fields, *, schema, extra=None, flags=())
 
 
 def _intake_extra(now):
-    from .edge_intake import DECOY_REFUSAL_CODES, REFUSAL_CODES
+    from .edge_intake import REFUSAL_CODES
     from .edge_loop_status import FORWARD_STALE_S
 
     def extra(value, snapshot):
@@ -787,11 +786,6 @@ def _intake_extra(now):
             snapshot["edge_forward_freshness"] = {
                 "status": "stale" if stale else "fresh", "reported_by": "edge",
                 "age_s": age, "age_reason": age_reason}
-        if "decoy" in value:
-            snapshot["decoy"] = _pick(value["decoy"], DECOY_FIELDS)
-        snapshot["decoy_status"] = {
-            "listening": "decoy" in value, "observer": "nexus", "hardware_evidence": False,
-            "refused": {k: v for k, v in refused.items() if k in DECOY_REFUSAL_CODES}}
     return extra
 
 

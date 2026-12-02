@@ -64,10 +64,6 @@ __all__ = [
     "ActivationLease",
     "EdgeBaselineState",
     "CORE_UNITS",
-    "DECEPTION_EXPOSURE_UNITS",
-    "DECOY_NAMESPACE_UNIT",
-    "DECOY_NETWORK_HELPER_UNIT",
-    "DECOY_UNIT",
     "ActivationAuthorization",
     "ActivationController",
     "ActivationOutcome",
@@ -123,22 +119,11 @@ class UnitTier(str, Enum):
     `ENFORCEMENT` acts on the network an operator confirmed, and needs a
     complete commissioning record on top of the rest.
 
-    `DECEPTION_EXPOSURE` makes a Deception Lite decoy reachable from outside
-    the host (#196, `docs/deception-redirect-prerequisites.md` §5 D1). It is
-    neither of the others: exposure is not enforcement, and the one feature
-    reachable from outside is not a supporting service. It needs this boot's
-    passing isolation evidence on top of everything `SUPPORTING` needs. That
-    evidence is produced only after the three units have started (the
-    network helper's record, `decoy_isolation`, #196 §14), so the pass, which
-    runs before them, never holds it: the tier is always withheld
-    (`isolation_evidence_absent`), and nothing a caller passes changes that.
-    The record gates the decoy's listen within the boot instead.
     """
 
     SUPPORTING = "supporting"
     EDGE_BASELINE = "edge_baseline"
     ENFORCEMENT = "enforcement"
-    DECEPTION_EXPOSURE = "deception_exposure"
 
 
 @dataclass(frozen=True)
@@ -225,41 +210,6 @@ REMOTE_INFERENCE_TRANSPORT = "remote_inference_transport"
 KNOWLEDGE_CONTEXT_TRANSPORT = "knowledge_context_transport"
 
 
-#: The Deception Lite namespace unit (#196, design D1, option (a)). Run once;
-#: the only governed unit with `CAP_SYS_ADMIN`, and one of the two with
-#: `CAP_NET_ADMIN`. With fixed `ip` commands it creates the decoy network
-#: namespace at its fixed path and the veth pair with the decoy's end inside
-#: it, and configures the inside (`lo`, the address, the route); its stop
-#: removes them (#196 §13).
-DECOY_NAMESPACE_UNIT = "azazel-decoy-nsd.service"
-
-#: The Deception Lite network helper (#196 P1, design D1). Run once; holds
-#: `CAP_NET_ADMIN` and nothing else (the namespace unit holds it too, no
-#: third unit does). With fixed `nft` and `ip` commands it loads the decoy
-#: table, builds `az-decoy0` and attaches the host end of the veth pair the
-#: namespace unit made, then reads them back and writes this boot's isolation
-#: record (#196 §13, §14).
-DECOY_NETWORK_HELPER_UNIT = "azazel-decoy-netd.service"
-
-#: The Deception Lite decoy (#196 P1, design D1): no capability, its own
-#: account, inside the decoy network namespace. Accepts, never initiates.
-DECOY_UNIT = "azazel-decoyd.service"
-
-#: The units of the `DECEPTION_EXPOSURE` tier, in dependency order: the
-#: helper `Requires=` the namespace unit and the decoy `Requires=` the helper.
-#:
-#: **Granted together or not at all** (#196 §10, review n1). systemd counts a
-#: unit skipped for an unmet `ConditionPathExists=` (a missing grant marker)
-#: as a success for its dependents, so `Requires=` alone would let the decoy
-#: start without the helper, or the helper without the namespace unit, if
-#: only some of the three were granted. The rule closes that gap in three
-#: places: a governed set may hold all three or none
-#: (`ActivationController.__init__`); a lease that names some but not all of
-#: them withholds the whole tier (`exposure_tier_partial`); and the marker
-#: writer refuses a set holding some but not all of them
-#: (`activation_markers.write_grant_markers`). The tier is still withheld on
-#: every pass in this build (`isolation_evidence_absent`).
-DECEPTION_EXPOSURE_UNITS = (DECOY_NAMESPACE_UNIT, DECOY_NETWORK_HELPER_UNIT, DECOY_UNIT)
 
 
 #: The governed set for the CORE slice.
@@ -269,10 +219,9 @@ DECEPTION_EXPOSURE_UNITS = (DECOY_NAMESPACE_UNIT, DECOY_NETWORK_HELPER_UNIT, DEC
 #: leaves these unprivileged.
 #:
 #: M.I.O. entry and Knowledge Lite status are SUPPORTING services; provider
-#: units remain separately wiring-gated. The three Deception Lite exposure
-#: units are declared (#196) and always withheld in this build. Enforcement and
-#: module-manager units belong to slices that are not built yet. `docs/roadmap.md` holds
-#: what is still owed; this tuple holds what exists.
+#: units remain separately wiring-gated. Enforcement and
+#: module-manager units belong to slices that are not built yet; this tuple
+#: holds what exists.
 #:
 #: Edge Core belongs to `EDGE_BASELINE`; its probe remains `SUPPORTING`
 #: so observation does not depend on the readiness it establishes. I0 ships
@@ -431,33 +380,6 @@ CORE_UNITS = (
         UnitTier.SUPPORTING,
         "azknowledge",
         "read-only Knowledge Lite service; import and repin use existing paths",
-    ),
-    UnitDefinition(
-        DECOY_NAMESPACE_UNIT,
-        # Root for the same reason as the helper: a bounding-set capability
-        # reaches only uid 0 without an ambient grant. The bounding set is
-        # exactly CAP_SYS_ADMIN and CAP_NET_ADMIN (`hardening.py`).
-        UnitTier.DECEPTION_EXPOSURE,
-        "root",
-        "one-shot decoy namespace unit; the only unit with CAP_SYS_ADMIN; "
-        "creates the decoy namespace and the veth pair and configures the inside",
-    ),
-    UnitDefinition(
-        DECOY_NETWORK_HELPER_UNIT,
-        # Root because a bounding-set capability reaches only uid 0 without
-        # an ambient grant, and the design forbids ambient capabilities. The
-        # bounding set is exactly CAP_NET_ADMIN (`hardening.py`).
-        UnitTier.DECEPTION_EXPOSURE,
-        "root",
-        "one-shot decoy network helper; CAP_NET_ADMIN only; "
-        "runs fixed commands and reads no input",
-    ),
-    UnitDefinition(
-        DECOY_UNIT,
-        UnitTier.DECEPTION_EXPOSURE,
-        "azdecoy",
-        "Deception Lite decoy in its own network namespace; no capability; "
-        "accepts and never initiates",
     ),
 )
 
@@ -930,21 +852,6 @@ class ActivationController:
                 f"the governed set repeats a unit: {sorted(names)}. Two "
                 "definitions for one unit means the verdict depends on order"
             )
-        # The exposure tier is governed whole or not at all (#196 §10, n1):
-        # a set holding the decoy without the helper, or the helper without
-        # the namespace unit, could grant a unit whose `Requires=` would be
-        # satisfied by a dependency systemd merely skipped.
-        exposure = [d for d in definitions if d.tier is UnitTier.DECEPTION_EXPOSURE
-                    or d.name in DECEPTION_EXPOSURE_UNITS]
-        # No wiring either: a wiring held by one of them and not the others
-        # would be a second way for their verdicts to differ.
-        if exposure and ({d.name for d in exposure} != set(DECEPTION_EXPOSURE_UNITS)
-                         or any(d.tier is not UnitTier.DECEPTION_EXPOSURE
-                                or d.wiring is not None for d in exposure)):
-            raise ActivationRefused(
-                "the Deception Lite exposure tier is governed as exactly "
-                f"{', '.join(DECEPTION_EXPOSURE_UNITS)}, together or not at all"
-            )
         self.units = units
         self.generations = generations
         self.ledger = ledger
@@ -1164,36 +1071,6 @@ class ActivationController:
 
         if definition.tier is UnitTier.SUPPORTING:
             return None
-
-        if definition.tier is UnitTier.DECEPTION_EXPOSURE:
-            # Together or not at all (#196 §10, n1). Every precondition above
-            # is the same for the three units except the lease scope, so a
-            # scope naming some but not all of them is the one way their
-            # verdicts could differ; it withholds the whole tier. A grant
-            # marker missing for one of them would make systemd skip it and
-            # count the skip as success for the unit that `Requires=` it.
-            if self._lease.units is not None and not set(
-                    DECEPTION_EXPOSURE_UNITS) <= self._lease.units:
-                return (
-                    "exposure_tier_partial: the approval behind this lease names "
-                    "only part of the Deception Lite exposure tier, which is "
-                    "granted together or not at all"
-                )
-            # Fail closed by construction: `activate` takes no isolation
-            # evidence, so there is nothing a caller could pass to satisfy
-            # this tier. The evidence now has a producer (the network
-            # helper's record, `decoy_isolation`, #196 §14), and it still
-            # cannot satisfy this: the pass runs before the three units
-            # start, so this boot's record cannot exist yet, and a previous
-            # boot's says nothing about this one. The record gates the
-            # decoy's own listen instead. Making the tier grantable is a
-            # deliberate change here with its own condition, never a flag.
-            return (
-                "isolation_evidence_absent: this boot's isolation evidence "
-                "exists only after the exposure units have started, and this "
-                "pass consumes none, so nothing reachable from outside is "
-                "admitted"
-            )
 
         if definition.tier is UnitTier.EDGE_BASELINE:
             if self._edge is None:

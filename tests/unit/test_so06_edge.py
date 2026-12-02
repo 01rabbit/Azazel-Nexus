@@ -230,7 +230,7 @@ def test_pinned_edge_drives_evaluation_outcomes_in_every_run(captured):
         assert len(run["paths"]["evidence_records"]) == len(healthy)
     record = emit(copy.deepcopy(captured))
     assert validate_record(record) == "shape_only"
-    assert len(record["samples"]) == 15
+    assert len(record["samples"]) == 10
     for sample in record["samples"]:
         outcome = sample["paths"][OUTCOMES]
         assert outcome["byte_identical"] and outcome["dropped_records"] == 0
@@ -256,7 +256,7 @@ def test_mutation_unpinned_capture_diverges(producer, monkeypatch):
         edge[0], events, expected=expected, shim=None))
     record = emit(so06_replay.capture_replays(scenarios(), edge_core=producer))
     diverged = [s for s in record["samples"] if not s["paths"][OUTCOMES]["byte_identical"]]
-    assert len(diverged) == 15
+    assert len(diverged) == 10
     assert record["execution_result"] == "FAIL"
 
 
@@ -289,10 +289,10 @@ def test_validator_on_driven_evaluation_outcomes(captured):
     assert not sample["paths"][OUTCOMES]["byte_identical"]
 
     def nested_clock(runs):
-        runs["deception_node_absent/expired"]["paths"][OUTCOMES][0]["normalized"][
+        runs["knowledge_node_absent/expired"]["paths"][OUTCOMES][0]["normalized"][
             "ingest_epoch"] += 1
 
     record = emit(edited(nested_clock))
-    sample = next(s for s in record["samples"] if s["case"] == "deception_node_absent/expired")
+    sample = next(s for s in record["samples"] if s["case"] == "knowledge_node_absent/expired")
     # The clock fields stay significant: no exclusion was added.
     assert not sample["paths"][OUTCOMES]["byte_identical"]

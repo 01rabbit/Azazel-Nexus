@@ -465,23 +465,6 @@ jobs:
               landed = routing.fallback_for(trigger, from_route=routing.Route.DETERMINISTIC_HANDOFF)
               if landed.ceiling is not routing.Route.DETERMINISTIC_HANDOFF:
                   raise SystemExit(f"{trigger.value} widened the route on a node with nothing")
-          # Deception Lite (#54). The decoy is the only internal feature that
-          # can be reached from outside, so the check here is that on a node
-          # with nothing it is disabled -- and that redirect is not eligible,
-          # which must hold in every state and not only the configured ones.
-          import azazel_nexus.decoy as decoy  # noqa: F401
-          resting = decoy.evaluate(
-              "any",
-              catalogue=None,
-              commissioning=None,
-              isolation=decoy.IsolationCheck(passed=None),
-          )
-          if resting.state is not decoy.DecoyState.DISABLED:
-              raise SystemExit(f"a node with no catalogue must be disabled, got {resting.state!r}")
-          if resting.exposed or resting.redirect_eligible:
-              raise SystemExit("a disabled decoy must be neither exposed nor redirect-eligible")
-          if resting.blocks_deterministic_path():
-              raise SystemExit("a disabled decoy blocks the deterministic path")
           # The integration view (#55). The claim that has to hold on a node
           # with nothing installed is the one about what it does *not* claim.
           import azazel_nexus.integration as integration  # noqa: F401
@@ -489,7 +472,6 @@ jobs:
               capability=azazel_nexus.capability.CapabilityState.CORE,
               knowledge=None,
               cognition=nothing,
-              decoy=resting,
               edge=integration.EdgePresence.ABSENT,
           )
           if view.enforcement_capable or view.baseline_ready:
@@ -508,7 +490,7 @@ jobs:
           # when Knowledge Lite crossed the line -- which is how the status
           # rows and docs/integration-display.md came to be updated with it.
           # Naming the feature that went through that review keeps the cost
-          # for the next one: M.I.O. or Deception Lite becoming functional
+          # for the next one: M.I.O. becoming functional
           # fails here until the same review happens. Deleting the check
           # instead would have spent the tripwire on its first use.
           reviewed = {"knowledge_lite"}
@@ -524,24 +506,11 @@ jobs:
                   f"{sorted(reviewed - declared)} was reviewed as functional and "
                   "no longer declares it; this list is describing the past"
               )
-          # Two words, not one. Deception Lite's functional layer exists and
-          # reaches only this host (Nexus#69), so it reports `loopback-only`;
-          # M.I.O. has no functional layer and reports `control-plane-only`.
-          if readiness.CONTROL_PLANE_ONLY == readiness.LOOPBACK_ONLY:
-              raise SystemExit("the two unsupplied words collapsed into one")
-          deception = readiness.readiness_for("deception_lite")
-          if deception.value != readiness.LOOPBACK_ONLY or not deception.loopback_only:
-              raise SystemExit(
-                  "Deception Lite is no longer declared loopback-only; if its "
-                  "reach changed, docs/deception-lite.md and the status rows "
-                  "have to be updated with it"
-              )
           # Every feature checked against its own declaration, on the row that
           # actually carries it. A feature with no row here is a feature whose
           # display nothing checks, so an added one fails until it has one.
           rows = {
               "knowledge_lite": ("freshness", "knowledge_lite"),
-              "deception_lite": ("freshness", "deception_lite"),
               "mio": ("cognition_route", "mio"),
           }
           if set(rows) != set(readiness.READINESS):
@@ -560,7 +529,6 @@ jobs:
               capability=azazel_nexus.capability.CapabilityState.CORE,
               knowledge=empty,
               cognition=nothing,
-              decoy=resting,
               edge=integration.EdgePresence.ABSENT,
           )
           for name, entry in sorted(readiness.READINESS.items()):
@@ -581,8 +549,8 @@ jobs:
                               f"{name} declares a limit its reason drops: {limit!r}"
                           )
                   # A functional feature reports what it holds, not one of the
-                  # two words that mean "cannot supply".
-                  if row.value in (readiness.CONTROL_PLANE_ONLY, readiness.LOOPBACK_ONLY):
+                  # word that means "cannot supply".
+                  if row.value == readiness.CONTROL_PLANE_ONLY:
                       raise SystemExit(
                           f"{name} is functional and its row still reports {row.value!r}"
                       )
@@ -596,7 +564,7 @@ jobs:
                           "node that has no content at all"
                       )
               else:
-                  if entry.value not in (readiness.CONTROL_PLANE_ONLY, readiness.LOOPBACK_ONLY):
+                  if entry.value != readiness.CONTROL_PLANE_ONLY:
                       raise SystemExit(f"{name} reports an unknown word {entry.value!r}")
                   if entry.value not in row.value:
                       raise SystemExit(
@@ -615,10 +583,9 @@ jobs:
           if supplied:
               raise SystemExit(f"{supplied} reported a capability nothing on this node supplies")
           # Being functional is not being a supplier, and the supplier axis is
-          # where the two are most easily confused. Both embedded features
-          # report `none` here: one because it cannot supply at all, the other
-          # because it is functional and has nothing to serve.
-          for axis, subject in (("deception_supplier", "deception"), ("knowledge_supplier", "knowledge")):
+          # where the two are most easily confused. Knowledge reports `none`
+          # here because it is functional and has nothing to serve.
+          for axis, subject in (("knowledge_supplier", "knowledge"),):
               for v in (view, present):
                   if v.row(axis, subject).value != "none":
                       raise SystemExit(f"{subject} was reported as a supplier on a node with nothing")

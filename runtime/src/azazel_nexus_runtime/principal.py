@@ -126,7 +126,6 @@ SERVICE_ACCOUNTS = (
     "azenforce",
     "azmio",
     "azknowledge",
-    "azdecoy",
     "azmodule",
     "azvoice",
     "azaudit",

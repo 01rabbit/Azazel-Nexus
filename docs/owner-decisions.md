@@ -158,7 +158,6 @@ fixture 鍵、#363 と #365 の UI の読取範囲）は 1 行にまとめた。
 - [Edge package 検証 §3c](edge-package-verification.md#3c-what-still-needs-the-owner)
 - [起動時の commissioning 保存 §5](commissioning-storage-at-boot.md#5-owner-decisions)
 - [activation の observe baseline §6](activation-observe-baseline.md#6-owner-decisions)
-- [Deception の露出許可 §10](deception-exposure-grant.md#10-owner-decisions)・[配線 §9](deception-exposure-wiring.md#9-owner-decisions-before-g6)・[redirect の前提 §7](deception-redirect-prerequisites.md#7-owner-decisions)
 
 ## 7. この一覧が示さないこと
 

@@ -1,10 +1,10 @@
-"""The six axes an operator reads (#55, E4).
+"""The five axes an operator reads (#55, E4).
 
 Three claims, each with a way of passing for the wrong reason.
 
-*The axes are independent.* A test that builds one view and reads six values
+*The axes are independent.* A test that builds one view and reads five values
 proves nothing about independence. Each input here is varied on its own and
-the other five axes are asserted unchanged.
+the other four axes are asserted unchanged.
 
 *Five words stay five words.* `disabled` / `unavailable` / `stale` /
 `quarantined` / `missing` call for five different operator actions. A test
@@ -13,7 +13,7 @@ that prints two of them for one condition.
 
 *Nothing claims what it has not got.* `enforcement_capable` and
 `baseline_ready` are asserted `False` over **every combination** of the other
-five axes, not over the convenient one -- and no row claims Edge decisions
+four axes, not over the convenient one -- and no row claims Edge decisions
 continue on a node whose Edge is absent.
 """
 
@@ -32,7 +32,6 @@ from azazel_nexus.cognition import (
     ProviderAdmission,
     RemoteState,
 )
-from azazel_nexus.decoy import DecoyState, DecoyStatus
 from azazel_nexus.integration import (
     AXES,
     MISSING,
@@ -45,7 +44,6 @@ from azazel_nexus.integration import (
 )
 from azazel_nexus.functional_readiness import (
     CONTROL_PLANE_ONLY,
-    LOOPBACK_ONLY,
     READINESS,
     Readiness,
 )
@@ -75,10 +73,6 @@ def a_cognition(**overrides) -> CognitionReading:
 
 def a_knowledge(state: LiteState = LiteState.UNAVAILABLE) -> LiteReading:
     return LiteReading(state=state, reason=f"knowledge is {state.value}", generation=1)
-
-
-def a_decoy(state: DecoyState = DecoyState.DISABLED) -> DecoyStatus:
-    return DecoyStatus(decoy="decoy-a", state=state, reason=f"decoy is {state.value}")
 
 
 @pytest.fixture()
@@ -117,10 +111,8 @@ def a_view(**overrides):
         "capability": CapabilityState.CORE,
         "knowledge": a_knowledge(),
         "cognition": a_cognition(),
-        "decoy": a_decoy(),
         "edge": EdgePresence.ABSENT,
         "knowledge_peer": False,
-        "deception_peer": False,
     }
     call.update(overrides)
     return build_view(**call)
@@ -130,13 +122,13 @@ def _values(view) -> dict[tuple[str, str], str]:
     return {(row.axis, row.subject): row.value for row in view.rows}
 
 
-# -- six axes, all present -------------------------------------------------
+# -- five axes, all present ------------------------------------------------
 
 
 def test_every_axis_is_reported() -> None:
     reported = {row.axis for row in a_view().rows}
     assert reported == set(AXES)
-    assert len(AXES) == 6
+    assert len(AXES) == 5
 
 
 def test_a_view_missing_an_axis_is_refused() -> None:
@@ -150,9 +142,9 @@ def test_a_view_missing_an_axis_is_refused() -> None:
     assert "edge" in str(caught.value)
 
 
-def test_both_embedded_features_get_their_own_freshness_row() -> None:
+def test_the_embedded_cache_gets_its_own_freshness_row() -> None:
     subjects = {row.subject for row in a_view().rows if row.axis == "freshness"}
-    assert subjects == {"knowledge_lite", "deception_lite"}
+    assert subjects == {"knowledge_lite"}
 
 
 # -- the axes are independent ----------------------------------------------
@@ -164,9 +156,7 @@ def test_both_embedded_features_get_their_own_freshness_row() -> None:
         ({"capability": CapabilityState.LITE}, {("capability", "")}),
         ({"edge": EdgePresence.UNKNOWN}, {("edge", "edge_core")}),
         ({"knowledge": a_knowledge(LiteState.QUARANTINED)}, {("freshness", "knowledge_lite")}),
-        ({"decoy": a_decoy(DecoyState.QUARANTINED)}, {("freshness", "deception_lite")}),
         ({"knowledge_peer": True}, {("knowledge_supplier", "knowledge")}),
-        ({"deception_peer": True}, {("deception_supplier", "deception")}),
         (
             {"cognition": a_cognition(remote=RemoteState.UNAVAILABLE)},
             {("cognition_route", "mio")},
@@ -174,7 +164,7 @@ def test_both_embedded_features_get_their_own_freshness_row() -> None:
     ],
 )
 def test_one_input_moves_one_axis(override: dict, moved: set, functional) -> None:
-    functional(*("knowledge_lite", "deception_lite", "mio"))
+    functional(*("knowledge_lite", "mio"))
     """Independence, as a difference rather than as a description."""
 
     before = _values(a_view())
@@ -196,17 +186,6 @@ def test_an_available_knowledge_cache_moves_both_its_freshness_and_its_supplier(
     after = _values(a_view(knowledge=a_knowledge(LiteState.AVAILABLE)))
     changed = {key for key in before if before[key] != after[key]}
     assert changed == {("freshness", "knowledge_lite"), ("knowledge_supplier", "knowledge")}
-
-
-def test_an_exposed_decoy_moves_both_its_freshness_and_its_supplier(functional) -> None:
-    functional(*("deception_lite",))
-    before = _values(a_view())
-    after = _values(a_view(decoy=a_decoy(DecoyState.EXPOSED)))
-    changed = {key for key in before if before[key] != after[key]}
-    assert changed == {("freshness", "deception_lite"), ("deception_supplier", "deception")}
-
-
-# -- five words stay five words --------------------------------------------
 
 
 def test_the_five_state_words_are_five_distinct_words() -> None:
@@ -233,25 +212,6 @@ def test_each_knowledge_state_renders_as_its_own_word(state, expected: str, func
     functional(*("knowledge_lite",))
     view = a_view(knowledge=a_knowledge(state))
     assert view.row("freshness", "knowledge_lite").value == expected
-
-
-def test_a_quarantined_decoy_keeps_its_own_word(functional) -> None:
-    functional(*("deception_lite",))
-    """"We had it and it is not trustworthy" is what the vocabulary is for."""
-
-    view = a_view(decoy=a_decoy(DecoyState.QUARANTINED))
-    assert view.row("freshness", "deception_lite").value == "quarantined"
-    assert view.row("freshness", "deception_lite").value != "unavailable"
-
-
-@pytest.mark.parametrize("state", [DecoyState.DISABLED, DecoyState.ELIGIBLE])
-def test_a_decoy_that_is_not_listening_is_unavailable_and_says_which(state, functional) -> None:
-    functional(*("deception_lite",))
-    """Both mean nothing is listening; the decoy's own reason distinguishes."""
-
-    row = a_view(decoy=a_decoy(state)).row("freshness", "deception_lite")
-    assert row.value == "unavailable"
-    assert state.value in row.reason
 
 
 def test_remote_disabled_and_remote_unavailable_render_differently() -> None:
@@ -293,15 +253,6 @@ def test_the_two_absences_never_render_as_one_word() -> None:
     assert absent_peer == Supplier.NONE.value
 
 
-def test_both_embedded_features_can_be_missing_independently() -> None:
-    assert len(a_view(knowledge=None).defects) == 1
-    assert len(a_view(decoy=None).defects) == 1
-    assert len(a_view(knowledge=None, decoy=None).defects) == 2
-
-
-# -- what continues is not optional ----------------------------------------
-
-
 def test_every_row_says_what_continues() -> None:
     for row in a_view().rows:
         assert row.continues, row.axis
@@ -335,12 +286,6 @@ def test_an_available_cache_adds_its_own_continuation(functional) -> None:
     assert "Knowledge Lite advice" not in a_view().continues
 
 
-def test_an_exposed_decoy_adds_its_own_continuation(functional) -> None:
-    functional(*("deception_lite",))
-    assert "decoy observation" in a_view(decoy=a_decoy(DecoyState.EXPOSED)).continues
-    assert "decoy observation" not in a_view().continues
-
-
 def test_a_local_provider_adds_its_own_continuation(functional) -> None:
     functional(*("mio",))
     local = a_view(cognition=a_cognition(state=CognitionState.LOCAL))
@@ -354,26 +299,23 @@ _COMBINATIONS = list(
     itertools.product(
         [CapabilityState.CORE, CapabilityState.LITE, CapabilityState.FULL],
         [None, a_knowledge(LiteState.AVAILABLE), a_knowledge(LiteState.QUARANTINED)],
-        [None, a_decoy(DecoyState.EXPOSED), a_decoy(DecoyState.QUARANTINED)],
         [True, False],
     )
 )
 
 
-@pytest.mark.parametrize("capability, knowledge, decoy, peers", _COMBINATIONS)
+@pytest.mark.parametrize("capability, knowledge, peers", _COMBINATIONS)
 @pytest.mark.parametrize("edge", [EdgePresence.ABSENT, EdgePresence.UNKNOWN])
 def test_nothing_is_enforcement_capable_or_baseline_ready_without_edge(
-    capability, knowledge, decoy, peers, edge
+    capability, knowledge, peers, edge
 ) -> None:
-    """Every combination of the other five axes. Not the convenient one."""
+    """Every combination of the other four axes. Not the convenient one."""
 
     view = a_view(
         capability=capability,
         knowledge=knowledge,
-        decoy=decoy,
         edge=edge,
         knowledge_peer=peers,
-        deception_peer=peers,
     )
     assert view.enforcement_capable is False
     assert view.baseline_ready is False
@@ -425,7 +367,7 @@ def test_the_view_event_carries_every_axis_and_both_claims() -> None:
 
 
 def test_the_view_event_is_serialisable() -> None:
-    json.dumps(a_view(knowledge=None, decoy=None).as_event())
+    json.dumps(a_view(knowledge=None).as_event())
 
 
 def test_the_event_marks_a_defect_row_as_one() -> None:
@@ -438,72 +380,9 @@ def test_the_event_marks_a_defect_row_as_one() -> None:
 # -- the functional layer, or its absence ----------------------------------
 #
 # Everything above tests the mapping a *working* feature produces. These test
-# what every node this repository can build actually reports today: two
-# features whose functional layer does not exist, and one whose functional
-# layer exists and reaches only this host.
-
-
-@pytest.mark.parametrize("subject", ["deception_lite"])
-def test_an_embedded_feature_without_its_capability_says_which_kind(subject: str) -> None:
-    """Both are reported, and the two are not reported with one word.
-
-    `knowledge_lite` has no functional layer. `deception_lite` has one that
-    reaches only this host (#69). An operator's next action differs -- connect
-    a supply route, versus expose a decoy beyond this host -- so a screen that
-    printed one word for both would send somebody to do the wrong thing.
-    """
-
-    readiness = READINESS[subject]
-    row = a_view().row("freshness", subject)
-    assert row.value == readiness.value
-    assert row.value in (CONTROL_PLANE_ONLY, LOOPBACK_ONLY)
-    assert readiness.issue in row.reason
-    if readiness.loopback_only:
-        assert "reaches only this host" in row.reason
-        assert "functional layer is not" not in row.reason
-    else:
-        assert "functional layer is not" in row.reason
-
-
-def test_a_loopback_only_feature_says_what_continues_under_it() -> None:
-    """It really runs, so something really does continue -- labelled as local.
-
-    Survived a mutation that dropped the entry. A row whose `continues` said
-    nothing about the decoys that are actually listening would be telling an
-    operator the feature does nothing, which is a different untruth from the
-    one `loopback-only` was added to prevent.
-    """
-
-    row = a_view().row("freshness", "deception_lite")
-    assert "local-only decoy observation" in row.continues
-    assert READINESS["deception_lite"].loopback_only is True
-
-    # And the feature with no functional layer at all gains nothing.
-    knowledge = a_view().row("freshness", "knowledge_lite")
-    assert "local-only decoy observation" not in knowledge.continues
-    assert set(knowledge.continues) == set(NEXUS_ALWAYS)
-
-
-def test_what_continues_locally_is_still_not_the_capability_being_supplied() -> None:
-    """The line an operator reads last must not undo the word they read first."""
-
-    built = a_view(decoy=a_decoy(DecoyState.EXPOSED))
-    assert "local-only decoy observation" in built.continues
-    # The exposed feature's own entry -- which would mean observation of
-    # someone who is not on this host -- is a different string and is not
-    # claimed. Written as an exact-membership check on purpose: the two
-    # entries differ by a prefix, and a substring search would read one as
-    # the other.
-    assert "decoy observation" not in built.continues
-    assert built.row("deception_supplier", "deception").value == Supplier.NONE.value
-
-
-def test_the_two_unsupplied_words_are_not_the_same_word() -> None:
-    """They describe different absences and must not collapse into one."""
-
-    assert CONTROL_PLANE_ONLY != LOOPBACK_ONLY
-    assert READINESS["mio"].value == CONTROL_PLANE_ONLY
-    assert READINESS["deception_lite"].value == LOOPBACK_ONLY
+# what every node this repository can build actually reports today: one
+# feature whose functional layer does not exist (M.I.O.) and one whose
+# functional layer exists (Knowledge Lite).
 
 
 def test_a_functional_feature_reports_its_own_word_rather_than_a_readiness_word() -> None:
@@ -519,7 +398,7 @@ def test_a_functional_feature_reports_its_own_word_rather_than_a_readiness_word(
         "freshness", "knowledge_lite"
     )
     assert row.value == LiteState.AVAILABLE.value
-    assert row.value not in (CONTROL_PLANE_ONLY, LOOPBACK_ONLY)
+    assert row.value != CONTROL_PLANE_ONLY
 
 
 def test_control_plane_only_overrides_whatever_the_feature_holds() -> None:
@@ -535,19 +414,6 @@ def test_control_plane_only_overrides_whatever_the_feature_holds() -> None:
     row = built.row("cognition_route", "mio")
     assert CONTROL_PLANE_ONLY in row.value
     assert READINESS["mio"].missing in row.reason
-
-
-def test_a_feature_with_no_functional_layer_supplies_nothing() -> None:
-    """Even exposed. Deception Lite reaches only this host (#69).
-
-    Knowledge Lite is no longer in this test: it became functional (#67), and
-    an available cache now really does supply the capability. Asserting
-    otherwise would be asserting the old world.
-    """
-
-    built = a_view(decoy=a_decoy(DecoyState.EXPOSED))
-    assert built.row("deception_supplier", "deception").value == Supplier.NONE.value
-    assert "decoy observation" not in built.continues
 
 
 def test_a_functional_feature_holding_an_artifact_does_supply_it() -> None:
@@ -579,25 +445,6 @@ def test_control_plane_only_is_not_any_of_the_other_words() -> None:
         CONTROL_PLANE_ONLY,
     }
     assert len(words) == 7, words
-
-
-def test_an_unsupplied_embedded_feature_is_not_the_same_as_an_absent_peer() -> None:
-    """The distinction this whole change exists for.
-
-    A node with no AZ-06 peer is the designed node. A node whose embedded
-    Deception Lite cannot supply anything is not, and reporting both as
-    "nothing here" would make a required feature read like an optional one.
-    """
-
-    built = a_view()
-    embedded = built.row("freshness", "deception_lite")
-    peer = built.row("deception_supplier", "deception")
-
-    assert embedded.value != peer.value
-    assert embedded.value == LOOPBACK_ONLY
-    assert peer.value == Supplier.NONE.value
-    assert "not a defect" in peer.reason
-    assert "not the same fact as an external peer being absent" in embedded.reason
 
 
 def test_control_plane_only_is_not_missing_and_is_not_a_defect() -> None:

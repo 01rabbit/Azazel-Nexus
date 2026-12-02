@@ -54,13 +54,11 @@ STATUS_DOCUMENTS = (
     "docs/architecture.md",
     "docs/contract-ownership.md",
     "docs/inheritance-ledger.md",
-    # Added after the first pass missed them. The roadmap carried the same
-    # stale bootstrap claim in a different shape ("Still absent: the package
-    # layout and dependency manifest; CI covers documentation links only"),
-    # and the support matrix carried it as a table row. A list of documents
-    # that only covers the ones written in the house phrasing catches the
-    # claims that were easy to find.
-    "docs/roadmap.md",
+    # Added after the first pass missed it: the support matrix carried the
+    # stale bootstrap claim as a table row. A list of documents that only
+    # covers the ones written in the house phrasing catches the claims that
+    # were easy to find. (The roadmap, which carried the same claim, was
+    # removed on 2026-12-02.)
     "docs/support-matrix.md",
 )
 

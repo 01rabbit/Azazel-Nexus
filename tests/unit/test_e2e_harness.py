@@ -62,8 +62,7 @@ def _copy_installer_tree_for_layout_test(tmp_path: Path) -> Path:
     shutil.copytree(REPO_ROOT / "packaging", root / "packaging")
     (root / "tools").mkdir()
     for name in ("install_profile_fields.py", "stage_runtime_entrypoints.py",
-                 "provision_mission_read.py", "purge_mio_profile_copies.py",
-                 "check_decoy_apparmor_wrappers.py"):
+                 "provision_mission_read.py", "purge_mio_profile_copies.py"):
         shutil.copy2(REPO_ROOT / "tools" / name, root / "tools" / name)
     shutil.copytree(REPO_ROOT / "src", root / "src")
     shutil.copytree(REPO_ROOT / "runtime" / "src", root / "runtime" / "src")
@@ -243,7 +242,7 @@ REQUIRED_STAGES = (
     "daemon failure",
     "remask and rollback",
     "audit chain",
-    # Nexus#56 (E5): the nine CORE + Lite configurations, composed. Last
+    # Nexus#56 (E5): the CORE + Lite configurations, composed. Last
     # because it depends on nothing the earlier stages set up -- it drives
     # the library, not the installed tree -- and a stage with no prerequisite
     # placed early would hide that it has none.
@@ -251,9 +250,6 @@ REQUIRED_STAGES = (
     # Nexus#44: the five Edge checks, each broken on its own against a
     # package written into the harness root. Also has no prerequisite.
     "Edge package verification",
-    # Nexus#69: decoys bound on real Unix sockets, reached, and crashed.
-    # Also has no prerequisite.
-    "loopback decoy runtime",
     # Nexus#72: the probe writes a result and the library reads it, with
     # the stale, mismatched and tampered cases all withholding.
     "Edge probe to status",
@@ -464,7 +460,7 @@ def test_an_unknown_installer_option_is_refused():
     assert "unknown option" in result.stderr
 
 
-def test_the_lite_matrix_stage_actually_composes_nine_configurations(short_root):
+def test_the_lite_matrix_stage_actually_composes_six_configurations(short_root):
     """The stage body, executed rather than read.
 
     `test_every_stage_the_issue_lists_is_run_in_order` checks the stage
@@ -482,7 +478,7 @@ def test_the_lite_matrix_stage_actually_composes_nine_configurations(short_root)
     from tools.e2e_stages import _lite_matrix
 
     detail = _lite_matrix(Harness(short_root))
-    assert detail.startswith("9 CORE + Lite configurations")
+    assert detail.startswith("6 CORE + Lite configurations")
     assert "enforcement or baseline readiness" in detail
     assert "what continues" in detail
 
@@ -595,7 +591,7 @@ def test_the_refusal_happens_before_the_harness_writes_anything():
     assert not target.exists(), "the harness wrote to a root it refused"
 
 
-@pytest.mark.parametrize("root,expected", [(True, (23, 1)), (False, (16, 8))])
+@pytest.mark.parametrize("root,expected", [(True, (22, 1)), (False, (15, 8))])
 def test_stage_privilege_accounting(short_root, monkeypatch, root, expected):
     from tools import e2e_lite_trust
     from tools import e2e_stages as stages
@@ -610,7 +606,7 @@ def test_stage_privilege_accounting(short_root, monkeypatch, root, expected):
         NotExecuted("systemd enforcement is a separate host check")))
     for name in ("_install_files", "_inventory", "_commission", "_generation",
                  "_activation", "_health", "_failure", "_rollback", "_audit",
-                 "_lite_matrix", "_edge_package", "_loopback_decoys", "_edge_probe",
+                 "_lite_matrix", "_edge_package", "_edge_probe",
                  "_lite_import", "_core_reserve_path", "_mio_entry", "_knowledge_status",
                  "_operator_setup", "_integration_broker", "_integrated_loop"):
         monkeypatch.setattr(stages, name, lambda h: "executed")
@@ -620,7 +616,7 @@ def test_stage_privilege_accounting(short_root, monkeypatch, root, expected):
     stages.run_all(harness)
     passed, skipped = expected
     assert harness.report.summary() == {
-        "passed": passed, "not_executed": skipped, "failed": 0, "total": 24}
+        "passed": passed, "not_executed": skipped, "failed": 0, "total": 23}
 
 
 def test_the_edge_probe_stage_accepts_the_checked_snapshot(tmp_path):
@@ -818,7 +814,6 @@ def replay_artifacts(short_root):
     No accounts, sockets or daemons. Runs the stage's assertions against actual
     product artifacts; does not claim Linux peer/process evidence.
     """
-    import json
     import time
     from azazel_nexus.edge_intake import EvidenceRecord, parse_edge_event
     from azazel_nexus.lite_import import lookup_context_reading

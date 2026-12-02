@@ -1087,7 +1087,7 @@ def test_fixed_english_sentences_have_a_japanese_rendering():
     readiness = READINESS["knowledge_lite"]
     fixed = {mio_status.NOTICE, operator_flow.NOTICE, HANDOFF_NOTICE["en"], readiness.means,
              *readiness.does_not_mean, *(reason for _, reason in cli.EXTERNAL_MODULES),
-             *integration.NEXUS_ALWAYS, "local-only decoy observation", "Knowledge Lite advice",
+             *integration.NEXUS_ALWAYS, "Knowledge Lite advice",
              "local M.I.O. explanations", "Edge deterministic decisions"}
     assert sorted(fixed - set(texts)) == []
     assert texts[HANDOFF_NOTICE["en"]] == HANDOFF_NOTICE["ja"]

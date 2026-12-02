@@ -59,7 +59,7 @@ readers; VM results remain development references only.
 | `HG-03` | An observation-role interface transmits zero frames across link flap, resume and driver reload | `hardware-unverified` |
 | `HG-04` | An operator can complete commissioning on a real host without hand-editing anything | `hardware-unverified` |
 | `HG-05` | A local cognition provider's memory need fits the envelope, after the Core reserve | `unmeasured` |
-| `HG-06` | The decoy bridge actually refuses to forward to protected, management, control-plane and Internet zones | `hardware-unverified` |
+| `HG-06` | Retired with Deception (2026-12-02); not reused | `retired` |
 | `HG-07` | A real Edge Core package on a real host verifies, answers its health contract and runs | `hardware-unverified` |
 
 ## `HG-01` — installation leaves nothing running
@@ -128,25 +128,10 @@ Since #42 the accounts are separate and declared — `azcommission`, `azaudit`,
 `azwatch`, and `root` for the activation controller alone — so the experiment
 is now well defined. It has not been run.
 
-**Since #196 P1** the governed set has two more units. The record validator
-expects every non-root governed daemon exactly once, so a record captured
-before P1 (no `azdecoy` attempt) no longer conforms: HG-02 is to be captured
-afresh. The decoy network helper (`azazel-decoy-netd.service`) runs as root
-and is not an HG-02 subject; it is kept from the service manager by its
-sandbox: `RestrictAddressFamilies=AF_NETLINK` (no `AF_UNIX` socket) and
-`InaccessiblePaths=` over `/run/dbus/system_bus_socket` and
-`/run/systemd/private`, which the decoy-sandbox gate is to observe (its
-AppArmor profile's `deny` rules for the two sockets are defence in depth
-only: on Debian 13's kernel they did not refuse a path connect, G4 on a VM,
-[grant design §7](deception-exposure-grant.md#7-lsm-apparmor-as-a-gate-f6))
-([prerequisites §10](deception-redirect-prerequisites.md#10-p1-as-implemented)).
-Since #196 option (a) the decoy namespace unit (`azazel-decoy-nsd.service`)
-is a second root unit and likewise not an HG-02 subject: like the helper it
-has netlink as its only address family (`RestrictAddressFamilies=AF_NETLINK`),
-so no socket that could reach the service manager, and it has no file-system
-sandbox at all (a mount namespace would keep its namespace handle from the
-host). It adds no account, so it changes no HG-02 record; the decoy-sandbox
-gate observes it with the helper.
+**Since the removal of Deception (2026-12-02)** the governed set no longer has
+the `azdecoy` account or the two root decoy one-shots. A record captured with
+an `azdecoy` attempt no longer conforms; HG-02 is to be captured afresh on the
+pilot machine.
 
 ## `HG-03` — an observation interface transmits nothing
 
@@ -276,52 +261,13 @@ number: the harness has never been run on target hardware, and running it
 here would measure a CI runner. The word stays `unmeasured` because what is
 missing is the measurement, not the means of taking it.
 
-## `HG-06` — the decoy bridge refuses to forward
+## `HG-06` — retired
 
-**Owner issue:** #4, explicit child work (child issue number unassigned). **Procedure:** [isolation runbook](hil-runbooks/hg-06.md).
-
-**Claimed.** Nothing, yet.
-
-`docs/IMPLEMENTATION_SPEC.md` §9 is unusually specific about what has to
-happen before a Lite decoy may be reached:
-
-> Lite containers live only on `az-decoy0`; a host firewall and namespace
-> rules deny forwarding to protected, management, control-plane, and Internet
-> zones. **The isolation check MUST actively test denied paths on boot and
-> before a redirect is eligible.** A failed check immediately removes all
-> redirect eligibility.
-
-*Actively test* is the load-bearing phrase. A rule that is present in a
-ruleset is not a packet that failed to cross.
-
-**What CI executed.** `tests/unit/test_decoy.py` runs the lifecycle:
-`DISABLED` until an operator commissioning, a verified generation and a
-**passing** isolation check are all present; `ELIGIBLE` then, and `EXPOSED`
-only when an operator exposes it. It asserts that an absent check, a failing
-check, a check that tested no path, and a check with no timestamp each keep
-the decoy disabled — and that `redirect_eligible` is `False` in every state
-the module can produce.
-
-That is evidence the *result* of an isolation check is consumed correctly.
-`IsolationCheck.passed` is supplied to it.
-
-**Why that is not the claim.** Nothing in this repository sends a packet. The
-claim is about a kernel, a bridge, a namespace and a firewall on a real host
-refusing to forward — four things a unit test cannot stand in for, and the
-one thing that matters if a decoy is reachable by someone hostile. A test
-that constructed an nftables rule would be evidence the rule is well-formed,
-which is not evidence that anything was dropped.
-
-**What follows while it is open.** `IsolationCheck(passed=None)` is the state
-of every node this repository can produce, and it keeps every decoy
-`DISABLED`. **Nobody looked is not a pass**, and it reads differently from a
-failure: the first needs the probe run, the second needs the bridge fixed.
-
-**What would settle it.** `az-decoy0` on the target hardware, with a decoy
-container attached, and an attempted connection to a protected, management,
-control-plane and Internet destination from inside it — each one observed to
-fail, from inside the namespace, with the result recorded and the probe
-re-run before every exposure rather than once at install.
+This gate asked whether the Deception Lite decoy bridge refused to forward to
+the protected, management, control-plane and Internet zones. Deception was
+removed from this repository on 2026-12-02, so there is no bridge to test and
+the HIL record validator no longer accepts `HG-06`. The identifier is kept so
+that the other gates keep their numbers; it is not to be reused.
 
 ## `HG-07` — a real Edge Core, verified on a real host
 

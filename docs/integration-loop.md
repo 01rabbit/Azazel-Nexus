@@ -74,8 +74,6 @@ scope for this plan and needs its own decision.
  operator status: Edge axis live, incidents, Edge decisions, advice        [I3]
         |
         v
- (later) Edge-signed activation decision -> Deception Lite decoy            [I4]
-
  [I5] the whole chain run end to end with the real Edge Core binary
 ```
 
@@ -739,7 +737,7 @@ nothing in intake, detection or Edge's observe-only decisions.
 ### I3 — operator view and audit (Explain → Audit) — implemented
 
 - **Separate operator section.** `azazel-nexus status` prints `edge loop:`
-  after the integration view. The six axes and their vocabularies remain
+  after the integration view. The five axes and their vocabularies remain
   unchanged; intake liveness cannot establish Edge package health, running
   state, readiness or authority. The existing probe remains the Edge-axis
   source. Each loop snapshot is read with a strict decoder and bounded,
@@ -785,15 +783,7 @@ nothing in intake, detection or Edge's observe-only decisions.
   start <UTC time>; last report Ns ago`, marked `stale` once no report came
   for 900 s (three of Edge's 5-minute reports), with a line counting Edge
   restarts when there were any. Without a report it prints `Edge forward: not
-  reported since the intake started`. The intake section ends with the
-  Deception Lite decoy's line (#196 P2):
-  `decoy (Deception Lite; Nexus's own observation, not Edge's; not hardware
-  evidence): accepted N; last accepted Ns ago; refused M (CODE=n, …)`, or
-  `decoy (Deception Lite): not listening (decoy socket not open); refused M`
-  when the intake has no decoy socket open. It shows counts, the last time
-  and refusal counts per fixed code only, never an address, a payload or a
-  stored interaction; the decoy's refusal codes (`DECOY_*`, `decoy_*`) are on
-  this line only, not in the intake's `refusals:`. Explainer shows explained count,
+  reported since the intake started`. Explainer shows explained count,
   chain break and its fixed recovery hint, storage failure, last attempted
   M.I.O./Knowledge availability, `audit_forward_dropped` and
   `audit_forward_refused`. Unchanged
@@ -1063,41 +1053,12 @@ the first to external media, record `SHA256SUMS` and the head, verify the
 copy) and the continuity check between exports are in `docs/operations.md`,
 "Audit chain retention".
 
-### I4 — redirect to Deception Lite (later)
+### I4 — retired
 
-A redirect is an Edge decision. Deception Lite may materialise a decoy only
-when it holds an Edge-signed Fabric `EnvironmentActivationDecision`. Edge
-already builds signed transition decisions (`deception_transition.py`) but
-nothing calls it in production, and key distribution to Nexus does not exist.
-Until then a redirect decision is shown as "Edge would redirect to a decoy"
-and no decoy is started.
-
-I4 has three prerequisites, not one. The Nexus half of each is designed in
-[Redirect to Deception Lite: the Nexus-side prerequisites](deception-redirect-prerequisites.md)
-(accepted 2026-10-21; P1 and P2 implemented; nothing is granted; the grant
-phase is decided in [granting the exposure tier](deception-exposure-grant.md)):
-
-1. **Edge enforcement.** A redirect moves traffic, and the shipped Edge Core
-   is observe-only: its redirect is planned, never applied. A decoy started for
-   a redirect that is not applied receives nothing, so the redirect half of I4
-   waits for Azazel-Edge#412 (one declared enforcement path) and a commissioned
-   enforcement design in Nexus. Neither is part of this plan.
-2. **Signed decisions and their key.** Edge signs transition decisions with a
-   shared HMAC transport key (Fabric `decision_signing`). Nexus can verify one
-   only with that key, so its provisioning, storage and rotation must be
-   designed with commissioning, the same way operator keys are. Edge must also
-   call the producer in production.
-3. **A decoy that can be reached.** Deception Lite is loopback-only today
-   (`decoy_loopback.py`): it has no unit, no `az-decoy0` bridge and no
-   exposure path beyond the lifecycle in `decoy.py`.
-
-One part does not need enforcement: what an operator-exposed decoy observes
-(Fabric `EnvironmentEvent`) can enter this loop as evidence, the way Edge's
-alerts do, once item 3 exists. That observation path is the first piece of I4
-that can be built while Edge stays observe-only. Its intake half is built
-([P2](deception-redirect-prerequisites.md#11-p2-as-implemented)): the intake
-stores a decoy's interaction in its own evidence leaf, labelled as not Edge's,
-and never passes it to the incident tracker; nothing in this build sends one.
+I4 was the redirect of an Edge decision to a Nexus decoy. Deception was
+removed from this repository on 2026-12-02, so there is no I4 here. A
+redirect decision Edge reports is shown as "Edge would redirect" like any
+other observe-only decision, and nothing is started for it.
 
 **Edge Core's own output.** Edge Core prints each decision to stdout, which
 the unit sends to the journal. Those lines are Edge's record and carry the

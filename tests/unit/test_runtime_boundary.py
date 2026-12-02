@@ -20,8 +20,6 @@ from __future__ import annotations
 
 import ast
 import re
-import subprocess
-import sys
 from pathlib import Path
 
 import pytest
@@ -102,17 +100,15 @@ def test_the_runtime_exists_as_its_own_distribution():
 EGRESS_EXEMPT = {"artifact_egress.py", "inference_egress.py", "knowledge_egress.py"}
 
 
-#: The runtime modules permitted to **listen** on an internet address family,
-#: and nothing else (#196 P1, `docs/deception-redirect-prerequisites.md` §5 D1,
-#: owner decision §7 Q7).
-#:
-#: The first ingress entry, kept apart from `EGRESS_EXEMPT` so that the two
-#: permissions never share a list: a listener may name `AF_INET`/`AF_INET6`
-#: to bind and listen, and is still refused every way to initiate traffic
+#: The runtime modules permitted to **listen** on an internet address family.
+#: Empty since Deception Lite was removed (2026-12-02): nothing in the runtime
+#: listens on a network. Kept apart from `EGRESS_EXEMPT` so that the two
+#: permissions never share a list: a listener could name `AF_INET`/`AF_INET6`
+#: to bind and listen, and would still be refused every way to initiate traffic
 #: (`LISTENER_FORBIDDEN`). Like the egress list, each name is a module at the
 #: top of the runtime package, matched by **full path** (`_exempt`): a file of
 #: the same name in a subpackage is not exempt.
-LISTENER_EXEMPT = {"decoy_listener.py"}
+LISTENER_EXEMPT: set[str] = set()
 
 #: What the default scan refuses everywhere outside the exemptions.
 INTERNET_FORBIDDEN = {"AF_INET", "AF_INET6", "AF_PACKET", "create_connection"}
@@ -221,27 +217,6 @@ def test_the_runtime_opens_no_internet_socket_outside_the_named_service():
     assert offenders == {}, f"{offenders} reach an internet address family"
 
 
-def test_a_listener_module_binds_and_listens_and_never_initiates():
-    """The ingress exemption allows `bind`/`listen` only (§7 Q7).
-
-    Every way to initiate traffic stays forbidden in the listener module: a
-    decoy accepts and never initiates. Replies on an accepted connection
-    (`send`/`sendall`) go back to whoever connected and are not an
-    initiation.
-    """
-
-    assert _listener_offenders(RUNTIME) == {}
-    for name in sorted(LISTENER_EXEMPT):
-        path = RUNTIME / name
-        assert path.exists(), f"{name} is exempt and does not exist"
-        source = path.read_text(encoding="utf-8")
-        # An exemption nothing uses is a hole held open for nothing.
-        assert _attributes(path, {"bind"}) == ["bind"]
-        assert _attributes(path, {"listen"}) == ["listen"]
-        assert _attributes(path, {"AF_INET", "AF_INET6"}) == ["AF_INET", "AF_INET6"]
-        assert "import ssl" not in source and "subprocess" not in source
-
-
 def test_the_ui_only_adopts_its_inherited_loopback_socket():
     """The UI makes no socket of its own (U5): it adopts systemd's, once.
 
@@ -313,9 +288,6 @@ def _fake_runtime(tmp_path: Path) -> Path:
     for name in EGRESS_EXEMPT:
         (root / name).write_text(
             "import socket\nsocket.AF_INET\nsocket.create_connection\n", encoding="utf-8")
-    (root / "decoy_listener.py").write_text(
-        "import socket\ns = socket.socket(socket.AF_INET)\ns.bind(('x', 1))\ns.listen(1)\n",
-        encoding="utf-8")
     return root
 
 
@@ -327,7 +299,7 @@ def test_the_exact_exempt_files_pass_in_a_fake_runtime(tmp_path):
 
 @pytest.mark.parametrize("name", sorted(LISTENER_EXEMPT | EGRESS_EXEMPT))
 def test_a_same_named_file_elsewhere_is_not_exempt(tmp_path, name):
-    """Matching by bare name let `sub/decoy_listener.py` connect freely (review M2)."""
+    """Matching by bare name let a same-named file in a subpackage connect freely (review M2)."""
 
     root = _fake_runtime(tmp_path)
     (root / "sub" / name).write_text(
@@ -336,82 +308,14 @@ def test_a_same_named_file_elsewhere_is_not_exempt(tmp_path, name):
     assert not _exempt(root / "sub" / name, EGRESS_EXEMPT | LISTENER_EXEMPT, root)
 
 
-def test_the_exact_listener_file_that_connects_is_refused(tmp_path):
-    root = _fake_runtime(tmp_path)
-    (root / "decoy_listener.py").write_text(
-        "import socket\nsocket.socket(socket.AF_INET).connect(('x', 1))\n", encoding="utf-8")
-    assert _listener_offenders(root) == {"decoy_listener.py": ["connect"]}
-
-
 def test_the_ingress_and_egress_exemptions_never_share_a_module():
     assert not LISTENER_EXEMPT & EGRESS_EXEMPT
-    assert LISTENER_EXEMPT == {"decoy_listener.py"}
+    assert LISTENER_EXEMPT == set()
     assert all("/" not in name for name in LISTENER_EXEMPT | EGRESS_EXEMPT)
 
 
-#: Everything `az-decoyd` loads from this distribution (#196 decoy body,
-#: `docs/deception-redirect-prerequisites.md` §12): the import closure of
-#: `decoyd.py`, by full path. The decoy accepts and never initiates, so the
-#: listener rule (`LISTENER_FORBIDDEN`) is applied to **every** module here,
-#: not only to the listener -- with one exception, `DECOY_SENDER`.
-DECOY_PROCESS = {
-    "decoyd.py", "decoy_listener.py", "decoy_netns.py", "decoy_sender.py",
-    "decoy_report.py", "decoy_loopback.py",
-}
-
-#: The decoy's one outgoing path: one line to the intake's decoy socket
-#: (P2, §11). The only module of the decoy process that may name `connect`,
-#: and only in the shape `_sender_violations` pins: `AF_UNIX` stream sockets,
-#: one `connect(_PATH)`, `_PATH` assigned only `DECOY_INTAKE_SOCKET`, and that
-#: a literal equal to the layout's decoy-intake socket. Matched by full path.
-DECOY_SENDER = "decoy_sender.py"
-
-#: The intake's decoy socket under `/` (`runtime_paths.socket_path`; the
-#: test below keeps them equal).
-DECOY_INTAKE_SOCKET = "/var/lib/azazel/run/decoy-intake/decoy-intake.sock"
-
-#: What the sender may still not name: everything the listener may not,
-#: except `connect`, plus every internet or datagram family and every way
-#: to accept traffic.
-SENDER_FORBIDDEN = (LISTENER_FORBIDDEN - {"connect"}) | {
-    "AF_INET", "AF_INET6", "SOCK_DGRAM", "bind", "listen", "accept",
-}
-
-#: No module of the decoy process reads the environment, runs a process,
-#: resolves a name, opens a server, reaches a module's namespace or a
-#: function's internals, or looks a name up dynamically: nothing outside the
-#: unit file may steer it, and no binding below can be made in a way the AST
-#: rules do not see (review of #272). Matched as attributes, imported names
-#: and bare names.
-DECOY_PROCESS_FORBIDDEN = {
-    "environ", "getenv", "putenv", "subprocess", "system", "popen", "ctypes",
-    # Every `os.exec*`, `os.spawn*`, `fork`/`forkpty`, `posix_spawn*`, the
-    # `pty` module and asyncio's process calls (#276 F4: `execvp`, `spawnv`
-    # and `forkpty` passed the first list).
-    "execl", "execle", "execlp", "execlpe", "execv", "execve", "execvp", "execvpe",
-    "spawnl", "spawnle", "spawnlp", "spawnlpe", "spawnv", "spawnve", "spawnvp",
-    "spawnvpe", "fork", "forkpty", "posix_spawn", "posix_spawnp", "pty",
-    "create_subprocess_exec", "create_subprocess_shell",
-    # A method or attribute looked up by a computed name is `getattr` again
-    # (#276 F4: `methodcaller('con' + 'nect', ...)` passed). `AddressFamily`
-    # makes a family from a number.
-    "methodcaller", "attrgetter", "AddressFamily",
-    "globals", "locals", "setattr", "delattr", "vars", "getattr", "__import__",
-    "eval", "exec", "compile", "importlib",
-    "getaddrinfo", "gethostbyname", "gethostbyname_ex", "gethostbyaddr",
-    "create_server",
-    "__globals__", "__dict__", "__defaults__", "__kwdefaults__", "__code__",
-    "__builtins__", "__class__", "__subclasses__",
-}
-
 #: Forbidden as a bare (builtin) name only: `re.compile` is not `compile`.
 _BARE_ONLY = {"compile"}
-
-#: The sender's path, which no other module of the decoy process may name.
-_SENDER_PATH_NAMES = {"_PATH", "DECOY_INTAKE_SOCKET"}
-
-_SENDER_IMPORTS = {"__future__", "socket", "azazel_nexus.decoy_interaction"}
-
 
 def _names(path: Path, names: set[str]) -> list[str]:
     """`_attributes`, plus bare names (`globals()`, `setattr(...)`) and modules."""
@@ -474,44 +378,6 @@ def _bound_once_at_module_level(tree: ast.Module, name: str, value) -> bool:
                 and statement.targets[0] is bindings[0]):
             return value(statement.value)
     return False
-
-
-def _local_imports(path: Path, root: Path) -> set[str]:
-    """Paths (relative to `root`) of the runtime modules `path` imports.
-
-    `from .pkg import name` is the module `pkg/name.py` when that file exists,
-    and `pkg.py` (or `pkg/__init__.py`) otherwise.
-    """
-
-    found = set()
-
-    def add(package: str, names=()):
-        base = package.replace(".", "/")
-        submodules = [f"{base}/{name}.py" if base else f"{name}.py" for name in names]
-        existing = [name for name in submodules if (root / name).is_file()]
-        if existing:
-            found.update(existing)
-        if base and len(existing) < len(submodules) or base and not names:
-            package_file = (f"{base}/__init__.py" if (root / base).is_dir()
-                            else f"{base}.py")
-            found.add(package_file)
-
-    for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
-        if isinstance(node, ast.ImportFrom):
-            names = [alias.name for alias in node.names]
-            if node.level >= 1 and node.module is None:
-                found.update(f"{name}.py" for name in names)
-            elif node.level >= 1:
-                add(node.module, names)
-            elif node.module and node.module.startswith("azazel_nexus_runtime."):
-                add(node.module.split(".", 1)[1], names)
-            elif node.module == "azazel_nexus_runtime":
-                found.update(f"{name}.py" for name in names)
-        elif isinstance(node, ast.Import):
-            for alias in node.names:
-                if alias.name.startswith("azazel_nexus_runtime."):
-                    add(alias.name.split(".", 1)[1])
-    return found
 
 
 #: The socket constructor's names: `socket.socket`, `socket.SocketType`.
@@ -592,365 +458,6 @@ def _family_violations(path: Path, *, allow_adoption: bool = False) -> list[str]
     return problems
 
 
-def _closure(start: str, root: Path = RUNTIME) -> set[str]:
-    """The runtime modules `start` imports, transitively, by path relative to `root`."""
-
-    seen, todo = set(), [start]
-    while todo:
-        name = todo.pop()
-        if name in seen:
-            continue
-        seen.add(name)
-        if (root / name).is_file():
-            todo.extend(sorted(_local_imports(root / name, root) - seen))
-    return seen
-
-
-def _decoy_closure(root: Path = RUNTIME) -> set[str]:
-    return _closure("decoyd.py", root)
-
-
-def _sender_violations(path: Path, expected: str = DECOY_INTAKE_SOCKET) -> list[str]:
-    """Every way `path` departs from the one shape the sender may have."""
-
-    tree = ast.parse(path.read_text(encoding="utf-8"))
-    problems = [f"names {name}" for name in _attributes(path, SENDER_FORBIDDEN)]
-    problems += [f"names {name}" for name in _names(path, DECOY_PROCESS_FORBIDDEN)]
-    if _attributes(path, {"AF_UNIX"}) != ["AF_UNIX"]:
-        problems.append("no AF_UNIX")
-    imports = set()
-    for node in ast.walk(tree):
-        if isinstance(node, ast.Import):
-            imports.update(alias.name for alias in node.names)
-        elif isinstance(node, ast.ImportFrom):
-            imports.add(("." * node.level) + (node.module or ""))
-    if not imports <= _SENDER_IMPORTS:
-        problems.append(f"imports {sorted(imports - _SENDER_IMPORTS)}")
-    # Every name the socket constructor is reachable by: `socket.socket`,
-    # `socket.SocketType`, and whatever `from socket import socket as S` binds.
-    constructors = {"socket", "SocketType"}
-    by_name = set()
-    for node in ast.walk(tree):
-        if isinstance(node, ast.ImportFrom) and node.module in {"socket", "_socket"}:
-            by_name.update(alias.asname or alias.name for alias in node.names
-                           if alias.name in constructors)
-    calls = [node for node in ast.walk(tree) if isinstance(node, ast.Call)]
-    connects = [call for call in calls if isinstance(call.func, ast.Attribute)
-                and call.func.attr == "connect"]
-    if len(connects) != 1 or connects[0].keywords or [
-            ast.dump(arg) for arg in connects[0].args] != [ast.dump(ast.Name("_PATH", ast.Load()))]:
-        problems.append("connect is not exactly one connect(_PATH)")
-    for call in calls:
-        if ((isinstance(call.func, ast.Attribute) and call.func.attr in constructors)
-                or (isinstance(call.func, ast.Name) and call.func.id in by_name)):
-            families = [arg.attr if isinstance(arg, ast.Attribute)
-                        else arg.id if isinstance(arg, ast.Name) else ast.dump(arg)
-                        for arg in call.args]
-            if families != ["AF_UNIX", "SOCK_STREAM"] or call.keywords:
-                problems.append(f"socket{tuple(families)}")
-    if not _bound_once_at_module_level(
-            tree, "_PATH",
-            lambda value: isinstance(value, ast.Name) and value.id == "DECOY_INTAKE_SOCKET"):
-        problems.append("_PATH is not bound exactly once, to DECOY_INTAKE_SOCKET")
-    if not _bound_once_at_module_level(
-            tree, "DECOY_INTAKE_SOCKET",
-            lambda value: isinstance(value, ast.Constant) and value.value == expected):
-        problems.append("DECOY_INTAKE_SOCKET is not bound exactly once, to the "
-                        "layout's decoy-intake socket")
-    return problems
-
-
-def _decoy_rule_offences(path: Path) -> list[str]:
-    """The rule for every module of the decoy process but the sender."""
-
-    return sorted(set(_attributes(path, LISTENER_FORBIDDEN))
-                  | set(_names(path, DECOY_PROCESS_FORBIDDEN | _SENDER_PATH_NAMES))
-                  | set(_family_violations(path)))
-
-
-def _decoy_offenders(root: Path) -> dict[str, list[str]]:
-    """The decoy process's modules, each under the rule that applies to it."""
-
-    offenders: dict[str, list[str]] = {}
-    closure = _decoy_closure(root)
-    if closure != DECOY_PROCESS:
-        offenders["closure"] = sorted(closure ^ DECOY_PROCESS)
-    for name in sorted(closure):
-        path = root / name
-        if not path.is_file():
-            continue
-        if _exempt(path, {DECOY_SENDER}, root):
-            found = _sender_violations(path) + _family_violations(path)
-        else:
-            found = _decoy_rule_offences(path)
-        if found:
-            offenders[name] = found
-    return offenders
-
-
-def test_the_decoy_process_initiates_nothing_but_its_one_line_to_the_intake():
-    """The listener rule covers everything the decoy loads (§12).
-
-    `decoy_listener.py` keeps its own, unchanged rule. The decoy's report to
-    the intake (P2, §11) needs one `AF_UNIX` connect; that connect lives in
-    `decoy_sender.py` alone, pinned to the fixed intake path.
-    """
-
-    from azazel_nexus_runtime import decoy_sender
-    from azazel_nexus_runtime.runtime_paths import ROOT, socket_path
-
-    if str(ROOT) == "/":
-        assert str(socket_path("decoy-intake")) == DECOY_INTAKE_SOCKET
-    assert decoy_sender.DECOY_INTAKE_SOCKET == DECOY_INTAKE_SOCKET
-    assert _decoy_closure() == DECOY_PROCESS
-    assert _decoy_offenders(RUNTIME) == {}
-    assert DECOY_SENDER in DECOY_PROCESS
-    assert DECOY_SENDER not in LISTENER_EXEMPT | EGRESS_EXEMPT
-
-
-def _decoy_runtime(tmp_path: Path) -> Path:
-    """A copy of the decoy process's real modules, for mutation."""
-
-    root = tmp_path / "azazel_nexus_runtime"
-    (root / "sub").mkdir(parents=True)
-    for name in DECOY_PROCESS:
-        (root / name).write_text((RUNTIME / name).read_text(encoding="utf-8"),
-                                 encoding="utf-8")
-    return root
-
-
-#: Each mutation of a real module the decoy rules must catch:
-#: (module, old text, new text). Every `old` occurs in the real file.
-DECOY_MUTATIONS = [
-    ("decoy_sender.py", "socket.AF_UNIX, socket.SOCK_STREAM",
-     "socket.AF_INET, socket.SOCK_STREAM"),
-    ("decoy_sender.py", "socket.AF_UNIX, socket.SOCK_STREAM",
-     "socket.AF_INET6, socket.SOCK_STREAM"),
-    ("decoy_sender.py", "socket.AF_UNIX, socket.SOCK_STREAM",
-     "socket.AF_UNIX, socket.SOCK_DGRAM"),
-    ("decoy_sender.py", "connection.connect(_PATH)",
-     "connection.connect(('192.0.2.1', 80))"),
-    ("decoy_sender.py", "connection.connect(_PATH)",
-     "connection.connect('/run/other.sock')"),
-    ("decoy_sender.py", "connection.connect(_PATH)",
-     "connection.connect(_PATH)\n            connection.connect(_PATH)"),
-    ("decoy_sender.py", "connection.connect(_PATH)",
-     "connection.connect_ex(_PATH)"),
-    ("decoy_sender.py", "connection.sendall(line)",
-     "connection.sendto(line, _PATH)"),
-    ("decoy_sender.py", "connection.sendall(line)",
-     "connection.sendall(line)\n            connection.listen(1)"),
-    ("decoy_sender.py", "_PATH = DECOY_INTAKE_SOCKET",
-     "_PATH = __import__('os').environ.get('X', DECOY_INTAKE_SOCKET)"),
-    ("decoy_sender.py", "_PATH = DECOY_INTAKE_SOCKET",
-     "_PATH = DECOY_INTAKE_SOCKET\n_PATH = '/run/other.sock'"),
-    ("decoy_sender.py", "    if type(interaction) is not DecoyInteraction:",
-     "    global _PATH\n    if type(interaction) is not DecoyInteraction:"),
-    ("decoy_sender.py",
-     'DECOY_INTAKE_SOCKET = "/var/lib/azazel/run/decoy-intake/decoy-intake.sock"',
-     'DECOY_INTAKE_SOCKET = "/var/lib/azazel/run/edge-intake/edge-intake.sock"'),
-    ("decoy_sender.py", "import socket\n", "import socket\nimport ssl\n"),
-    ("decoyd.py", "from . import decoy_listener, decoy_netns, decoy_sender",
-     "from . import decoy_listener, decoy_netns, decoy_sender, artifact_egress"),
-    ("decoyd.py", "sock, _ = listener.accept()",
-     "sock, _ = listener.accept()\n            sock.connect(_)"),
-    ("decoyd.py", "import selectors\n", "import selectors\nfrom os import environ\n"),
-    ("decoy_netns.py", "status = os.stat(path)",
-     "status = os.stat(os.environ.get('NS', path))"),
-    ("decoy_loopback.py", "connection.sendall(entry.banner)",
-     "connection.sendto(entry.banner, '/x')"),
-    ("decoy_report.py", "from .decoy_loopback import",
-     "from .edge_intaked import main\nfrom .decoy_loopback import"),
-    ("decoy_listener.py", "        listener.listen(BACKLOG)\n    except BaseException:\n"
-     "        listener.close()\n        raise\n    return listener\n",
-     "        listener.listen(BACKLOG)\n        listener.connect(('192.0.2.1', 1))\n"
-     "    except BaseException:\n        listener.close()\n        raise\n"
-     "    return listener\n"),
-]
-
-
-def test_the_real_decoy_modules_pass_in_a_copy(tmp_path):
-    assert _decoy_offenders(_decoy_runtime(tmp_path)) == {}
-
-
-@pytest.mark.parametrize("module,old,new", DECOY_MUTATIONS,
-                         ids=[f"{m}-{i}" for i, (m, _, _) in enumerate(DECOY_MUTATIONS)])
-def test_each_mutation_of_the_decoy_process_is_caught(tmp_path, module, old, new):
-    """The sender's exception is exactly as wide as intended, and no wider."""
-
-    root = _decoy_runtime(tmp_path)
-    path = root / module
-    source = path.read_text(encoding="utf-8")
-    assert old in source, f"stale mutation for {module}: {old!r}"
-    path.write_text(source.replace(old, new, 1), encoding="utf-8")
-    assert _decoy_offenders(root), f"{module} mutated and nothing caught it"
-
-
-_SENDER_CALL = "socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as connection"
-_SENDER_ENTRY = "    if type(interaction) is not DecoyInteraction:\n"
-_SENDER_PATH = "_PATH = DECOY_INTAKE_SOCKET\n"
-_OTHER = "'/run/other.sock'"
-
-#: The mutations the independent review of #272 found the first rules
-#: missed, and their neighbours: (name, module, [(old, new), ...]).
-REVIEW_MUTATIONS = [
-    ("default-argument", "decoy_sender.py", [(
-        "def send_interaction(interaction: DecoyInteraction) -> bool:",
-        f"def send_interaction(interaction: DecoyInteraction, _PATH={_OTHER}) -> bool:")]),
-    ("tuple-assignment", "decoy_sender.py", [(
-        _SENDER_PATH, f"{_SENDER_PATH}_PATH, _SPARE = {_OTHER}, 0\n")]),
-    ("walrus", "decoy_sender.py", [(
-        _SENDER_ENTRY, f"    if (_PATH := {_OTHER}):\n        pass\n{_SENDER_ENTRY}")]),
-    ("for-target", "decoy_sender.py", [(
-        _SENDER_ENTRY, f"    for _PATH in ({_OTHER},):\n        pass\n{_SENDER_ENTRY}")]),
-    ("with-as", "decoy_sender.py", [(
-        _SENDER_ENTRY, f"    with open({_OTHER}) as _PATH:\n        pass\n{_SENDER_ENTRY}")]),
-    ("except-as", "decoy_sender.py", [(
-        _SENDER_ENTRY,
-        f"    try:\n        pass\n    except ValueError as _PATH:\n        pass\n{_SENDER_ENTRY}")]),
-    ("import-as", "decoy_sender.py", [(
-        "import socket\n", "import socket\nimport socket as _PATH\n")]),
-    ("annotated", "decoy_sender.py", [(
-        _SENDER_PATH, f"{_SENDER_PATH}_PATH: str = {_OTHER}\n")]),
-    ("delete", "decoy_sender.py", [(_SENDER_PATH, f"{_SENDER_PATH}del _PATH\n")]),
-    ("globals-subscript", "decoy_sender.py", [(
-        _SENDER_PATH, f"{_SENDER_PATH}globals()['_PATH'] = {_OTHER}\n")]),
-    ("vars-subscript", "decoy_sender.py", [(
-        _SENDER_PATH, f"{_SENDER_PATH}vars()['_PATH'] = {_OTHER}\n")]),
-    ("setattr", "decoy_sender.py", [(
-        _SENDER_PATH, f"{_SENDER_PATH}setattr(send_interaction, '_PATH', {_OTHER})\n")]),
-    ("constructor-by-name", "decoy_sender.py", [
-        ("import socket\n", "import socket\nfrom socket import socket as S\n"),
-        (_SENDER_CALL, "S(2, 1) as connection")]),
-    ("constructor-by-name-one-family", "decoy_sender.py", [
-        ("import socket\n", "import socket\nfrom socket import socket as S\n"),
-        (_SENDER_CALL, "S(socket.AF_UNIX) as connection")]),
-    ("constructor-keyword", "decoy_sender.py", [(
-        _SENDER_CALL,
-        "socket.socket(socket.AF_UNIX, socket.SOCK_STREAM, proto=0) as connection")]),
-    ("getaddrinfo", "decoy_sender.py", [(
-        "connection.sendall(line)",
-        "connection.sendall(line)\n            socket.getaddrinfo('example.invalid', 80)")]),
-    ("gethostbyname", "decoy_report.py", [(
-        "from .decoy_loopback import", "from socket import gethostbyname\nfrom .decoy_loopback import")]),
-    ("create-server", "decoyd.py", [(
-        "import selectors\n", "import selectors\nfrom socket import create_server\n")]),
-    ("decoyd-sets-the-path", "decoyd.py", [(
-        "    server = DecoyServer(listeners)\n",
-        f"    decoy_sender._PATH = {_OTHER}\n    server = DecoyServer(listeners)\n")]),
-    ("netns-getattr", "decoy_netns.py", [(
-        "    status = os.stat(path)\n", "    status = getattr(os, 'stat')(path)\n")]),
-]
-
-
-@pytest.mark.parametrize("module,edits", [(m, e) for _, m, e in REVIEW_MUTATIONS],
-                         ids=[name for name, _, _ in REVIEW_MUTATIONS])
-def test_each_mutation_the_review_found_is_caught(tmp_path, module, edits):
-    """Every binding of the path, every constructor spelling, every resolver."""
-
-    root = _decoy_runtime(tmp_path)
-    path = root / module
-    source = path.read_text(encoding="utf-8")
-    for old, new in edits:
-        assert old in source, f"stale mutation for {module}: {old!r}"
-        source = source.replace(old, new, 1)
-    path.write_text(source, encoding="utf-8")
-    ast.parse(source)
-    assert _decoy_offenders(root), f"{module} mutated and nothing caught it"
-
-
-def test_a_same_named_sender_elsewhere_gets_no_exception(tmp_path):
-    """The sender is matched by full path, as the other exemptions are."""
-
-    root = _decoy_runtime(tmp_path)
-    sub = root / "sub" / DECOY_SENDER
-    sub.write_text((RUNTIME / DECOY_SENDER).read_text(encoding="utf-8"), encoding="utf-8")
-    decoyd = root / "decoyd.py"
-    decoyd.write_text(decoyd.read_text(encoding="utf-8").replace(
-        "from . import decoy_listener, decoy_netns, decoy_sender",
-        "from . import decoy_listener, decoy_netns\nfrom .sub import decoy_sender"),
-        encoding="utf-8")
-    assert not _exempt(sub, {DECOY_SENDER}, root)
-    offenders = _decoy_offenders(root)
-    assert "connect" in offenders["sub/decoy_sender.py"]
-
-
-#: The process names #276 F4 added, each written as `os.<name>(...)`.
-_F4_PROCESS_NAMES = (
-    "execl", "execle", "execlp", "execlpe", "execvp", "execvpe",
-    "spawnl", "spawnle", "spawnlp", "spawnlpe", "spawnv", "spawnve", "spawnvp",
-    "spawnvpe", "forkpty", "posix_spawn", "posix_spawnp",
-)
-_NETNS_STAT = "    status = os.stat(path)\n"
-_LOOPBACK_SOCKET = "server = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)"
-_ACCEPT = "sock, _ = listener.accept()"
-
-#: The mutations the cross-PR review of #268-#274 (#276 F4) found passing,
-#: and their neighbours: (name, module, [(old, new), ...], what must be found).
-F4_MUTATIONS = [
-    (f"os-{name}", "decoy_netns.py",
-     [(_NETNS_STAT, f"    os.{name}('/bin/sh')\n{_NETNS_STAT}")], name)
-    for name in _F4_PROCESS_NAMES
-] + [
-    ("execvp-imported", "decoyd.py",
-     [("import selectors\n", "import selectors\nfrom os import execvp\n")], "execvp"),
-    ("pty", "decoy_netns.py",
-     [("import os\n", "import os\nimport pty\n")], "pty"),
-    ("asyncio-process", "decoyd.py",
-     [("import selectors\n", "import selectors\nfrom asyncio import create_subprocess_exec\n")],
-     "create_subprocess_exec"),
-    ("socket-2-1", "decoy_loopback.py",
-     [(_LOOPBACK_SOCKET, "server = socket.socket(2, 1)")], "socket family 2"),
-    ("socket-default-family", "decoy_loopback.py",
-     [(_LOOPBACK_SOCKET, "server = socket.socket()")], "socket family defaulted (AF_INET)"),
-    ("socket-family-keyword", "decoy_loopback.py",
-     [(_LOOPBACK_SOCKET, "server = socket.socket(family=10)")], "socket family 10"),
-    ("socket-family-arithmetic", "decoy_loopback.py",
-     [(_LOOPBACK_SOCKET, "server = socket.socket(1 + 1, 1)")], "socket family 1 + 1"),
-    ("socket-family-variable", "decoy_loopback.py",
-     [(_LOOPBACK_SOCKET, "_f = 2\n        server = socket.socket(_f, socket.SOCK_STREAM)")],
-     "socket family _f = [2]"),
-    ("socket-family-call", "decoy_loopback.py",
-     [(_LOOPBACK_SOCKET, "server = socket.socket(int('2'), 1)")], "socket family int('2')"),
-    ("socket-address-family", "decoy_loopback.py",
-     [(_LOOPBACK_SOCKET, "server = socket.socket(socket.AddressFamily(2), 1)")],
-     "AddressFamily"),
-    ("listener-numeric-family", "decoy_listener.py",
-     [("_SOCKET(socket.AF_INET, socket.SOCK_STREAM)", "_SOCKET(10, socket.SOCK_STREAM)")],
-     "socket family 10"),
-    ("sender-numeric-family", "decoy_sender.py",
-     [(_SENDER_CALL, "socket.socket(2, 1) as connection")], "socket family 2"),
-    ("methodcaller-connect", "decoyd.py",
-     [("import selectors\n", "import operator\nimport selectors\n"),
-      (_ACCEPT, (f"{_ACCEPT}\n            operator.methodcaller('con' + 'nect', "
-                 "('192.0.2.1', 80))(sock)"))], "methodcaller"),
-    ("methodcaller-imported", "decoy_report.py",
-     [("from .decoy_loopback import",
-       "from operator import methodcaller\nfrom .decoy_loopback import")], "methodcaller"),
-    ("attrgetter-connect", "decoyd.py",
-     [("import selectors\n", "import operator\nimport selectors\n"),
-      (_ACCEPT, (f"{_ACCEPT}\n            operator.attrgetter('con' + 'nect')(sock)"
-                 "(('192.0.2.1', 80))"))], "attrgetter"),
-]
-
-
-@pytest.mark.parametrize("module,edits,expected", [(m, e, x) for _, m, e, x in F4_MUTATIONS],
-                         ids=[name for name, _, _, _ in F4_MUTATIONS])
-def test_each_mutation_the_cross_review_found_is_caught(tmp_path, module, edits, expected):
-    """`execvp`, `spawnv`, `forkpty`, `socket.socket(2, 1)` and `methodcaller` (#276 F4)."""
-
-    root = _decoy_runtime(tmp_path)
-    path = root / module
-    source = path.read_text(encoding="utf-8")
-    for old, new in edits:
-        assert source.count(old) == 1, f"stale mutation for {module}: {old!r}"
-        source = source.replace(old, new, 1)
-    path.write_text(source, encoding="utf-8")
-    ast.parse(source)
-    assert expected in _decoy_offenders(root).get(module, []), (
-        f"{module} mutated ({expected}) and nothing caught it")
-
-
 def test_the_family_scan_allows_only_named_constants_and_af_unix(tmp_path):
     module = tmp_path / "probe_family.py"
     module.write_text(
@@ -962,192 +469,6 @@ def test_the_family_scan_allows_only_named_constants_and_af_unix(tmp_path):
         "import socket\nfrom socket import socket as S\n_C = socket.socket\n"
         "S(2)\n_C(10, 1)\n", encoding="utf-8")
     assert sorted(_family_violations(module)) == ["socket family 10", "socket family 2"]
-
-
-#: Everything `az-decoy-netd` loads from the runtime (#276 F4), by full
-#: path. It is root; a new import is a diff a reviewer sees, never a module
-#: that arrived through another one. The namespace unit loads nothing: it
-#: runs `/usr/bin/ip` from its unit file and no Python (G4 follow-up).
-#: #196 G2: `decoy_watch.py`, the verify unit's reads and judgement, runs in
-#: the helper's executable (`az-decoy-netd verify`) and under the same rules:
-#: no socket (it reads rules and routes through the fixed `ip -j` commands of
-#: `decoy_network.WATCH_READS`), no process of its own, no environment.
-#: #196 G6 preparation A: the watch's reads and judgements of reachability §6
-#: moved to `decoy_reachability.py`, shared with the pass's judgement (not
-#: wired), under the same rules.
-NETD_PROCESS = {"decoy_netd.py", "decoy_isolation_check.py", "decoy_network.py",
-                "decoy_addresses.py", "decoy_netns.py", "decoy_watch.py",
-                "decoy_reachability.py"}
-
-#: What no module of either helper may name: everything the decoy process
-#: may not, but `posix_spawn` (pinned to `decoy_network.py` alone, below),
-#: and no socket at all, internet or otherwise (they reach the kernel only
-#: through the fixed `ip` and `nft` commands).
-HELPER_FORBIDDEN = ((DECOY_PROCESS_FORBIDDEN - {"posix_spawn"})
-                    | LISTENER_FORBIDDEN | INTERNET_FORBIDDEN | {"socket", "_socket"})
-
-
-def _helper_offences(path: Path) -> list[str]:
-    return sorted(set(_names(path, HELPER_FORBIDDEN)) | set(_family_violations(path)))
-
-
-def _helper_offenders(root: Path) -> dict[str, list[str]]:
-    offenders: dict[str, list[str]] = {}
-    start = "decoy_netd.py"
-    closure = _closure(start, root)
-    if closure != NETD_PROCESS:
-        offenders[f"{start} closure"] = sorted(closure ^ NETD_PROCESS)
-    for name in sorted(closure):
-        if (root / name).is_file() and _helper_offences(root / name):
-            offenders[name] = _helper_offences(root / name)
-    return offenders
-
-
-def _helper_runtime(tmp_path: Path) -> Path:
-    root = tmp_path / "azazel_nexus_runtime"
-    root.mkdir(parents=True)
-    for name in NETD_PROCESS:
-        (root / name).write_text((RUNTIME / name).read_text(encoding="utf-8"),
-                                 encoding="utf-8")
-    return root
-
-
-def test_the_decoy_helpers_import_exactly_their_pinned_runtime_modules():
-    assert _closure("decoy_netd.py") == NETD_PROCESS
-    assert not (RUNTIME / "decoy_nsd.py").exists()
-    assert _helper_offenders(RUNTIME) == {}
-
-
-HELPER_MUTATIONS = [
-    ("netd-new-import", "decoy_netd.py",
-     ("from .decoy_network import", "from .systemd_bus import connect\nfrom .decoy_network import"),
-     "decoy_netd.py closure"),
-    ("network-socket", "decoy_network.py",
-     ("import os\n", "import os\nimport socket\n"), "decoy_network.py"),
-    ("network-execvp", "decoy_network.py",
-     ("import os\n", "import os\nfrom os import execvp\n"), "decoy_network.py"),
-    ("check-environ", "decoy_isolation_check.py",
-     ("import os\n", "import os\nfrom os import environ\n"), "decoy_isolation_check.py"),
-    # #196 G2: the watch may not open a netlink socket of its own, nor start
-    # a process, nor read the environment.
-    ("watch-socket", "decoy_watch.py",
-     ("import sys\n", "import sys\nimport socket\n"), "decoy_watch.py"),
-    ("watch-fork", "decoy_watch.py",
-     ("import sys\n", "import sys\nfrom os import fork\n"), "decoy_watch.py"),
-    ("watch-environ", "decoy_watch.py",
-     ("import sys\n", "import sys\nfrom os import environ\n"), "decoy_watch.py"),
-    ("watch-new-import", "decoy_watch.py",
-     ("from .decoy_isolation_check import",
-      "from .systemd_bus import connect\nfrom .decoy_isolation_check import"),
-     "decoy_netd.py closure"),
-    # #196 G6 preparation A: the shared reachability reads, likewise.
-    ("reachability-socket", "decoy_reachability.py",
-     ("import os\n", "import os\nimport socket\n"), "decoy_reachability.py"),
-    ("reachability-fork", "decoy_reachability.py",
-     ("import os\n", "import os\nfrom os import fork\n"), "decoy_reachability.py"),
-    ("reachability-environ", "decoy_reachability.py",
-     ("import os\n", "import os\nfrom os import environ\n"), "decoy_reachability.py"),
-    ("reachability-new-import", "decoy_reachability.py",
-     ("from .decoy_addresses import",
-      "from .systemd_bus import connect\nfrom .decoy_addresses import"),
-     "decoy_netd.py closure"),
-    ("netns-methodcaller", "decoy_netns.py",
-     ("import os\n", "import os\nfrom operator import methodcaller\n"), "decoy_netns.py"),
-]
-
-
-@pytest.mark.parametrize("module,edit,key", [(m, e, k) for _, m, e, k in HELPER_MUTATIONS],
-                         ids=[name for name, _, _, _ in HELPER_MUTATIONS])
-def test_each_mutation_of_a_decoy_helper_is_caught(tmp_path, module, edit, key):
-    root = _helper_runtime(tmp_path)
-    assert _helper_offenders(root) == {}
-    path = root / module
-    source = path.read_text(encoding="utf-8")
-    old, new = edit
-    assert source.count(old) == 1, f"stale mutation for {module}: {old!r}"
-    path.write_text(source.replace(old, new, 1), encoding="utf-8")
-    assert key in _helper_offenders(root), f"{module} mutated and nothing caught it"
-
-
-#: What each decoy executable loads from either distribution (#276 F3), as
-#: `sys.modules` names after importing its module in a fresh `python -I`.
-#: Before #276 the decoy and the helper loaded about forty library modules,
-#: through `edge_package`'s boot id reader; the reader is now the leaf
-#: `boot_id`. A library module added to a closure is a diff here.
-DECOY_IMPORT_CLOSURES = {
-    "decoyd": {
-        "azazel_nexus", "azazel_nexus.boot_id", "azazel_nexus.content_store",
-        "azazel_nexus.decoy", "azazel_nexus.decoy_interaction",
-        "azazel_nexus.decoy_isolation",
-        "azazel_nexus_runtime", "azazel_nexus_runtime.decoy_listener",
-        "azazel_nexus_runtime.decoy_loopback", "azazel_nexus_runtime.decoy_netns",
-        "azazel_nexus_runtime.decoy_report", "azazel_nexus_runtime.decoy_sender",
-        "azazel_nexus_runtime.decoyd",
-    },
-    # #196 G1b: the helper reads its one input, the scope file, with the
-    # standard-library leaf `decoy_scope`; one module more, and only here
-    # (the namespace unit and the decoy do not load it).
-    # #196 G2: and the watch (`az-decoy-netd verify`), a runtime module that
-    # brings no library module with it.
-    "decoy_netd": {
-        "azazel_nexus", "azazel_nexus.boot_id", "azazel_nexus.decoy_isolation",
-        "azazel_nexus.decoy_scope",
-        "azazel_nexus_runtime", "azazel_nexus_runtime.decoy_addresses",
-        "azazel_nexus_runtime.decoy_isolation_check", "azazel_nexus_runtime.decoy_netd",
-        "azazel_nexus_runtime.decoy_netns", "azazel_nexus_runtime.decoy_network",
-        "azazel_nexus_runtime.decoy_watch",
-        # #196 G6 preparation A: the watch's reachability reads, moved.
-        "azazel_nexus_runtime.decoy_reachability",
-    },
-}
-
-
-def _loaded(module: str) -> set[str]:
-    """`azazel*` modules loaded by importing `azazel_nexus_runtime.<module>`, in isolation."""
-
-    paths = [str(REPO_ROOT / "src"), str(REPO_ROOT / "runtime" / "src")]
-    code = (f"import sys; sys.path[:0] = {paths!r}; import azazel_nexus_runtime.{module}; "
-            "print(sorted(m for m in sys.modules if m.startswith('azazel')))")
-    result = subprocess.run([sys.executable, "-I", "-B", "-c", code],
-                            capture_output=True, text=True, timeout=120, check=False)
-    assert result.returncode == 0, result.stderr
-    return set(ast.literal_eval(result.stdout.strip()))
-
-
-def _module_file(name: str) -> Path:
-    package, _, leaf = name.partition(".")
-    assert "." not in leaf, name
-    base = {"azazel_nexus": LIBRARY, "azazel_nexus_runtime": RUNTIME}[package]
-    return base / (f"{leaf}.py" if leaf else "__init__.py")
-
-
-@pytest.mark.parametrize("module", sorted(DECOY_IMPORT_CLOSURES))
-def test_each_decoy_executable_loads_exactly_its_pinned_modules(module):
-    assert _loaded(module) == DECOY_IMPORT_CLOSURES[module]
-
-
-def test_the_pinned_closures_agree_with_the_runtime_scans():
-    """The runtime half of each closure is the set the AST rules cover."""
-
-    for module, pinned in (("decoyd", DECOY_PROCESS), ("decoy_netd", NETD_PROCESS)):
-        runtime = {name.split(".", 1)[1] + ".py"
-                   for name in DECOY_IMPORT_CLOSURES[module]
-                   if name.startswith("azazel_nexus_runtime.")}
-        assert runtime == pinned, module
-    for names in DECOY_IMPORT_CLOSURES.values():
-        assert all(_module_file(name).is_file() for name in names)
-        assert "azazel_nexus.edge_package" not in names
-
-
-def test_the_library_modules_the_decoy_and_its_helpers_load_obey_their_rules():
-    """The decoy's rules reach the library modules it loads, not only its own (§12)."""
-
-    for module, rule in (("decoyd", _decoy_rule_offences), ("decoy_netd", _helper_offences)):
-        for name in sorted(DECOY_IMPORT_CLOSURES[module]):
-            # The runtime's own modules are scanned with their copies above;
-            # its package `__init__` and the library's modules are checked here.
-            if name == "azazel_nexus_runtime" or not name.startswith("azazel_nexus_runtime."):
-                assert rule(_module_file(name)) == [], (module, name)
 
 
 def test_the_boot_id_reader_is_a_leaf_that_edge_package_shares():
@@ -1240,11 +561,6 @@ EXPECTED_SCRIPTS = (
     "az-mio-remoted",
     "az-model-fetchd",
     "az-watchdog",
-    # The Deception Lite exposure units (#196 P1, #196 (a)). Their bodies
-    # are implemented (§12, §13); the units are never granted in this build.
-    # The namespace unit has none: it runs /usr/bin/ip (G4 follow-up).
-    "az-decoy-netd",
-    "az-decoyd",
 )
 
 #: Console scripts an **operator** runs on a host, which correspond to no
@@ -1302,15 +618,14 @@ def _declared_scripts() -> dict[str, str]:
     return scripts
 
 
-#: Governed units whose executable Nexus does not stage: Edge Core's own
-#: package binary, and the system's iproute2 `ip`, which the decoy namespace
-#: unit runs from its unit file with no Python body (#196 G4 follow-up).
 #: Daemons with a unit that the activation controller does not govern (U5):
 #: the read-only UI, and the activation recheck (a oneshot its timer starts).
 #: Neither an operator tool nor a governed daemon.
 UNGOVERNED_DAEMONS = ("az-ui", "az-activation-recheck")
 
-NOT_STAGED_UNITS = frozenset({"azazel-edge-core.service", "azazel-decoy-nsd.service"})
+#: Governed units whose executable Nexus does not stage: Edge Core's own
+#: package binary.
+NOT_STAGED_UNITS = frozenset({"azazel-edge-core.service"})
 
 
 def _governed_units() -> set:
@@ -1466,11 +781,9 @@ def test_identity_helper_is_the_only_privileged_prestart():
     assert prestarts == [("azazel-mio-locald.service", "+/usr/libexec/azazel/az-mio-identity")]
 
 
-#: The one module that starts a process with `posix_spawn` (#196 §13): the
-#: decoy network's fixed `ip` and `nft` commands, refused for any argument
-#: list that is not one of its constants. Matched by full path, like the
-#: socket exemptions.
-SPAWN_EXEMPT = {"decoy_network.py"}
+#: Modules allowed to start a process with `posix_spawn`: none since the
+#: decoy network helper was removed (2026-12-02).
+SPAWN_EXEMPT: set[str] = set()
 
 
 def _names_in(path: Path) -> set[str]:
@@ -1482,7 +795,7 @@ def _names_in(path: Path) -> set[str]:
     return names
 
 
-def test_only_the_decoy_network_module_names_posix_spawn():
+def test_no_module_names_posix_spawn():
     spawning = {"posix_spawn", "posix_spawnp"}
     offenders = sorted(
         str(path.relative_to(REPO_ROOT))
@@ -1491,22 +804,5 @@ def test_only_the_decoy_network_module_names_posix_spawn():
         if _names_in(path) & spawning and not _exempt(path, SPAWN_EXEMPT)
     )
     assert offenders == []
-    assert _names_in(RUNTIME / "decoy_network.py") & spawning == {"posix_spawn"}
 
 
-def test_the_decoy_network_module_is_scanned_like_every_other_runtime_module():
-    """No socket exemption: it names no internet family, opens no socket."""
-
-    path = RUNTIME / "decoy_network.py"
-    assert not _exempt(path, EGRESS_EXEMPT) and not _exempt(path, LISTENER_EXEMPT)
-    assert not _names_in(path) & (INTERNET_FORBIDDEN | {"socket", "subprocess"})
-    # Only the helper imports it, and the helper's watch (#196 G2,
-    # `az-decoy-netd verify`), which runs in the helper's executable. The
-    # namespace unit runs no Python (G4 follow-up).
-    importers = sorted(
-        source.name for source in RUNTIME.rglob("*.py")
-        if any(isinstance(node, ast.ImportFrom) and node.module
-               and node.module.split(".")[-1] == "decoy_network"
-               for node in ast.walk(ast.parse(source.read_text(encoding="utf-8"))))
-    )
-    assert importers == ["decoy_netd.py", "decoy_watch.py"]

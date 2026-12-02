@@ -15,7 +15,7 @@ recommended at commissioning, and what withdrawing consent does.
 1. **Immediately after install, uncommissioned: `CORE`.** Remote is disabled
    and no provider is admitted. `profile_in_force` returns `CORE` for an
    uncommissioned node whatever is written in a file -- "it is in the config"
-   is not a grant, the same rule the decoy runtime already holds to.
+   is not a grant.
 2. **At commissioning, with all four prerequisites explicitly set, the
    recommendation is `FASTEST_PERMITTED`.** That is the standard path for a
    normal deployment, not an advanced option behind a flag.
@@ -290,8 +290,7 @@ def profile_in_force(
 
     An uncommissioned node is `CORE` whatever is written down. A selection
     made in a file that no commissioning confirmed is a selection nobody
-    approved, and the same rule already governs the decoy runtime: being
-    written in the configuration is not a reason to start.
+    approved: being written in the configuration is not a reason to start.
     """
 
     if not commissioned:
@@ -305,7 +304,7 @@ def profile_in_force(
 
 #: The profiles under which a remote candidate may be considered **at all**.
 #: `REMOTE_DISABLED` is absent by not being in the table, which is the only
-#: way in -- the same containment the decoy allowlist uses.
+#: way in.
 _REMOTE_REACHABLE = frozenset({MioProfile.FASTEST_PERMITTED})
 
 

@@ -241,8 +241,7 @@ def test_allow_is_refused_without_a_derivation(root):
 
 
 def test_other_units_may_not_gain_an_allow():
-    other = next(p for p in PROFILES if p.unit != CONTEXTD and p.unit in unit_files.MARKER_GUARDED_UNITS
-                 and p.unit not in unit_files.EXPOSURE_UNITS)
+    other = next(p for p in PROFILES if p.unit != CONTEXTD and p.unit in unit_files.MARKER_GUARDED_UNITS)
     text = render_unit(other).replace("IPAddressDeny=any\n", "IPAddressDeny=any\nIPAddressAllow=192.0.2.10/32\n")
     with pytest.raises(unit_files.UnitContentRefused):
         unit_files.require_governed_unit_content(other.unit, text.encode())

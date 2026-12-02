@@ -34,7 +34,6 @@ EXPECTED_BOOTSTRAP_TMPFILES = (
     b"d /run/azazel-mio-identity 0750 root azmio - -\n"
     b"d /etc/azazel/mio-profile 0700 root root - -\n"
     b"d /run/azazel-activation 0755 root root - -\n"
-    b"d /run/netns 0755 root root - -\n"
 )
 
 GOVERNED = tuple(d.name for d in CORE_UNITS)
@@ -48,9 +47,6 @@ PROBE_PREFLIGHT = "azazel-edge-probe-preflight.service"
 RECHECK_SERVICE = "azazel-activation-recheck.service"
 RECHECK_TIMER = "azazel-activation-recheck.timer"
 RECHECK_FILES = (RECHECK_SERVICE, RECHECK_TIMER)
-#: The Deception Lite watch (#196 G2): not governed, never enabled.
-DECOY_VERIFY = "azazel-decoy-verify.service"
-DECOY_WATCH_FILES = (DECOY_VERIFY, "azazel-decoy-verify.timer", "azazel-decoy-trip.target")
 ALL_UNITS = GOVERNED + (ACTIVATION_CONTROLLER_UNIT, PROBE_PREFLIGHT)
 #: The operator observers (U2): not governed, never masked or enabled.
 OBSERVER_FILES = ("azazel-units-observe.service", "azazel-units-observe.timer",
@@ -112,12 +108,11 @@ def test_no_unit_file_exists_for_a_component_this_slice_does_not_install():
     """
 
     present = sorted(path.name for path in UNIT_DIR.iterdir())
-    assert present == sorted(ALL_UNITS + DECOY_WATCH_FILES + OBSERVER_FILES + UI_FILES
+    assert present == sorted(ALL_UNITS + OBSERVER_FILES + UI_FILES
                              + RECHECK_FILES), (
         f"the packaged units are {present}; the controller governs "
         f"{sorted(GOVERNED)} plus {ACTIVATION_CONTROLLER_UNIT}, "
-        f"{PROBE_PREFLIGHT}, the recheck {RECHECK_FILES}, the Deception Lite watch "
-        f"{DECOY_WATCH_FILES} and the "
+        f"{PROBE_PREFLIGHT}, the recheck {RECHECK_FILES}, the "
         f"operator observers {OBSERVER_FILES} and the read-only UI {UI_FILES}"
     )
 
@@ -147,12 +142,7 @@ def test_no_governed_unit_runs_as_root():
     whole host is that the parser has no bug.
     """
 
-    # Two named exceptions (#196 P1, #196 (a)): the one-shot decoy namespace
-    # unit and network helper run as root so that each one's single
-    # bounding-set capability (CAP_SYS_ADMIN, CAP_NET_ADMIN) reaches it
-    # without an ambient grant. The pass never grants either.
-    assert [d.name for d in CORE_UNITS if d.account == "root"] == [
-        "azazel-decoy-nsd.service", "azazel-decoy-netd.service"]
+    assert [d.name for d in CORE_UNITS if d.account == "root"] == []
     # The audit pair shares azaudit (ADR 0008): one ledger daemon, two
     # lifetimes, never both at once (az-auditd's one-writer lock).
     assert [d.name for d in CORE_UNITS if d.account == "azaudit"] == [
@@ -313,11 +303,6 @@ def test_every_nexus_unit_names_an_executable_the_installer_checks_for():
             # Edge is installed separately and verified before baseline admission.
             assert exec_start.group(1) == "/opt/azazel/edge-core/bin/azazel-edge-core"
             continue
-        if name == "azazel-decoy-nsd.service":
-            # #196 G4 follow-up: the system's iproute2 ip, not a staged
-            # wrapper; a missing ip fails the unit's start (fail closed).
-            assert exec_start.group(1) == "/usr/bin/ip"
-            continue
         binary = Path(exec_start.group(1)).name
         assert binary in checked, (
             f"{name} execs {binary}, which the installer's preflight does not "
@@ -401,7 +386,6 @@ def test_service_socket_directories_are_setgid_for_operator_group_inheritance():
         "/var/lib/azazel/run/watchdog",
         "/var/lib/azazel/run/edge-probe",
         "/var/lib/azazel/run/edge-intake",
-        "/var/lib/azazel/run/decoy-intake",
         "/var/lib/azazel/run/edge-intake-status",
         "/var/lib/azazel/run/incident-explain-status",
         "/var/lib/azazel/run/fetch",
@@ -427,7 +411,7 @@ def test_service_socket_directories_are_setgid_for_operator_group_inheritance():
         *(f"/var/lib/azazel/run/ui-read/{leaf}" for leaf in (
             "audit", "edge-intake", "incident-explain", "knowledge", "mio", "units", "noc")),
     }
-    dedicated = {"knowledge-read": "azknowledge-read", "edge-intake": "azedge", "decoy-intake": "azdecoy",
+    dedicated = {"knowledge-read": "azknowledge-read", "edge-intake": "azedge",
                  "audit-submit": "azaudit-submit", "mio-advise": "azmio-advise",
                  "knowledge-context": "azknowledge-context-client",
                  "mio-contextobs": "azmio-contextobs"}
@@ -473,7 +457,7 @@ def test_every_declared_daemon_socket_has_an_installed_daemon_owned_leaf():
         "fetch": "azfetch", "mio-entry": "azmioentry", "mio-advise": "azmioentry", "mio": "azmio",
         "mio-reference": "azmioref", "mio-contextobs": "azmioctx",
         "remote": "azremote", "knowledge": "azknowledge", "knowledge-read": "azknowledge", "edge-intake": "azintake",
-        "decoy-intake": "azintake", "knowledge-context": "azknowledgeegress",
+        "knowledge-context": "azknowledgeegress",
     }
     owners = {spec.path: spec.owner for spec in LAYOUT}
     assert set(runtime_paths._SOCKET_LEAVES) == set(expected_owner)
@@ -579,6 +563,9 @@ def test_every_hardware_gate_says_what_would_settle_it():
     assert gates, "the register lists no gates"
     for gate in gates:
         section = text.split(f"## {gate}", 1)[1].split("\n## ", 1)[0]
+        if section.lstrip(" —").startswith("retired"):
+            # HG-06 was retired with Deception (2026-12-02): nothing to settle.
+            continue
         assert "**What would settle it.**" in section, (
             f"{gate} names no measurement that would close it"
         )

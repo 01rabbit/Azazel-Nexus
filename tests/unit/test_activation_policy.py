@@ -77,13 +77,10 @@ def test_allowlist_is_code_fixed_to_the_loop_units():
     assert "azazel-mio-locald.service" not in ACTIVATION_UNIT_ALLOWLIST
     assert not {"azazel-auditd.service", "azazel-commissiond.service"} & set(
         ACTIVATION_UNIT_ALLOWLIST)
-    # #196 P1: the Deception Lite exposure units are grantable for the #253
-    # checks but no policy may name them, so no lease ever holds one.
-    from azazel_nexus.activation import DECEPTION_EXPOSURE_UNITS
-    assert not set(DECEPTION_EXPOSURE_UNITS) & set(ACTIVATION_UNIT_ALLOWLIST)
-    for unit in DECEPTION_EXPOSURE_UNITS:
-        with pytest.raises(ApprovalRefused):
-            decode_activation_policy(_raw(_document(units=sorted(SUPPORTING + [unit]))))
+    # A unit outside the allowlist is refused by the decoder.
+    with pytest.raises(ApprovalRefused):
+        decode_activation_policy(_raw(_document(
+            units=sorted(SUPPORTING + ["azazel-mio-remoted.service"]))))
     full = decode_activation_policy(_raw(_document(units=list(ACTIVATION_UNIT_ALLOWLIST))))
     assert full.units == ACTIVATION_UNIT_ALLOWLIST
 

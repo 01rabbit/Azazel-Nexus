@@ -19,7 +19,6 @@
         "extended_knowledge",
         "knowledge_lite",
         "full_host_redirect",
-        "deception_lite",
         "local_cognition",
         "remote_cognition"
       ],
@@ -177,19 +176,6 @@
         "reason_code": null,
         "snapshot": {
           "accepted": 12,
-          "decoy": {
-            "accepted": 3,
-            "last_accepted_at": 1789963253.0
-          },
-          "decoy_status": {
-            "hardware_evidence": false,
-            "listening": true,
-            "observer": "nexus",
-            "refused": {
-              "DECOY_JSON": 2,
-              "decoy_rate_limited": 1
-            }
-          },
           "edge_forward": {
             "dropped": 1,
             "failed": 2,
@@ -211,10 +197,8 @@
           "processed": 15,
           "queue_drops": 2,
           "refused": {
-            "DECOY_JSON": 2,
             "EDGE_JSON": 5,
             "EDGE_SHAPE": 4,
-            "decoy_rate_limited": 1,
             "evidence_segment_full": 1,
             "overloaded": 3,
             "queue_full": 2,
@@ -406,13 +390,6 @@
         "working": false
       },
       {
-        "name": "AZ-06 Deception",
-        "reason": "no module endpoint is configured on this node",
-        "state": "absent",
-        "withheld": [],
-        "working": false
-      },
-      {
         "name": "Remote M.I.O.",
         "reason": "no remote cognition route is configured on this node",
         "state": "absent",
@@ -491,7 +468,6 @@
         "audit",
         "deterministic explanations",
         "inventory and commissioning",
-        "local-only decoy observation",
         "operator plane"
       ],
       "enforcement_capable": false,
@@ -514,14 +490,6 @@
           "withheld": []
         },
         {
-          "axis": "freshness",
-          "defect": false,
-          "reason": "the functional layer exists and reaches only this host: decoys start and listen, and only on private Unix sockets in the runtime's own directory. Nothing outside this host can reach one: the one module that can bind an address (decoy_listener, #196 P1) is called only by the decoy daemon az-decoyd, whose unit is never granted in this build, so no hostile party can be observed by it yet (Nexus#69). This is an embedded feature that really runs and that nothing outside this host can be affected by, which is not the capability being supplied, and is not the same fact as an external peer being absent. The runtime itself reports: no decoy catalogue is present; nothing is approved",
-          "subject": "deception_lite",
-          "value": "loopback-only",
-          "withheld": []
-        },
-        {
           "axis": "cognition_route",
           "defect": false,
           "reason": null,
@@ -537,14 +505,6 @@
           "reason": "supplied by the embedded runtime alone; AZ-04 peer is unavailable, which is the designed state for a node with no peers",
           "subject": "knowledge",
           "value": "Knowledge Lite",
-          "withheld": []
-        },
-        {
-          "axis": "deception_supplier",
-          "defect": false,
-          "reason": "nothing is supplying this capability; AZ-06 peer is a capability extension and its absence is unavailable, not a defect",
-          "subject": "deception",
-          "value": "none",
           "withheld": []
         },
         {
@@ -1436,38 +1396,6 @@
             "status": "read",
             "sub_state": "running",
             "unit": "azazel-commissiond.service"
-          },
-          {
-            "active_state": "active",
-            "load_state": "loaded",
-            "reason_code": null,
-            "status": "read",
-            "sub_state": "running",
-            "unit": "azazel-decoy-netd.service"
-          },
-          {
-            "active_state": "active",
-            "load_state": "loaded",
-            "reason_code": null,
-            "status": "read",
-            "sub_state": "running",
-            "unit": "azazel-decoy-nsd.service"
-          },
-          {
-            "active_state": "inactive",
-            "load_state": "loaded",
-            "reason_code": null,
-            "status": "read",
-            "sub_state": "dead",
-            "unit": "azazel-decoy-verify.service"
-          },
-          {
-            "active_state": "active",
-            "load_state": "loaded",
-            "reason_code": null,
-            "status": "read",
-            "sub_state": "running",
-            "unit": "azazel-decoyd.service"
           },
           {
             "active_state": "active",

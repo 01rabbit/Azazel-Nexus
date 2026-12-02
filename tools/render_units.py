@@ -4,7 +4,7 @@
 Run after changing `azazel_nexus_runtime.hardening`. The committed files are
 compared against what this produces, so forgetting to run it fails CI rather
 than shipping a unit that disagrees with the table it came from. Every
-service, and the Deception Lite watch's timer and trip unit (#196 G2).
+service, timer and socket unit.
 """
 
 from __future__ import annotations

@@ -31,14 +31,12 @@ def _flat() -> str:
     [
         "software implementation complete; hardware-unverified",
         "a correct bundle is imported offline by an operator and its claims served read-only",
-        "**loopback-only.**",
-        "External reachability, redirection and field engagement are **not demonstrated**",
         "The model-free `FAST_ASSESS` and deterministic reference path are available in the "
         "current mainline; local or remote model execution remains separately gated by "
         "commissioning, admission and hardware evidence.",
         "target-local preflight implemented",
         "**8 GiB target evidence pending**",
-        "**do not increase the baseline node's authority**",
+        "**does not increase the baseline node's authority**",
     ],
 )
 def test_the_status_table_states_each_capability_as_it_stands(row):
@@ -62,14 +60,16 @@ def test_the_readme_makes_no_claim_the_build_cannot_support(claim):
     assert claim not in _flat(), f"the README claims {claim!r}"
 
 
-def test_the_roadmap_is_a_link_and_not_the_entry_point():
+def test_the_plan_is_listed_after_what_exists():
     """A front page whose first offer is a plan tells a reader what is
-    intended before it tells them what is there."""
+    intended before it tells them what is there. The roadmap that used to be
+    linked here was removed on 2026-12-02; the plan is now first light."""
 
     text = README.read_text(encoding="utf-8")
-    plan = text.index("[Implementation roadmap](docs/roadmap.md)")
+    plan = text.index("**Plan**")
     table = text.index("| Capability | State today |")
-    assert table < plan, "the roadmap comes before what exists"
+    assert table < plan, "the plan comes before what exists"
+    assert "docs/roadmap.md" not in text
     assert "this page's table is what exists" in _flat()
 
 
@@ -98,21 +98,6 @@ def test_every_shipped_unit_is_one_the_runtime_provides():
     preflight = (REPO / "packaging" / "systemd" / "azazel-edge-probe-preflight.service")
     assert "ExecStart=/usr/libexec/azazel/az-edge-probed\n" in preflight.read_text(
         encoding="utf-8")
-    # The Deception Lite verify unit (#196 G2) runs the network helper's
-    # entry point with one fixed word.
-    assert "azazel-decoy-verify" in shipped
-    shipped.remove("azazel-decoy-verify")
-    verify = (REPO / "packaging" / "systemd" / "azazel-decoy-verify.service")
-    assert "ExecStart=/usr/libexec/azazel/az-decoy-netd verify\n" in verify.read_text(
-        encoding="utf-8")
-    # The Deception Lite namespace unit (#196 G4 follow-up) runs the system's
-    # iproute2 ip from its unit file and no entry point of the runtime.
-    assert "azazel-decoy-nsd" in shipped
-    shipped.remove("azazel-decoy-nsd")
-    namespace = (REPO / "packaging" / "systemd" / "azazel-decoy-nsd.service")
-    assert "ExecStart=/usr/bin/ip netns add azazel-decoy\n" in namespace.read_text(
-        encoding="utf-8")
-    assert "az-decoy-nsd =" not in entry_points
     for unit in sorted(shipped):
         script = unit.replace("azazel-", "az-")
         assert f"{script} =" in entry_points, f"{unit} has no entry point"

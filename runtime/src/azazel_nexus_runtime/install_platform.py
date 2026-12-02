@@ -23,11 +23,8 @@ from typing import Mapping, Sequence
 
 from azazel_nexus import platform_profile
 from azazel_nexus.layout import LAYOUT
-from .decoy_apparmor import DECOY_APPARMOR_PROFILES
-from azazel_nexus.activation import DECOY_NAMESPACE_UNIT
 from .hardening import (
     ALL_PROFILES,
-    DECOY_NAMESPACE_IP,
     EDGE_PROBE_PREFLIGHT_UNIT,
     PROFILES,
     RECHECK_TIMER,
@@ -38,7 +35,6 @@ from .hardening import (
 )
 
 __all__ = [
-    "APPARMOR_DIRECTORY",
     "CURRENT_INSTALL_PLATFORM_PROFILES",
     "DirectoryDestination",
     "FileDestination",
@@ -52,10 +48,6 @@ __all__ = [
     "select_install_profile",
 ]
 
-
-#: Where the Deception Lite AppArmor profiles are installed (#196 G3), the
-#: directory `apparmor.service` (Debian package `apparmor`) loads at boot.
-APPARMOR_DIRECTORY = "/etc/apparmor.d"
 
 _KEY = re.compile(r"[A-Z_][A-Z0-9_]*\Z")
 _UNQUOTED = re.compile(r"[A-Za-z0-9._+:/-]+\Z")
@@ -238,12 +230,7 @@ CURRENT_INSTALL_PLATFORM_PROFILES: tuple[InstallPlatformProfile, ...] = (
             "install",
         ),
         account_tools=("id", "getent", "useradd", "groupadd"),
-        # `apparmor_parser` stands for the Debian package `apparmor` (not
-        # `apparmor-utils`, which is for authoring): it checks the
-        # Deception Lite profiles at install, and its `apparmor.service`
-        # loads them at boot (#196 G3). Needed with the service manager
-        # only: a DESTDIR staging run places the files and loads nothing.
-        service_manager_tools=("systemctl", "systemd-tmpfiles", "apparmor_parser"),
+        service_manager_tools=("systemctl", "systemd-tmpfiles"),
     ),
 )
 
@@ -346,8 +333,7 @@ def evaluate_install_architecture(
     order, a dpkg native architecture that is not the kernel's, and an
     OS x CPU pair no reviewed profile has. The Python ABI is deliberately
     not part of this decision: the installer accepts any interpreter from
-    3.11 for a staging run, and the AppArmor wrapper check pins the
-    interpreter of a real install separately.
+    3.11 for a staging run.
 
     The result only *identifies* the platform. A ``lab-software-verification``
     profile installs exactly as it did before this check existed; it never
@@ -438,27 +424,21 @@ def build_install_plan(
             "Edge probe preflight and the activation recheck timer"
         )
 
-    # Nexus stages Python wrappers; the separately verified Edge package owns its binary,
-    # and the decoy namespace unit runs the system's iproute2 `ip` itself (#196 G4
-    # follow-up), which Nexus neither stages nor ships.
+    # Nexus stages Python wrappers; the separately verified Edge package owns its binary.
     for service in PROFILES:
         if (service.unit == "azazel-edge-core.service"
                 and service.executable != "/opt/azazel/edge-core/bin/azazel-edge-core"):
             raise ValueError("Edge Core must use its fixed package executable")
-        if (service.unit == DECOY_NAMESPACE_UNIT
-                and service.executable != DECOY_NAMESPACE_IP):
-            raise ValueError("the decoy namespace unit must run the fixed ip executable")
     declared_exec_directories = {
         str(PurePosixPath(service.executable).parent) for service in PROFILES
-        if service.unit not in ("azazel-edge-core.service", DECOY_NAMESPACE_UNIT)
+        if service.unit != "azazel-edge-core.service"
     }
     if declared_exec_directories != {profile.libexec_directory}:
         raise ValueError(
             "install profile libexec path differs from rendered systemd entrypoints"
         )
 
-    # Every packaged unit file: each service, and the Deception Lite watch's
-    # timer and trip unit (#196 G2), which are installed and never enabled.
+    # Every packaged unit file.
     files = tuple(
         FileDestination(
             source=f"packaging/systemd/{unit}",
@@ -470,12 +450,6 @@ def build_install_plan(
             source="packaging/azazel-nexus.preset",
             destination=f"{profile.preset_directory}/99-azazel-nexus.preset",
         ),
-    ) + tuple(
-        FileDestination(
-            source=f"packaging/apparmor/{name}",
-            destination=f"{APPARMOR_DIRECTORY}/{name}",
-        )
-        for _, name in DECOY_APPARMOR_PROFILES
     )
     directories = tuple(
         DirectoryDestination(spec.path, spec.mode, spec.owner, spec.group)

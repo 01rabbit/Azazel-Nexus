@@ -847,13 +847,8 @@ masked and not started.
 `azazel-edge-core.service` and (A1) `azazel-knowledge-contextd.service`; it is still the one set behind the pass's
 policy check (`activation_pass.UNIT_SCOPE` is the same object), the tripwire
 and the marker writer, and it equals the policy's `ACTIVATION_UNIT_ALLOWLIST`.
-(Since #196 P1 it also holds the Deception Lite exposure units, tier
-`DECEPTION_EXPOSURE` (three since option (a): the namespace unit, the network
-helper and the decoy), so that §8.2's file and loaded-unit checks cover them;
-the allowlist does not name them, so it is now the grantable set minus those
-three, and the library withholds their tier on every pass. The tier is
-granted, scoped and marked together or not at all:
-[prerequisites §10](deception-redirect-prerequisites.md#10-p1-as-implemented).)
+(The Deception Lite exposure units it held from #196 P1 were removed on
+2026-12-02 with Deception; the allowlist and the grantable set are equal again.)
 No new authority, approval field, flag or environment variable is added: the
 policy names edge-core, the generation pins its package, the operator's
 approval names it, and the library decides it like any other

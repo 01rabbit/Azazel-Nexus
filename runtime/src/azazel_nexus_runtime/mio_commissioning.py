@@ -56,10 +56,9 @@ def commissioned_profile() -> MioProfile:
             if read_mio_verification_inputs() != inputs:
                 _cache_key = None
                 return MioProfile.CORE
-            # v3 is v2 plus the Deception Lite scope (#196 G1a): both carry the
-            # signed M.I.O. selection, verified above under the same signature.
+            # v2 and v4 carry the signed M.I.O. selection, verified above under
+            # the same signature.
             if document["schema"] in {"azazel-nexus/commissioning-proposal/v2",
-                                      "azazel-nexus/commissioning-proposal/v3",
                                       "azazel-nexus/commissioning-proposal/v4"}:
                 _cache_result = _PROFILES[document["mio_profile"]]
             return _cache_result

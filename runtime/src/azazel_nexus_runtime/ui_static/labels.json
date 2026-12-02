@@ -120,10 +120,6 @@
       "fixture（保存済みの read model・このノードの状態ではない）",
       "warn"
     ],
-    "loopback-only": [
-      "loopback のみ",
-      "warn"
-    ],
     "measured": [
       "測定済み",
       "info"
@@ -751,7 +747,6 @@
     "operator plane": "運用者向けの操作面",
     "deterministic explanations": "決定論的な説明",
     "inventory and commissioning": "機器一覧と commissioning",
-    "local-only decoy observation": "ローカルだけの decoy 観測",
     "Knowledge Lite advice": "Knowledge Lite の助言",
     "local M.I.O. explanations": "ローカル M.I.O. の説明",
     "Edge deterministic decisions": "Edge の決定論的な判断",

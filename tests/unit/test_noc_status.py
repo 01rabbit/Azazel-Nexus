@@ -354,9 +354,7 @@ def test_the_noc_unit_is_passive_unprivileged_and_required_by_nothing():
     netlink = sorted(p.unit for p in ALL_PROFILES if "AF_NETLINK" in p.address_families)
     assert netlink == sorted([
         "azazel-activated.service", "azazel-activation-recheck.service",
-        "azazel-commissiond.service", "azazel-decoy-nsd.service",
-        "azazel-decoy-netd.service", "azazel-decoy-verify.service",
-        "azazel-noc-observe.service"])
+        "azazel-commissiond.service", "azazel-noc-observe.service"])
 
 
 def test_the_installer_creates_the_account_and_leaf_and_enables_nothing():

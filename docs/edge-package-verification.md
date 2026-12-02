@@ -9,7 +9,7 @@ This is [#44](https://github.com/01rabbit/Azazel-Nexus/issues/44); the
 producing side is
 [Azazel-Edge#424](https://github.com/01rabbit/Azazel-Edge/issues/424).
 
-Related: [the six axes](integration-display.md) ·
+Related: [the five axes](integration-display.md) ·
 [hardware gates](hardware-gates.md) ·
 [degradation matrix](degradation-matrix.md) ·
 [contract ownership](contract-ownership.md)

@@ -2,20 +2,21 @@
 
 ## Definition
 
-Azazel-Nexus is a **rugged Linux integrated node that independently completes the minimum defensive loop—judgement, tactical knowledge, and deception—and expands in depth through external nodes when they are available.**
+Azazel-Nexus is a **rugged Linux integrated node that independently completes the minimum defensive loop—judgement and tactical knowledge—and expands in depth through an external Knowledge node when one is available.**
+
+Deception (the embedded Deception Lite and the external AZ-06 module) was part of this doctrine until 2026-12-02, when it was removed from the repository. It is not a target here; see [`AGENTS.md`](../AGENTS.md).
 
 The normal Nexus baseline is not a degraded controller awaiting attachments. A single deployed node can:
 
 ```text
-Detect -> Understand -> Decide -> Delay / Isolate / Redirect -> Explain -> Audit
+Detect -> Understand -> Decide (Edge) -> Explain -> Audit
 ```
 
-AZ-04 Azazel-Knowledge and AZ-06 Azazel-Deception are capacity extensions. They increase the depth, history, and engagement endurance of a complete Nexus; they do not supply capabilities that the core deployment lacks.
+AZ-04 Azazel-Knowledge is a capacity extension. It increases the depth and history of a complete Nexus; it does not supply capabilities that the core deployment lacks.
 
 How the pieces below are connected without moving any authority is described
 in [the integrated defensive loop](integration-loop.md): I0–I3 are implemented
-(Edge Core observe-only, intake, explanation, operator status and audit), and
-the redirect to a decoy (I4) waits for Edge.
+(Edge Core observe-only, intake, explanation, operator status and audit).
 
 ## Integrated topology
 
@@ -31,13 +32,12 @@ the redirect to a decoy (I4) waits for Edge.
  |                         |                                  |
  | AZ-01 Edge Core: evidence -> evaluate -> arbitrate -> act  |
  |          |                 |                  |            |
- |   Enforcement Plane   Knowledge Lite       Deception Lite   |
- |                    embedded cache       embedded runtime   |
- +----------+------------------+-------------------+-----------+
-            |                  |                   |
-      protected network     AZ-04 Full         AZ-06 Full
-                            Knowledge          Deception
-                         optional extension  optional extension
+ |   Enforcement Plane          Knowledge Lite                |
+ |                           embedded cache                  |
+ +----------+-------------------------+----------------------+
+            |                         |
+      protected network        AZ-04 Full Knowledge
+                               optional extension
 ```
 
 ## Role model
@@ -48,9 +48,7 @@ the redirect to a decoy (I4) waits for Edge.
 | M.I.O. | Cognition and explanation | Advisory only; cannot decide or actuate. |
 | Knowledge Lite | Short-term tactical memory | Provides cited context; never an action authority. |
 | AZ-04 Knowledge | Deep mission memory | Extends context and retention; never an action authority. |
-| Deception Lite | Immediate decoy | Provides a safe, local redirect destination. |
-| AZ-06 Deception | Engagement environment | Extends decoy realism and sustained engagement. |
-| Nexus | Integration and command | Hosts the baseline and arbitrates all capability use. |
+| Nexus | Integration | Hosts the baseline and reports what each capability can do; holds no decision authority. |
 
 ## Embedded baseline
 
@@ -67,28 +65,15 @@ It retains:
 
 Typical retention is measured in recent days for indicators and a bounded number of observations for patterns and incidents. The exact limits are mission profile settings. Its output is a cited `ContextResult` with fields such as `seen_before`, `behavior_hint`, `ioc_match`, `recent_history`, and confidence. `recommended_action`, if present, remains advisory.
 
-### Deception Lite
-
-Deception Lite is an Embedded Tactical Decoy Runtime. It deliberately hosts only a few mission-approved decoys—normally SSH and web, with an optional administration-facing decoy—rather than attempting to reproduce a complete engagement environment.
-
-```text
-protected LAN -> Edge -> approved redirect -> decoy bridge -> Lite containers
-```
-
-The decoy bridge is separate from forwarding and management zones. Default policy denies all paths from Lite decoys to the protected LAN, the Nexus control plane, and the Internet. Each redirect requires an Arbiter-approved intent, and decoy telemetry enters Evidence as a separately labeled source.
-
 ## External extension model
 
-AZ-04 and AZ-06 are additive and may be used simultaneously with their embedded counterparts.
+AZ-04 is additive and may be used simultaneously with Knowledge Lite.
 
 ```text
 knowledge query:  fresh trusted AZ-04 + Knowledge Lite -> context merge
-redirect choice:  Edge policy -> Lite or AZ-06 destination
 ```
 
 When AZ-04 is connected, it supplies broader history and richer retrieval. A priority filter synchronizes mission-relevant, signed tactical bundles back to Knowledge Lite. If the link is lost, the node continues from the last verified embedded context.
-
-When AZ-06 is connected, Edge may route simple probes to Lite and use AZ-06 for sustained or complex engagement where policy permits. If AZ-06 fails, new full-node redirects stop, eligible redirects fall back to Lite, and the change is visible in the operator plane and audit record.
 
 ## Composition modes
 
@@ -100,18 +85,17 @@ resource profile.
 | Composition mode | Composition | Meaning |
 | --- | --- | --- |
 | `CORE` | Edge only | Recovery, constrained, or topology-limited profile; deterministic protection continues. |
-| `SELF-CONTAINED` | Edge + M.I.O. + Knowledge Lite + Deception Lite | Normal standalone Nexus operation. |
+| `SELF-CONTAINED` | Edge + M.I.O. + Knowledge Lite | Normal standalone Nexus operation. |
 | `KNOWLEDGE-EXTENDED` | Self-contained + AZ-04 | Deeper memory and context are available. |
-| `DECEPTION-EXTENDED` | Self-contained + AZ-06 | Expanded engagement capacity is available. |
-| `FULL` | Self-contained + AZ-04 + AZ-06 | All local and external mission capacity is available. |
+| `FULL` | Self-contained + AZ-04 | All local and external mission capacity is available. |
 
 The expected degradation path is explicit:
 
 ```text
-FULL -> Knowledge Lite and/or Deception Lite -> Local M.I.O. -> CORE
+FULL -> Knowledge Lite -> Local M.I.O. -> CORE
 ```
 
-External loss never silently removes local knowledge or the ability to redirect. Local-model loss never removes the deterministic Edge Core.
+External loss never silently removes local knowledge. Local-model loss never removes the deterministic Edge Core.
 
 **A composition mode is not a capability state.** The capability states are
 `CORE`, `LITE`, and `FULL` ([capability model](capability-model.md) §1), and
@@ -125,9 +109,9 @@ capability.
 `CORE` and `FULL` appear in both vocabularies, which is what makes the two easy
 to confuse. In this section they name compositions; in
 [capability model](capability-model.md) §1 they name capability states. A
-document that uses either word must say which it means. `SELF-CONTAINED`,
-`KNOWLEDGE-EXTENDED`, and `DECEPTION-EXTENDED` are composition modes only and
-are never capability states.
+document that uses either word must say which it means. `SELF-CONTAINED`
+and `KNOWLEDGE-EXTENDED` are composition modes only and are never capability
+states.
 
 Composition modes are **not authority levels** either. Azazel-Edge's
 deterministic arbiter holds the same and only decision and enforcement
@@ -148,12 +132,11 @@ work. That figure is the `lite` boundary from
 sold as 16 GB reaches it. Meeting it is a statement about the hardware class
 only, and remains subject to the measured Core reserve.
 
-RAM and core count establish **capacity only**. Whether this node may capture,
-enforce, or run Deception Lite depends on interfaces commissioned to confirmed
+RAM and core count establish **capacity only**. Whether this node may capture
+or enforce depends on interfaces commissioned to confirmed
 logical roles, on verified assets, and on current trust and health — evaluated
 independently and intersected. A high-memory host with no commissioned
-observation role, no independent management path, or no proven decoy isolation
-is observe-only. See [capability model](capability-model.md) and
+observation role or no independent management path is observe-only. See [capability model](capability-model.md) and
 [commissioning](commissioning.md).
 
 Persistent content is separated by retention domain. The target layout is a
@@ -161,7 +144,7 @@ Persistent content is separated by retention domain. The target layout is a
 
 ```text
 /data/evidence/          /data/audit/              /data/models/
-/data/knowledge-lite/    /data/deception-lite/     /data/bundles/
+/data/knowledge-lite/    /data/bundles/
 /data/cache/
 ```
 
@@ -170,8 +153,7 @@ instead (`runtime/src/azazel_nexus_runtime/runtime_paths.py`): Edge evidence in
 `edge-intake/`, the incident ledger in `edge-incidents/`, explanations in
 `incident-explain/`, the audit chain in `state/audit/`, Knowledge Lite in
 `knowledge/` and models in `models/`. Only mission packs
-(`/data/azazel/mission-packs`) and the Deception Lite root
-(`/data/azazel/deception-lite`) are named under `/data/`.
+(`/data/azazel/mission-packs`) are named under `/data/`.
 
 The module manager owns capability discovery, signature/compatibility verification, state reporting, and safe handoff between embedded and external services. It does not grant an external module control-plane access.
 
@@ -195,13 +177,11 @@ except the activation controller is installed masked and preset-disabled
 (`packaging/install.sh`, `packaging/azazel-nexus.preset`) and enabled only when
 activation admits it.
 
-**Planned, not implemented:** a Deception Lite unit (the runtime is
-loopback-only, see integration-loop I4), a module-manager unit, and a
-context-merger unit. Names such as `azazel-deception-lite.service`,
-`azazel-module-manager.service` and `azazel-context-merger.service` are
-placeholders; no such unit exists in `packaging/systemd/`, and
-`activation.CORE_UNITS` assigns enforcement, Deception Lite and module-manager
-units to slices that are not built yet.
+**Planned, not implemented:** a module-manager unit and a context-merger
+unit. Names such as `azazel-module-manager.service` and
+`azazel-context-merger.service` are placeholders; no such unit exists in
+`packaging/systemd/`, and `activation.CORE_UNITS` assigns enforcement and
+module-manager units to slices that are not built yet.
 
 ## Operator visibility
 
@@ -212,13 +192,12 @@ SYSTEM      READY                 NETWORK    PROTECTED
 EDGE        READY                 RISK       NORMAL
 M.I.O.      LOCAL / HYBRID
 KNOWLEDGE   LITE / LITE + FULL
-DECEPTION   LITE / LITE + FULL
 ```
 
 This makes extension loss legible without suggesting that the node itself has ceased to be operational.
 
 The screen above is the target. What exists today is the console
-`azazel-nexus status`: the six-axis [integration view](integration-display.md),
+`azazel-nexus status`: the five-axis [integration view](integration-display.md),
 followed by a separate `edge loop:` section (intake and explainer liveness,
 recent incidents shown as "Edge would … (observe-only, not executed)" with
 their citations) that never changes an axis.
@@ -228,6 +207,6 @@ their citations) that never changes an axis.
 > **Nexus is not a device that becomes useful when modules arrive. It is a complete field node whose external modules increase depth and endurance.**
 
 Completeness is about capability, not about contract ownership. The records
-Nexus exchanges with Edge, Knowledge, and Deception belong to Azazel-Fabric;
+Nexus exchanges with Edge and Knowledge belong to Azazel-Fabric;
 Nexus consumes them behind an exact release pin and adds no decision authority
 of its own. See [contract ownership](contract-ownership.md).

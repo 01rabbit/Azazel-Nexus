@@ -80,9 +80,6 @@ class UnitKey(str, Enum):
     MIO_REFERENCE = "mio-reference"
     MIO_CONTEXT_OBSERVE = "mio-contextobs"
     KNOWLEDGE_LITE = "knowledge-lite"
-    DECOY_NAMESPACE = "decoy-namespace"
-    DECOY_NETWORK = "decoy-network"
-    DECOY_LISTENER = "decoy-listener"
 
 
 #: The whole mapping, and it is not configurable.
@@ -107,9 +104,6 @@ UNIT_NAMES: dict[UnitKey, str] = {
     UnitKey.MIO_REFERENCE: "azazel-mio-referenced.service",
     UnitKey.MIO_CONTEXT_OBSERVE: "azazel-mio-contextobsd.service",
     UnitKey.KNOWLEDGE_LITE: "azazel-knowledge-lited.service",
-    UnitKey.DECOY_NAMESPACE: "azazel-decoy-nsd.service",
-    UnitKey.DECOY_NETWORK: "azazel-decoy-netd.service",
-    UnitKey.DECOY_LISTENER: "azazel-decoyd.service",
 }
 
 

@@ -31,7 +31,7 @@ def node(tmp_path, monkeypatch):
     key = SigningKey.generate()
     assets = {}
     components = []
-    for kind in ("adapter", "policy", "runbook", "reasoning_playbook", "deception_asset"):
+    for kind in ("adapter", "policy", "runbook", "reasoning_playbook"):
         raw = (kind + " installed data").encode()
         path = tmp_path / (kind + ".data")
         path.write_bytes(raw)

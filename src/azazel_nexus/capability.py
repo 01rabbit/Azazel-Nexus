@@ -38,9 +38,7 @@ class OptionalComponent(str, Enum):
     """Components whose loss subtracts a capability and nothing else."""
 
     EXTERNAL_KNOWLEDGE_NODE = "external_knowledge_node"
-    EXTERNAL_DECEPTION_NODE = "external_deception_node"
     KNOWLEDGE_LITE = "knowledge_lite"
-    DECEPTION_LITE = "deception_lite"
     LOCAL_MODEL = "local_model"
     REMOTE_COGNITION = "remote_cognition"
     #: The local Edge Core. Optional to *this* node's capability set and not
@@ -71,8 +69,6 @@ CORE_CAPABILITIES = frozenset(
 _CAPABILITY_SOURCE = {
     "extended_knowledge": OptionalComponent.EXTERNAL_KNOWLEDGE_NODE,
     "knowledge_lite": OptionalComponent.KNOWLEDGE_LITE,
-    "full_host_redirect": OptionalComponent.EXTERNAL_DECEPTION_NODE,
-    "deception_lite": OptionalComponent.DECEPTION_LITE,
     "local_cognition": OptionalComponent.LOCAL_MODEL,
     "remote_cognition": OptionalComponent.REMOTE_COGNITION,
     "edge_baseline": OptionalComponent.EDGE_CORE,
@@ -117,6 +113,6 @@ def state_for(available: frozenset[str]) -> CapabilityState:
         )
     if set(_CAPABILITY_SOURCE) <= available:
         return CapabilityState.FULL
-    if available & {"knowledge_lite", "deception_lite"}:
+    if "knowledge_lite" in available:
         return CapabilityState.LITE
     return CapabilityState.CORE

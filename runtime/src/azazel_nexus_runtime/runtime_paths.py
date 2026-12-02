@@ -80,9 +80,6 @@ _SOCKET_LEAVES = {
     "knowledge-read": "knowledge-read",
     "knowledge-context": "knowledge-context",
     "edge-intake": "edge-intake",
-    # The Deception Lite decoy's interactions (#196 P2), received by the
-    # intake on a socket of its own: the decoy is never given Edge's.
-    "decoy-intake": "decoy-intake",
 }
 #: Leaves whose socket inherits a dedicated client group instead of the
 #: operator group. Each one is a second, verb-restricted listener of a daemon
@@ -95,7 +92,6 @@ _SOCKET_GROUPS = {
     "knowledge-read": "azknowledge-read",
     "knowledge-context": "azknowledge-context-client",
     "edge-intake": "azedge",
-    "decoy-intake": "azdecoy",
 }
 _STATE_LEAVES = {
     "mio-entry": "mio",

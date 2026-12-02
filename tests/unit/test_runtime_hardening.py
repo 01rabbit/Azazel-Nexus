@@ -98,8 +98,8 @@ AUDIT_PAIR = ("azazel-auditd-loop.service", "azazel-auditd.service")
 
 
 def test_each_daemon_has_its_own_account():
-    # root is the controller's and the decoy network helper's (#196 P1); every
-    # other daemon has an account of its own, except the audit pair.
+    # root is the controller's; every other daemon has an account of its own,
+    # except the audit pair.
     accounts = [profile.account for profile in PROFILES
                 if profile.account != "root" and profile.unit != AUDIT_PAIR[0]]
     assert len(set(accounts)) == len(accounts), (
@@ -139,11 +139,7 @@ def test_only_the_activation_controller_is_root():
     """
 
     roots = [p.unit for p in PROFILES if p.account == "root"]
-    # The named exceptions (#196 P1, #196 (a)): the one-shot decoy namespace
-    # unit and network helper, root only so that each one's single
-    # bounding-set capability reaches it without an ambient grant.
-    assert roots == [ACTIVATION_CONTROLLER_UNIT, "azazel-decoy-nsd.service",
-                     "azazel-decoy-netd.service"]
+    assert roots == [ACTIVATION_CONTROLLER_UNIT]
 
 
 def test_the_unit_account_is_the_one_the_library_declares():
@@ -235,7 +231,7 @@ def test_no_unit_but_the_artifact_fetcher_is_allowed_an_internet_family():
         allowed = set(families[0].split())
         assert "AF_PACKET" not in allowed
         if not (profile.is_artifact_fetcher or profile.is_inference_transport
-                or profile.is_knowledge_context_transport or profile.is_decoy_listener):
+                or profile.is_knowledge_context_transport):
             assert allowed & {"AF_INET", "AF_INET6"} == set(), profile.unit
 
 
@@ -249,14 +245,12 @@ def test_exactly_one_profile_holds_each_network_role():
     fetchers = [p.unit for p in PROFILES if p.is_artifact_fetcher]
     transports = [p.unit for p in PROFILES if p.is_inference_transport]
     hosts = [p.unit for p in PROFILES if p.is_model_host]
-    listeners = [p.unit for p in PROFILES if p.is_decoy_listener]
     knowledge = [p.unit for p in PROFILES if p.is_knowledge_context_transport]
     assert fetchers == ["azazel-model-fetchd.service"]
     assert transports == ["azazel-mio-remoted.service"]
     assert hosts == ["azazel-mio-locald.service"]
-    assert listeners == ["azazel-decoyd.service"]
     assert knowledge == ["azazel-knowledge-contextd.service"]
-    assert len(set(fetchers + transports + hosts + listeners + knowledge)) == 5, (
+    assert len(set(fetchers + transports + hosts + knowledge)) == 4, (
         "one unit holds two roles; the four acts are kept in four units"
     )
 
@@ -348,22 +342,12 @@ def test_only_commissioning_and_activation_readers_are_allowed_netlink():
         for profile in PROFILES
         if "AF_NETLINK" in _settings(profile.unit)["RestrictAddressFamilies"][0]
     ]
-    # Plus the decoy network helper (#196 P1), which configures links and
-    # rules over netlink with CAP_NET_ADMIN and nothing else, and the decoy
-    # namespace unit (#196 (a)), whose `ip` uses route netlink. The family
-    # admits every netlink protocol to both, nftables included.
-    assert with_netlink == ["azazel-activated.service", "azazel-commissiond.service",
-                            "azazel-decoy-nsd.service", "azazel-decoy-netd.service"]
+    assert with_netlink == ["azazel-activated.service", "azazel-commissiond.service"]
     for unit in with_netlink:
         settings = _settings(unit)
-        assert settings["RestrictAddressFamilies"] == (
-            ["AF_NETLINK"] if unit in ("azazel-decoy-netd.service",
-                                       "azazel-decoy-nsd.service")
-            else ["AF_UNIX AF_NETLINK"])
+        assert settings["RestrictAddressFamilies"] == ["AF_UNIX AF_NETLINK"]
         assert settings["CapabilityBoundingSet"] == {
             "azazel-activated.service": ["CAP_DAC_READ_SEARCH"],
-            "azazel-decoy-netd.service": ["CAP_NET_ADMIN"],
-            "azazel-decoy-nsd.service": ["CAP_SYS_ADMIN CAP_NET_ADMIN"],
         }.get(unit, [""])
         assert settings["AmbientCapabilities"] == [""]
         assert settings["IPAddressDeny"] == ["any"]
@@ -402,10 +386,7 @@ def test_every_unit_but_the_controller_has_an_empty_capability_bounding_set():
         if profile.unit == "azazel-activated.service":
             continue
         settings = _settings(profile.unit)
-        assert settings["CapabilityBoundingSet"] == {
-            "azazel-decoy-netd.service": ["CAP_NET_ADMIN"],
-            "azazel-decoy-nsd.service": ["CAP_SYS_ADMIN CAP_NET_ADMIN"],
-        }.get(profile.unit, [""])
+        assert settings["CapabilityBoundingSet"] == [""]
         assert settings["AmbientCapabilities"] == [""]
         if profile.unit == "azazel-commissiond.service":
             assert settings["SupplementaryGroups"] == ["azknowledge azaudit-submit"]
@@ -445,8 +426,7 @@ def test_capabilities_and_supplementary_groups_have_an_exact_allowlist():
         "azazel-activated.service", "azazel-commissiond.service",
         "azazel-mio-entryd.service", "azazel-mio-locald.service",
         "azazel-mio-referenced.service", "azazel-mio-contextobsd.service",
-        "azazel-incident-explaind.service", "azazel-decoy-netd.service",
-        "azazel-decoy-nsd.service", "azazel-knowledge-lited.service",
+        "azazel-incident-explaind.service", "azazel-knowledge-lited.service",
     }
     settings = _settings("azazel-activated.service")
     assert settings["User"] == ["root"]
@@ -489,7 +469,6 @@ def test_every_writable_path_is_one_the_layout_declares():
     declared = {spec.path for spec in LAYOUT} | {
         "/etc/systemd/system", "/run/systemd/system.control",
         "/run/azazel-nexus-bootstrap", "/run/azazel-activation",
-        "/run/netns",
     }
     for profile in PROFILES:
         for path in _settings(profile.unit).get("ReadWritePaths", []):
@@ -512,7 +491,7 @@ def test_overlay_write_scope_and_boot_provisioning_order_are_controller_only():
     assert writers == [ACTIVATION_CONTROLLER_UNIT]
     controller = next(profile for profile in PROFILES if profile.unit == ACTIVATION_CONTROLLER_UNIT)
     assert "systemd-tmpfiles-setup.service" in controller.after
-    assert not {"/run", "/run/systemd", "/run/netns"} & set(controller.read_write_paths)
+    assert not {"/run", "/run/systemd"} & set(controller.read_write_paths)
     claim_writers = [profile.unit for profile in PROFILES
                      if "/run/azazel-nexus-bootstrap" in profile.read_write_paths]
     assert claim_writers == [ACTIVATION_CONTROLLER_UNIT]
@@ -540,9 +519,6 @@ def test_overlay_write_scope_and_boot_provisioning_order_are_controller_only():
 #: local and remote model hosts).
 GRANT_LOOP_UNITS = frozenset({
     "azazel-auditd-loop.service",
-    "azazel-decoy-netd.service",
-    "azazel-decoy-nsd.service",
-    "azazel-decoyd.service",
     "azazel-edge-core.service",
     "azazel-edge-intaked.service",
     "azazel-edge-probed.service",
@@ -710,12 +686,6 @@ def test_systemd_runtime_directory_is_separate_from_persistent_socket_tree():
             assert "RuntimeDirectory" not in settings
             continue
         mode = settings["RuntimeDirectoryMode"][0]
-        if profile.unit == "azazel-decoy-netd.service":
-            # The one exception (#196 §14): the decoy reads the helper's
-            # isolation record under its own account. Root-owned, 0755,
-            # holding one root 0644 record of fixed results.
-            assert (profile.runtime_directory, mode) == ("azazel-decoy-isolation", "0755")
-            continue
         assert int(mode, 8) == 0o750
 
 
@@ -766,12 +736,6 @@ def test_the_installer_installs_every_declared_unit():
 
 def test_the_installer_checks_for_every_declared_executable():
     for profile in PROFILES:
-        if profile.unit == "azazel-decoy-nsd.service":
-            # #196 G4 follow-up: the system's iproute2 ip, which Nexus does
-            # not stage; a missing ip fails the unit's start (fail closed).
-            assert profile.executable == "/usr/bin/ip"
-            assert "az-decoy-nsd" not in INSTALLER
-            continue
         binary = Path(profile.executable).name
         assert binary in INSTALLER, (
             f"{profile.unit} execs {binary} and the preflight does not check "
@@ -780,27 +744,12 @@ def test_the_installer_checks_for_every_declared_executable():
 
 
 def test_the_shared_hardening_is_applied_to_every_unit_without_exception():
-    from azazel_nexus_runtime.hardening import DECOY_NAMESPACE_SHARED_OMISSIONS
-
     for profile in PROFILES:
         settings = _settings(profile.unit)
         for key, value in SHARED_HARDENING:
             if (key == "CapabilityBoundingSet"
                     and profile.unit == "azazel-activated.service"):
                 value = "CAP_DAC_READ_SEARCH"
-            if (key == "CapabilityBoundingSet"
-                    and profile.unit == "azazel-decoy-netd.service"):
-                value = "CAP_NET_ADMIN"
-            if profile.unit == "azazel-decoy-nsd.service":
-                # #196 (a): the one unit with shared overrides and omissions,
-                # pinned by test_decoy_namespace_unit.py.
-                if key == "CapabilityBoundingSet":
-                    value = "CAP_SYS_ADMIN CAP_NET_ADMIN"
-                elif key in ("RestrictNamespaces", "SystemCallFilter"):
-                    continue
-                elif key in DECOY_NAMESPACE_SHARED_OMISSIONS:
-                    assert key not in settings, key
-                    continue
             assert settings.get(key) == [value], (
                 f"{profile.unit} sets {key} to {settings.get(key)} and the "
                 f"shared declaration says {value!r}"
@@ -1083,12 +1032,7 @@ def _probed():
 
 
 def test_the_only_ungoverned_unit_is_the_probe_preflight():
-    from azazel_nexus_runtime.hardening import DECOY_WATCH_PROFILES
-
     assert [p.unit for p in UNGOVERNED_PROFILES] == [EDGE_PROBE_PREFLIGHT_UNIT]
-    # The Deception Lite verify unit (#196 G2) is not governed either, but it
-    # is not enabled beside the controller: the decoy pulls it in.
-    assert [p.unit for p in DECOY_WATCH_PROFILES] == ["azazel-decoy-verify.service"]
     # The operator observers (U2) are not governed and not enabled either:
     # each is started by its own timer, which an operator enables.
     from azazel_nexus_runtime.hardening import OBSERVER_PROFILES
@@ -1105,7 +1049,7 @@ def test_the_only_ungoverned_unit_is_the_probe_preflight():
     from azazel_nexus_runtime.hardening import RECHECK_PROFILES
 
     assert [p.unit for p in RECHECK_PROFILES] == ["azazel-activation-recheck.service"]
-    assert ALL_PROFILES == (PROFILES + UNGOVERNED_PROFILES + DECOY_WATCH_PROFILES
+    assert ALL_PROFILES == (PROFILES + UNGOVERNED_PROFILES
                             + OBSERVER_PROFILES + RECHECK_PROFILES + UI_PROFILES)
 
 
@@ -1175,385 +1119,26 @@ def test_the_probe_preflight_runs_before_the_controller_and_needs_nothing_of_it(
     assert "azazel-edge-probe-preflight" not in _unit(ACTIVATION_CONTROLLER_UNIT)
 
 
-# -- Deception Lite exposure units (#196 P1, design D1) ---------------------
-
-
-HELPER = "azazel-decoy-netd.service"
-DECOY = "azazel-decoyd.service"
+# -- privileges no unit may take ------------------------------------------
 
 
 def _profile(unit):
     return next(p for p in PROFILES if p.unit == unit)
 
 
-def test_cap_net_admin_is_held_by_the_three_one_shot_decoy_units_alone():
-    """The helper (host side), the namespace unit (the inside; #196 body, §13)
-    and the verify unit, which lists the table (#196 G2, grant §10 Q7)."""
-
-    holders = [p.unit for p in ALL_PROFILES if "CAP_NET_ADMIN" in p.capability_bounding_set]
-    assert holders == ["azazel-decoy-nsd.service", HELPER, "azazel-decoy-verify.service"]
-    for path in UNIT_DIR.glob("*.service"):
-        if path.name not in holders:
-            settings = _settings(path.name)
-            for key in ("CapabilityBoundingSet", "AmbientCapabilities"):
-                assert not any("CAP_NET_ADMIN" in value
-                               for value in settings.get(key, [])), path.name
-
-
-def test_the_decoy_network_helper_runs_once_with_exactly_cap_net_admin():
-    settings = _settings(HELPER)
-    assert settings["Type"] == ["oneshot"]
-    assert settings["RemainAfterExit"] == ["yes"]
-    assert settings["User"] == ["root"]
-    assert settings["ExecStart"] == ["/usr/libexec/azazel/az-decoy-netd"]
-    assert settings["ExecStop"] == ["/usr/libexec/azazel/az-decoy-netd stop"]
-    assert settings["CapabilityBoundingSet"] == ["CAP_NET_ADMIN"]
-    assert settings["AmbientCapabilities"] == [""]
-    assert settings["NoNewPrivileges"] == ["yes"]
-    # Root, so no AF_UNIX: it cannot reach the service manager over D-Bus.
-    assert settings["RestrictAddressFamilies"] == ["AF_NETLINK"]
-    assert settings["IPAddressDeny"] == ["any"]
-    # Its one writable place is its own runtime directory, for this boot's
-    # isolation record (#196 §14); no declared writable path, no namespace of
-    # its own (it would configure the host's links).
-    assert settings["RuntimeDirectory"] == ["azazel-decoy-isolation"]
-    assert settings["RuntimeDirectoryMode"] == ["0755"]
-    # Its one input (#196 G1b, grant §4.3 H3): the scope file, as exactly one
-    # credential, with no fallback, so that a missing file fails the start.
-    assert settings["LoadCredential"] == [
-        "decoy-scope:/run/azazel-activation/decoy-scope.json"]
-    for key in ("ReadWritePaths", "NetworkNamespacePath",
-                "PrivateNetwork", "SupplementaryGroups", "SetCredential",
-                "LoadCredentialEncrypted", "ImportCredential", "SetCredentialEncrypted",
-                "Environment", "EnvironmentFile", "ExecStartPre", "IPAddressAllow",
-                "RuntimeDirectoryPreserve", "StateDirectory", "BindPaths"):
-        assert key not in settings, key
-    # m2 of the review of #268 (#196 body): the further sandbox.
-    for key in ("ProtectClock", "ProtectHostname", "ProtectKernelLogs",
-                "RestrictRealtime"):
-        assert settings[key] == ["yes"], key
-    assert settings["InaccessiblePaths"] == ["-/run/dbus/system_bus_socket",
-                                             "-/run/systemd/private"]
-    for key in ("ProtectSystem", "PrivateTmp", "PrivateDevices", "RestrictNamespaces"):
-        assert settings[key] == [dict(SHARED_HARDENING)[key]], key
-
-
-@pytest.mark.parametrize("path", [
-    "/run", "/run/", "-/run", "/run/azazel-decoy-isolation", "-/run/azazel-decoy-isolation/",
-    "/run/azazel-decoy-isolation/isolation.json",
-])
-@pytest.mark.parametrize("field", ["read_write_paths", "optional_read_write_paths"])
-@pytest.mark.parametrize("unit", ["azazel-decoyd.service", "azazel-mio-entryd.service",
-                                  "azazel-activated.service"])
-def test_no_unit_may_declare_run_or_the_isolation_record_writable(unit, field, path):
-    """Review of #274: only the helper's runtime directory reaches the record."""
-
+@pytest.mark.parametrize("unit", ["azazel-mio-entryd.service", "azazel-edge-intaked.service"])
+@pytest.mark.parametrize("capability", ["CAP_NET_ADMIN", "CAP_SYS_ADMIN"])
+def test_no_unit_can_take_net_admin_or_sys_admin(unit, capability):
     from dataclasses import replace
 
-    profile = next(p for p in ALL_PROFILES if p.unit == unit)
-    with pytest.raises(ValueError, match="not a declared writable path"):
-        replace(profile, **{field: getattr(profile, field) + (path,)})
+    with pytest.raises(ValueError, match=capability):
+        replace(_profile(unit), capability_bounding_set=(capability,))
 
 
-@pytest.mark.parametrize("change", [
-    (),
-    (("RemainAfterExit", "yes"), ("TimeoutStartSec", "30s")),
-    "drop-last",
-    "add-environment",
-    "other-stop",
-    "no-scope",
-    "other-scope-source",
-    "scope-fallback",
-    "second-credential",
-])
-def test_the_helper_extra_is_pinned_whole(change):
-    from dataclasses import replace
-
-    from azazel_nexus_runtime.hardening import DECOY_HELPER_SANDBOX
-
-    def swap(changed, new_value):
-        return tuple((key, new_value) if key == changed else (key, value)
-                     for key, value in DECOY_HELPER_SANDBOX)
-
-    extra = {
-        "drop-last": DECOY_HELPER_SANDBOX[:-1],
-        "add-environment": DECOY_HELPER_SANDBOX + (("Environment", "X=1"),),
-        "other-stop": swap("ExecStop", "/usr/sbin/nft flush ruleset"),
-        "no-scope": tuple(item for item in DECOY_HELPER_SANDBOX
-                          if item[0] != "LoadCredential"),
-        "other-scope-source": swap("LoadCredential",
-                                   "decoy-scope:/etc/azazel/decoy-scope.json"),
-        # A fallback would turn a missing scope into a start (#196 G1b).
-        "scope-fallback": DECOY_HELPER_SANDBOX + (("SetCredential", "decoy-scope:{}"),),
-        "second-credential": DECOY_HELPER_SANDBOX + (
-            ("LoadCredential", "node:/etc/azazel/node.yaml"),),
-    }.get(change, change)
-    with pytest.raises(ValueError, match="in extra"):
-        replace(_profile(HELPER), extra=extra)
-
-
-def test_the_scope_credential_is_the_one_the_helper_reads():
-    """The unit's credential name and source, and the reader's fixed path (G1b)."""
-
-    from azazel_nexus.decoy_scope import SCOPE_CREDENTIAL_PATH
-    from azazel_nexus_runtime.hardening import DECOY_HELPER_SANDBOX, DECOY_SCOPE_CREDENTIAL
-
-    name, _, source = DECOY_SCOPE_CREDENTIAL.partition(":")
-    assert (name, source) == ("decoy-scope", "/run/azazel-activation/decoy-scope.json")
-    assert SCOPE_CREDENTIAL_PATH == f"/run/credentials/{HELPER}/{name}"
-    assert [value for key, value in DECOY_HELPER_SANDBOX
-            if key == "LoadCredential"] == [DECOY_SCOPE_CREDENTIAL]
-    assert not [key for key, _ in DECOY_HELPER_SANDBOX
-                if key != "LoadCredential" and "Credential" in key]
-
-
-@pytest.mark.parametrize("unit", ["azazel-decoyd.service", "azazel-mio-entryd.service",
-                                  "azazel-knowledge-lited.service"])
-@pytest.mark.parametrize("credential", [
-    ("LoadCredential", "decoy-scope:/run/azazel-activation/decoy-scope.json"),
-    ("LoadCredential", "x:/run/azazel-activation/decoy-scope.json"),
-    ("LoadCredential", "grants:/run/azazel-activation/granted"),
-    ("ImportCredential", "decoy-scope"),
-])
-def test_no_other_unit_may_load_the_scope(unit, credential):
-    from dataclasses import replace
-
-    profile = next(p for p in ALL_PROFILES if p.unit == unit)
-    with pytest.raises(ValueError, match="credential alone"):
-        replace(profile, extra=profile.extra + (credential,))
-
-
-def test_the_decoy_has_no_capability_and_listens_only_in_its_namespace():
-    from azazel_nexus_runtime.hardening import DECOY_NAMESPACE_PATH
-
-    settings = _settings(DECOY)
-    assert settings["User"] == ["azdecoy"]
-    assert settings["ExecStart"] == ["/usr/libexec/azazel/az-decoyd"]
-    assert settings["CapabilityBoundingSet"] == [""]
-    assert settings["AmbientCapabilities"] == [""]
-    assert settings["NetworkNamespacePath"] == [DECOY_NAMESPACE_PATH]
-    assert DECOY_NAMESPACE_PATH == "/run/netns/azazel-decoy"
-    assert settings["PrivateUsers"] == ["yes"]
-    # #276 F10: it binds the IPv4 wildcard only, so no AF_INET6.
-    assert settings["RestrictAddressFamilies"] == ["AF_UNIX AF_INET"]
-    assert settings["IPAddressDeny"] == ["any"]
-    # The fixed decoy subnet and nothing else (#196 body, §13): without it
-    # the cgroup filter drops what the decoy receives as well.
-    assert settings["IPAddressAllow"] == ["10.255.196.0/30"]
-    from azazel_nexus_runtime.decoy_addresses import DECOY_SUBNET
-    assert settings["IPAddressAllow"] == [DECOY_SUBNET]
-    assert "PrivateNetwork" not in settings
-    # #276 F10: it writes no file, so no writable path; the manager's private
-    # sockets are inaccessible to it, as to the helper.
-    assert settings["InaccessiblePaths"] == ["-/run/dbus/system_bus_socket",
-                                             "-/run/systemd/private"]
-    for key in ("SupplementaryGroups", "RuntimeDirectory", "LoadCredential",
-                "Environment", "EnvironmentFile", "ExecStartPre", "ReadWritePaths",
-                "StateDirectory", "BindPaths"):
-        assert key not in settings, key
-    # After and Requires the helper as well as the controller: stopping the
-    # helper stops the decoy first. And the watch (#196 G2): after a verify
-    # that passed, requiring it and its timer.
-    assert settings["Requires"] == [ACTIVATION_CONTROLLER_UNIT, HELPER,
-                                    "azazel-decoy-verify.service",
-                                    "azazel-decoy-verify.timer"]
-    assert settings["After"] == [ACTIVATION_CONTROLLER_UNIT, HELPER,
-                                 "azazel-decoy-verify.service"]
-    from azazel_nexus.layout import spec_for
-    spec = spec_for("/var/lib/azazel/decoy")
-    assert (spec.owner, spec.group, spec.mode) == ("azdecoy", "root", 0o700)
-
-
-def test_the_decoy_and_the_helper_share_one_manager_socket_list():
-    from azazel_nexus_runtime.hardening import (
-        DECOY_HELPER_SANDBOX,
-        DECOY_MANAGER_SOCKETS_INACCESSIBLE,
-    )
-
-    assert DECOY_MANAGER_SOCKETS_INACCESSIBLE == (
-        ("InaccessiblePaths", "-/run/dbus/system_bus_socket"),
-        ("InaccessiblePaths", "-/run/systemd/private"))
-    assert DECOY_HELPER_SANDBOX[-2:] == DECOY_MANAGER_SOCKETS_INACCESSIBLE
-    assert _profile(DECOY).extra[-2:] == DECOY_MANAGER_SOCKETS_INACCESSIBLE
-
-
-@pytest.mark.parametrize("families", [
-    ("AF_UNIX", "AF_INET", "AF_INET6"), ("AF_UNIX", "AF_INET6"), ("AF_INET",),
-    ("AF_UNIX", "AF_INET", "AF_NETLINK"), ("AF_INET", "AF_UNIX"),
-])
-def test_the_decoy_gets_exactly_unix_and_ipv4(families):
-    """#276 F10: no AF_INET6 (it binds IPv4 only) and nothing else."""
-
-    from dataclasses import replace
-
-    with pytest.raises(ValueError):
-        replace(_profile(DECOY), address_families=families)
-
-
-@pytest.mark.parametrize("field,path", [
-    ("read_write_paths", "/var/lib/azazel/decoy"),
-    ("optional_read_write_paths", "/var/lib/azazel/decoy"),
-])
-def test_the_decoy_declares_no_writable_path(field, path):
-    from dataclasses import replace
-
-    with pytest.raises(ValueError, match="writes no file"):
-        replace(_profile(DECOY), **{field: (path,)})
-
-
-@pytest.mark.parametrize("change", ["drop-one", "drop-both", "add-other", "reorder"])
-def test_the_decoy_keeps_exactly_the_manager_sockets_inaccessible(change):
-    from dataclasses import replace
-
-    profile = _profile(DECOY)
-    rest = tuple(item for item in profile.extra if item[0] != "InaccessiblePaths")
-    paths = tuple(item for item in profile.extra if item[0] == "InaccessiblePaths")
-    extra = {
-        "drop-one": rest + paths[:1],
-        "drop-both": rest,
-        "add-other": profile.extra + (("InaccessiblePaths", "-/run/other"),),
-        "reorder": rest + paths[::-1],
-    }[change]
-    with pytest.raises(ValueError, match="InaccessiblePaths"):
-        replace(profile, extra=extra)
-
-
-@pytest.mark.parametrize("key", ["BindPaths", "ReadWritePaths", "ExecStop"])
-def test_the_decoy_may_state_no_other_reserved_key(key):
-    from dataclasses import replace
-
-    profile = _profile(DECOY)
-    with pytest.raises(ValueError, match="in extra"):
-        replace(profile, extra=profile.extra + ((key, "/run/other"),))
-
-
-def test_both_exposure_units_carry_the_three_marker_lines_and_pass_the_content_check():
-    """#253: the file check and the marker condition apply to them as to any grantable unit."""
-
-    from azazel_nexus_runtime.activation_unit_files import (
-        require_governed_unit_content,
-        required_unit_lines,
-    )
-
-    for unit in (HELPER, DECOY):
-        text = _unit(unit)
-        unit_section = text.split("[Unit]", 1)[1].split("[Service]", 1)[0].splitlines()
-        assert set(required_unit_lines(unit)) <= set(unit_section)
-        require_governed_unit_content(unit, text.encode("ascii"))
-
-
-@pytest.mark.parametrize("change", [
-    {"capability_bounding_set": ("CAP_NET_ADMIN", "CAP_SYS_ADMIN")},
-    {"capability_bounding_set": ("CAP_SYS_ADMIN",)},
-    {"capability_bounding_set": ()},
-])
-def test_the_helper_cannot_be_declared_wider_or_different(change):
-    from dataclasses import replace
-
-    with pytest.raises(ValueError):
-        replace(_profile(HELPER), **change)
-
-
-@pytest.mark.parametrize("unit", ["azazel-mio-entryd.service", "azazel-decoyd.service"])
-def test_no_other_unit_can_take_cap_net_admin(unit):
-    from dataclasses import replace
-
-    with pytest.raises(ValueError, match="CAP_NET_ADMIN"):
-        replace(_profile(unit), capability_bounding_set=("CAP_NET_ADMIN",))
-
-
-@pytest.mark.parametrize("change", [
-    {"capability_bounding_set": ("CAP_NET_BIND_SERVICE",)},
-    {"account": "root"},
-    {"supplementary_groups": ("azazel-operator",)},
-    {"extra": (("PrivateUsers", "yes"),)},
-    {"extra": (("NetworkNamespacePath", "/run/netns/other"), ("PrivateUsers", "yes"))},
-    {"extra": (("NetworkNamespacePath", "/run/netns/azazel-decoy"),)},
-    {"extra": (("NetworkNamespacePath", "/run/netns/azazel-decoy"), ("PrivateUsers", "yes"),
-               ("IPAddressAllow", "192.0.2.0/24"))},
-    {"extra": (("NetworkNamespacePath", "/run/netns/azazel-decoy"), ("PrivateUsers", "yes"),
-               ("PrivateNetwork", "yes"))},
-    {"unit": "azazel-other.service"},
-])
-def test_the_decoy_listener_role_refuses_anything_wider(change):
-    """A changed or extra address allowance is refused as well (below)."""
-
-    from dataclasses import replace
-
-    with pytest.raises(ValueError):
-        replace(_profile(DECOY), **change)
-
-
-@pytest.mark.parametrize("allowance", [
-    None, ["any"], ["localhost"], ["10.255.196.0/29"], ["10.255.196.0/30", "localhost"],
-    ["10.255.196.0/30", "10.255.196.0/30"],
-])
-def test_the_decoy_allows_exactly_the_fixed_subnet(allowance):
-    from dataclasses import replace
-
-    profile = _profile(DECOY)
-    extra = tuple(item for item in profile.extra if item[0] != "IPAddressAllow")
-    extra += tuple(("IPAddressAllow", value) for value in (allowance or ()))
-    with pytest.raises(ValueError, match="IPAddressAllow"):
-        replace(profile, extra=extra)
-
-
-def test_the_decoy_sees_only_its_own_processes_in_proc():
-    """#289 F1: its AppArmor rule for /proc/<pid>/net/dev has no `owner`
-    (G4), so `ProtectProc=invisible` keeps other users' pids out of sight.
-    Not `ProcSubset=pid`: the decoy reads /proc/sys/kernel/random/boot_id."""
-
-    settings = _settings(DECOY)
-    assert settings["ProtectProc"] == ["invisible"]
-    assert "ProcSubset" not in settings
-
-
-@pytest.mark.parametrize("change", [
-    lambda extra: tuple(item for item in extra if item[0] != "ProtectProc"),
-    lambda extra: tuple(("ProtectProc", "noaccess") if item[0] == "ProtectProc" else item
-                        for item in extra),
-    lambda extra: extra + (("ProtectProc", "invisible"),),
-    lambda extra: extra + (("ProcSubset", "pid"),),
-    lambda extra: extra + (("ProcSubset", "all"),),
-])
-def test_the_decoy_states_protect_proc_invisible_and_no_proc_subset(change):
-    from dataclasses import replace
-
-    profile = _profile(DECOY)
-    with pytest.raises(ValueError, match="ProtectProc"):
-        replace(profile, extra=change(profile.extra))
-
-
-def test_a_decoy_listener_without_an_internet_family_cannot_be_built():
-    from dataclasses import replace
-
-    with pytest.raises(ValueError):
-        replace(_profile(DECOY), address_families=("AF_UNIX",))
-
-
-def test_the_installer_masks_and_never_enables_the_exposure_units():
-    for unit in (HELPER, DECOY):
-        assert f'install -m 0644 "$HERE"/systemd/{unit} "$UNIT_DIR"' in INSTALLER
-        assert f"systemctl mask {unit}" in INSTALLER
-        assert f"systemctl enable {unit}" not in INSTALLER
-        assert f"systemctl start {unit}" not in INSTALLER
-    assert "make_owned_dir 0700 azdecoy root /var/lib/azazel/decoy" in INSTALLER
-
-
-@pytest.mark.parametrize("families", [("AF_UNIX", "AF_NETLINK"), ("AF_UNIX",),
-                                      ("AF_NETLINK", "AF_UNIX")])
-def test_the_root_helper_cannot_be_given_a_unix_socket(families):
-    from dataclasses import replace
-
-    with pytest.raises(ValueError, match="netlink only"):
-        replace(_profile(HELPER), address_families=families)
-
-
-@pytest.mark.parametrize("unit", ["azazel-mio-entryd.service", "azazel-decoyd.service",
+@pytest.mark.parametrize("unit", ["azazel-mio-entryd.service", "azazel-edge-intaked.service",
                                   "azazel-edge-core.service"])
-def test_only_the_controller_and_the_helper_may_run_as_root(unit):
+def test_only_the_controller_may_run_as_root(unit):
     from dataclasses import replace
 
     with pytest.raises(ValueError, match="would run as root"):
-        replace(_profile(unit), account="root", is_decoy_listener=False,
-                address_families=("AF_UNIX",))
+        replace(_profile(unit), account="root", address_families=("AF_UNIX",))

@@ -1,8 +1,7 @@
 """Read-only inventory, and the identity it is not allowed to invent.
 
 Phase 0b's first row: read-only hardware and interface inventory with composite
-identity and fail-closed ambiguity handling (`docs/roadmap.md`,
-`docs/commissioning.md` §3).
+identity and fail-closed ambiguity handling (`docs/commissioning.md` §3).
 
 Two things are under test and they are separable on purpose. The reading is
 Nexus-local and works with nothing installed; the *record* and the *matching

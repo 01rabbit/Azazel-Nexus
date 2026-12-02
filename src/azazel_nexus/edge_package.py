@@ -252,8 +252,7 @@ PROBE_CONTRACT = "azazel-nexus/edge-probe/v2"
 #: this one.
 PROBE_CONTRACT_V1 = "azazel-nexus/edge-probe/v1"
 
-#: The kernel's identifier for the current boot (`boot_id.BOOT_ID_PATH`, the
-#: one reader both this module and the decoy use; #276 F3).
+#: The kernel's identifier for the current boot (`boot_id.BOOT_ID_PATH`; #276 F3).
 BOOT_ID_PATH = _boot_id.BOOT_ID_PATH
 
 #: A ceiling on what is read from the state file. A reader with no ceiling is

@@ -25,10 +25,10 @@ issue は `deferred-after-first-light` のラベルを付けて閉じてある�
 
 範囲に入れないもの:
 
-- Delay・Isolate・Redirect の執行（Azazel-Edge 側の実装を待つ）と I4
+- Delay・Isolate・Redirect の執行（Azazel-Edge 側の実装を待つ）
 - ローカルのモデルの admission（HG-05 の測定は行うが、admission はしない）
-- 外部の Knowledge・Deception ノード、外部連携ブローカー
-- Deception の実地展開と HG-06
+- 外部の Knowledge ノード、外部連携ブローカー
+- Deception（Deception Lite と外部の AZ-06）。2026-12-02 にリポジトリから削除した。I4 と HG-06 も無くなった
 
 ## 2. 進め方の規則
 

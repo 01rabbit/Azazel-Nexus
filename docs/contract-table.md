@@ -220,7 +220,7 @@ preserve the ledger and source records unchanged during rollback.
 | `mio_contracts.SanitizedRemoteFrame` | Fabric | 使わない。封筒は M2 | redaction record の扱い（[オーナー判断 M7](owner-decisions.md#31-mio-とオンライン-ai-送信)） |
 | `mio_contracts.AdvisoryResult`・`MergedAdvisory`・`Disagreement` | Fabric | 使わない（M3 は Nexus のローカルの形。Nexus は助言を merge しない） | 助言の provenance（model_ref・generation）を ledger に持つこと（[オーナー判断 L23](owner-decisions.md#4-優先度が低いもの)） |
 | `cti_contracts.CtiContextRequest`・`CtiContextResponse` | Fabric | 使わない。`SourceProduct` に Nexus が無く、Nexus は要求者になれない。実 Knowledge の `/v1/context` もこの形ではない | Fabric と Knowledge の合意 |
-| `deception_contracts` | Fabric | 本番のコードは import しない（試験が `EnvironmentEvent` で decoy の形を確かめるだけ）。I4 の判断の記録は未実装（[redirect の前提](deception-redirect-prerequisites.md)） | I4 の設計 |
+| `deception_contracts` | Fabric | 本番のコードは import しない（試験が `EnvironmentEvent` で decoy の形を確かめるだけ）。Deception は 2026-12-02 に削除したので、使う予定もない | — |
 | `effect_contracts` | Fabric | import していない（[ADR-0001](adr/0001-fabric-pin.md)） | — |
 | `schema.decision.DecisionExplanation`、`schema.action.ActionIntent`、`schema.audit.AuditEvent`、`notify.model.NotificationEvent`、`schema.state.StateSnapshot`、`schema.trust.TrustCapsule` | Fabric | 射影が無い（[契約の所有 §3.1](contract-ownership.md#31-decision-evidence-and-audit-path) の表に名前があるだけ） | 適合試験 |
 | `CompatibilityManifest` ほか provisioning の R1 の記録 | Fabric（目標） | 受け取る経路が未設計（[オーナー判断 M19](owner-decisions.md#33-fabric-との契約)） | Fabric の R1 |

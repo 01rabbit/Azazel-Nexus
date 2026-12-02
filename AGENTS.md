@@ -1,0 +1,83 @@
+# Instructions for coding agents
+
+This file is for AI coding agents (Claude Code, Codex and the like) and for the
+people who brief them. Read it before planning any change. Where it disagrees
+with an older document in `docs/`, this file wins; fix the document or say so
+in the pull request.
+
+## The one goal right now: first light
+
+Development is narrowed to [first light](docs/first-light.md): run the
+integrated loop I0–I3 once on the owner-ratified 8 GiB pilot machine, using only
+the product's own procedure.
+
+install → commissioning → activation → observe-only Edge Core → intake →
+explanation → `azazel-nexus status` and the UI → audit
+
+Tracking issue: [#478](https://github.com/01rabbit/Azazel-Nexus/issues/478).
+Work that this goal does not need is out of scope. Issues outside it were closed
+with the `deferred-after-first-light` label; do not reopen or reimplement them
+without an explicit request from the owner.
+
+## The rule that is never traded
+
+Azazel-Edge's deterministic arbiter is the only decision and enforcement
+authority. Nexus observes, records, explains and shows. It never decides,
+never enforces, and never becomes a fallback authority when Edge is degraded
+or absent. `CORE`, `LITE` and `FULL` are capability states, not authority
+levels. See [CONTRIBUTING](CONTRIBUTING.md).
+
+## Removed: do not rebuild
+
+Deception was removed on 2026-12-02: the embedded Deception Lite (decoys, the
+decoy namespace and network helper, their AppArmor profiles, the `azdecoy`
+account, the exposure tier and approval v3) and the external AZ-06 module.
+With it went loop stage I4 (redirect to a decoy) and hardware gate HG-06.
+
+- Do not add decoy, deception, exposure-tier or redirect code, units, accounts
+  or documents.
+- No unit may hold `CAP_SYS_ADMIN`, run as root beyond the activation
+  controller, or name an AppArmor profile; `ServiceProfile` refuses each.
+- Some older documents (notably `docs/IMPLEMENTATION_SPEC.md`) still describe
+  Deception as a target. Those passages are retired, not pending work.
+- Edge itself may still report a redirect decision or a decoy port in its
+  events. Nexus shows them as "Edge would …" and acts on nothing.
+
+The removed code and documents are kept on the branch
+`archive/pre-first-light` (the state of `main` before the clean-up). Read
+them there for history; do not restore them to `main`.
+
+## Being removed next: do not extend
+
+These parts are planned for removal after Deception, one pull request at a
+time. Do not add features to them, and do not make first-light work depend on
+them:
+
+- the Knowledge Context full-node consumer and its broker path
+  (`knowledge-contextd`, the Context egress allowlist and clock lab);
+- remote inference and remote M.I.O. (`mio-remoted`, the remote opt-in);
+- model fetching and local model admission (`model-fetchd`, model import);
+- the external integration broker (`integration_broker`).
+
+Knowledge Lite (offline bundle import, read-only serving) stays: it is part of
+the first-light loop. The model-free M.I.O. path (`FAST_ASSESS` and the
+deterministic handoff) stays.
+
+## Working in this repository
+
+- Tests: `PYTHONPATH=src:runtime/src:tests/unit:. python3 -m pytest -q -p no:cacheprovider`
+  (add `-n 8` with pytest-xdist). Some tests need a real Debian host, systemd,
+  `dbus_next` or a reviewed install profile and fail in a plain container;
+  compare against `main` before calling a failure yours.
+- Units are rendered, not hand-edited: change `runtime/src/azazel_nexus_runtime/hardening.py`
+  and run `tools/render_units.py`.
+- The status read model is pinned by golden text in
+  `tests/fixtures/status-view/` and by `tests/vectors/digests.json`. When a
+  change to it is intended, regenerate both and add a `history` entry to the
+  vectors with the reason; never edit an old history entry.
+- Documents: run `python3 tools/check_docs_links.py`. Use the status
+  vocabulary strictly (*target contract*, *implemented*, *verified*,
+  *supported*). Nothing has run on the target hardware yet; do not write as if
+  it had.
+- Never put a machine's serial number, MAC address, TPM identity or asset ID
+  in a document, a test fixture, a commit message or a pull request.

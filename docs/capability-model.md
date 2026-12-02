@@ -1,5 +1,10 @@
 # Effective Capability Model
 
+> **Deception removed (2026-12-02).** Deception Lite and the external AZ-06
+> module were removed from this repository. Passages below that still describe
+> Deception, decoys, a decoy zone or redirection to a decoy are retired: they are
+> not targets and are not to be implemented here. See [`AGENTS.md`](../AGENTS.md).
+
 Status: **target contract**. Nothing in this document is implemented or
 verified in this repository.
 

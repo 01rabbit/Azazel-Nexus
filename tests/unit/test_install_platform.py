@@ -126,11 +126,6 @@ def test_install_plan_uses_absolute_destinations_and_existing_declarations():
     assert {item.source for item in plan.files if item.source.startswith("packaging/systemd/")} == {
         f"packaging/systemd/{service.unit}" for service in PROFILES
     } | {"packaging/systemd/azazel-edge-probe-preflight.service"} | {
-        # The Deception Lite watch (#196 G2): installed, never enabled.
-        "packaging/systemd/azazel-decoy-verify.service",
-        "packaging/systemd/azazel-decoy-verify.timer",
-        "packaging/systemd/azazel-decoy-trip.target",
-    } | {
         # The activation recheck: installed with the controller; its timer is
         # the one enabled unit among them.
         "packaging/systemd/azazel-activation-recheck.service",
@@ -211,9 +206,8 @@ def test_plan_refuses_libexec_profile_that_disagrees_with_rendered_units():
     ("with_accounts", "with_service_manager", "forbidden"),
     [
         (False, True, {"id", "getent", "useradd", "groupadd"}),
-        (True, False, {"systemctl", "systemd-tmpfiles", "apparmor_parser"}),
-        (False, False, {"id", "getent", "useradd", "groupadd", "systemctl", "systemd-tmpfiles",
-                        "apparmor_parser"}),
+        (True, False, {"systemctl", "systemd-tmpfiles"}),
+        (False, False, {"id", "getent", "useradd", "groupadd", "systemctl", "systemd-tmpfiles"}),
     ],
 )
 def test_plan_only_requires_tools_for_enabled_install_modes(

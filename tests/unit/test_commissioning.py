@@ -1,6 +1,6 @@
 """Roles come from the operator, ambiguity fails closed, and missing inputs refuse.
 
-Phase 0b's second row (`docs/roadmap.md`, `docs/commissioning.md` §4). The
+Phase 0b's second row (`docs/commissioning.md` §4). The
 proposal reports what an operator would have to settle. It confirms nothing on
 their behalf and grants no authority, so most of what follows is about what is
 refused and what is left for a person.
@@ -34,23 +34,13 @@ RETIRED_ROLE_WORDS = ("protected", "egress", "decoy", "observe", "capture", "int
 #: `handoff.py` reads the same decisions back to tell a would-be response
 #: from Edge's plain observation (S-19).
 EDGE_DECISION_VOCABULARY = {"edge_intake.py": {"observe"}, "handoff.py": {"observe"}}
-#: Not roles: the intake status key of the Deception Lite decoy socket (#196
-#: P2, #269/#270) and the readers that render it -- `edge_loop_status.py`, and
-#: `status_view.py`, the status read model (#358), which carries the same key
-#: into `status --json`. The key names the decoy's own counters; it never
-#: carries an interface's role across a product boundary.
-STATUS_KEY_NOT_A_ROLE = {
-    "edge_intake.py": {"decoy"},
-    "edge_loop_status.py": {"decoy"},
-    "status_view.py": {"decoy"},
-}
 #: Not a role: the field name older HIL acquisition records gave the embedded
 #: capture, read for compatibility and refused alongside `acquisition` (#374).
 #: It names a document key, not what an interface is for.
 LEGACY_RECORD_KEY_NOT_A_ROLE = {"hil_records/__init__.py": {"capture"}}
 #: Every exemption, keyed by path under `src/azazel_nexus` -- not by file name,
 #: which would let one `__init__.py` exempt every other.
-NOT_A_ROLE = (EDGE_DECISION_VOCABULARY, STATUS_KEY_NOT_A_ROLE, LEGACY_RECORD_KEY_NOT_A_ROLE)
+NOT_A_ROLE = (EDGE_DECISION_VOCABULARY, LEGACY_RECORD_KEY_NOT_A_ROLE)
 
 
 def a_readout(**overrides) -> InterfaceReadout:

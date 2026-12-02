@@ -1,13 +1,8 @@
 """This boot's id, read the protected way (#206 P5, #196 §14, #276 F3).
 
-A leaf: it imports nothing from this package. The decoy (`az-decoyd`) and
-the decoy network helper (`az-decoy-netd`) read the boot id through it, so
-that what they load from the library stays a handful of modules
-(`tests/unit/test_decoy_import_closure.py` pins the closures). Before #276
-they read it through `edge_package`, which pulled in about forty.
-
-`edge_package` uses this module too (and re-raises a refusal as its own
-`EdgePackageRefused`), so there is one reader and one validator.
+A leaf: it imports nothing from this package. `edge_package` reads the boot
+id through it (and re-raises a refusal as its own `EdgePackageRefused`), so
+there is one reader and one validator.
 """
 
 from __future__ import annotations

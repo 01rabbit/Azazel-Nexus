@@ -118,18 +118,6 @@ def test_other_purposes_are_not_offered(tmp_path, key, purpose):
     }
 
 
-def test_the_exposure_purpose_is_refused_before_anything_is_signed(key):
-    """The enum value exists (#196, wiring §5.1 Q-C); the signer still does
-    not take it, through `sign` as through the command line."""
-    signing, _, _ = key
-    assert ApprovalPurpose.ACTIVATION_EXPOSURE not in operator_sign.PURPOSES.values()
-    with pytest.raises(operator_sign.SignRefused, match="unsupported purpose"):
-        operator_sign.sign(
-            purpose=ApprovalPurpose.ACTIVATION_EXPOSURE.value, payload=PAYLOAD,
-            expect_payload_sha256=hashlib.sha256(PAYLOAD).hexdigest(),
-            seed=bytes(signing), expect_public=bytes(signing.verify_key).hex())
-
-
 def run_activation(tmp_path, key, payload_bytes, **overrides):
     key[2].write_bytes(payload_bytes)
     return run(tmp_path, key, **{

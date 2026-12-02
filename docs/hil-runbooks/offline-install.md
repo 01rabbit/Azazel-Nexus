@@ -175,9 +175,8 @@ installer masks `azazel-commissiond.service`, `azazel-auditd.service`,
 `azazel-mio-locald.service`, `azazel-mio-remoted.service`,
 `azazel-mio-entryd.service`, `azazel-mio-referenced.service`,
 `azazel-mio-contextobsd.service`,
-`azazel-knowledge-lited.service`, `azazel-knowledge-contextd.service`,
-`azazel-decoy-nsd.service`,
-`azazel-decoy-netd.service` and `azazel-decoyd.service` — and only
+`azazel-knowledge-lited.service` and `azazel-knowledge-contextd.service`
+— and only
 `azazel-activated.service`, `azazel-edge-probe-preflight.service` and
 `azazel-activation-recheck.timer` `enabled`. Cross-check the masked set against the installed
 `packaging/install.sh` from the bundle, not against this list alone. The venv

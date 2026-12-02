@@ -2,8 +2,8 @@
 
 What the VM rehearsal of 2026-10-22 showed (a VM, not hardware evidence): a
 copy of the test started the controller again in the same boot; the preflight
-found the Deception Lite exposure units (nsd, netd, decoyd) running without a
-grant; it recorded ``activation.evidence_preflight_masked``, the remask failed
+found three governed units running without a grant (then the Deception Lite
+exposure units, since removed; the path is the same for any governed unit); it recorded ``activation.evidence_preflight_masked``, the remask failed
 with ``UnitOperationFailed``, it recorded ``activation.rollback_failed`` with
 ``masked unit has no confirmed inactive state`` and the process ended with
 ``az-activated failed before completing a safe pass: RollbackFailed``.
@@ -45,7 +45,7 @@ from azazel_nexus_runtime.systemd_bus import (
 )
 from azazel_nexus_runtime.units import DbusUnitManager, UnitOperationFailed, UnitState
 
-from azazel_nexus.activation import CORE_UNITS, DECEPTION_EXPOSURE_UNITS
+from azazel_nexus.activation import CORE_UNITS
 from azazel_nexus.audit import AuditLedger
 from azazel_nexus.generation import GenerationStore
 from test_runtime_systemd_bus import _LoopStub, _MessageStub
@@ -53,7 +53,11 @@ from test_runtime_systemd_bus import _LoopStub, _MessageStub
 NOW = "2026-10-22T00:00:00Z"
 ACTOR = "azazel-activated"
 NAMES = [definition.name for definition in CORE_UNITS]
-RUNNING = sorted(DECEPTION_EXPOSURE_UNITS)
+#: Governed units found running without a grant: the last three of the
+#: governed set, as the rehearsal's Deception Lite exposure units (since
+#: removed) were. Being last matters for a bus session that finishes after a
+#: call does not complete: only the units after the first failure are refused.
+RUNNING = sorted(definition.name for definition in CORE_UNITS[-3:])
 #: What the first pass of this boot would have marked (SUPPORTING units).
 FIRST_PASS_MARKERS = ["azazel-edge-intaked.service", "azazel-edge-probed.service"]
 NOT_INACTIVE = "masked unit has no confirmed inactive state"

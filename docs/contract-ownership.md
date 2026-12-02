@@ -1,5 +1,10 @@
 # Contract Ownership and Admission Records
 
+> **Deception removed (2026-12-02).** Deception Lite and the external AZ-06
+> module were removed from this repository. Passages below that still describe
+> Deception, decoys, a decoy zone or redirection to a decoy are retired: they are
+> not targets and are not to be implemented here. See [`AGENTS.md`](../AGENTS.md).
+
 Status: **target contract**. This document states where each record used by
 Azazel-Nexus is defined. It does not assert that Nexus implements any of them.
 It carries a package (`pyproject.toml`, `src/azazel_nexus/`) with a

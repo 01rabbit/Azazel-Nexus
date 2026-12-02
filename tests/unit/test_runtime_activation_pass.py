@@ -23,7 +23,6 @@ from nacl.signing import SigningKey
 from azazel_nexus import edge_package
 from azazel_nexus.activation import CORE_UNITS, EdgeBaselineState, UnitState
 from azazel_nexus.activation_approval_v2 import (
-    ObserveBaselineApproval,
     ObserveBaselineContext,
     observe_baseline_payload,
     verify_observe_baseline_approval,
@@ -70,10 +69,6 @@ EDGE = "azazel-edge-core.service"
 #: The integrated loop's audit writer (ADR 0008).
 AUDIT_LOOP = "azazel-auditd-loop.service"
 EDGE_SCOPE = tuple(sorted(SCOPE + (EDGE,)))
-#: The Deception Lite exposure units (#196 P1, (a)): grantable for the #253
-#: checks, never nameable by a policy, always withheld by the library.
-DECOY_UNITS = ("azazel-decoy-nsd.service", "azazel-decoy-netd.service",
-               "azazel-decoyd.service")
 NODE = "private-node-a"
 EVIDENCE_PAYLOAD = b'{"private-commissioning-proposal":true}'
 BOOT = "0f0e0d0c-0b0a-4908-8706-050403020100"
@@ -91,9 +86,7 @@ def loaded_as_declared(unit):
         "FragmentPath": f"/usr/lib/systemd/system/{unit}", "DropInPaths": [],
         "Conditions": [("ConditionPathExists", False, False,
                         f"/run/azazel-activation/granted/{unit}", 0)],
-        # The Deception Lite exposure units assert AppArmor (#196 G3).
-        "Asserts": ([("AssertSecurity", False, False, "apparmor", 0)]
-                    if unit.startswith("azazel-decoy") else []),
+        "Asserts": [],
         "Requires": ["azazel-activated.service", "system.slice", "sysinit.target"],
         "After": ["azazel-activated.service", "basic.target", "system.slice"],
     }
@@ -444,12 +437,10 @@ def test_a_declared_node_differing_from_the_deployment_refuses(world):
 
 
 def test_a_policy_naming_a_unit_outside_the_grantable_set_is_refused(world):
-    """The policy's allowlist is the grantable set minus the Deception Lite
-    exposure units (#196 P1), which no policy may name; nothing wider decodes."""
-    from azazel_nexus.activation import DECEPTION_EXPOSURE_UNITS
+    """The policy's allowlist is exactly the grantable set; nothing wider decodes."""
     from azazel_nexus.activation_policy import ACTIVATION_UNIT_ALLOWLIST
-    assert frozenset(ACTIVATION_UNIT_ALLOWLIST) == (
-        activation_pass.UNIT_SCOPE - frozenset(DECEPTION_EXPOSURE_UNITS))
+    assert frozenset(ACTIVATION_UNIT_ALLOWLIST) == activation_pass.UNIT_SCOPE
+    assert activation_pass.POLICY_UNIT_SCOPE == activation_pass.UNIT_SCOPE
     with pytest.raises(ApprovalRefused):
         make_policy(units=SCOPE + ("azazel-watchdog.service",))
     world.policy = SimpleNamespace(units=SCOPE + ("azazel-watchdog.service",))
@@ -576,73 +567,9 @@ def test_expired_approval_refuses(world):
     _assert_refused(world, world.run(), ["activation_approval_loader"])
 
 
-def _sign_v3(world):
-    """A v3 approval (#196 G6 prep) for exactly this pass's context and units."""
-    from azazel_nexus.activation_approval_v3 import activation_approval_v3_payload
-
-    world.payload = activation_approval_v3_payload(
-        context=world.context(), approval_id="approval-1", operator="operator-a",
-        approval_seq=5, units=world.units, granted_at="2026-10-20T12:00:00Z",
-        expires_at="2026-10-22T00:00:00Z", exposure_scope_digest="sha256:" + "e" * 64,
-        exposure_prefix_count=1, exposure_ingress_count=1)
-    # v3's own purpose (wiring §5.1, Q-C), the only one its verifier accepts.
-    world.signature = world.key.sign(
-        approval_message(ApprovalPurpose.ACTIVATION_EXPOSURE, world.payload)).signature
-
-
 def _assert_granted(world, outcome):
     assert sorted(outcome.granted) == list(SCOPE)
     assert world.markers() == list(SCOPE)
-
-
-def test_a_v3_approval_is_not_accepted_by_the_pass(world):
-    """The v3 decoder is not wired: the pass's v2 verifier refuses v3 bytes,
-    while the same world with the same fields signed as v2 grants."""
-    _sign_v3(world)
-    _assert_refused(world, world.run(), ["activation_approval_loader"])
-    world.sign()
-    _assert_granted(world, world.run())
-
-
-def test_the_pass_refuses_a_v3_result_even_from_its_approval_producer(world):
-    """Wiring the v3 verifier in as the producer would still grant nothing:
-    the v3 verifier accepts (asserted on the very call the pass made), and
-    the pass refuses its result because it is not an `ObserveBaselineApproval`."""
-    from azazel_nexus.activation_approval_v3 import (
-        ActivationApprovalV3,
-        verify_activation_approval_v3,
-    )
-
-    _sign_v3(world)
-    calls = []
-
-    def approval(**kwargs):
-        result = verify_activation_approval_v3(
-            trust=world.trust, payload=world.payload, signature=world.signature, **kwargs)
-        calls.append((kwargs, result))
-        return result
-
-    _assert_refused(world, world.run(approval=approval), ["activation_approval_loader"])
-    assert len(calls) == 1
-    kwargs, result = calls[0]
-    assert type(result) is ActivationApprovalV3
-    assert result.lease.units == frozenset(SCOPE)
-    # The same arguments, called again directly, give the same accepted result.
-    assert type(approval(**kwargs)) is ActivationApprovalV3
-    # Every other check the pass makes on the result holds, so the type is
-    # what refused it ("approval result refused"): the same lease handed
-    # over as an `ObserveBaselineApproval` grants.
-    assert result.lease.generation_digest == world.generation.digest
-    assert result.lease.generation_number == world.generation.number
-
-    def as_v2(**kwargs):
-        verified = approval(**kwargs)
-        return ObserveBaselineApproval(
-            lease=verified.lease, approval_id=verified.approval_id,
-            approval_seq=verified.approval_seq, security_epoch=verified.security_epoch,
-            payload_sha256=hashlib.sha256(world.payload).hexdigest())
-
-    _assert_granted(world, world.run(approval=as_v2))
 
 
 def test_unit_file_changed_after_publish_refuses_the_generation(world):
@@ -886,7 +813,7 @@ def test_the_pass_scope_and_tripwire_share_one_unit_set():
     assert activation_pass.UNIT_SCOPE is GRANTABLE_UNITS
     assert activation_pass.UNIT_CHECK_SCOPE is MARKER_GUARDED_UNITS
     assert activation_pass.UNIT_CHECK_SCOPE == GRANTABLE_UNITS | NON_GRANTABLE_MARKER_UNITS
-    assert GRANTABLE_UNITS == frozenset(EDGE_SCOPE + DECOY_UNITS) | {
+    assert GRANTABLE_UNITS == frozenset(EDGE_SCOPE) | {
         "azazel-mio-referenced.service", "azazel-auditd-loop.service",
         "azazel-knowledge-contextd.service", "azazel-mio-contextobsd.service"}
     assert NON_GRANTABLE_MARKER_UNITS == frozenset()
@@ -1394,84 +1321,6 @@ def test_the_storage_label_never_changes_the_decision(tmp_path, monkeypatch, rep
         for leak in ("/etc/azazel", "/dev", "mapper", "254:3", "private"):
             assert leak not in text, leak
 
-
-
-# -- Deception Lite exposure units (#196 P1) ---------------------------------
-
-
-@pytest.mark.parametrize("unit", DECOY_UNITS)
-def test_a_policy_naming_an_exposure_unit_is_refused_as_a_whole(world, unit):
-    """Not in `ACTIVATION_UNIT_ALLOWLIST`: no lease can ever hold one."""
-    with pytest.raises(ApprovalRefused):
-        make_policy(units=tuple(sorted(SCOPE + (unit,))))
-    world.policy = SimpleNamespace(units=tuple(sorted(SCOPE + (unit,))))
-    _assert_refused(world, world.run(), ["activation_policy"])
-
-
-def test_the_exposure_units_are_withheld_and_never_marked(world):
-    outcome = world.run()
-    assert sorted(outcome.granted) == list(SCOPE)
-    for unit in DECOY_UNITS:
-        assert unit in outcome.withheld
-        assert world.manager.state(unit) is UnitState.MASKED
-    assert not set(DECOY_UNITS) & set(world.markers())
-
-
-@pytest.mark.parametrize("unit", DECOY_UNITS)
-def test_the_exposure_units_are_checked_as_loaded_like_every_grantable_unit(world, unit):
-    """#253: a queued start must wait for its marker though no policy names it."""
-    world.systemd.loaded[unit] = _loaded(unit, Conditions=[])
-    _assert_refused(world, world.run(), ["systemd_loaded_units"])
-    assert unit in world.systemd.reads
-
-
-@pytest.mark.parametrize("unit", DECOY_UNITS)
-def test_the_exposure_units_loaded_as_declared_are_accepted_and_still_withheld(world, unit):
-    world.systemd.loaded[unit] = _loaded(unit)
-    outcome = world.run()
-    assert sorted(outcome.granted) == list(SCOPE)
-    assert unit in outcome.withheld
-
-
-@pytest.mark.parametrize("forged_units", [
-    (DECOY_UNITS[2],), (DECOY_UNITS[0],), (DECOY_UNITS[1],), DECOY_UNITS,
-], ids=["decoy", "namespace", "helper", "all-three"])
-def test_an_exposure_unit_granted_trips_the_wire(world, monkeypatch, forged_units):
-    """Even a forged lease naming them and a library that granted them are
-    narrowed: any one exposure unit, or all three together (#196 (a))."""
-    from azazel_nexus.activation import ActivationOutcome, UnitVerdict
-
-    original = activated.ActivationDaemon.activate
-
-    def forged(self, **kwargs):
-        outcome = original(self, **kwargs)
-        lease = kwargs["lease"]
-        if lease is not None:
-            object.__setattr__(lease, "units", lease.units | set(forged_units))
-        return ActivationOutcome(outcome.generation, outcome.verdicts + tuple(
-            UnitVerdict(unit, True, "granted") for unit in forged_units), edge=outcome.edge)
-
-    monkeypatch.setattr(activated.ActivationDaemon, "activate", forged)
-    with pytest.raises(RuntimeError, match="Deception Lite exposure unit"):
-        world.run()
-    assert all(world.manager.state(d.name) is UnitState.MASKED for d in CORE_UNITS)
-    assert world.markers() is None
-
-
-def test_the_pass_checks_a_decoded_policy_against_the_narrower_scope(world):
-    """Second layer (review m5): even a policy object that names an exposure
-    unit -- forged past the decoder -- is refused by the pass itself."""
-    assert activation_pass.POLICY_UNIT_SCOPE == (
-        activation_pass.UNIT_SCOPE - frozenset(DECOY_UNITS))
-    from azazel_nexus.activation_policy import ACTIVATION_UNIT_ALLOWLIST
-    assert activation_pass.POLICY_UNIT_SCOPE == frozenset(ACTIVATION_UNIT_ALLOWLIST)
-    forged = make_policy()
-    object.__setattr__(forged, "units", tuple(sorted(SCOPE + (DECOY_UNITS[1],))))
-    world.policy = forged
-    _assert_refused(world, world.run(), ["activation_policy"])
-
-
-# -- Edge issuer authentication and the rollback floor ------------------------
 
 
 @pytest.fixture

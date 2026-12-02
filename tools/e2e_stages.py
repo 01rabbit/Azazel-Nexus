@@ -51,7 +51,6 @@ def run_all(harness: Harness) -> None:
                   requires=("verified generation",))
     harness.stage("CORE + Lite configurations", lambda: _lite_matrix(harness))
     harness.stage("Edge package verification", lambda: _edge_package(harness))
-    harness.stage("loopback decoy runtime", lambda: _loopback_decoys(harness))
     harness.stage("Edge probe to status", lambda: _edge_probe(harness))
     harness.stage("Knowledge Lite offline import", lambda: _lite_import(harness))
     harness.stage("M.I.O. entry handoff", lambda: _mio_entry(harness),
@@ -426,7 +425,7 @@ def _audit(harness: Harness) -> str:
 
 
 def _lite_matrix(harness: Harness) -> str:
-    """Run the nine CORE + Lite configurations through the integration view.
+    """Run the six CORE + Lite configurations through the integration view.
 
     The assertions live in `tests/unit/test_core_lite_integration.py`; this
     stage exists so the matrix appears in the harness report alongside the
@@ -434,15 +433,14 @@ def _lite_matrix(harness: Harness) -> str:
     so rather than leaving a silence a reader fills in.
 
     Deliberately not a subset of the unit test: it drives the *composed*
-    path -- three features into one view -- and checks the two claims that
-    must hold in all nine. If the composition raised, or a configuration
+    path -- two features into one view -- and checks the two claims that
+    must hold in all six. If the composition raised, or a configuration
     claimed readiness, this stage fails and the report says which one.
     """
 
     from azazel_nexus.capability import CapabilityState
     from azazel_nexus.cognition import read_cognition
     from azazel_nexus.compatibility import TestedTupleSet
-    from azazel_nexus.decoy import DecoyState, DecoyStatus, IsolationCheck, evaluate
     from azazel_nexus.integration import EdgePresence, build_view
     from azazel_nexus.lite_service import LiteReading, LiteState
     from azazel_nexus.resource_profile import ResourceProfile
@@ -450,34 +448,24 @@ def _lite_matrix(harness: Harness) -> str:
     def reading(state):
         return LiteReading(state=state, reason=f"knowledge is {state.value}", generation=1)
 
-    absent = evaluate(
-        "decoy-a", catalogue=None, commissioning=None, isolation=IsolationCheck(passed=None)
-    )
-    exposed = DecoyStatus(decoy="decoy-a", state=DecoyState.EXPOSED, reason="exposed")
-    held = DecoyStatus(decoy="decoy-a", state=DecoyState.QUARANTINED, reason="held")
-
     configurations = (
-        ("knowledge only", reading(LiteState.AVAILABLE), absent),
-        ("mio only", None, absent),
-        ("deception only", None, exposed),
-        ("all three", reading(LiteState.AVAILABLE), exposed),
-        ("none present", reading(LiteState.UNAVAILABLE), absent),
-        ("knowledge stale", reading(LiteState.STALE), absent),
-        ("knowledge quarantined", reading(LiteState.QUARANTINED), absent),
-        ("decoy quarantined", reading(LiteState.AVAILABLE), held),
-        ("remote not permitted", reading(LiteState.AVAILABLE), absent),
+        ("knowledge only", reading(LiteState.AVAILABLE)),
+        ("mio only", None),
+        ("none present", reading(LiteState.UNAVAILABLE)),
+        ("knowledge stale", reading(LiteState.STALE)),
+        ("knowledge quarantined", reading(LiteState.QUARANTINED)),
+        ("remote not permitted", reading(LiteState.AVAILABLE)),
     )
 
     cognition = read_cognition(
         [], profile=ResourceProfile.LITE, tested=TestedTupleSet(), host=None
     )
     composed = 0
-    for name, knowledge, decoy in configurations:
+    for name, knowledge in configurations:
         view = build_view(
             capability=CapabilityState.CORE,
             knowledge=knowledge,
             cognition=cognition,
-            decoy=decoy,
             edge=EdgePresence.ABSENT,
         )
         if view.enforcement_capable or view.baseline_ready:
@@ -489,7 +477,7 @@ def _lite_matrix(harness: Harness) -> str:
         composed += 1
     # Counted inside the loop, not taken from the table's length. A detail
     # line derived from what the stage *meant* to do rather than from what it
-    # did is a stage that reports nine having composed none -- and the
+    # did is a stage that reports all having composed none -- and the
     # mutation that made this a real check did exactly that.
     if composed != len(configurations):
         raise RuntimeError(
@@ -649,94 +637,6 @@ def _edge_package(harness: Harness) -> str:
     return (
         f"{checked} packages inspected; each of the five checks failed on its "
         "own word, and the shipped node withheld readiness for want of a probe"
-    )
-
-
-def _loopback_decoys(harness: Harness) -> str:
-    """Decoys that really bind, are really reached, and reach nothing (#69).
-
-    Run against real sockets in the harness root. A stage that described the
-    runtime's intentions would pass on a runtime that bound nothing, which is
-    the state this issue exists to leave behind.
-    """
-
-    import socket
-
-    from azazel_nexus_runtime.decoy_loopback import (
-        LoopbackCatalogue,
-        LoopbackDecoy,
-        LoopbackRuntime,
-        ResponderState,
-    )
-
-    from azazel_nexus.functional_readiness import LOOPBACK_ONLY, readiness_for
-
-    generation = "sha256:" + "cd" * 32
-    instants = iter(f"2026-09-21T01:00:{second:02d}Z" for second in range(60))
-    catalogue = LoopbackCatalogue.of(
-        [
-            LoopbackDecoy(name="alpha", responder="ssh-banner"),
-            LoopbackDecoy(name="bravo", responder="http-banner"),
-        ]
-    )
-    runtime = LoopbackRuntime(
-        harness.root / "decoys",
-        catalogue=catalogue,
-        generation_digest=generation,
-        clock=lambda: next(instants),
-    )
-    try:
-        listening = runtime.start()
-        if listening != ("alpha", "bravo"):
-            raise RuntimeError(f"expected both decoys listening, got {listening}")
-
-        client = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-        client.settimeout(5)
-        try:
-            client.connect(str(runtime.path_for("alpha")))
-            client.sendall(b"password=hunter2")
-            client.shutdown(socket.SHUT_WR)
-            observation = runtime.serve_once("alpha")
-            banner = client.recv(1024)
-        finally:
-            client.close()
-        if observation is None:
-            raise RuntimeError("a decoy was reached and nothing was observed")
-        if banner != catalogue.entry("alpha").banner:
-            raise RuntimeError("the decoy did not answer with its own responder")
-        if observation.bytes_received != 16:
-            raise RuntimeError(
-                f"{observation.bytes_received} bytes observed, 16 were sent"
-            )
-        rendered = repr(observation) + repr(observation.as_event())
-        if "hunter2" in rendered or "password" in rendered:
-            raise RuntimeError("the observation kept what was sent to the decoy")
-
-        # A crash takes one decoy and leaves the other.
-        runtime.quarantine("alpha", "the responder fell over")
-        if runtime.state("alpha") is not ResponderState.QUARANTINED:
-            raise RuntimeError("a failed decoy was not quarantined")
-        if runtime.listening() != ("bravo",):
-            raise RuntimeError("a decoy failure took another decoy with it")
-        if runtime.path_for("alpha").exists():
-            raise RuntimeError("a quarantined decoy's socket was left in place")
-
-        event = runtime.as_event()
-        if event["externally_reachable"] or event["redirect_eligible"]:
-            raise RuntimeError("the runtime claimed reach or redirect")
-        readiness = readiness_for("deception_lite")
-        if readiness.value != LOOPBACK_ONLY or readiness.functional:
-            raise RuntimeError(
-                "the display word does not match a runtime that reaches only "
-                "this host"
-            )
-    finally:
-        runtime.stop()
-
-    return (
-        "2 decoys bound on private Unix sockets; one was reached and observed "
-        "without keeping what was sent, a crash quarantined it alone, and "
-        "nothing claimed external reach or redirect"
     )
 
 

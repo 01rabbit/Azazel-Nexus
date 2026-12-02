@@ -370,7 +370,6 @@ def test_loopback_all_three_states_and_sensitive_data_absence():
                 capability=CapabilityState.CORE,
                 knowledge=CACHE if r is not unavailable else EMPTY,
                 cognition=cognition(),
-                decoy=None,
                 edge=EdgePresence.ABSENT,
                 knowledge_peer=r is full,
             )
@@ -535,7 +534,6 @@ def test_three_supply_states_never_move_edge_authority():
             capability=CapabilityState.CORE,
             knowledge=CACHE if r.embedded_claims else EMPTY,
             cognition=cognition(),
-            decoy=None,
             edge=EdgePresence.ABSENT,
             knowledge_peer=r.peer_context is not None,
         )
