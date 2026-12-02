@@ -793,8 +793,50 @@ MIO_ASSISTANCE_STATES = frozenset({
 })
 
 
+#: The only Full Node Context word a current producer writes: Nexus never
+#: queries Full Node Context (ADR-0013), so the shared core either did not
+#: ask (`not_queried`) or reports the dependency as `unavailable`.
+LIVE_FULL_NODE_CONTEXT_STATUSES = frozenset({'not_queried', 'unavailable'})
+
+#: Keys only an older build wrote into a fast-assistance projection. The
+#: archive reader accepts them so that ledger records stay readable as written;
+#: the live reader refuses them, so none can enter a new reply or record.
+RETIRED_FAST_ASSISTANCE_KEYS = frozenset({
+    'fabric_knowledge_context_advisory', 'full_node_context_received_at',
+    'full_node_context_origin', 'technique_knowledge'})
+
+
 def read_fast_assistance(value):
-    """Validate the separately labeled shared-core result at delivery."""
+    """Validate a shared-core result at a live boundary.
+
+    Used where a new result is delivered: the local socket reply, M.I.O.'s
+    entry service and the explainer's reading of an M.I.O. reply. A retired
+    key, or a Full Node Context status other than `not_queried` or
+    `unavailable`, refuses the whole result (ADR-0013). Records already in the
+    ledger are read with `read_archived_fast_assistance` instead.
+    """
+    if type(value) is dict:
+        if RETIRED_FAST_ASSISTANCE_KEYS & set(value):
+            raise ValueError('invalid_fast_assistance')
+        if ('full_node_context_status' in value
+                and (type(value['full_node_context_status']) is not str
+                     or value['full_node_context_status'] not in LIVE_FULL_NODE_CONTEXT_STATUSES)):
+            raise ValueError('invalid_fast_assistance')
+    return _read_fast_assistance(value)
+
+
+def read_archived_fast_assistance(value):
+    """Validate a fast-assistance projection read back from the ledger.
+
+    An older build's record may carry the retired Full Node Context keys or a
+    technique answer; they are accepted exactly as written so that the record,
+    and with it the incident's explanation, stays readable (ADR-0013). Nothing
+    downstream shows them: the explanation summary copies an allow-list.
+    """
+    return _read_fast_assistance(value)
+
+
+def _read_fast_assistance(value):
     require = lambda ok: (_ for _ in ()).throw(ValueError('invalid_fast_assistance')) if not ok else None
     def bounded_text(item, cap):
         require(type(item) is str and 0 < len(item) <= cap)
@@ -804,8 +846,9 @@ def read_fast_assistance(value):
         'schema_version', 'trace_id', 'frame_id', 'generation_method', 'state',
         'dependency_outcome', 'observations', 'hypotheses', 'unknowns', 'next_checks',
         'knowledge', 'handoff', 'reasoning_trace'}
-    # The full-node keys are still validated so that an older build's record is
-    # accepted exactly as it was written (ADR-0013); nothing shows them now.
+    # The full-node keys are still validated here for the archive reader: an
+    # older build's record is accepted exactly as it was written (ADR-0013).
+    # The live reader has already refused them before this point.
     optional_keys = {'fabric_knowledge_context_advisory', 'full_node_context_status',
                      'full_node_context_received_at', 'full_node_context_origin',
                      'technique_knowledge'}

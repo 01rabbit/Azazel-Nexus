@@ -903,7 +903,15 @@ def test_an_older_builds_full_node_record_is_read_and_not_shown(case):
                       'reason': 'mio_unavailable', 'text': None, 'fast_assistance': fast})
     record['technique_ids'] = ['T1110.003']
     record['incident_id'] = _t1110()['incident_id']
-    assert read_record(record)['mio']['fast_assistance'] == fast  # the ledger record reads
+    # The ledger record reads as written.
+    assert read_record(json.loads(json.dumps(record)), archived=True)['mio']['fast_assistance'] == fast
+    if case in {'complete', 'partial', 'stale', 'expired'}:
+        # A received Full Node Context is refused live: no new record or row can carry it.
+        with pytest.raises(ValueError):
+            read_record(json.loads(json.dumps(record)))
+        with pytest.raises(ValueError):
+            build_recent_incident(_t1110(), record=record)
+        return
     row = build_recent_incident(_t1110(), record=record)
     assert 'full_node_context' not in row['explanation']['fast_assistance']
     snapshot = build_recent_incidents([row], 1)

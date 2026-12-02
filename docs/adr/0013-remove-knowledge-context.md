@@ -73,11 +73,29 @@ The owner chose how an older build's records are treated (2026-12-02):
   without error; those keys are dropped from what is shown and are gone from
   each row the next time it is rebuilt.
 - A ledger record whose `fast_assistance` carries the full-node keys or a
-  `technique_knowledge` answer still passes the strict reader, so the
-  incident is explained as before, without that part.
+  `technique_knowledge` answer still passes the archive reader
+  (`read_archived_fast_assistance`, `read_record(..., archived=True)`), so the
+  handoff still reads the incident's explanations, without that part.
+- Live boundaries are separate and strict. The local socket reply, M.I.O.'s
+  entry service, the explainer's reading of an M.I.O. reply and every record
+  the explainer writes go through `read_fast_assistance`, which refuses the
+  retired keys and any Full Node Context status other than `not_queried` or
+  `unavailable`. No new reply, record or row can carry them.
+- When the explainer restarts on an older checkpoint, its recent rows are
+  taken from the strict reader, so the old fields are dropped at load and are
+  never written back into the next checkpoint or the UI's copies.
 - The status view, the UI, the handoff package (every principal) and the
   Markdown show no full-node row. The golden status text did not change: no
   golden fixture carried one.
+- `tests/unit/test_pre_pr2b_records.py` checks all of this against state the
+  build before PR2b wrote with its own writers
+  (`tests/fixtures/pre-pr2b-explain/`): a restart, the replay of a pending
+  transition, a new transition and a second restart, then the recent rows,
+  the UI's copies, `status`, `/api/view` and the handoff package of every
+  principal, and the ledgers' bytes and incident chain. That build could no
+  longer write `full_node_trace` or `technique_past_reference` (#481 removed
+  their producer), so those two row fields are covered by rows of the shape the
+  removed writer produced, not by its output.
 - The rollback conversions for the explainer
   (`checkpoint_for_release_before_full_node_trace`,
   `checkpoint_for_release_before_past_reference`) stay, because an older

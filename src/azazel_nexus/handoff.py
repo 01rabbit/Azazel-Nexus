@@ -744,7 +744,8 @@ def build_package(incident_id: str, *, now: float, principal: str, root=None,
                 if incident_id.encode() not in line:
                     continue
                 try:
-                    record = read_record(json.loads(line.decode("utf-8")))
+                    # The ledger keeps an older build's records as written.
+                    record = read_record(json.loads(line.decode("utf-8")), archived=True)
                 except (ValueError, UnicodeError):
                     explanation_code = "record_refused"
                     continue

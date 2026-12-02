@@ -1119,7 +1119,12 @@ class Explainer:
         v = decode_checkpoint(read_file(path, CHECKPOINT_BYTES))
         self._checkpoint_value = canonical(v)
         self.cursor = v["cursor"]
-        self.recent = v.get("recent", {"incidents": []})["incidents"]
+        # The rows as the strict reader returns them: an older build's
+        # Full Node Context fields (ADR-0013) are dropped here, so they are
+        # neither shown nor written back into the next checkpoint or snapshot.
+        # `decode_checkpoint` keeps them only for the rollback conversions.
+        self.recent = (read_recent_incidents(canonical(v["recent"]))["incidents"]
+                       if "recent" in v else [])
         self.audit_severities = v.get("audit_severities", dict(v["explained_ids"]))
         self.audit_forward_dropped = v.get("audit_forward_dropped", 0)
         self.audit_forward_refused = v.get("audit_forward_refused", 0)

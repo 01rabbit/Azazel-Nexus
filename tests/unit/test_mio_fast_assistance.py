@@ -28,35 +28,14 @@ def test_adapter_uses_model_free_shared_assessment_without_querying_knowledge(mo
     assert any("did not query Knowledge" in check for check in result["next_checks"])
 
 
-def test_adapter_projects_fabric_full_node_response_as_unverified_advisory():
-    now = datetime.now(timezone.utc).replace(microsecond=0)
-    as_of = (now - timedelta(seconds=10)).isoformat().replace("+00:00", "Z")
-    generated = (now - timedelta(seconds=5)).isoformat().replace("+00:00", "Z")
-    expires = (now + timedelta(seconds=30)).isoformat().replace("+00:00", "Z")
-    response = {
-        "schema_version": "knowledge-context-response/v1",
-        "request_id": "req-synthetic-1", "correlation_id": "corr-synthetic-1",
-        "source_product": "azazel_nexus", "source_ref": "nexus:synthetic-query",
-        "provider_id": "knowledge-node-1",
-        "snapshot": {"ref": "knowledge:snapshot-1", "state": "partial", "as_of": as_of},
-        "facts": [{"claim_class": "source_reported_fact", "fact_id": "fact-1",
-                   "subject": {"entity_type": "ip", "value": "8.8.8.8"},
-                   "predicate": "listed_by", "value": "A synthetic source reports this.",
-                   "provenance": ["knowledge:intel-index"]}],
-        "inferences": [], "unknowns": ["synthetic source freshness not provided"],
-        "limitations": ["synthetic test data"],
-        "generated_at": generated, "expires_at": expires,
-        "authority": "advisory_only",
-    }
-    result = adapter.fast_assistance(
-        _lite_frame(), deadline_s=0.2,
-        fabric_knowledge_context_response=response,
-    )
-    advisory = read_fast_assistance(result)["fabric_knowledge_context_advisory"]
-    assert advisory["claim_status"] == "source_reported_unverified"
-    assert advisory["authority"] == "advisory_only"
-    assert advisory["facts"][0]["value"] == "A synthetic source reports this."
-    assert result["knowledge"] == []
+def test_adapter_takes_no_full_node_context_response():
+    """ADR-0013: the adapter has no Full Node Context input any more."""
+    with pytest.raises(TypeError):
+        adapter.fast_assistance(_lite_frame(), deadline_s=0.2,
+                                fabric_knowledge_context_response={"authority": "advisory_only"})
+    result = read_fast_assistance(adapter.fast_assistance(_lite_frame(), deadline_s=0.2))
+    assert "fabric_knowledge_context_advisory" not in result
+    assert result["full_node_context_status"] == "not_queried"
 
 
 def test_adapter_binds_explainer_incident_and_only_validated_refs():
@@ -297,95 +276,25 @@ def _lite_ref(**changes):
     return KnowledgeRef(**(values | changes))
 
 
-def _fabric_response(state):
-    now = datetime.now(timezone.utc)
-    instant = lambda value: value.isoformat().replace('+00:00', 'Z')
-    return {
-        'schema_version': 'knowledge-context-response/v1',
-        'request_id': 'req-synthetic-1', 'correlation_id': 'corr-synthetic-1',
-        'source_product': 'azazel_nexus', 'source_ref': 'nexus:synthetic-query',
-        'provider_id': 'knowledge-node-1',
-        'snapshot': {'ref': 'knowledge:snapshot-1', 'state': state,
-                     'as_of': instant(now - timedelta(seconds=10))},
-        'facts': [], 'inferences': [], 'unknowns': ['No exact fact was asserted.'],
-        'limitations': ['Synthetic input.'],
-        'generated_at': instant(now - timedelta(seconds=5)),
-        'expires_at': instant(now + timedelta(seconds=30)),
-        'authority': 'advisory_only',
-    }
-
-
-@pytest.mark.parametrize('case', ['complete', 'partial', 'stale', 'expired', 'unavailable', 'not_queried'])
-def test_real_mio_full_node_output_survives_incident_projection(case):
+@pytest.mark.parametrize('case', ['unavailable', 'not_queried'])
+def test_real_mio_output_reaches_the_incident_row_without_a_full_node_projection(case):
     from azazel_nexus.incident_explain import build_recent_incident, build_recent_incidents, read_recent_incidents
     from azazel_nexus_runtime.mio_fast_degraded import FullNodeContextStatus
     from test_incident_explain import _record, _t1110
 
     kwargs = {}
-    if case in {'complete', 'partial', 'stale', 'expired'}:
-        response = _fabric_response('complete' if case == 'expired' else case)
-        if case == 'expired':
-            now = datetime.now(timezone.utc)
-            response['snapshot']['as_of'] = (now - timedelta(minutes=3)).isoformat().replace('+00:00', 'Z')
-            response['generated_at'] = (now - timedelta(minutes=2)).isoformat().replace('+00:00', 'Z')
-            response['expires_at'] = (now - timedelta(minutes=1)).isoformat().replace('+00:00', 'Z')
-        kwargs['fabric_knowledge_context_response'] = response
-    elif case == 'unavailable':
+    if case == 'unavailable':
         kwargs['full_node_context_status'] = FullNodeContextStatus.UNAVAILABLE
     fast = read_fast_assistance(adapter.fast_assistance(_lite_frame(), deadline_s=.5, **kwargs))
+    assert fast['full_node_context_status'] == case
     record = _record({'route': 'unavailable', 'outcome': 'unavailable',
                       'reason': 'mio_unavailable', 'text': None, 'fast_assistance': fast})
     record['incident_id'] = _t1110()['incident_id']
     row = build_recent_incident(_t1110(), record=record)
     snapshot = build_recent_incidents([row], 1)
     assert read_recent_incidents(json.dumps(snapshot).encode()) == snapshot
-    projected = snapshot['incidents'][0]['explanation']['fast_assistance']['full_node_context']
-    assert projected['outcome'] == case
-    assert projected['full_node_context_status'] == (
-        'received' if case in {'complete', 'partial', 'stale', 'expired'} else case)
-    if case in {'complete', 'partial', 'stale'}:
-        assert projected['snapshot_state'] == case
-        assert projected['source_kind'] == 'fabric_knowledge_context_response_v1'
-        assert projected['claim_status'] == 'source_reported_unverified'
-        assert projected['trust'] == 'unverified_advisory_only'
-
-
-@pytest.mark.parametrize(('snapshot_state', 'expected'), [
-    ('partial', 'unavailable'), ('stale', 'unavailable'), ('complete', 'available'),
-])
-def test_full_node_snapshot_status_is_not_a_verified_or_complete_claim(snapshot_state, expected):
-    result = read_fast_assistance(adapter.fast_assistance(
-        _lite_frame(), deadline_s=.5,
-        fabric_knowledge_context_response=_fabric_response(snapshot_state)))
-    receipt = result['fabric_knowledge_context_advisory']
-    assert result['full_node_context_status'] == 'received'
-    assert result['dependency_outcome']['knowledge'] == expected
-    assert receipt['snapshot_state'] == snapshot_state
-    assert receipt['claim_status'] == 'source_reported_unverified'
-    assert receipt['trust'] == 'unverified_advisory_only'
-    assert receipt['authority'] == 'advisory_only'
-    assert result['knowledge'] == [] and result['observations'] == []
-    assert result['handoff']['current_action'] is None
-    if snapshot_state != 'complete':
-        assert f'KNOWLEDGE_CONTEXT_{snapshot_state.upper()}' in result['unknowns']
-        assert result['next_checks'][0] == (
-            'Request an authorized current full-node Knowledge snapshot; '
-            'this partial or stale advisory is not a complete current snapshot.')
-    else:
-        assert 'KNOWLEDGE_CONTEXT_PARTIAL' not in result['unknowns']
-        assert 'KNOWLEDGE_CONTEXT_STALE' not in result['unknowns']
-
-
-@pytest.mark.parametrize('snapshot_state', ['partial', 'stale'])
-def test_lite_success_does_not_hide_incomplete_full_node_snapshot(snapshot_state):
-    result = read_fast_assistance(adapter.fast_assistance(
-        _lite_frame(), deadline_s=.5, knowledge_lookup=lambda *a, **k: (_lite_ref(),),
-        fabric_knowledge_context_response=_fabric_response(snapshot_state)))
-    assert result['dependency_outcome']['knowledge'] == 'available'
-    assert result['full_node_context_status'] == 'received'
-    assert result['knowledge'][0]['source_kind'] == 'knowledge_lite'
-    assert result['fabric_knowledge_context_advisory']['snapshot_state'] == snapshot_state
-    assert f'KNOWLEDGE_CONTEXT_{snapshot_state.upper()}' in result['unknowns']
+    shown = snapshot['incidents'][0]['explanation']['fast_assistance']
+    assert set(shown) == {'state', 'unknowns', 'next_checks', 'knowledge', 'dependency_outcome'}
 
 
 @pytest.mark.parametrize(('lite', 'expected'), [
@@ -431,20 +340,25 @@ def test_full_node_not_queried_only_when_no_request_is_made(monkeypatch, privacy
     assert result['dependency_outcome']['knowledge'] == 'not_queried'
 
 
-def test_full_node_status_reader_rejects_untrusted_or_contradictory_values():
-    result = adapter.fast_assistance(_lite_frame(), deadline_s=.5,
-        fabric_knowledge_context_response=_fabric_response('partial'))
+def test_live_full_node_status_is_only_not_queried_or_unavailable():
+    """A live result never claims a received Full Node Context (ADR-0013)."""
+    from azazel_nexus.local_advisory import read_archived_fast_assistance
+
+    result = adapter.fast_assistance(_lite_frame(), deadline_s=.5)
     assert read_fast_assistance(result) is result
-    for bad in ('timeout', 'private peer text', None, {}, True):
+    for word in ('not_queried', 'unavailable'):
+        forged = copy.deepcopy(result)
+        forged['full_node_context_status'] = word
+        assert read_fast_assistance(forged) is forged
+    for bad in ('received', 'timeout', 'private peer text', None, {}, True):
         forged = copy.deepcopy(result)
         forged['full_node_context_status'] = bad
         with pytest.raises(ValueError):
             read_fast_assistance(forged)
-    for bad in ('unavailable', 'not_queried'):
-        forged = copy.deepcopy(result)
-        forged['full_node_context_status'] = bad
-        with pytest.raises(ValueError):
-            read_fast_assistance(forged)
+    # An older build's record may say `received` with no advisory; only the
+    # archive reader accepts it.
+    old = {**copy.deepcopy(result), 'full_node_context_status': 'received'}
+    assert read_archived_fast_assistance(old) is old
     legacy = copy.deepcopy(result)
     del legacy['full_node_context_status']
     assert read_fast_assistance(legacy) is legacy
@@ -574,25 +488,6 @@ def test_normal_locald_assessment_does_not_request_context(monkeypatch):
 
     source = {"request_id": "p0-normal", "privacy_class": "P0-public",
               "question": "synthetic public question", "context": []}
-    response = {
-        "schema_version": "knowledge-context-response/v1",
-        "request_id": "req-synthetic-1",
-        "correlation_id": "corr-synthetic-1",
-        "source_product": "azazel_nexus",
-        "source_ref": "nexus:synthetic-query",
-        "provider_id": "knowledge-node-1",
-        "snapshot": {"ref": "knowledge:snapshot-1", "state": "partial",
-                      "as_of": "2026-07-06T11:59:00Z"},
-        "facts": [{"claim_class": "source_reported_fact", "fact_id": "fact-1",
-                   "subject": {"entity_type": "host", "value": "host-1.example.com"},
-                   "predicate": "listed_by", "value": "A synthetic source reports this.",
-                   "provenance": ["knowledge:intel-index"]}],
-        "inferences": [], "unknowns": ["synthetic source freshness not provided"],
-        "limitations": ["synthetic test data"],
-        "generated_at": "2026-07-06T12:00:00Z",
-        "expires_at": "2026-07-06T12:00:30Z",
-        "authority": "advisory_only",
-    }
     observed = {}
     from azazel_nexus_runtime import mio_fast_assistance
     fast_calls = []
@@ -606,14 +501,13 @@ def test_normal_locald_assessment_does_not_request_context(monkeypatch):
             {"outcome": "synthetic"},
         )[-1],
     )
-    assert response["authority"] == "advisory_only"        # what it would have been given
     service = mio_locald.LocalRuntimeService()
     reply = service.handle(SimpleNamespace(
         verb=mio_locald.FAST_ASSESS_VERB,
         arguments={"deadline_ms": 500},
         payload={"frame": source},
     ))
-    assert observed["fabric_knowledge_context_response"] is None
+    assert "fabric_knowledge_context_response" not in observed
     assert observed["full_node_context_status"] is mio_locald.FullNodeContextStatus.NOT_QUERIED
     # No broker wait: the core gets the whole budget less the delivery reserve.
     assert fast_calls[0]["deadline_s"] == pytest.approx(0.5 - mio_locald.DELIVERY_RESERVE_S)

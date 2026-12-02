@@ -27,6 +27,7 @@ from .local_advisory import (
     MACHINE_FIELDS,
     MIO_ASSISTANCE_STATES,
     REFERENCE_BANNERS,
+    read_archived_fast_assistance,
     read_delivered,
     read_fast_assistance,
     read_frame,
@@ -856,7 +857,14 @@ EDGE_CLAIM_SUFFIX = ":edge"
 KNOWLEDGE_CLAIM_PREFIX = "knowledge:"
 
 
-def read_record(value):
+def read_record(value, *, archived=False):
+    """Validate an explanation record.
+
+    By default the record is about to be written, or was just written, and its
+    fast-assistance projection must pass the live reader. `archived=True` is
+    for a record read back from the ledger: an older build's retired
+    Full Node Context keys are accepted there as written (ADR-0013).
+    """
     _shape(value, RECORD_FIELDS, (FABRIC_RECORD_FIELD, EVIDENCE_FIELD, "incident_sequence", GUIDANCE_FIELD))
     if type(value["incident_id"]) is not str or not re.fullmatch(r"inc-[0-9a-f]{16}", value["incident_id"]):
         raise ValueError("record_refused")
@@ -895,7 +903,8 @@ def read_record(value):
     if PROVENANCE_FIELD in m:
         _read_provenance(m)
     if "fast_assistance" in m:
-        fast = read_fast_assistance(m["fast_assistance"])
+        fast = (read_archived_fast_assistance if archived
+                else read_fast_assistance)(m["fast_assistance"])
         # Older records predate incident_sequence and remain readable. New
         # records bind this projection to Edge's incident sequence. M.I.O.'s
         # ledger_seq is a separate counter and is validated independently.

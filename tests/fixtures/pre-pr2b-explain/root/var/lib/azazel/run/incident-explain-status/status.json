@@ -1,0 +1,1 @@
+{"audit_forward_dropped":0,"audit_forward_refused":0,"chain_broken":false,"cursor_lag":0,"explained":2,"knowledge_available":true,"last_explained_at":1793243760.0,"mio_available":true,"pending":0,"recovery_hint":null,"refused":{},"schema":"azazel-nexus/incident-explain-status/v1","slow_result_store":"available","storage_failed":false,"written_at":1793243760.0}
