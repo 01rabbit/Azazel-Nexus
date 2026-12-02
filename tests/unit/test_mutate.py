@@ -207,27 +207,34 @@ def test_the_live_working_tree_cannot_change_a_result(tmp_path) -> None:
 
     import subprocess
 
-    broken = REPOSITORY / "src" / "azazel_nexus" / "route_evidence.py"
+    # A clone of this checkout, never the checkout itself: the suite runs in
+    # parallel, and other tests read and import these sources while this one
+    # breaks a file (they failed now and then with a SyntaxError or "source
+    # checkout changed" before this was a clone).
+    repository = tmp_path / "repository"
+    subprocess.run(["git", "clone", "--quiet", "--no-hardlinks", str(REPOSITORY),
+                    str(repository)], check=True, capture_output=True)
+    broken = repository / "src" / "azazel_nexus" / "route_evidence.py"
     original = broken.read_text(encoding="utf-8")
     head = subprocess.run(
+        ["git", "rev-parse", "HEAD"], cwd=str(repository), capture_output=True, text=True
+    ).stdout.strip()
+    assert head == subprocess.run(
         ["git", "rev-parse", "HEAD"], cwd=str(REPOSITORY), capture_output=True, text=True
     ).stdout.strip()
-    try:
-        broken.write_text(original + "\ndef not_python(:\n", encoding="utf-8")
-        run = run_suite(
-            [
-                Mutation(
-                    identifier="absent-at-target",
-                    path="src/azazel_nexus/route_evidence.py",
-                    old="def not_python(:",
-                    new="pass",
-                )
-            ],
-            repository=REPOSITORY,
-            suite="tests/unit/test_mutate.py",
-        )
-    finally:
-        broken.write_text(original, encoding="utf-8")
+    broken.write_text(original + "\ndef not_python(:\n", encoding="utf-8")
+    run = run_suite(
+        [
+            Mutation(
+                identifier="absent-at-target",
+                path="src/azazel_nexus/route_evidence.py",
+                old="def not_python(:",
+                new="pass",
+            )
+        ],
+        repository=repository,
+        suite="tests/unit/test_mutate.py",
+    )
 
     # The text exists only in the *working tree*, never in the commit. If the
     # harness had read the working tree it would have applied the mutation;
