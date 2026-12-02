@@ -56,25 +56,30 @@ def _recorded(event):
     return when.isoformat() if when.tzinfo is not None else None
 
 
-def read_reasons(reasons) -> dict:
+def read_reasons(reasons, *, shapes=("current", "retired")) -> dict:
     """A capability record's reasons, as this build shows them, or `ValueError`.
 
-    Two shapes are accepted. This build's (`REASON_KEYS`, local health only)
-    is returned as it is. An older build's, which also carried the remote
-    route's dimensions, is checked in full against that build's vocabulary
-    and returned without them: the record is accepted and the remote
-    dimensions are not shown. Anything else is refused.
+    `current` is this build's shape (`REASON_KEYS`, local health only), and
+    is returned as it is. `retired` is an older build's, which also carried
+    the remote route's dimensions; it is checked in full against that build's
+    vocabulary and returned without them: the record is accepted and the
+    remote dimensions are not shown. A mix of the two is neither.
+
+    A route ledger record carries no version, so its reader accepts both
+    shapes. A versioned snapshot names the one shape its version has
+    (`operator_snapshots`: `mio-status/v1` retired, `v2` current).
     """
     levels = {state.value for state in CapabilityState}
     if type(reasons) is not dict or type(reasons.get("health")) is not dict:
         raise ValueError("reasons")
     health = reasons["health"]
-    if set(reasons) == REASON_KEYS | RETIRED_REASON_KEYS:
+    if set(reasons) == REASON_KEYS | RETIRED_REASON_KEYS and "retired" in shapes:
         if (set(health) != HEALTH_KEYS | RETIRED_HEALTH_KEYS
                 or reasons["trust"] not in {value.value for value in Evidence}
                 or reasons["topology"] not in RETIRED_TOPOLOGY_REASONS):
             raise ValueError("retired reasons")
-    elif set(reasons) != REASON_KEYS or set(health) != HEALTH_KEYS:
+    elif ("current" not in shapes or set(reasons) != REASON_KEYS
+          or set(health) != HEALTH_KEYS):
         raise ValueError("reasons")
     if (reasons["profile"] not in levels or reasons["resource"] not in RESOURCE_REASONS
             or any(type(value) is not str or value not in HEALTH_REASONS

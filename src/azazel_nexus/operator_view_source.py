@@ -37,10 +37,11 @@ with the remote inference transport (ADR-0014) and the row with the remote
 route (PR3b). An older build's store on disk is never read.
 
 **Versioning (M23).** The section carries its own schema,
-`azazel-nexus/status-view/operator-view/1`, inside `status-view/1`. A field
+`azazel-nexus/status-view/operator-view/2`, inside `status-view/2`. A field
 added to it is additive (readers copy by allowlist and ignore what they do
-not list); a field removed or a word whose meaning changes is a new
-`/2`, which the UI refuses rather than misreads.
+not list); a field removed or a word whose meaning changes is a new major
+version, which a reader of the old one refuses rather than misreads. `/2`
+removed `inputs.remote_consent` with the remote route (ADR-0014, PR3b).
 """
 
 from __future__ import annotations
@@ -53,7 +54,7 @@ from typing import Optional
 
 __all__ = ["SCHEMA", "MAX_MODELS", "ACCESS_WORDS", "read_section"]
 
-SCHEMA = "azazel-nexus/status-view/operator-view/1"
+SCHEMA = "azazel-nexus/status-view/operator-view/2"
 
 #: At most this many catalog entries are shown; the rest are counted.
 MAX_MODELS = 16

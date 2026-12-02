@@ -3,7 +3,7 @@
 `build` turns what `status` has read into a `StatusView`:
 
 * `view` -- the read model. A plain, JSON-serialisable dict, schema
-  `azazel-nexus/status-view/1`, built **by allowlist**: every value is copied
+  `azazel-nexus/status-view/2`, built **by allowlist**: every value is copied
   field by field from what a strict reader already checked (the snapshot
   readers in `edge_intake`, `incident_explain` and `audit_status`, the route
   ledger reader in `mio_status`, Knowledge Lite's `status_summary`) or from a
@@ -57,7 +57,11 @@ from typing import Optional, TextIO
 
 __all__ = ["SCHEMA", "StatusView", "build", "dumps", "render_text"]
 
-SCHEMA = "azazel-nexus/status-view/1"
+#: `/2` since PR3b (ADR-0014): the remote route's fields left the read model
+#: (the mio reasons' `trust`, `topology` and `health.remote`, and the
+#: operator view's `inputs.remote_consent`), which ADR-0007 D6 makes a new
+#: major version. A reader of `/1` refuses this one.
+SCHEMA = "azazel-nexus/status-view/2"
 
 #: Fixed statement of who decides; the view never derives authority.
 AUTHORITY = {
@@ -75,7 +79,7 @@ FUTURE_S = 5
 #: each daily segment with its original time), so an unchanged reading ages
 #: legitimately: how long it has been unchanged (`age_s`) is shown and never
 #: judged. What is judged is whether entryd, the ledger's writer, is shown to
-#: be alive (`liveness`). Its operator snapshot (`mio-status/v1`, rewritten
+#: be alive (`liveness`). Its operator snapshot (`mio-status/v2`, rewritten
 #: every minute from the serve loop) is the primary evidence, against its own
 #: `MIO_STALE_S`; the route ledger's newest capability record (a transition,
 #: or the carried record a day's first write opens a segment with) is the
@@ -732,7 +736,7 @@ def _component(value, now, stale_after, fields, *, schema, extra=None, flags=())
         return {"status": "unavailable", "reason_code": "snapshot_absent_or_refused",
                 "conditions": [], "source": _absent_source(), "snapshot": None}
     try:
-        _require(value["schema"] == schema)
+        _require(value["schema"] in ((schema,) if isinstance(schema, str) else schema))
         source = _snapshot_source(value, now, stale_after)
         snapshot = _pick(value, fields)
         if extra:
@@ -1017,7 +1021,7 @@ def _mio_status(now, reader: str = "operator") -> dict:
 
     section = _snapshot_section(
         mio_status_path(reader=reader), snap.read_mio_status, snap.MIO_BYTES, now, snap.MIO_STALE_S,
-        MIO_SNAPSHOT_FIELDS, schema=snap.MIO_SCHEMA, writer="az-mio-entryd", leaf=reader)
+        MIO_SNAPSHOT_FIELDS, schema=snap.MIO_SCHEMAS, writer="az-mio-entryd", leaf=reader)
     snapshot = section["snapshot"]
     if _fresh(section):
         if not snapshot["recorded"]:

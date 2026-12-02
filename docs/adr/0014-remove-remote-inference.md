@@ -159,21 +159,44 @@ owner chose, on 2026-12-02 before the change:
 
 The degradation condition `remote_path_unreachable` keeps its key because
 SO-06 names its case by it ([service objectives](../service-objectives.md));
-what it faults is the `mio.advise` boundary, and it now sources no capability.
-Renaming the case or retiring SO-06's remote cognition requirement (R6) is a
-separate decision.
+see [below](#so-06-and-the-advice-boundary).
 
 ### Versions
 
-The status read model stays `status-view/1`, its operator view
-`operator-view/1`, and entryd's snapshot `mio-status/v1`, as in PR2b. What
-leaves is either a list entry (a row, an operation, a module, a lost
-capability), a key of the closed `reasons` object that this build's reader
-converts (below), or the operator view's `inputs.remote_consent`, which every
-reader copies by allowlist and treats as absent. The snapshot and the readers
-that read it come from the same install. A reviewer who reads ADR-0007 D6 as
-requiring a new major version for any removed key may ask for `/2`; this
-change does not take that step.
+ADR-0007 D6 makes removing a field a new major version, and a snapshot that
+changes shape a new schema. So (after review of #487):
+
+- the status read model is `status-view/2`. `ui_model` and the UI's fixture
+  loader accept `/2` only; a reader of `/1` (the build before) refuses it
+  (`read_model_refused`);
+- its operator view is `operator-view/2` (without `inputs.remote_consent`);
+  `ui_model` copies `/2` only, and a reader of `/1` shows the section as
+  `pending` with `section_version_unsupported`;
+- entryd writes `mio-status/v2` (reasons without `trust`, `topology` and
+  `health.remote`). `operator_snapshots.read_mio_status` lists exactly `v1`
+  and `v2`: a `v2` file in this build's shape, a `v1` file in the older
+  build's shape (converted and shown without the remote dimensions, and
+  carrying its own schema in the status copy), and nothing else; a `v1`
+  file in the new shape or a `v2` file in the old one is refused. The
+  reader of the build before lists `v1` only and refuses `v2`.
+
+`tests/unit/test_pr3b_versions.py` runs the readers of the build before
+(`fbd6d87`), kept verbatim under `tests/fixtures/pre-pr3b-readers/`, against
+this build's output and checks that each refuses it; and this build's readers
+against `v1` and `v2` snapshots, strict both ways.
+
+### SO-06 and the advice boundary
+
+The condition `remote_path_unreachable` keeps its key, which SO-06 names its
+case by. It faults the M.I.O. entry service's `mio.advise` boundary, now the
+component `mio_entry`. `local_cognition` depends on both the local model and
+that boundary, so a fault at the boundary loses local cognition even while
+the model is running; the condition says so and no longer promises local
+cognition continues. `local_model_absent` remains the model itself. SO-06
+checks the loss against its own written-out table (`so06_replay.EXPECTED_LOST`),
+and a degradation that kept local cognition fails it. Renaming the key and
+deciding what SO-06's requirement R6 ("remote cognition") becomes are
+tracked in [#488](https://github.com/01rabbit/Azazel-Nexus/issues/488).
 
 ### Older records
 

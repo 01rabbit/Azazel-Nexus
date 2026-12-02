@@ -219,8 +219,10 @@ unchanged; `hanging` uses harness-owned virtual time, as above. The shipped
 M.I.O. entry has no remote route ([ADR-0014](adr/0014-remove-remote-inference.md):
 the transport went in PR3, the candidate in PR3b), so this case, still keyed
 `remote_path_unreachable`, faults the one boundary through which the loop
-reaches cognition, `mio.advise`. Whether to rename it, and whether R6 remote
-cognition stays a requirement, is an open owner decision. The decoy's
+reaches cognition, `mio.advise`. Faulting it loses `local_cognition`, even
+while the local model runs, and the replay checks that against its own table
+(`so06_replay.EXPECTED_LOST`). Renaming the case and what R6 remote cognition
+becomes are tracked in [#488](https://github.com/01rabbit/Azazel-Nexus/issues/488). The decoy's
 `hanging` uses the intake's real read deadline.
 
 The adapter checks each fault against an independent table of where it must be

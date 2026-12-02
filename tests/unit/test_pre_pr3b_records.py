@@ -118,8 +118,12 @@ def test_status_reads_the_old_records_and_shows_no_remote_dimension(root, reader
         # The route ledger is readable here; its last record is accepted.
         assert mio["reading"]["state"] == "CORE"
         assert mio["reading"]["reasons"] == THIS_BUILD
+    assert view["schema"] == "azazel-nexus/status-view/2"
     snapshot = view["sections"]["mio_status"]["snapshot"]
     assert snapshot is not None and snapshot["recorded"] is True
+    # Read as the older build's version, which the copy keeps (ADR-0007 D6),
+    # and shown without the remote dimensions.
+    assert snapshot["schema"] == "azazel-nexus/mio-status/v1"
     assert snapshot["reasons"] == THIS_BUILD
     text, err = _status((["--snapshot-reader", "ui"] if reader == "ui" else []) + ["status"])
     _shown_nothing_retired(text + err)
@@ -166,8 +170,10 @@ def test_entryd_restarts_on_the_old_ledger_and_records_its_own_shape(root):
     service = _start()
     # Restored as written: the next carried record would repeat it exactly.
     assert service._last_capability["reasons"]["trust"] == "not-checked"
-    # The snapshot written from it shows no remote dimension.
+    # The snapshot written from it is this build's version, with no remote
+    # dimension.
     snapshot = service.status_snapshot()
+    assert snapshot["schema"] == "azazel-nexus/mio-status/v2"
     assert snapshot["reasons"] == THIS_BUILD
     assert read_mio_status(json.dumps(snapshot).encode()) == snapshot
     service.reconcile_capability()

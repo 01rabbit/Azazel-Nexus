@@ -106,7 +106,8 @@ gone, `FULL` no longer needs `remote_cognition`, the profile
   rows that name the remote route or `remote-disabled` are verified with the
   chain and never read. Never delete or rewrite them.
 - The SO-06 case `remote_path_unreachable` keeps its key and faults
-  `mio.advise`; renaming it is a separate decision.
+  `mio.advise` (component `mio_entry`; `local_cognition` needs it and the
+  local model). Renaming it and R6 are tracked in #488.
 - An older build's opt-in records (the route ledger's `mio.remote.opt_in*`
   rows, the consent store under `/var/lib/azazel/state/mio/remote-consent`) are
   **accepted and not shown**: entryd verifies the rows with the chain, never

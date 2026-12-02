@@ -191,8 +191,8 @@
       ]
     },
     "status.read_model": {
-      "sha256": "c763b137b1f7cfc80d5ed9273615537e22908c51259626c3cd12e57bfc9395e9",
-      "covers": "status --json の read model（test_status_view の golden 10 場面）。float の時刻は除外し、その path を記録",
+      "sha256": "a7aee1dc4f2f7f3c28194856fcec9600bbe32c105f054720b0fa6f6e3cf38b2e",
+      "covers": "status --json の read model（status-view/2）（test_status_view の golden 10 場面）。float の時刻は除外し、その path を記録",
       "history": [
         {
           "date": "2026-10-29",
@@ -229,6 +229,12 @@
           "sha256": "c763b137b1f7cfc80d5ed9273615537e22908c51259626c3cd12e57bfc9395e9",
           "commit_note": "PR3b: remote candidate removed from the status read model (ADR-0014)",
           "reason": "製品の意味を意図して変えた（ADR-0014、#478 の PR3b）。read model から remote の表示を外した：capability 節の lost から remote_cognition、external_modules から Remote M.I.O.、integration 節の cognition_route の値から「remote M.I.O. disabled」、operator_view 節から remote consent の入力・行と remote opt-in の操作。--show で変更前と比べ、差がこれらと、それに伴う一覧の位置のずれだけであることを確認した"
+        },
+        {
+          "date": "2026-12-02",
+          "sha256": "a7aee1dc4f2f7f3c28194856fcec9600bbe32c105f054720b0fa6f6e3cf38b2e",
+          "commit_note": "PR3b review: status-view/2 and operator-view/2 (ADR-0007 D6)",
+          "reason": "#487 のレビューを受けて版を上げた。remote の欄を read model から外したことは ADR-0007 D6 の「欄の削除」に当たるため、read model の schema を status-view/2 に、operator_view 節の schema を operator-view/2 にした。--show で直前の pin と比べ、差がこの 2 つの schema の文字列だけであることを確認した"
         }
       ]
     }

@@ -51,7 +51,7 @@ def test_the_document_copies_only_the_screens_sections_and_fixed_authority():
     # snapshots and the NOC section included, so nothing is pending.
     assert model["pending"] == {}
     assert model["read_model"] == {"status": "read", "reason_code": None,
-                                   "schema": "azazel-nexus/status-view/1"}
+                                   "schema": "azazel-nexus/status-view/2"}
 
 
 def test_a_section_an_older_read_model_lacks_is_pending_not_healthy():
@@ -75,7 +75,9 @@ def test_an_unknown_section_is_not_passed_through():
 
 
 @pytest.mark.parametrize("view", [None, [], "x", {"schema": "other", "sections": {}},
-                                  {"schema": "azazel-nexus/status-view/1", "sections": []}])
+                                  {"schema": "azazel-nexus/status-view/2", "sections": []},
+                                  # The version before PR3b (ADR-0014): refused, not misread.
+                                  {"schema": "azazel-nexus/status-view/1", "sections": {}}])
 def test_a_view_that_is_not_the_read_model_is_unavailable_not_empty(view):
     model = ui_model.project(view, origin={"kind": "live"}, served_at="t")
     assert model["read_model"] == {"status": "unavailable", "reason_code": "read_model_refused"}

@@ -50,8 +50,8 @@ Nexus のローカルか）を決める文書で、この表はそれと重な�
 | K3 | Knowledge Lite の照会 | knowledge-lited → M.I.O.・説明器・運用者 | 動詞 `knowledge.status`・`knowledge.lookup`、`KnowledgeRef`（11 欄） | 本番の経路 |
 | K4 | Knowledge Lite の状態 snapshot | knowledge-lited → status・UI | `azazel-nexus/knowledge-status/v1` | 本番の経路 |
 | K5 | 外部 Knowledge peer | Nexus → Knowledge 本体（HTTPS） | `azazel-nexus/knowledge-peer/1` | 試験用プロトコル。実 Knowledge と相互運用しない（§5） |
-| U1 | 操作 UI | Nexus の UI → ブラウザ | `azazel-nexus/ui-model/1`（`azazel-nexus/status-view/1` と `azazel-nexus/setup/1` の allowlist） | 本番の経路（loopback のみ、installer は有効化しない） |
-| U2 | 運用者向け snapshot | 各 daemon → status・UI | `azazel-nexus/mio-status/v1`、`azazel-nexus/units-status/v1`、`azazel-nexus/noc-status/v1`、`azazel-nexus/audit-status/v1`、`azazel-nexus/edge-intake-status/v1` | 本番の経路（observer の timer は有効化しない）。UI 用の同じ内容の写しを `run/ui-read/<leaf>`（`2750 <書き手>:azui`）に書く（[ADR-0007](adr/0007-ui-read-leaves.md)） |
+| U1 | 操作 UI | Nexus の UI → ブラウザ | `azazel-nexus/ui-model/1`（`azazel-nexus/status-view/2` と `azazel-nexus/setup/1` の allowlist） | 本番の経路（loopback のみ、installer は有効化しない） |
+| U2 | 運用者向け snapshot | 各 daemon → status・UI | `azazel-nexus/mio-status/v2`（旧 `v1` も読む）、`azazel-nexus/units-status/v1`、`azazel-nexus/noc-status/v1`、`azazel-nexus/audit-status/v1`、`azazel-nexus/edge-intake-status/v1` | 本番の経路（observer の timer は有効化しない）。UI 用の同じ内容の写しを `run/ui-read/<leaf>`（`2750 <書き手>:azui`）に書く（[ADR-0007](adr/0007-ui-read-leaves.md)） |
 | M1 | M.I.O. の経路、速い静的評価と参照 | 説明器・運用者 → entryd → locald・referenced・remoted | `mio.route`・`mio.advise` に加え、locald の SERVICE 専用 `mio.local.assess`。期限付き fast path は共有 M.I.O. core のみでKnowledgeを照会せず、`not_queried` と固定の追加確認手順を返す。Knowledge Lite は説明器が別途、認証済みlookupを検証して記録する。結果 `fast_assistance` は deep/model answer とは別フィールドで、route selection の score/input にしない | 通常の route/handoff は維持。モデル無しの評価も処理可能。`tests/real_process/test_mio_process_integration.py` は Docker で実 UID と socket を確認 |
 | M2 | 送信用の封筒 | sanitizer → remoted → 提供者 | `azazel-nexus/sanitized-envelope/2`、domain `azazel-nexus/sanitized-envelope/v1` | 実装済み。署名器と transport が無く、この build では送れない |
 | M3 | 助言の応答 | 提供者・ローカルモデル → Nexus | `advisory_response`、`local_advisory` | 実装済み（実モデル・実提供者とは未接続） |
@@ -156,14 +156,14 @@ Nexus のローカルか）を決める文書で、この表はそれと重な�
 | 失敗時 | 読めない snapshot は `permission_denied` などと表示し、正常とは表示しない。UI に依存する unit は無く、止めても中核は止まらない |
 | 実装 | `runtime/src/azazel_nexus_runtime/ui_serve.py`、`src/azazel_nexus/ui_model.py`、`src/azazel_nexus/ui_login.py`、`src/azazel_nexus/status_view.py` |
 | 試験 | `tests/unit/test_ui_serve.py`、`tests/unit/test_ui_model_and_login.py`、`tests/unit/test_ui_account_privilege.py`、`tests/unit/test_status_view.py`。ブラウザでの確認は [UI のブラウザ確認](evidence/ui-browser-2026-10-29.md) |
-| CPU 間 | `status.read_model`（status-view/1 の golden 10 場面）。`ui-model/1` の family は無い。ブラウザの表示は aarch64 と x86_64（Rosetta、通常状態 1 回）で一致を記録済み |
+| CPU 間 | `status.read_model`（status-view/2 の golden 10 場面）。`ui-model/1` の family は無い。ブラウザの表示は aarch64 と x86_64（Rosetta、通常状態 1 回）で一致を記録済み |
 
 ### U2 運用者向け snapshot
 
 | 項目 | 内容 |
 | --- | --- |
 | 方向 | 各 daemon・observer → `azazel-nexus status --json`・UI |
-| 形式 | `/var/lib/azazel/run/<leaf>/status.json`。`azazel-nexus/mio-status/v1`（entryd）、`azazel-nexus/units-status/v1`（`az-units-observe`）、`azazel-nexus/noc-status/v1`（`az-noc-observe`、元の観測は `azazel-nexus/noc-observation-local/v1`）、`azazel-nexus/audit-status/v1`（auditd）、`azazel-nexus/edge-intake-status/v1`（intake）、K4 の knowledge-status |
+| 形式 | `/var/lib/azazel/run/<leaf>/status.json`。`azazel-nexus/mio-status/v2`（entryd。旧ビルドの `v1` は書き直されるまで読む）、`azazel-nexus/units-status/v1`（`az-units-observe`）、`azazel-nexus/noc-status/v1`（`az-noc-observe`、元の観測は `azazel-nexus/noc-observation-local/v1`）、`azazel-nexus/audit-status/v1`（auditd）、`azazel-nexus/edge-intake-status/v1`（intake）、K4 の knowledge-status |
 | 認証と署名 | leaf は書き手の所有で、group `azazel-operator` が読む。署名は無い（ローカルの信頼） |
 | 失敗時 | 読み手は閉じた形だけを受け付け、外れたものは refused と表示する。書き手は一時ファイルから rename し、失敗しても本業を止めない。版を上げるときは書き手と読み手を同時に変える |
 | 実装 | `src/azazel_nexus/operator_snapshots.py`、`runtime/src/azazel_nexus_runtime/status_snapshot.py`、`src/azazel_nexus/noc_status.py`、`runtime/src/azazel_nexus_runtime/noc_snapshot.py` |

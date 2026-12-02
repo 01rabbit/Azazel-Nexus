@@ -612,7 +612,7 @@ def _paths(value, prefix=""):
 @pytest.mark.parametrize("name", sorted(SCENARIOS))
 def test_every_key_in_the_view_is_on_the_allowlist(name, tmp_path, monkeypatch):
     view, _, _ = _view(name, tmp_path, monkeypatch)
-    assert view["schema"] == "azazel-nexus/status-view/1"
+    assert view["schema"] == "azazel-nexus/status-view/2"
     extra = sorted(set(_paths(view)) - ALLOWED)
     assert not extra, extra
 

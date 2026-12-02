@@ -305,7 +305,7 @@ def test_an_unreadable_operator_leaf_does_not_stop_the_ui_reader(tmp_path, monke
 
 
 def _model(sections=None, access=None, observers=None, setup=None, schema=True):
-    view = {"schema": "azazel-nexus/status-view/1", "sections": sections or {},
+    view = {"schema": "azazel-nexus/status-view/2", "sections": sections or {},
             "as_of": "2026-09-21T04:01:00Z"} if schema else None
     return ui_model.project(view, origin={"kind": "live"}, served_at="t", access=access or {},
                             observers=observers or {}, setup=setup)
@@ -491,7 +491,7 @@ def test_the_adapter_writes_nothing_and_says_absent_only_for_a_node_without_mode
     before = _tree(tmp_path)
     section = read_section(usable_mib=8000, root=tmp_path)
     assert _tree(tmp_path) == before
-    assert section["schema"] == "azazel-nexus/status-view/operator-view/1"
+    assert section["schema"] == "azazel-nexus/status-view/operator-view/2"
     assert section["inputs"]["model_store"] == "readable"
     catalog = section["sections"][2]["rows"][0]
     assert catalog == {"axis": "catalog_state", "value": "absent",
@@ -693,7 +693,8 @@ def test_r389_05_only_the_operator_view_version_this_page_knows_is_shown():
     assert "SECRET" not in json.dumps(shown) and "smuggled" not in json.dumps(shown)
     assert shown["sections"][0]["rows"][0] == {"axis": "catalog_state", "value": "absent",
                                                "reason": "r"}
-    for other in ({**good, "schema": "azazel-nexus/status-view/operator-view/2"},
+    for other in ({**good, "schema": "azazel-nexus/status-view/operator-view/1"},
+                  {**good, "schema": "azazel-nexus/status-view/operator-view/3"},
                   {k: v for k, v in good.items() if k != "schema"}, "not a section"):
         model = _model({"operator_view": other})
         assert "operator_view" not in model["sections"]

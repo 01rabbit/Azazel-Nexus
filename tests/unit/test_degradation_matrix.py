@@ -120,7 +120,10 @@ def test_no_condition_in_any_mode_subtracts_a_core_capability(condition, mode):
 #: here and a row that quietly stops promising something goes red.
 PROMISED_BEYOND_CORE = {
     "local_model_absent": (),
-    "remote_path_unreachable": ("local_cognition",),
+    # The SO-06 key for `mio.advise`: no local cognition reaches the loop, so
+    # none is promised (PR3b review; it promised local cognition while the
+    # key still meant the remote route).
+    "remote_path_unreachable": (),
     "knowledge_node_absent": (),
     "knowledge_lite_absent": (),
     "knowledge_lite_expired": (),
@@ -489,12 +492,22 @@ def test_a_degraded_outcome_reports_what_continues():
     assert "knowledge_lite" in outcome.retained
 
 
-def test_the_mio_advise_boundary_sources_no_capability():
-    """The SO-06 case keeps its key; the remote route it once named is gone
-    (ADR-0014, PR3b), so faulting mio.advise subtracts nothing."""
-    outcome = assess(EVERYTHING, {"remote_path_unreachable": FailureMode.HANGING})
-    assert outcome.lost == ()
-    assert "local_cognition" in outcome.retained
+@pytest.mark.parametrize("mode", list(FailureMode))
+def test_mio_advise_down_loses_local_cognition_even_with_the_model_running(mode):
+    """The SO-06 case keeps its key and faults `mio.advise`. The local model
+    may be running, but nothing reaches it from the loop, so local cognition
+    is lost -- never reported as continuing -- and is told apart from the
+    model itself being absent."""
+    outcome = assess(EVERYTHING, {"remote_path_unreachable": mode})
+    assert outcome.lost == ("local_cognition",)
+    assert "local_cognition" not in outcome.retained
+    assert outcome.deterministic_path_intact
+    model = assess(EVERYTHING, {"local_model_absent": mode})
+    assert model.lost == ("local_cognition",)
+    assert ({r.condition for r in outcome.reasons}
+            != {r.condition for r in model.reasons})
+    assert "may still be running" in outcome.reasons[0].detail
+    assert "may still be running" not in model.reasons[0].detail
 
 
 def test_degradation_is_a_capability_state_and_not_an_authority():

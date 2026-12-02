@@ -12,7 +12,7 @@
     "status": "known"
   },
   "lab_host": false,
-  "schema": "azazel-nexus/status-view/1",
+  "schema": "azazel-nexus/status-view/2",
   "sections": {
     "capability": {
       "lost": [
@@ -645,7 +645,7 @@
         },
         "record_uncertain": false,
         "recorded": true,
-        "schema": "azazel-nexus/mio-status/v1",
+        "schema": "azazel-nexus/mio-status/v2",
         "state": "CORE",
         "written_at": 1789963240.0
       },
@@ -656,7 +656,7 @@
         "kind": "snapshot",
         "leaf": "operator",
         "reason_code": null,
-        "schema": "azazel-nexus/mio-status/v1",
+        "schema": "azazel-nexus/mio-status/v2",
         "writer": "az-mio-entryd",
         "written_at": 1789963240.0
       },
@@ -1202,7 +1202,7 @@
         "state": "not admitted"
       },
       "reason_code": "inputs_not_all_read",
-      "schema": "azazel-nexus/status-view/operator-view/1",
+      "schema": "azazel-nexus/status-view/operator-view/2",
       "sections": [
         {
           "key": "cognition",

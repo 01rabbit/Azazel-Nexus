@@ -43,6 +43,14 @@ EXPECTED = {
     "corrupt": "quarantined",
     "expired": "stale",
 }
+#: Independent oracle for what each faulted dependency costs the node, written
+#: out rather than derived from `degradation`. `mio.advise` down means no
+#: cognition reaches the loop, whatever the local model is doing, so
+#: `local_cognition` must be reported lost and never as continuing.
+EXPECTED_LOST = {
+    "knowledge_node_absent": {"extended_knowledge"},
+    "remote_path_unreachable": {"local_cognition"},
+}
 BUDGET_MS = 10
 INPUT_SCHEMA = "azazel-nexus/so06-input/v3"
 EVIDENCE_SOURCE = (
@@ -212,12 +220,15 @@ def nexus_adapter(events: list, case: str, edge: tuple | None = None) -> dict:
             for e in ledger
         ]
     retained = sorted(CORE_CAPABILITIES & set(outcome.retained))
+    lost = sorted(outcome.lost)
     disposition = outcome.reasons[0].disposition.value if failures else "healthy"
     continues = list(view.row("capability").continues)
     expected = (
         set(retained) == CORE_CAPABILITIES
         and set(integration.NEXUS_ALWAYS) <= set(continues)
         and disposition == (EXPECTED[mode] if mode else "healthy")
+        and set(lost) == (EXPECTED_LOST[dependency] if mode else set())
+        and not set(lost) & set(outcome.retained)
         and not view.enforcement_capable
         and (view.row("knowledge_supplier").value == "AZ-04 peer")
         == ("extended_knowledge" in outcome.retained)
@@ -231,6 +242,7 @@ def nexus_adapter(events: list, case: str, edge: tuple | None = None) -> dict:
         "paths": paths,
         "observed": {
             "core_retained": retained,
+            "lost": lost,
             "disposition": disposition,
             "continues": continues,
             "expected_behaviour": expected,

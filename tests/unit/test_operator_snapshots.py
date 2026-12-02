@@ -151,9 +151,13 @@ def test_an_older_builds_reading_and_snapshot_show_no_remote_dimension():
     written = snap.mio_snapshot({"state": "CORE", "reasons": OLD_REASONS},
                                 "2026-09-21T04:00:00+00:00", uncertain=False, written_at=NOW)
     assert written["recorded"] is True and written["reasons"] == REASONS
-    old_file = dict(written, reasons=OLD_REASONS)
+    # The older build's file: its own version and shape.
+    old_file = dict(written, schema=snap.MIO_SCHEMA_V1, reasons=OLD_REASONS)
     read = snap.read_mio_status(_raw(old_file))
-    assert read == written
+    assert read == dict(written, schema=snap.MIO_SCHEMA_V1)
+    # Its shape under this build's version is refused, and the reverse.
+    assert snap.read_mio_status(_raw(dict(written, reasons=OLD_REASONS))) is None
+    assert snap.read_mio_status(_raw(dict(written, schema=snap.MIO_SCHEMA_V1))) is None
     assert "remote" not in json.dumps(read) and "topology" not in json.dumps(read)
 
 

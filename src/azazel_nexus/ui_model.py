@@ -24,7 +24,7 @@ the answer say so; none is ever a healthy word.
 The browser receives one JSON document, schema `azazel-nexus/ui-model/1`,
 built here from:
 
-* the status read model (`status_view`, schema `azazel-nexus/status-view/1`),
+* the status read model (`status_view`, schema `azazel-nexus/status-view/2`),
   which is already an allowlist of what strict readers checked. Only the
   sections the screens use are copied (`UI_SECTIONS`); the interface list
   is not (NOC belongs to its own section, and interface identity stays on
@@ -195,7 +195,7 @@ def project(view, *, origin: dict, served_at: str, setup=None,
 
 # -- the operator view section (M23) --------------------------------------------
 
-OPERATOR_VIEW_SCHEMA = "azazel-nexus/status-view/operator-view/1"
+OPERATOR_VIEW_SCHEMA = "azazel-nexus/status-view/operator-view/2"
 _OV_SCALARS = ("status", "reason_code", "admission_build_switch", "models_omitted",
                "status_sentence")
 _OV_INPUTS = ("model_store", "core_reserve", "mio_entry_record")
@@ -215,7 +215,7 @@ def _strings(value) -> list:
 
 
 def _operator_view(section) -> Optional[dict]:
-    """`operator-view/1`, copied field by field; `None` for any other version."""
+    """`operator-view/2`, copied field by field; `None` for any other version."""
 
     if not isinstance(section, dict) or section.get("schema") != OPERATOR_VIEW_SCHEMA:
         return None

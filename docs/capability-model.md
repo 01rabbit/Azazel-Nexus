@@ -277,6 +277,7 @@ loss of an optional component, never by a change in authority.
 | AZ-06 external node | new full-host redirects stop; eligible redirects select a Lite destination if topology still permits |
 | Knowledge Lite or Deception Lite | source-specific impairment; the other Lite service and Core continue |
 | local model | M.I.O. reports `CORE ONLY`; deterministic explanations and voice continue |
+| M.I.O. entry service (`mio.advise`) | `local_cognition` is lost even if the local model is running, because no advice reaches the loop; deterministic explanations continue ([degradation matrix](degradation-matrix.md)) |
 | remote cognition | retired: the remote route was removed ([ADR-0014](adr/0014-remove-remote-inference.md) PR3b), so `remote_cognition` is no capability of this node and `FULL` does not need it |
 | independent management path | enforcement eligibility withdrawn; observation continues |
 | isolation attestation | decoy route withdrawn within the declared bound, then runtime cleanup |
