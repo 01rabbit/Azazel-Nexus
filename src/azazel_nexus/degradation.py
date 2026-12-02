@@ -131,16 +131,8 @@ class Condition:
 #: capability and owe the operator different things: one says there is no
 #: tactical cache, the other says there is one and it is stale. A table that
 #: merged them would be a table in which a node serving lapsed intelligence
-#: looked like a node serving none.
-#:
-#: **`deception_lite_absent` is an eighth row that issue #30 does not list,
-#: and it is added rather than left out.** The issue's fourth row covers the
-#: *external* AZ-06 node; the embedded Deception Lite runtime is a separate
-#: component that `capability.py` already sources a capability from, and a
-#: matrix that omitted it would leave one optional component whose failure
-#: nothing here tests -- while reading as though that component were out of
-#: scope. `test_the_matrix_covers_every_optional_component` is what found the
-#: gap and what keeps it closed.
+#: looked like a node serving none. The Deception rows of issue #30 left with
+#: Deception itself (2026-12-02).
 CONDITIONS = (
     Condition(
         "local_model_absent",
@@ -159,11 +151,6 @@ CONDITIONS = (
         "extended threat context",
     ),
     Condition(
-        "deception_node_absent",
-        OptionalComponent.EXTERNAL_DECEPTION_NODE,
-        "materialisation of a bounded environment",
-    ),
-    Condition(
         "knowledge_lite_absent",
         OptionalComponent.KNOWLEDGE_LITE,
         "the tactical cache",
@@ -172,11 +159,6 @@ CONDITIONS = (
         "knowledge_lite_expired",
         OptionalComponent.KNOWLEDGE_LITE,
         "the tactical cache, which is present and must be shown as stale",
-    ),
-    Condition(
-        "deception_lite_absent",
-        OptionalComponent.DECEPTION_LITE,
-        "the embedded bounded-environment runtime",
     ),
     Condition(
         "edge_core_absent",

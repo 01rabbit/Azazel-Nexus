@@ -53,8 +53,6 @@ az-mio-entryd = "azazel_nexus_runtime.mio_entryd:main"
 az-mio-referenced = "azazel_nexus_runtime.mio_referenced:main"
 az-mio-contextobsd = "azazel_nexus_runtime.mio_contextobsd:main"
 az-knowledge-lited = "azazel_nexus_runtime.knowledge_lited:main"
-az-decoy-netd = "azazel_nexus_runtime.decoy_netd:main"
-az-decoyd = "azazel_nexus_runtime.decoyd:main"
 az-core-reserve-probe = "azazel_nexus_runtime.core_reserve_probe:main"
 
 az-hil-readiness = "azazel_nexus_runtime.hil_readiness:main"

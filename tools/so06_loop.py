@@ -6,7 +6,6 @@ chain, M.I.O. and Knowledge clients, audit forwarding) into a durable
 `AuditLedger`. One external dependency is faulted at the only boundary this
 loop calls for it:
 
-- Deception: the decoy intake socket of the same `IntakeServer`.
 - Knowledge: `knowledge.lookup` behind the production `lookup_context` client.
 - Remote cognition: `mio.advise`, the only way the loop reaches cognition.
 
@@ -28,19 +27,17 @@ import threading
 import time
 from collections import Counter
 from contextlib import ExitStack
-from datetime import UTC, datetime
 from pathlib import Path
 from unittest import mock
 
-from azazel_nexus.decoy_interaction import build_interaction
 from azazel_nexus.incident_explain import read_record
 
 #: One fixed clock for intake and explainer, so separate runs can be compared
 #: byte for byte. Wall time would differ between any two runs.
 FIXED_NOW = 1_790_000_000.0
-#: Peer identities seen through the intake's `peer_uid` seam.
-EDGE_UID, DECOY_UID = 61001, 61002
-#: The intake's own read deadline for Edge and decoy connections.
+#: Peer identity seen through the intake's `peer_uid` seam.
+EDGE_UID = 61001
+#: The intake's own read deadline for Edge connections.
 READ_DEADLINE_S = 0.3
 WAIT_S = 5
 #: How long a crossed run leaves the later line alone before the earlier one
@@ -81,17 +78,6 @@ EXPECTED_MIO = {
     "corrupt": ("unavailable", "unavailable", ["mio_reply_refused"]),
     "expired": ("deterministic handoff", "fell back", ["mio_handoff"]),
 }
-#: Decoy intake state: (listening, accepted, refusal code or None).
-EXPECTED_DECOY = {
-    "healthy": (True, 1, None),
-    "absent": (False, 0, None),
-    "refusing": (True, 0, "DECOY_SHAPE"),
-    "hanging": (True, 0, "decoy_read_deadline"),
-    "corrupt": (True, 0, "DECOY_JSON"),
-    "expired": (True, 0, "DECOY_CLOCK"),
-}
-
-
 def golden_lines() -> list[bytes]:
     from tools.e2e_loop import golden_lines as lines
 
@@ -150,10 +136,6 @@ class Boundary:
         }[mode]
 
 
-def _iso(instant: float) -> str:
-    return datetime.fromtimestamp(instant, UTC).isoformat().replace("+00:00", "Z")
-
-
 def _connect(path: Path) -> socket.socket:
     client = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
     client.settimeout(2)
@@ -173,35 +155,6 @@ def _wait(predicate, what: str) -> None:
             return
         time.sleep(0.01)
     raise RuntimeError(f"consumer loop did not reach: {what}")
-
-
-def _decoy_fault(server, mode: str, stack: ExitStack) -> None:
-    """What the decoy does at its only Nexus boundary, before Edge sends."""
-    path = server.decoy_path
-    if mode == "healthy":
-        _send(path, _interaction(FIXED_NOW))
-    elif mode == "refusing":
-        _connect(path).close()  # declines to report: no line at all
-    elif mode == "hanging":
-        stack.enter_context(_connect(path)).sendall(b'{"schema":')  # never completes
-    elif mode == "corrupt":
-        _send(path, b"{not json\n")
-    elif mode == "expired":
-        _send(path, _interaction(FIXED_NOW - 3600))
-
-
-def _interaction(observed: float) -> bytes:
-    return build_interaction(decoy_name="ssh-decoy", bytes_received=12, truncated=False,
-                             responder="ssh-banner", observed_at=_iso(observed)).line
-
-
-def _decoy_settled(server, mode: str):
-    listening, accepted, code = EXPECTED_DECOY[mode]
-    if not listening:
-        return lambda: True
-    if code is None:
-        return lambda: server.decoy_accepted >= accepted
-    return lambda: server.refused[code] >= 1
 
 
 def _records(directory: Path) -> list[dict]:
@@ -234,7 +187,6 @@ def run_loop(case: str, audit, *, paced: bool = True,
     from azazel_nexus_runtime import edge_intaked, incident_explaind, knowledge_client
 
     dependency, mode = case.split("/") if case != "healthy" else (None, None)
-    decoy_mode = mode if dependency == "deception_node_absent" else "healthy"
     leaf = DEPENDENCY_BOUNDARY.get(dependency)
     boundary = Boundary(leaf, mode)
     base = Path("/tmp") if Path("/tmp").is_dir() else None
@@ -247,13 +199,10 @@ def run_loop(case: str, audit, *, paced: bool = True,
             incidents=incidents, state=root / "explain", status_path=root / "explain.json",
             clock=lambda: FIXED_NOW, monotonic=lambda: 0, audit=audit)
         explainer.prepare()  # before intake writes, as the running daemon is
-        decoy_path = root / "decoy.sock" if decoy_mode != "absent" else None
         server = edge_intaked.IntakeServer(
             path=root / "edge.sock", state=state, status_path=root / "intake.json",
             edge_uid=EDGE_UID, incident_root=incidents, clock=lambda: FIXED_NOW,
-            read_deadline=READ_DEADLINE_S, decoy_path=decoy_path,
-            decoy_uid=DECOY_UID if decoy_path else None,
-            peer_uid=lambda c: DECOY_UID if c.getsockname() == str(decoy_path) else EDGE_UID)
+            read_deadline=READ_DEADLINE_S, peer_uid=lambda c: EDGE_UID)
         stop, ready, errors = threading.Event(), threading.Event(), []
 
         def serve():
@@ -269,7 +218,6 @@ def run_loop(case: str, audit, *, paced: bool = True,
             if not ready.wait(WAIT_S) or errors:
                 raise RuntimeError(f"intake did not start: {errors}")
             with ExitStack() as held:
-                _decoy_fault(server, decoy_mode, held)
                 lines = golden_lines() if lines is None else list(lines)
                 # Each fixture line is a later observation than the one before
                 # (notify, then isolate), each on its own connection. The
@@ -285,10 +233,6 @@ def run_loop(case: str, audit, *, paced: bool = True,
                 else:
                     _send_crossed(server.path, lines, held)
                     _wait(lambda: server.processed == len(lines), "Edge observations processed")
-                _wait(_decoy_settled(server, decoy_mode), "decoy outcome")
-                # Read while serving: the listener closes at shutdown.
-                decoy = {"listening": server.decoy_listening,
-                         "accepted": server.decoy_accepted}
         finally:
             stop.set()
             thread.join(WAIT_S)
@@ -311,7 +255,6 @@ def run_loop(case: str, audit, *, paced: bool = True,
             "observed": {
                 "intake": {k: intake[k] for k in ("accepted", "processed", "storage_failed")}
                 | {"refused": dict(sorted(intake["refused"].items()))},
-                "decoy": decoy,
                 "explanations": [
                     {"transition": r["transition"], "edge_would": r["edge_would"],
                      "knowledge_state": r["knowledge_state"],
@@ -324,27 +267,22 @@ def run_loop(case: str, audit, *, paced: bool = True,
                 "audit_forward": [explainer.audit_forward_dropped,
                                   explainer.audit_forward_refused],
             },
-            "expected_behaviour": _expected(dependency, mode, len(lines), intake, decoy,
+            "expected_behaviour": _expected(dependency, mode, len(lines), intake,
                                             explanations, boundary, explainer),
         }
 
 
-def _expected(dependency, mode, sent, intake, decoy_state, explanations, boundary,
+def _expected(dependency, mode, sent, intake, explanations, boundary,
               explainer) -> bool:
     """The fault reached its boundary, had its declared effect, and only that."""
     knowledge = mode if dependency == "knowledge_node_absent" else "healthy"
     mio = mode if dependency == "remote_path_unreachable" else "healthy"
-    decoy = mode if dependency == "deception_node_absent" else "healthy"
-    listening, accepted, code = EXPECTED_DECOY[decoy]
-    edge_refused = {k: v for k, v in intake["refused"].items()
-                    if v and not k.startswith(("DECOY_", "decoy_"))}
+    edge_refused = {k: v for k, v in intake["refused"].items() if v}
     k_state, k_codes = EXPECTED_KNOWLEDGE[knowledge]
     m_route, m_outcome, m_codes = EXPECTED_MIO[mio]
     return (
         intake["accepted"] == intake["processed"] == sent
         and not intake["storage_failed"] and not edge_refused
-        and decoy_state == {"listening": listening, "accepted": accepted}
-        and (code is None or intake["refused"].get(code) == 1)
         and len(explanations) == sent
         and all(r["knowledge_state"] == k_state
                 and [r["mio"]["route"], r["mio"]["outcome"]] == [m_route, m_outcome]

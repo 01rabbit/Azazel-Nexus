@@ -1,4 +1,4 @@
-# The six axes, and the words that must stay apart
+# The five axes, and the words that must stay apart
 
 Status: **implemented and wired** (`src/azazel_nexus/integration.py`,
 rendered by `azazel-nexus status`), unit tested and mutation checked.
@@ -8,7 +8,7 @@ This is E4 of [#53](https://github.com/01rabbit/Azazel-Nexus/issues/53) /
 Related: [capability model](capability-model.md) ·
 [degradation matrix](degradation-matrix.md) ·
 [the Knowledge Lite trust chain](knowledge-lite-trust.md) ·
-[M.I.O. runtime](mio-runtime.md) · [Deception Lite](deception-lite.md) ·
+[M.I.O. runtime](mio-runtime.md) ·
 [Edge package verification](edge-package-verification.md)
 
 ## 1. Why this is data and not a renderer
@@ -17,25 +17,27 @@ A distinction is lost in the data long before it is lost on a screen. This
 module produces rows; what prints them is somebody else's problem. That split
 is what lets the rules below be tested as rules rather than as strings.
 
-## 2. Six axes, reported independently
+## 2. Five axes, reported independently
 
 | axis | values |
 | --- | --- |
 | `capability` | `CORE` / `LITE` / `FULL` |
-| `freshness` | `available` / `stale` / `unavailable` / `quarantined` / `missing` / `control-plane-only` / `loopback-only` |
+| `freshness` | `available` / `stale` / `unavailable` / `quarantined` / `missing` / `control-plane-only` |
 | `cognition_route` | `CORE ONLY` / `LOCAL` / `HYBRID`, with remote `disabled` / `unavailable` |
 | `knowledge_supplier` | `Knowledge Lite` / `AZ-04 peer` / `none` |
-| `deception_supplier` | `Deception Lite` / `AZ-06 peer` / `none` |
 | `edge` | `absent` / `corrupt` / `version-mismatch` / `digest-mismatch` / `unhealthy` / `not-running` / `unknown` / `verified-ready` ([Edge package verification](edge-package-verification.md)) |
 
 **Independent** means an input that moves one axis moves only that one.
 `tests/unit/test_integration.py` varies each input on its own and asserts the
-other five do not follow — a test that built one view and read six values
+other four do not follow — a test that built one view and read five values
 would prove nothing.
 
-Two inputs move two axes, and the tests say so explicitly rather than
+One input moves two axes, and the tests say so explicitly rather than
 treating it as an exception to discover: a Knowledge Lite that becomes
-`available` is also a *supplier*, and a decoy that becomes `exposed` is too.
+`available` is also a *supplier*.
+
+A sixth axis, `deception_supplier`, and the freshness word `loopback-only`
+were removed with Deception on 2026-12-02.
 
 ## 3. Six words that are not five
 
@@ -63,7 +65,6 @@ It is what every embedded feature reports today, and
 | --- | --- | --- |
 | Knowledge Lite | trust / cache / generation / rollback | an accepted signed bundle format and a supply route ([#67](https://github.com/01rabbit/Azazel-Nexus/issues/67)) |
 | M.I.O. | admission / profile / sanitizer / local-first degradation | `HG-05` measured, so a provider can be admitted ([#68](https://github.com/01rabbit/Azazel-Nexus/issues/68)) |
-| Deception Lite | lifecycle / isolation requirement / disable / quarantine | a runtime that starts a decoy, loopback-only ([#69](https://github.com/01rabbit/Azazel-Nexus/issues/69)) |
 
 **A feature reporting `control-plane-only` supplies nothing**, whatever it
 holds — a cache with a verified artifact still cannot answer a query, because
@@ -75,18 +76,12 @@ A hand-maintained "not done yet" list goes stale the day someone finishes the
 work and forgets the list. Each entry is paired with a test in
 `tests/unit/test_functional_readiness.py` that asserts the **mechanical
 reason** it is true: the default claim reader that refuses, the resource gate
-that always rejects, the decoy module that defines no verb able to start
-anything. When one of those stops being true, its test fails, and whoever made
+that always rejects. When one of those stops being true, its test fails, and whoever made
 it stop being true has to come and update the declaration.
-
-A decoy that is `DISABLED` and one that is `ELIGIBLE` both report
-`unavailable` — in both, nothing is listening — and the decoy's own reason
-says which. That is a deliberate merge of two *lifecycle* states onto one
-*freshness* word, not a collapse of two freshness words.
 
 ## 4. An absent peer and an embedded feature that cannot supply are not the same fact
 
-An external AZ-04 or AZ-06 peer that is not connected is `unavailable`, and
+An external AZ-04 peer that is not connected is `unavailable`, and
 the row says so in as many words: *"a capability extension and its absence is
 unavailable, not a defect"*. **A node with no peers is the designed node.**
 
@@ -108,7 +103,7 @@ module in the product that produces that state, and it reaches it only from a
 package it verified on disk with all five checks passing — which a node built
 from this repository cannot do, because no probe runner is shipped
 ([Edge package verification](edge-package-verification.md) §7). The test
-asserts it over **every combination** of the other five axes — 108 of them —
+asserts it over **every combination** of the other inputs — 18 of them —
 because "we
 are ready" inferred from a capability the node happens to have is exactly the
 claim that must be impossible.
@@ -129,7 +124,7 @@ axis).
 
 ## 6. On the screen
 
-`azazel-nexus status` prints the six axes with a reason under each, then the
+`azazel-nexus status` prints the five axes with a reason under each, then the
 two claims, then what continues:
 
 ```text
@@ -142,17 +137,11 @@ integration:
         an embedded feature that cannot supply its capability, which is not
         the same fact as an external peer being absent. The cache itself
         reports: no Knowledge Lite artifact has been admitted ...
-    freshness [deception_lite]: loopback-only
-        the functional layer exists and reaches only this host: decoys start
-        and listen, and only on private Unix sockets ... (Nexus#69) ... The
-        runtime itself reports: no decoy catalogue ...
     cognition_route [mio]: CORE ONLY; remote M.I.O. disabled; local M.I.O. control-plane-only
         ... (Nexus#68) | resource: ... | topology: ... | trust: ...
     knowledge_supplier [knowledge]: none
         ... AZ-04 peer is a capability extension and its absence is
         unavailable, not a defect
-    deception_supplier [deception]: none
-        ...
     edge [edge_core]: absent
         no Edge package is installed on this node. This is a deployment step,
         not a security finding; enforcement-capable and baseline-ready are
@@ -173,9 +162,9 @@ anything:
 1. **The embedded stores are under `/data/azazel/`, a tier
    `layout.LAYOUT` does not declare.** The paths are named in `cli.py` rather
    than added to the layout, because that tier's volume, ownership and
-   encryption are a packaging decision. Naming them is safe because **both
-   services read an absent root correctly** — Knowledge Lite reports
-   `unavailable`, the decoy runtime `disabled`. A node without the tier gets
+   encryption are a packaging decision. Naming them is safe because **the
+   service reads an absent root correctly** — Knowledge Lite reports
+   `unavailable`. A node without the tier gets
    the truth, not an error, and **not a defect**: an uncommissioned node is
    not a broken one.
 2. **`read_cognition` required `HostFacts` a node may not have.** It now takes
@@ -263,7 +252,7 @@ underneath whatever the leading word says.
 
 ## 9. Integrated Edge loop observations (I3)
 
-After the unchanged six-axis integration view, status prints a Fabric status
+After the unchanged five-axis integration view, status prints a Fabric status
 projection line and a separate `edge loop:` section. This adds no axis values,
 readiness claims or enforcement authority. Intake and explainer each report
 `running`, `stale (snapshot expired)` (over 30 seconds), or
@@ -273,11 +262,7 @@ can become stale.
 
 Intake includes last processed age, processed and accepted counts, top refusal
 counters (always including `evidence_segment_full` when nonzero) and
-`storage_failed`. A last intake line shows the Deception Lite decoy apart from
-Edge, as `decoy (Deception Lite; Nexus's own observation, not Edge's; not
-hardware evidence): accepted N; last accepted Ns ago; refused M (CODE=n, …)`
-or `decoy (Deception Lite): not listening (decoy socket not open); refused M`;
-the decoy's refusal codes appear there and not among Edge's.
+`storage_failed`.
 An incident whose evidence was not all stored is marked
 `(evidence not stored)`. Explainer includes explained count, chain integrity, the
 fixed recovery hint, last-attempt M.I.O./Knowledge availability and audit drops.

@@ -640,7 +640,7 @@ sudo journalctl -u azazel-edge-core.service --since "$START" -o cat | grep -cwF 
 
 The first must print `0` and the second nothing. The third must be non-zero:
 Edge's journal is Edge's record and carries addresses, targets and planned
-commands ([Edge Core's own output](../integration-loop.md#i4--redirect-to-deception-lite-later));
+commands ([Edge Core's own output](../integration-loop.md#i4--retired));
 never export it with the run record. Evidence and the incident ledger are
 private and not part of this check. With real Suricata traffic, use the
 addresses of that traffic and do not write them down.

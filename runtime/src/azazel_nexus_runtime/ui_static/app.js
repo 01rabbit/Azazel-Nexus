@@ -1234,11 +1234,6 @@
         ["失敗", snap.edge_forward.failed], ["破棄", snap.edge_forward.dropped],
         ["鮮度", snap.edge_forward_freshness ? badge(snap.edge_forward_freshness.status) : null]]));
     }
-    if (snap.decoy_status) {
-      children.push(block("Decoy（Nexus 自身の観測。Edge のものではない）"), kv([
-        ["待受", snap.decoy_status.listening], ["受理", snap.decoy ? snap.decoy.accepted : null],
-        ["ハードウェアの証拠", snap.decoy_status.hardware_evidence]]));
-    }
     if (intake.snapshot) {
       children.unshift(kv([["受理", snap.accepted], ["処理済み", snap.processed], ["未解決", snap.open_incidents]]));
     }

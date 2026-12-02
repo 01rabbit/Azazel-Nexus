@@ -90,8 +90,7 @@ class TrustSignal(str, Enum):
 #: this build because no provider has been admitted to name one.
 #:
 #: It is a **constant, not a parameter**. An allowlist taken from runtime
-#: input is an allowlist the input can widen, which is the same discipline
-#: the decoy runtime holds to for its bind addresses.
+#: input is an allowlist the input can widen.
 ENDPOINT_ALLOWLIST: tuple[str, ...] = ()
 
 

@@ -14,7 +14,7 @@ if str(ROOT) not in sys.path:
 
 from azazel_nexus import integration
 from azazel_nexus.edge_intake import parse_edge_event
-from azazel_nexus_runtime import edge_intaked, incident_explaind
+from azazel_nexus_runtime import incident_explaind
 from tools import so06_loop, so06_replay
 from tools.service_objectives import CASES, PATHS, RecordRefused, validate_record
 
@@ -59,7 +59,7 @@ def test_real_adapter_all_faults_audit_and_monotonic_intervals():
     assert validate_record(record) == "shape_only"
     assert record["execution_result"] == "FAIL"
     assert "verdict" not in record
-    assert record["evaluation"]["failed_comparisons"] == 15
+    assert record["evaluation"]["failed_comparisons"] == 10
     for sample in record["samples"]:
         for name in DRIVEN:
             result = sample["paths"][name]
@@ -110,12 +110,7 @@ def test_each_fault_is_consumed_where_it_is_injected(captured):
             assert routes == {so06_loop.EXPECTED_MIO[mode][:2]}
         else:
             assert routes == {("deterministic handoff", "answered")}
-        listening, accepted, code = so06_loop.EXPECTED_DECOY[
-            mode if dependency == "deception_node_absent" else "healthy"
-        ]
-        assert loop["decoy"] == {"listening": listening, "accepted": accepted}
-        refused = loop["intake"]["refused"]
-        assert code is None or refused[code] == 1
+        assert "decoy" not in loop
         assert loop["intake"]["accepted"] == 2 and not loop["intake"]["storage_failed"]
 
 
@@ -125,23 +120,6 @@ def test_changed_production_mapping_fails_the_oracle(monkeypatch):
     record = emit(so06_replay.capture_replays(scenarios()))
     runs = record["configuration"]["replay_inputs"]["scenarios"][0]["runs"]
     assert not runs["healthy"]["observed"]["expected_behaviour"]
-    assert record["execution_result"] == "FAIL"
-
-
-def test_decoy_stored_as_edge_evidence_is_detected(monkeypatch):
-    original = edge_intaked.IntakeServer._store_decoy
-
-    def leaking(self, record):
-        original(self, record)
-        self.store.append(record)
-
-    monkeypatch.setattr(edge_intaked.IntakeServer, "_store_decoy", leaking)
-    record = emit(so06_replay.capture_replays(scenarios()))
-    for sample in record["samples"]:
-        if sample["case"].startswith("deception_node_absent/"):
-            evidence = sample["paths"]["evidence_records"]
-            assert evidence["dropped_records"] == 1
-            assert not evidence["byte_identical"]
     assert record["execution_result"] == "FAIL"
 
 

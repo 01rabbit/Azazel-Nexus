@@ -93,7 +93,7 @@ Status: **実機の項目（A1〜A8）は未実行。Arm VM の項目（V1〜V3�
 - **手順**：[HIL キャンペーン](hil-campaign.md) の順序で HG-01〜HG-07 を行う。各ゲートの
   手順は [ハードウェアゲート](hardware-gates.md) から辿る runbook
   （[HG-01](hil-runbooks/hg-01.md)・[HG-02](hil-runbooks/hg-02.md)・
-  [HG-04](hil-runbooks/hg-04.md)・[HG-06](hil-runbooks/hg-06.md)・
+  [HG-04](hil-runbooks/hg-04.md)・
   [HG-07](hil-runbooks/hg-07.md)、HG-03 は
   [service objectives の SO-10](service-objectives.md) に driver reload を足す、
   HG-05 は A4）。マージ済みで実機待ちの機能は

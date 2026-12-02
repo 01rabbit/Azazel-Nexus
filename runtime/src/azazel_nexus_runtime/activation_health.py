@@ -1,7 +1,8 @@
 """`node_health` for the activation pass: fixed local checks only (#206).
 
 `docs/activation-observe-baseline.md` §3.3. `healthy` is computed from the
-five controller-owned prerequisites of §3.3, reported as six findings
+five controller-owned prerequisites of §3.3 and the retired-Deception check,
+reported as seven findings
 (capacity and resources separately), with thresholds from the activation
 policy, in this order:
 
@@ -16,7 +17,10 @@ policy, in this order:
 4. ``operator_trust`` loads with at least one active key;
 5. ``lab_marker``: no lab marker;
 6. ``watchdog_fences``: the watchdog fence store is readable and holds no
-   fence.
+   fence;
+7. ``retired_deception``: nothing a pre-first-light Deception Lite install
+   left behind is present (`retired_deception.residue`). This build no longer
+   manages those units, so a host that still has one is not healthy.
 
 It never asks a service how it is: no socket, status file or self-report is
 consulted, so a daemon cannot vouch for itself. Any exception, absence or
@@ -44,6 +48,7 @@ from azazel_nexus.operator_trust import OperatorTrust
 
 from .bootstrap_resources import BootstrapResourceThresholds, require_bootstrap_resources
 from .bootstrap_state_capacity import BootstrapStateFloors, require_bootstrap_state_capacity
+from .retired_deception import require_none as require_no_retired_deception
 
 __all__ = [
     "HEALTH_CHECKS",
@@ -55,7 +60,7 @@ __all__ = [
 
 HEALTH_CHECKS = (
     "state_capacity", "resources", "activation_ledger",
-    "operator_trust", "lab_marker", "watchdog_fences",
+    "operator_trust", "lab_marker", "watchdog_fences", "retired_deception",
 )
 _FENCE_LIMIT = 65536
 _FENCES = "fences.json"
@@ -129,6 +134,8 @@ class NodeHealthProbes:
     operator_trust: Callable[[], OperatorTrust]
     lab_host: Callable[[], bool]
     watchdog_fences: Callable[[], dict]
+    #: Raises when retired Deception Lite residue is present.
+    retired_deception: Callable[[], None]
 
 
 PRODUCTION_PROBES = NodeHealthProbes(
@@ -137,6 +144,7 @@ PRODUCTION_PROBES = NodeHealthProbes(
     operator_trust=load_operator_trust,
     lab_host=is_lab_host,
     watchdog_fences=read_watchdog_fences,
+    retired_deception=require_no_retired_deception,
 )
 
 
@@ -216,6 +224,7 @@ def collect_node_health(
         "operator_trust": lambda: _trust(probes),
         "lab_marker": lambda: _lab(probes),
         "watchdog_fences": lambda: _fences(probes),
+        "retired_deception": lambda: probes.retired_deception(),
     }
     findings = []
     for name in HEALTH_CHECKS:

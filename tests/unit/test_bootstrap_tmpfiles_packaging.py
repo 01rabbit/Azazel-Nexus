@@ -18,7 +18,7 @@ _ENTRYPOINTS = (
     "az-activated", "az-activation-recheck", "az-commissiond", "az-auditd", "az-auditd-loop", "az-watchdog",
     "az-edge-probed", "az-edge-intaked", "az-incident-explaind", "az-model-fetchd", "az-mio-locald", "az-mio-remoted", "az-knowledge-contextd",
     "az-mio-entryd", "az-mio-referenced", "az-mio-contextobsd", "az-knowledge-lited", "az-mio-identity",
-    "az-decoy-netd", "az-decoyd", "az-units-observe", "az-noc-observe", "az-ui",
+    "az-units-observe", "az-noc-observe", "az-ui",
 )
 
 
@@ -59,7 +59,7 @@ def _copy_installer_tree(tmp_path: Path) -> Path:
     (root / "tools").mkdir()
     for name in ("install_profile_fields.py", "stage_runtime_entrypoints.py",
                  "provision_mission_read.py", "purge_mio_profile_copies.py",
-                 "check_decoy_apparmor_wrappers.py"):
+                 "retired_deception_live.py"):
         shutil.copy2(REPO_ROOT / "tools" / name, root / "tools" / name)
     pin_reviewed_install_profile(root / "tools", tmp_path)
     shutil.copytree(REPO_ROOT / "src", root / "src")
@@ -90,9 +90,6 @@ def test_bootstrap_tmpfiles_rule_is_exact_and_does_not_clean_other_paths():
         b"d /run/azazel-mio-identity 0750 root azmio - -",
         b"d /etc/azazel/mio-profile 0700 root root - -",
         b"d /run/azazel-activation 0755 root root - -",
-        # #196 §13: the decoy must be able to traverse it (not 0750 by the
-        # namespace unit's UMask=0027).
-        b"d /run/netns 0755 root root - -",
     ]
 
 

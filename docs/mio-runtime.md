@@ -1050,8 +1050,7 @@ proving a provider output cannot alter an Edge decision.
 until the following exist:**
 
 1. repository bootstrap — package layout, dependency manifest, CI
-   ([contract ownership](contract-ownership.md) §6, [roadmap](roadmap.md)
-   Phase 0);
+   ([contract ownership](contract-ownership.md) §6, roadmap Phase 0);
 2. an exact Azazel-Fabric pin;
 3. adoption of Fabric `mio_contracts`, which is **published in the pinned
    Fabric and not adopted here** — nothing in Nexus imports it and no Nexus

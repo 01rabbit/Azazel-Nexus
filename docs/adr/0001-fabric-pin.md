@@ -8,7 +8,7 @@ and is carried in the offline wheelhouse)
 
 ## Context
 
-Phase 0 of the [roadmap](../roadmap.md) has one row left: "adopt an **exact
+Phase 0 of the roadmap (removed 2026-12-02) had one row left: "adopt an **exact
 Azazel-Fabric release pin** and build adapters against the Fabric-owned records
 that already exist". Every other Phase 0 row is closed. The row was also
 blocked on two Fabric families that did not exist; both have existed since

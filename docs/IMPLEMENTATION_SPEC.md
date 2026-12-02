@@ -4,6 +4,13 @@
 
 This specification turns the architecture documents into implementation units for a generic rugged x86_64 Linux PC. Terms **MUST**, **SHOULD**, and **MAY** describe requirements, recommendations, and allowed options.
 
+> **Deception removed (2026-12-02).** Deception Lite and the external AZ-06
+> Deception module were removed from this repository. Every Deception, decoy
+> and redirect requirement still written below is retired: it is not a target,
+> it is not to be implemented here, and the code no longer has the units,
+> accounts or capabilities it describes. The current goal is first light
+> ([first light](first-light.md)); see `AGENTS.md` at the repository root.
+
 Status: **target contract**. It carries a package (`pyproject.toml`,
 `src/azazel_nexus/`) with a deliberately empty required-dependency list, a unit
 suite, and an exact **Azazel-Fabric pin as an optional extra** (`v0.10.0`,
@@ -557,7 +564,6 @@ obsolete, cross-role, or policy-incompatible artifact is rejected.
   mio/sanitizer.yaml            # remote privacy classes and allowlists
   mio/providers.d/*.yaml        # endpoint metadata, no secrets
   knowledge-lite.yaml
-  deception-lite.yaml
   modules.yaml                  # expected AZ-04/AZ-06 peers and pinning rules
   voice.yaml
   retention.yaml
@@ -578,7 +584,6 @@ obsolete, cross-role, or policy-incompatible artifact is rejected.
   evidence/index.sqlite         # metadata index; WAL enabled
   audit/ledger/                 # daily append-only segments and signed checkpoints
   knowledge-lite/               # cache database and verified bundles
-  deception-lite/               # decoy persistent state; no protected-network data
   models/                       # signed local model assets
   capture/                      # bounded capture spool, lowest retention priority
   exports/                      # operator-approved encrypted exports
@@ -600,7 +605,6 @@ All local APIs use Unix domain sockets under `/var/lib/azazel/run/` unless an ex
 | `azazel-enforced.service` / `az-enforced` | `azenforce` | `enforcement.sock` | nftables/tc/route state | applies one approved intent, verifies it, then emits a receipt |
 | `azazel-auditd.service` / `az-auditd` | `root` plus append-only group | `audit.sock` | hash-chain ledger, checkpoints | accepts canonical events only and refuses chain discontinuity |
 | `azazel-knowledge-lite.service` | `azknowledge` | `knowledge.sock` | tactical cache | returns cited, freshness-labeled context; advisory only |
-| `azazel-deception-lite.service` | `azdecoy` | `deception.sock` | decoy bridge and containers | manages only approved Lite decoys; no protected route |
 | `azazel-module-manager.service` | `azmodule` | `modules.sock`, mTLS links | module inventory and bundle staging | discovers, verifies, quarantines, and reports modules |
 | `azazel-mio-router.service` | `azmio` | `mio.sock` | route state and request budget | local-first selection and deadline management |
 | `azazel-mio-local.service` | `azmio` | `mio-local.sock` | local inference worker | strict advisory output; resource-capped |
@@ -613,7 +617,7 @@ All local APIs use Unix domain sockets under `/var/lib/azazel/run/` unless an ex
 | `azazel-activated.service` | `root` | commissioning record, admitted assets | generation counter, staging trees, generated-file digests | sole component permitted to unmask operational units and issue generation-scoped credentials; may install but not read the arbiter intent-signing credential |
 | `azazel-watchdog.service` | `root` | systemd watchdog notifications, health sockets | degradation coordinator | fences failed capabilities; never restarts into a broader authority state |
 
-`azazel-enforced` and the two one-shot Deception Lite units, the network helper `azazel-decoy-netd.service` and the namespace unit `azazel-decoy-nsd.service` ([#196](deception-redirect-prerequisites.md) §5, §10, §13), are the only units granted narrowly constrained `CAP_NET_ADMIN`; no other unit may hold it, and the helper may hold nothing else (as a bounding set, never ambient, with `AF_NETLINK` as its only address family). `CAP_SYS_ADMIN` is granted to one unit only, the one-shot Deception Lite namespace unit `azazel-decoy-nsd.service` ([#196](deception-redirect-prerequisites.md) §5 option (a), §10, §13), which may create the decoy network namespace at `/run/netns/azazel-decoy`, the veth pair into it and the namespace's fixed inside configuration, with fixed `ip` commands, and do nothing else: root with exactly `CAP_SYS_ADMIN` and `CAP_NET_ADMIN` as a bounding set (never ambient; every act inside the namespace needs `CAP_NET_ADMIN` there), `NoNewPrivileges=yes`, `RestrictAddressFamilies=AF_NETLINK`, `RestrictNamespaces=net mnt` (the mount namespace is the one `ip -n` makes for itself), and a `SystemCallFilter` that adds only `mount`, `umount2`, `unshare` and `setns` to `@system-service` and denies what creating a namespace never needs. It is the one unit without the shared file-system sandbox: any setting that builds a mount namespace keeps the namespace handle from the host (VM-checked), and with `CAP_SYS_ADMIN` and `mount` that sandbox would not bind it anyway. No other unit may hold `CAP_SYS_ADMIN`, run as root (beyond the controller and the two one-shot decoy units), declare `/run/netns` writable, or override or leave out any shared hardening setting; `ServiceProfile` refuses each. Each of the three Deception Lite exposure units (the namespace unit, the network helper and `azazel-decoyd.service`) names its own AppArmor profile with `AppArmorProfile=` and no `-` and carries `AssertSecurity=apparmor`, so with AppArmor enabled a start without that profile loaded fails and with AppArmor disabled the assertion fails it; the profiles are in `packaging/apparmor/`, the installer places them in `/etc/apparmor.d/` (package `apparmor`), and no other unit may name a profile ([grant design](deception-exposure-grant.md) §7, G3). The activation pass's enforce-mode check of those profiles is defined but not yet a grant condition, so the tier stays withheld. The enforcement service MUST use `NoNewPrivileges=yes`, `ProtectSystem=strict`, `PrivateTmp=yes`, `PrivateDevices=yes` except explicit NIC access, `RestrictAddressFamilies=AF_UNIX AF_NETLINK`, and a systemd `SystemCallFilter` appropriate to netlink operations. The audit daemon writes through a root-owned append-only helper rather than granting write access to other daemons.
+`azazel-enforced` is the only unit that may be granted narrowly constrained `CAP_NET_ADMIN`; no unit may hold `CAP_SYS_ADMIN`, run as root beyond the activation controller, name an AppArmor profile, or override or leave out any shared hardening setting, and `ServiceProfile` refuses each. (The Deception Lite units that once held these exceptions were removed on 2026-12-02.) The enforcement service MUST use `NoNewPrivileges=yes`, `ProtectSystem=strict`, `PrivateTmp=yes`, `PrivateDevices=yes` except explicit NIC access, `RestrictAddressFamilies=AF_UNIX AF_NETLINK`, and a systemd `SystemCallFilter` appropriate to netlink operations. The audit daemon writes through a root-owned append-only helper rather than granting write access to other daemons.
 
 ## 5. API and port contract
 
@@ -629,7 +633,6 @@ All request and response bodies are versioned JSON or protobuf messages using `s
 | arbiter -> enforcement | `enforcement.sock` | `azarbiter` ACL plus signed intent | `ApplyIntent`, `InspectScope`, `RollbackLease` |
 | all components -> audit | `audit.sock` | component ACL + signed canonical envelope | `AppendAuditEvent` |
 | Edge -> Knowledge Lite | `knowledge.sock` | `azeval`, `azmio` ACL | `LookupContext`, `ImportVerifiedBundle` |
-| arbiter -> Lite Deception | `deception.sock` | `azarbiter` ACL plus intent | `PrepareDestination`, `ActivateRedirect`, `DeactivateRedirect` |
 | M.I.O. internal | Unix sockets | `azmio` subservice ACL | `Route`, `Sanitize`, `Analyze`, `Merge` |
 | Nexus <-> AZ-04/AZ-06 | HTTPS `9443` | mTLS, signed manifest, peer identity pin | `GetManifest`, `GetBundle`, `GetHealth`, bounded Deception control |
 | remote M.I.O. egress | HTTPS `443` | mTLS client identity / approved provider credential | one-way `Analyze(MioRemoteFrame)` only |
@@ -793,7 +796,6 @@ Every daemon MUST expose `GET /healthz` on its Unix socket, returning `ready`, `
 | enforcement | ruleset/queue inspection equals desired state; rollback baseline present | lock new intents for adapter scope; execute only verified rollback; critical alert |
 | audit | chain continuity, free protected space, checkpoint signature | enter `INTEGRITY_RECOVERY` on chain error; halt nonessential mutations |
 | Knowledge Lite | query integrity and bundle signature/freshness | return `unavailable` rather than stale as current; evaluators continue without it |
-| Deception Lite | container/process, bridge isolation, route-deny probes | remove redirect eligibility, detach unsafe bridge, preserve telemetry |
 | module manager | mTLS, peer pin, manifest signature, compatibility, freshness | quarantine peer and degrade to Lite; never retry with trust relaxed |
 | M.I.O. sanitizer | policy loaded, negative test, tokenization key available | deny remote route; local or Core path only |
 | local M.I.O. | bounded test inference and cgroup headroom | shed to `CORE`; do not starve capture/evidence |
@@ -813,8 +815,6 @@ The enforcement adapter MUST:
 4. Run policy-declared verification probes and inspect the effective kernel state.
 5. Emit the signed receipt, schedule lease expiration, and publish the result.
 6. Roll back tagged changes on expiry or verified failure; fail closed for the affected control if rollback cannot be verified.
-
-Deception uses an equivalent but separate `DeceptionLease`. Lite containers live only on `az-decoy0`; a host firewall and namespace rules deny forwarding to protected, management, control-plane, and Internet zones. The isolation check MUST actively test denied paths on boot and before a redirect is eligible. A failed check immediately removes all redirect eligibility.
 
 ## 10. M.I.O. route selection and voice queue
 
@@ -966,7 +966,6 @@ A release MUST demonstrate the following in an isolated lab before a production 
 - A P2/P3 M.I.O. frame, invalid sanitizer policy, and malformed remote response produce no egress or control-plane change.
 - An attempted direct UI, M.I.O., Knowledge, or Deception call to enforcement is rejected and audited.
 - Intent replay, expired lease, scope widening, failed verification, and adapter restart each result in the specified receipt and safe rollback/fence behavior.
-- A decoy compromise simulation cannot reach protected, management, control-plane, or Internet zones; failed isolation makes redirect unavailable.
 - Audit tampering, checkpoint mismatch, and trusted-clock rollback enter `INTEGRITY_RECOVERY`.
 - CPU, memory, disk, thermal, and battery pressure exercises prove shedding order preserves evidence, audit, arbiter, and lease expiry.
 - Candidate update rollback and encrypted recovery media preserve the latest valid audit checkpoint and evidence index.

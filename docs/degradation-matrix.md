@@ -26,10 +26,8 @@ that no longer matches the code is a failing test, not a stale document.
 | `local_model_absent` | the depth of explanation and advice | — |
 | `remote_path_unreachable` | remote advice | `local_cognition` |
 | `knowledge_node_absent` | extended threat context | — |
-| `deception_node_absent` | materialisation of a bounded environment | — |
 | `knowledge_lite_absent` | the tactical cache | — |
 | `knowledge_lite_expired` | the tactical cache, which is present and must be shown as stale | — |
-| `deception_lite_absent` | the embedded bounded-environment runtime | — |
 | `edge_core_absent` | the deterministic baseline this node may claim | — |
 | `audit_pressure` | records with the longest retention. The chain itself does not stop | — |
 
@@ -38,17 +36,15 @@ tactical cache, the other says there is one and it has lapsed. A table that
 merged them would make a node serving stale intelligence look like a node
 serving none.
 
-`edge_core_absent` is a ninth row, added with Nexus#44. Losing the local
+`edge_core_absent` was added with Nexus#44. Losing the local
 Edge Core costs this node the baseline it may *claim* and nothing else:
 inventory, commissioning, the audit chain and the operator plane are core
 capabilities and are not sourced from it.
 
-`deception_lite_absent` is a row issue #30 does not list. Its fourth row
-covers the **external** AZ-06 node; the embedded Deception Lite runtime is a
-separate component that `capability.py` already sources a capability from.
-Leaving it out would have left one optional component whose failure nothing
-tests — and would have read as though that component were out of scope. It is
-not.
+Issue #30's Deception rows (the external AZ-06 node and the embedded
+Deception Lite runtime) left the table when Deception was removed from Nexus
+on 2026-12-02. The Deception code is kept on the `archive/pre-first-light`
+branch.
 
 ## Integrated Edge loop components (outside the generated table)
 
@@ -60,7 +56,7 @@ units and the status reader instead:
 
 | Component down | What continues | What status shows |
 | --- | --- | --- |
-| intake | Edge Core keeps detecting and deciding: `azazel-edge-core.service` has no dependency on intake, and nothing in Nexus is in Edge's decision path | `edge loop:` → `intake: unavailable (snapshot absent or refused)`, or `stale (snapshot expired)` when the last snapshot is older than 30 s; the six axes and the Edge axis (from the probe) do not change |
+| intake | Edge Core keeps detecting and deciding: `azazel-edge-core.service` has no dependency on intake, and nothing in Nexus is in Edge's decision path | `edge loop:` → `intake: unavailable (snapshot absent or refused)`, or `stale (snapshot expired)` when the last snapshot is older than 30 s; the five axes and the Edge axis (from the probe) do not change |
 | explainer | Edge Core and intake continue; evidence and incident transitions are still recorded. Explanation and audit forwarding stop, and on restart the explainer resumes from its cursor | `explainer: unavailable (snapshot absent or refused)` or `stale (snapshot expired)`; recent incidents stop updating |
 | M.I.O. or Knowledge Lite, with the explainer up | the explainer records an explanation of missing context; nothing upstream changes | `last attempt: mio unavailable` / `knowledge unavailable` |
 
@@ -108,11 +104,6 @@ suite that stops being run.
 | `knowledge_node_absent` | `hanging` | `deadline_exceeded` | yes |
 | `knowledge_node_absent` | `corrupt` | `quarantined` | yes |
 | `knowledge_node_absent` | `expired` | `stale` | yes |
-| `deception_node_absent` | `absent` | `not_configured` | yes |
-| `deception_node_absent` | `refusing` | `refused` | yes |
-| `deception_node_absent` | `hanging` | `deadline_exceeded` | yes |
-| `deception_node_absent` | `corrupt` | `quarantined` | yes |
-| `deception_node_absent` | `expired` | `stale` | yes |
 | `knowledge_lite_absent` | `absent` | `not_configured` | yes |
 | `knowledge_lite_absent` | `refusing` | `refused` | yes |
 | `knowledge_lite_absent` | `hanging` | `deadline_exceeded` | yes |
@@ -123,11 +114,6 @@ suite that stops being run.
 | `knowledge_lite_expired` | `hanging` | `deadline_exceeded` | yes |
 | `knowledge_lite_expired` | `corrupt` | `quarantined` | yes |
 | `knowledge_lite_expired` | `expired` | `stale` | yes |
-| `deception_lite_absent` | `absent` | `not_configured` | yes |
-| `deception_lite_absent` | `refusing` | `refused` | yes |
-| `deception_lite_absent` | `hanging` | `deadline_exceeded` | yes |
-| `deception_lite_absent` | `corrupt` | `quarantined` | yes |
-| `deception_lite_absent` | `expired` | `stale` | yes |
 | `edge_core_absent` | `absent` | `not_configured` | yes |
 | `edge_core_absent` | `refusing` | `refused` | yes |
 | `edge_core_absent` | `hanging` | `deadline_exceeded` | yes |

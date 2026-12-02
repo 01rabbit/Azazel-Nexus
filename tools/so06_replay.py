@@ -170,7 +170,6 @@ def nexus_adapter(events: list, case: str, edge: tuple | None = None) -> dict:
         CORE_CAPABILITIES
         | {
             "extended_knowledge",
-            "full_host_redirect",
             "remote_cognition",
             "local_cognition",
         },
@@ -179,7 +178,6 @@ def nexus_adapter(events: list, case: str, edge: tuple | None = None) -> dict:
     view = integration.build_view(
         capability=outcome.state,
         knowledge=None,
-        decoy=None,
         cognition=CognitionReading(
             state=CognitionState.CORE_ONLY,
             remote=RemoteState.UNAVAILABLE if failures else RemoteState.DISABLED,
@@ -190,7 +188,6 @@ def nexus_adapter(events: list, case: str, edge: tuple | None = None) -> dict:
         ),
         edge=integration.EdgePresence.ABSENT,
         knowledge_peer="extended_knowledge" in outcome.retained,
-        deception_peer="full_host_redirect" in outcome.retained,
     )
     paths = {path: [] for path in PATHS}
     with tempfile.TemporaryDirectory(prefix="azso06-") as temporary:
@@ -227,8 +224,6 @@ def nexus_adapter(events: list, case: str, edge: tuple | None = None) -> dict:
         and not view.enforcement_capable
         and (view.row("knowledge_supplier").value == "AZ-04 peer")
         == ("extended_knowledge" in outcome.retained)
-        and (view.row("deception_supplier").value == "AZ-06 peer")
-        == ("full_host_redirect" in outcome.retained)
         and loop["expected_behaviour"]
         and (lease is None or so06_lease.lease_expected(lease))
     )

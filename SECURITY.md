@@ -85,8 +85,7 @@ implementation or in the documented design:
   enforcement without an arbiter decision; any design in which a service can
   hold the arbiter's intent-signing credential and an enforcement-adapter
   privilege at the same time.
-- **Capability-gating bypass**: enabling capture, enforcement, Deception, a
-  module link, or remote cognition from a resource measurement alone, or from
+- **Capability-gating bypass**: enabling capture, enforcement, a module link, or remote cognition from a resource measurement alone, or from
   any single dimension rather than the intersection of resource profile,
   topology profile, verified asset set, and trust/health state.
 - **Role inference**: assigning a logical interface role from an interface
@@ -114,13 +113,12 @@ implementation or in the documented design:
   treating a broad version range as authorization; an extractor that accepts
   traversal paths, links, devices, nested archives, or undeclared output.
 - **Asset-acquisition escape**: a design in which the bounded
-  `ASSET_ACQUISITION` state can reach the protected, observation, decoy, or
+  `ASSET_ACQUISITION` state can reach the protected, observation, or
   management zones, listen, forward, associate beyond its declared bound, or
   leave routes, credentials, DNS, proxy state, or wireless association behind.
-- **Decoy containment failure**: a decoy path to the protected, management,
-  control-plane, or Internet zones; isolation drift that does not withdraw the
-  route within its declared bound; Deception eligible without continuous
-  isolation attestation.
+- **Deception reintroduced**: any unit, account, privilege or network path
+  that would serve a decoy from this repository. Deception was removed on
+  2026-12-02; a remnant of it is a defect.
 - **Sanitizer and egress defects**: unsanitized evidence, identifiers, or
   policy material reaching remote cognition; a remote response that can invoke
   a control-plane action; sensitive raw data queued for later upload after an

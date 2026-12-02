@@ -332,18 +332,19 @@ def _module_section(text: str) -> list[str]:
 def test_status_never_calls_an_absent_module_connected(tmp_path):
     _, text = _run(["status"], tmp_path)
     section = _module_section(text)
-    # Three rows, and no longer four. The local Edge Core used to be listed
-    # here, when all this node could say about it was that it had not looked;
-    # #44 gives it its own section, because `ModuleState` has four words for a
-    # peer and the Edge Core needs eight. Pinned so that a row disappearing is
-    # a failure rather than a smaller number nobody notices.
-    assert len(section) == 3
+    # Two rows. The local Edge Core used to be listed here, when all this node
+    # could say about it was that it had not looked; #44 gives it its own
+    # section, because `ModuleState` has four words for a peer and the Edge
+    # Core needs eight. AZ-06 Deception left with Deception (2026-12-02).
+    # Pinned so that a row disappearing is a failure rather than a smaller
+    # number nobody notices.
+    assert len(section) == 2
     named = [
         line
         for line in section
-        if any(name in line for name in ("AZ-04", "AZ-06", "Remote M.I.O."))
+        if any(name in line for name in ("AZ-04", "Remote M.I.O."))
     ]
-    assert len(named) == 3
+    assert len(named) == 2
     for line in section:
         assert "absent" in line
         assert "--" in line, "an absent module must carry the reason it is absent"
@@ -593,7 +594,7 @@ def test_the_edge_baseline_line_follows_the_inspection(tmp_path):
     that reached ready and kept saying no.
     """
 
-    from azazel_nexus.cli import _render_edge, _render_status
+    from azazel_nexus.cli import _render_status
     from azazel_nexus.edge_package import Evidence, Finding, UNSIGNED_CAVEAT
     from azazel_nexus.edge_package import EdgeInspection
     from azazel_nexus.integration import EdgePresence
@@ -1022,32 +1023,18 @@ def test_an_absent_data_tier_is_not_a_defect(tmp_path):
 
 
 def test_the_status_screen_says_which_kind_of_gap_each_embedded_feature_has(tmp_path):
-    """Three features, three different facts, three different words.
+    """Two features, two different facts, two different words.
 
     Knowledge Lite is **functional** (#67): a correct bundle can be imported
     offline and its claims served, so it reports its own state -- on a node
     with no bundle, `unavailable`. Local M.I.O. has no functional layer.
-    Deception Lite has one that reaches only this host (#69).
-
-    Reporting one word for all three would tell the operator who connected a
-    supply route that the decoys were waiting on the same thing.
     """
 
     text = _status(tmp_path)
     assert "freshness [knowledge_lite]: unavailable" in text
-    assert "freshness [deception_lite]: loopback-only" in text
     assert "local M.I.O. control-plane-only" in text
     assert "freshness [knowledge_lite]: control-plane-only" not in text
-    for issue in ("Nexus#68", "Nexus#69"):
-        assert issue in text, f"{issue} is not named on the screen"
-
-
-def test_the_screen_says_a_loopback_decoy_reaches_only_this_host(tmp_path):
-    """Otherwise `loopback-only` is a word an operator has to go and look up."""
-
-    text = _status(tmp_path)
-    assert "reaches only this host" in text
-    assert "not the capability being supplied" in text
+    assert "Nexus#68" in text, "Nexus#68 is not named on the screen"
 
 
 def test_the_screen_does_not_describe_an_embedded_gap_as_an_absent_peer(tmp_path):
@@ -1146,7 +1133,6 @@ def test_a_defect_row_is_marked_on_the_screen(tmp_path):
     from azazel_nexus.cli import _render_integration
     from azazel_nexus.cognition import read_cognition
     from azazel_nexus.compatibility import TestedTupleSet
-    from azazel_nexus.decoy import IsolationCheck, evaluate as evaluate_decoy
     from azazel_nexus.integration import EdgePresence, build_view
     from azazel_nexus.resource_profile import ResourceProfile
 
@@ -1155,12 +1141,6 @@ def test_a_defect_row_is_marked_on_the_screen(tmp_path):
         knowledge=None,  # the embedded feature is not there at all
         cognition=read_cognition(
             [], profile=ResourceProfile.CORE, tested=TestedTupleSet(), host=None
-        ),
-        decoy=evaluate_decoy(
-            "deception-lite",
-            catalogue=None,
-            commissioning=None,
-            isolation=IsolationCheck(passed=None),
         ),
         edge=EdgePresence.ABSENT,
     )

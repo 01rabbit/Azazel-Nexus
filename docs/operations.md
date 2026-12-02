@@ -333,7 +333,7 @@ then, and the checks below do not apply.
    started: `azazel-activated.service`, `azazel-edge-probe-preflight.service`
    and `azazel-activation-recheck.timer`. Every governed unit is masked
    (the `systemctl mask` lines of `install.sh`: the commissioning, audit,
-   watchdog, Edge, explainer, model, M.I.O., Knowledge and decoy services).
+   watchdog, Edge, explainer, model, M.I.O. and Knowledge services).
    The observer timers and `azazel-ui.socket` are neither enabled nor masked.
 
    ```sh
@@ -434,7 +434,7 @@ this table — it belongs to the topology profile and is established by
 | --- | --- | --- | --- |
 | `< 7168` | `diagnostic` | inventory and diagnostics only; no policy activation | — |
 | `7168` – `15359` | `core` | evidence, rules, packet metadata, enforcement, UI, deterministic voice | 4 cores / 8 threads, 512 GB encrypted SSD |
-| `15360` – `31743` | `lite` | `core` capacity plus Suricata, local cognition, Knowledge Lite, and Deception Lite | 4 cores / 8 threads, 512 GB encrypted SSD |
+| `15360` – `31743` | `lite` | `core` capacity plus Suricata, local cognition, and Knowledge Lite | 4 cores / 8 threads, 512 GB encrypted SSD |
 | `>= 31744` | `standard` | `lite` capacity plus concurrent analysis, wider local models, and module links | 6+ cores / 12 threads, 1 TB encrypted SSD |
 
 Each threshold is the nominal size it admits minus a **1024 MiB
@@ -455,8 +455,8 @@ A 64 GB host with 12+ cores and 2 TB of storage selects `standard` and is
 measured as the 64 GB performance class. It is not a separate tier.
 
 **A resource profile grants capacity, never capability.** A `standard` host
-whose interfaces are uncommissioned, whose management path is not independent
-of the enforced path, or whose decoy isolation is unproven remains observe-only.
+whose interfaces are uncommissioned, or whose management path is not independent
+of the enforced path, remains observe-only.
 The operator interface shows each capability separately as well as the overall
 `CORE`, `LITE`, or `FULL` summary, so a capable-looking machine is never
 mistaken for a permitted one.
@@ -475,8 +475,8 @@ Each state is explicit in the operator interface and audit ledger. A degradation
 | Nominal | Health checks pass | All enabled components | None | Green status |
 | Constrained | Resource threshold crossed | Evidence, existing policy, core enforcement | lower-priority analysis; reduced local model context | Amber capacity notice |
 | Offline | Remote route unavailable | Local cognition, Evidence, deterministic core, enforcement | Remote cognition | “Offline: local cognition active” |
-| External module unavailable | AZ-04 or AZ-06 health failure | Edge core, Knowledge Lite, Deception Lite, and verified cached context | affected full-node action; stale external data is labeled | Amber extension status; embedded Lite remains ready |
-| Embedded Lite impaired | Knowledge Lite or Deception Lite health failure | Edge core and unaffected embedded/external capability | actions requiring the impaired Lite service; full-node capability remains separately evaluated | Red source-specific warning |
+| External module unavailable | AZ-04 health failure | Edge core, Knowledge Lite, and verified cached context | affected full-node action; stale external data is labeled | Amber extension status; embedded Lite remains ready |
+| Embedded Lite impaired | Knowledge Lite health failure | Edge core and unaffected embedded/external capability | actions requiring the impaired Lite service; full-node capability remains separately evaluated | Red source-specific warning |
 | Sensor impaired | Capture adapter or sensor failure | Other sources, prior evidence, policy checks | Actions requiring missing sensor corroboration | Red source-specific warning |
 | Enforcement degraded | Adapter cannot verify control state | Evidence, evaluation, operator guidance | New automated enforcement through that adapter | Critical warning and safe hold |
 | Integrity recovery | Boot, signature, clock, or ledger anomaly | Limited diagnostics and protected evidence access | Policy activation, remote egress, module changes | Critical service-required state |
@@ -498,7 +498,6 @@ Azazel-Fabric contracts, not Nexus-local inventions. See
 | Sanitizer failure | policy or validation error | Deny external request; log reason; retain local-only path. |
 | Conflicting cognition | merger comparison | Display disagreement and evidence citations; do not change arbiter outcome. |
 | Knowledge package invalid or stale | signature/version/freshness check | Reject invalid package; keep last verified package with freshness label. |
-| Deception module compromise or isolation loss | heartbeat, route, and segmentation checks | Detach module route; preserve telemetry; require operator review to restore. |
 | Disk pressure | retention monitor | Stop lowest-priority capture first, preserve audit/decision records, and alert operator. |
 | Power loss | UPS/battery telemetry | Commit journaled data, checkpoint service state, initiate controlled shutdown at threshold. |
 | Clock anomaly | trusted-time comparison | Mark temporal confidence degraded; block actions whose policy depends on trustworthy time. |
@@ -1121,7 +1120,7 @@ See [integration loop I1](integration-loop.md#i1--intake-detect--understand).
 
 ### Reading the integrated loop (I3)
 
-`azazel-nexus status` now includes `edge loop:` after the six-axis integration
+`azazel-nexus status` now includes `edge loop:` after the five-axis integration
 view. Intake/explainer snapshots degrade independently to unavailable or stale
 (over 30 seconds); a quiet explainer's unchanged snapshot may become stale.
 Use the existing Edge probe to assess the payload itself. Status also shows
@@ -1158,361 +1157,6 @@ largest traces measure about 30 KB). If the window latches `storage_failed:
 true`, follow the cursor removal procedure for `chain_broken` above. A refused new
 incident alone (the window unchanged, no latch) needs no cursor removal: the ledger
 and the handoff still hold it.
-
-The intake's part ends with one line for the Deception Lite decoy
-(#196 P2). With the decoy socket open it reads
-`decoy (Deception Lite; Nexus's own observation, not Edge's; not hardware evidence): accepted 3; last accepted 12s ago; refused 5 (DECOY_SHAPE=4, decoy_rate_limited=1)`;
-otherwise `decoy (Deception Lite): not listening (decoy socket not open); refused 0`
-(`decoy_listener_unavailable` among the refusals says why it is closed).
-These are interactions with Nexus's own decoy, not something Edge observed, and
-a count in status is not hardware evidence. Edge's `accepted`/`processed`
-never include them, and the decoy's refusal codes (`DECOY_*`, `decoy_*`) are
-shown on this line, not in the intake's `refusals:`. Only counts, the last
-time and refusal counts per fixed code are shown; the intake's bounded refusal
-log (`/var/lib/azazel/edge-intake/decoy-refusals.jsonl`) keeps the uid and code
-of each, nothing more. No address or payload is ever shown. Until the decoy daemon
-ships (a later phase of #196), nothing sends an interaction, so the count stays 0.
-
-### Deception Lite decoy network (#196)
-
-The decoy's network is built by two one-shot units, never granted in this
-build: `azazel-decoy-nsd.service` creates the namespace
-`/run/netns/azazel-decoy` and the veth pair (its unit file runs six fixed
-`/usr/bin/ip` commands and no other program), `azazel-decoy-netd.service` the
-bridge `az-decoy0` and the `inet azazel_decoy` nftables table, which drops
-everything to and from the decoy until approved prefixes exist
-([prerequisites §13](deception-redirect-prerequisites.md#13-the-namespace-units-and-the-helpers-bodies-as-implemented)).
-
-**Prerequisite: iproute2.** The namespace unit runs `/usr/bin/ip` from the
-Debian package `iproute2` itself; Nexus does not ship or stage it. With the
-service manager the installer refuses when `/usr/bin/ip` is missing.
-
-**A namespace unit start that fails with `File exists`.** The names
-`azazel-decoy` (the namespace) and `az-decoy*` (the links) are reserved for
-the decoy. If the unit's start fails at `ip netns add` or `ip link add` with
-`File exists`, find out what created an object of that name (an earlier
-crashed run, or something else using a reserved name) before starting it
-again: the unit's roll-back (`ExecStopPost=`) has already removed it.
-
-**Existing objects are never overwritten.** The helper refuses to start, and
-changes nothing, while a bridge `az-decoy0` or a table `inet azazel_decoy`
-already exists, and its ruleset is loaded with `create table`, which never
-replaces an existing table of that name. Remove a stale one by hand after a
-crash. On stop it removes the table only after the bridge and the host end
-are gone; if that fails, the table stays and the stop is reported as failed.
-Each normal start logs one expected `ip`/`nft` "does not exist" error per
-check, after a line saying so.
-
-**`/run/netns`** is created `0755 root root` by the package's tmpfiles rule,
-so that the decoy's account can reach its namespace handle; do not tighten it.
-
-**Fallback tunnel devices.** If the host loads tunnel modules (`sit`, `ipip`,
-`ip_gre`, `ip6_tunnel`, ...), the kernel creates their fallback devices
-(`sit0`, `tunl0`, ...) in every new network namespace, and the decoy refuses
-to start in a namespace that holds them. Such a host sets, persistently,
-
-```
-# /etc/sysctl.d/60-azazel-decoy.conf
-net.core.fb_tunnels_only_for_init_net = 2
-```
-
-so that fallback devices are created only in the host's namespace. The
-namespace unit never changes this value and never deletes such devices; a
-Debian 13 host with no tunnel module loaded needs nothing (its new namespace
-holds `lo` alone).
-
-**The isolation record.** After it has built the host side, the helper lists
-the table and the host's links and writes this boot's record of fixed results
-to `/run/azazel-decoy-isolation/isolation.json` (its runtime directory, root
-`0755`; the file root `0644`); its journal shows one line `isolation check:
-<check> pass|fail|unreadable, ...`. If any check does not pass, it removes
-what it built and fails, and the decoy is not started. The decoy refuses to
-listen without a record from this boot with every check passed; the record
-holds no address. Do not write or edit it by hand: a hand-made record is
-refused unless it is byte for byte what the helper writes, and the directory
-goes away when the helper stops
-([prerequisites §14](deception-redirect-prerequisites.md#14-isolation-evidence)).
-The table is compared as nftables' JSON (`nft -j`) against what the helper
-rendered from its scope; the record carries the scope's digest, never a
-prefix or an interface name. A `nft_table` failure after an nftables upgrade
-can mean the JSON form changed, not that the rules did; the decoy stays
-refused until the expected listing is updated in a release. The helper's
-unit loads the scope file `/run/azazel-activation/decoy-scope.json` as the
-credential `decoy-scope`; if the file is missing the unit fails to start.
-No activation pass writes that file yet, so the helper is not started by
-a grant in this build.
-
-The check reads only the decoy's own table, `inet azazel_decoy`. NAT,
-`mark`, `notrack` or any other rule in another table is not seen, and the
-decoy table's drops (the ingress drop K2 and the reply rule R3) do nothing
-against another table's rewriting, nor does the watch below. Do not add
-rules that touch the decoy's traffic in other tables; the pass is to
-withhold the tier while a ruleset-managing service is enabled (G6).
-
-An ingress interface is for the decoy alone (the `deception_bridge` role):
-the decoy table drops everything received on an ingress that does not go to
-`az-decoy0`, including forwarding from one ingress interface to another.
-
-**A firewall reload removes the decoy table.** Reloading `nftables.service`,
-or anything else that runs `nft flush ruleset` (Debian's default
-`/etc/nftables.conf` begins with it, and the unit's stop runs it), removes
-`inet azazel_decoy` together with every other table. The same holds for a
-`firewalld` reload and for an Edge enforce posture that replaces the
-ruleset. At boot this does not happen: the helper is ordered after
-`nftables.service`, `firewalld.service` and `netfilter-persistent.service`
-(`After=` only, so a host without them is unaffected), and their load runs
-before the table is built. Later it still does, and the ordering does not
-stop or restart the helper.
-
-**The watch** (#196 G2,
-[grant design §6.1](deception-exposure-grant.md#61-detection-and-stop)) is
-what notices. The decoy pulls in two more units, which are installed with
-the package and are never masked, enabled or granted (they have no
-`[Install]` section and no grant marker):
-
-- `azazel-decoy-verify.service` runs `az-decoy-netd verify`, the helper's
-  executable with one more word, once before the decoy starts and then every
-  10 s (`azazel-decoy-verify.timer`). It lists the table and the host's links
-  and compares them with the scope exactly as the helper's isolation check
-  does, and it re-reads the reachability conditions
-  ([reachability §6](deception-exposure-reachability.md#6-the-pass-condition-g6-implemented-not-wired),
-  R4): forwarding on the ingress interfaces and off everywhere else but
-  `az-decoy0` (IPv6 off everywhere), `proxy_arp` off, no IPv4 routing rule
-  before the main table but the local rule and each ingress's two K1 rules,
-  and no route of `main` inside `10.255.196.0/24` but the bridge's own /30.
-  It writes nothing; the isolation record stays the helper's. Its journal
-  line is fixed names only, for example `az-decoy-netd verify: departed:
-  nft_table unreadable, approved_v4_matches unreadable, ingress_matches
-  unreadable` or `... departed: forwarding_other_on`; it never shows an
-  interface name, a prefix or an address.
-- When it fails (a departure, a table that is gone, a read it cannot make,
-  or a scope it refuses), its `OnFailure=` starts
-  `azazel-decoy-trip.target`, whose only content is `Conflicts=` on
-  `azazel-decoy-nsd.service`, `azazel-decoy-netd.service` and
-  `azazel-decoyd.service`: systemd stops the decoy, the helper and the
-  namespace unit, in that order (the reverse of their `After=`), each by
-  name, so the trip does not depend on the `Requires=` chain. Nothing in
-  Nexus calls the service manager for this. Starting any of the three again
-  stops the trip target.
-
-The window between a flush and the stop is at most one period (10 s) plus
-one verify run. It has been rehearsed on a Debian 13 VM (G4, grant §11: a
-`nft delete table inet azazel_decoy` tripped the three units in about 2 s,
-and `systemctl start nftables.service`, whose default `/etc/nftables.conf`
-flushes the ruleset, tripped them in about 6–7 s; a mechanism check, not
-hardware evidence) and not yet observed on the real host; a firewall
-reload as the trigger was not part of those runs. The trip
-leaves the units stopped, and `azazel-decoy-netd.service` ends
-**`failed`** after the trip (seen on the VM). The cause is inferred, not
-read from the journal in that run: its `ExecStop=` (`az-decoy-netd stop`)
-fails at `nft delete table` because the table is already gone. That is expected, and it is a closed state:
-the decoy is down, and the next start of the namespace unit brings the
-helper up again with no `reset-failed` needed (seen on the VM). Do not
-treat the helper's `failed` as the cause; the verify's journal holds it. Find the cause
-with `journalctl -u azazel-decoy-verify.service`, fix it (the firewall that
-reloaded, the forwarding or routing configuration of
-[reachability §8](deception-exposure-reachability.md#8-the-operators-part-outline)),
-and start the decoy again: starting the namespace unit stops the trip target,
-so a later failure trips again. Do not load the table again by hand.
-
-**A masked exposure unit that is still running** (G4, grant §6.3 and §11; a
-VM observation, not hardware evidence). The controller masks an exposure
-unit it finds running without a grant, and does **not** stop it. After the
-next `daemon-reload` that unit's definition is `/dev/null`: its
-`Requires=`, `After=`, `ExecStop=` and `ExecStopPost=` are gone. On the VM a
-trip in that state stopped only the namespace unit, left its namespace and
-veth pair behind, and left the helper and the decoy running for more than
-20 s. The trip unit now names all three, so the job engine stops each of
-them directly (VM-checked: all three stopped, and two veth links and the
-namespace were left); it cannot run the clean-up steps that are no longer
-defined, and it still waits for a verify to fail. If `systemctl status`
-shows one of the three as `masked` and `active`, stop it by hand
-(`sudo systemctl stop azazel-decoyd.service azazel-decoy-netd.service
-azazel-decoy-nsd.service`), then check for leftovers (`ip netns list`,
-`ip link show az-decoy-host0`, `nft list table inet azazel_decoy`) and
-report them. How this is closed without relying on the trip is a G6
-decision.
-
-**Rehearsing on a VM** (grant §11). A rehearsal places the grant markers by
-hand, uses a VM-only scope file, and runs copies of the units without
-`Requires=`/`After=azazel-activated.service`; the pass grants nothing.
-**Make every copy, probe copies included, from a copy with
-`Requires=azazel-activated.service` already removed**, never from the
-packaged file: in G4 a probe copy that kept it started the controller,
-which masked the running rehearsal units (without stopping them) and
-failed with `activation.rollback_failed`. Such
-a run checks the mechanism only: never record it as `HG-06`, `HG-09` or
-`HG-10` evidence, and never do it on a node in service. Afterwards remove
-the copies, the markers and the scope file, and `systemctl daemon-reload`.
-A helper left `failed` by a trip (above) is part of the expected result,
-not a fault of the rehearsal.
-
-Starting `azazel-decoy-trip.target` by hand is a stop button for the three
-units and nothing more. Do not mask, edit or add a drop-in to any of the
-three watch units: a masked trip target would let a failed verify stop
-nothing. To check the table yourself:
-
-```
-sudo nft list table inet azazel_decoy
-sudo systemctl list-timers azazel-decoy-verify.timer
-```
-
-**AppArmor profiles** (#196 G3, G2). Each of the three units, and the
-verify unit, names its own profile with `AppArmorProfile=`
-(`azazel-decoy-nsd`, `azazel-decoy-netd`, `azazel-decoy-verify`,
-`azazel-decoyd`), without `-`, and carries `AssertSecurity=apparmor`. The
-verify unit's profile is the helper's without its one writable place, plus
-read access to `forwarding` and `proxy_arp` under `/proc/sys/net`. The
-namespace unit's profile confines `ip` itself, which systemd starts under it;
-it has no child profile (the G4 follow-up, grant design §7). All four carry
-`flags=(attach_disconnected)`, so that a path under systemd's sandbox (such
-as the verify unit's `/dev/null`) is named rather than refused; the denies
-still apply to the name. The namespace unit's also sets
-`attach_disconnected.path=/.azazel-nsfs/`: the namespace `ip netns
-add` binds onto its handle is such a path, and the prefix keeps it apart
-from the host's real `/` (grant design §7). The profiles' `deny` rules for
-the D-Bus and systemd sockets are defence in depth only: on Debian 13's
-kernel a connect to those sockets was not refused by them (G4 rehearsal),
-and keeping the units from the service manager is, by design, their
-sandbox's part (`RestrictAddressFamilies=` and `InaccessiblePaths=`;
-observed refused on the VM under probe copies of the decoy and the verify
-unit, not yet for the namespace unit and the helper). The decoy's unit also has
-`ProtectProc=invisible`, because its profile's `/proc/<pid>/net/dev` rule
-cannot be `owner` and would otherwise match the host's processes. Do not remove those
-unit lines or add a drop-in that changes them. With
-AppArmor enabled, a start without that profile loaded fails; with AppArmor
-disabled systemd ignores `AppArmorProfile=` and the assertion fails the
-start instead, so none of them runs unconfined. The installer needs the
-Debian package `apparmor` (not `apparmor-utils`), compiles the four
-profiles before it writes anything, warns when the kernel has AppArmor
-disabled, and places them in `/etc/apparmor.d/`; it does not load them. It
-also refuses to install when the decoy wrappers' (`az-decoy-netd`,
-`az-decoyd`; the namespace unit has none) interpreter is not
-`/usr/bin/python3.13` or their code lies outside `/usr/lib/python3.13` and
-`/opt/azazel-nexus/venv` (the only places the profiles let them read):
-install the runtime into that venv. The package's `apparmor.service` loads them at the next boot. Do not
-edit them, switch them to complain mode or remove them: the activation pass
-is to withhold the tier unless AppArmor is enabled and all of them are in
-enforce mode. That check exists, but in this build it is not reached: the
-tier is withheld as `isolation_evidence_absent` on every pass whatever the
-profiles' state, so nothing is granted by them
-([grant design §7](deception-exposure-grant.md#7-lsm-apparmor-as-a-gate-f6)).
-To see their state, as root:
-
-```
-sudo grep '^azazel-decoy' /sys/kernel/security/apparmor/profiles
-```
-
-**The compiled-policy record** (#196 G6 preparation K; implemented, record
-only: the reader is G6's). With the service manager, after placing the four
-profiles, the installer compiles each placed file with `apparmor_parser -Q
--o` into a private temporary file (nothing is loaded) and writes the
-SHA-256 of each output to `/etc/azazel/activation/apparmor-compiled.json`
-(root, `0644`; contract `azazel-nexus/apparmor-compiled/v1`, the four
-profile names to 64 lowercase hex digits, and the parser's version line
-for diagnosis, normalized to printable ASCII and never a reason to refuse).
-A profile that does not compile there refuses the install and shows the
-parser's first error lines; a failure before the record is renamed into
-place leaves an earlier record as it was, and a failed directory sync
-after the rename is only a warning. A `DESTDIR` or
-`--without-service-manager` run writes none. **Checked on the VM** (Debian
-13, parser 4.1.0; a mechanism check, not hardware evidence): the four
-values this installer recorded equalled the kernel's `raw_sha256` once
-`apparmor.service` loaded the profiles. Nothing reads the record in this
-build: G6's `generation-publish` is to copy it into the generation the
-operator signs. Do not edit it; install again to refresh it. To compare it
-with what the kernel holds, as root:
-
-```
-sudo cat /etc/azazel/activation/apparmor-compiled.json
-sudo cat /sys/kernel/security/apparmor/policy/profiles/azazel-decoyd.*/raw_sha256
-```
-
-**Removing a stale decoy child profile.** Before the G4 follow-up the
-namespace profile had a child, `azazel-decoy-nsd//ip`. Replacing a parent
-profile (`apparmor_parser -r`, or the installer placing a new file and
-`apparmor.service` loading it) does **not** remove a child the kernel
-already holds: on the VM (Debian 13, AppArmor 4.1; a mechanism check, not
-hardware evidence) `azazel-decoy-nsd//ip (complain)` stayed listed after the
-parent was replaced. The pass is to withhold the tier while any
-`azazel-decoy…//…` line is listed (`lsm_profile_child_present`), and the
-installer says so when it sees one (it loads and removes nothing). Clear it
-in one of two ways:
-
-- **Reboot.** `apparmor.service` loads `/etc/apparmor.d` into an empty
-  kernel policy at boot, and that file has no child. *Inferred*: not
-  checked on the VM.
-- **Without a reboot** (checked on the VM): with the units that use the
-  parent stopped, remove the parent from the kernel, then load it again from
-  its file, as root. For the namespace profile:
-
-  ```
-  sudo systemctl stop azazel-decoyd.service azazel-decoy-netd.service azazel-decoy-nsd.service
-  sudo apparmor_parser -R /etc/apparmor.d/azazel-decoy-nsd
-  sudo apparmor_parser -r -W /etc/apparmor.d/azazel-decoy-nsd
-  sudo grep '^azazel-decoy' /sys/kernel/security/apparmor/profiles
-  ```
-
-  The last command must list the four profiles in `(enforce)` and no line
-  with `//`. For another parent, use its name and stop the unit that names
-  it. Do not use `aa-remove-unknown`: it removes every loaded profile that
-  has no file in `/etc/apparmor.d`, other tools' included, and is not
-  needed here.
-
-**Removing what a failed start left behind.** The namespace unit removes
-its objects itself: its `ExecStopPost=` lines (`ip link delete
-az-decoy-host0`, then `ip netns delete azazel-decoy`) run after every stop
-and after a start that failed or timed out, including one that failed because
-an `azazel-decoy` namespace was already there, which it then removes; that
-start still fails, and the next one starts clean. The helper undoes its own
-steps when a start fails; if it was killed before it could (for example
-`SIGKILL` at `TimeoutStartSec=`), systemd runs no `ExecStop=` after a failed
-one-shot start, and its objects stay (see "Existing objects are never
-overwritten" above). If the namespace unit's objects are still there (the
-handle `/run/netns/azazel-decoy`, the host end `az-decoy-host0`), for example
-because its undo was itself killed at `TimeoutStopSec=`, remove them by hand,
-as root, with the same fixed commands the unit uses, in this order:
-
-```
-sudo systemctl stop azazel-decoyd.service azazel-decoy-netd.service azazel-decoy-nsd.service
-sudo /usr/bin/ip link delete az-decoy-host0
-sudo /usr/bin/ip netns delete azazel-decoy
-sudo systemctl reset-failed azazel-decoyd.service azazel-decoy-netd.service azazel-decoy-nsd.service
-```
-
-Deleting the host end takes the decoy's end (`az-decoy-ns0`) with it. A
-command that reports the object does not exist means that object was not
-left behind; go on with the next one. If the helper's objects are also left
-(see "Existing objects are never overwritten" above), remove them first, path
-before rules: `sudo /usr/bin/ip link delete az-decoy0`, then
-`sudo /usr/sbin/nft delete table inet azazel_decoy`. Afterwards
-`ip netns list` shows no `azazel-decoy`, `ip link show` shows no `az-decoy*`
-link, and `nft list tables` shows no `inet azazel_decoy`. A reboot also
-clears all of them, because `/run` and the kernel's links do not survive it.
-
-**The three units can block the whole activation pass.** None of the three
-units is ever granted, but every pass checks their unit files and loaded
-definitions like those of every grantable unit. If any of the three departs
-from what the package installed (a drop-in, an edited vendor file, or a
-definition loaded with either), the pass is refused as a whole and **no
-unit is granted that boot**, Edge Core and the supporting units included.
-The typical cause is a VM check that unmasked the units by hand and removed
-the grant-marker condition or the controller dependency with a drop-in.
-After such a check, remove every drop-in and grant marker you added, then
-mask the three units again and reload:
-
-```
-sudo systemctl stop azazel-decoy-nsd.service
-sudo systemctl mask azazel-decoy-nsd.service azazel-decoy-netd.service azazel-decoyd.service
-sudo systemctl daemon-reload
-```
-
-Remove the drop-ins (`/etc/systemd/system/<unit>.d/`, `/run/systemd/system/<unit>.d/`)
-before reloading. The library's systemd client (`SystemdUnitCalls`) can
-unmask and enable these three units, because they are in the fixed unit
-table. Only the controller's decision keeps them masked, so do not script
-an unmask of them outside the activation pass
-([prerequisites §10](deception-redirect-prerequisites.md#10-p1-as-implemented)).
 
 The explainer's operator leaf also contains `recent.json` with up to 20 recent
 incidents; status renders five. Rows show pseudonymous ids, open/closed state,
@@ -1766,6 +1410,82 @@ is auditd's answer from an existing line (below). What each case allows:
   memory, so after a restart, an eviction (4,096 pairs), an incident close or
   an Edge reset it can ask the same again. Keeping that history across a
   restart is a separate decision.
+
+### Retiring a pre-first-light Deception Lite install
+
+Deception Lite was removed on 2026-12-02
+([ADR-0012](adr/0012-remove-deception.md)). A host that ran an older build may
+still carry what that build installed for it, and a unit can stay loaded or
+running, and a firewall table can stay in the kernel, after its files are
+gone. This build does not manage any of it, so `packaging/install.sh` refuses
+to install over it and the activation pass reports the node unhealthy
+(`retired_deception`) and grants nothing. Both name what they found, by fixed
+labels; to list it yourself, as the installer does:
+
+```
+sudo python3 -IS tools/retired_deception_live.py --live /
+```
+
+`--live` also asks the running systemd (`systemctl show`) and the kernel's
+ruleset (`nft list tables`). The activation pass, at boot, checks the files,
+the running units' cgroups, the kernel's interfaces and AppArmor profiles,
+and the firewall configurations a loader would read; it does not run tools.
+
+**Reusing such a host is supported only through this procedure: retire, reboot,
+and a clean `--live` check.** A location that cannot be examined counts as a
+finding (`...:unverifiable`), and so does a live answer that is missing,
+incomplete or malformed. Whether a host once ran an older build cannot be told
+from what is left on it, so this holds on every host, a freshly installed OS
+included: **a running systemd and the `nft` tool (Debian package `nftables`)
+are preconditions of `packaging/install.sh`**. Where the check cannot be
+passed, or its result cannot be trusted, reinstall the operating system and
+install `nftables` before running the installer.
+
+Nothing is removed automatically. Retire it by hand, as root, in this order,
+and do **not** delete the decoy's evidence: `/var/lib/azazel/edge-intake/decoy-evidence/`
+and `/var/lib/azazel/edge-intake/decoy-refusals.jsonl` are audit evidence.
+They are not residue, this build never reads or removes them, and they never
+block an install or a pass.
+
+1. Stop and disable the units, then keep them masked while you work:
+
+   ```
+   systemctl stop azazel-decoyd.service azazel-decoy-netd.service \
+       azazel-decoy-verify.timer azazel-decoy-verify.service azazel-decoy-nsd.service
+   systemctl mask azazel-decoy-nsd.service azazel-decoy-netd.service azazel-decoyd.service \
+       azazel-decoy-verify.service azazel-decoy-verify.timer
+   ```
+
+2. Remove what the namespace unit built, if it is still there:
+   `ip link delete az-decoy-host0`, `ip netns delete azazel-decoy`, and
+   `nft delete table inet azazel_decoy`. Each may report that the object does
+   not exist; that is fine.
+3. Unload and remove the AppArmor profiles: for each of `azazel-decoy-nsd`,
+   `azazel-decoy-netd`, `azazel-decoy-verify` and `azazel-decoyd`,
+   `apparmor_parser -R /etc/apparmor.d/<profile>` and then delete that file.
+   A child profile left in the kernel goes with a reboot.
+4. Move the decoy's private state aside instead of deleting it:
+   `mkdir -m 0700 /var/lib/azazel/retired-deception` and move
+   `/var/lib/azazel/decoy` and `/var/lib/azazel/run/decoy-intake` into it.
+5. Delete the unit files and their links: `azazel-decoy-nsd.service`,
+   `azazel-decoy-netd.service`, `azazel-decoyd.service`,
+   `azazel-decoy-verify.service`, `azazel-decoy-verify.timer` and
+   `azazel-decoy-trip.target` from `/usr/lib/systemd/system/`, together with
+   any mask link or `<unit>.d/` drop-in under `/etc/systemd/system/` and
+   `/run/systemd/system/`; then `systemctl daemon-reload`. Delete the wrappers
+   `/usr/libexec/azazel/az-decoy-netd` and `/usr/libexec/azazel/az-decoyd`.
+6. Remove the account: `userdel azdecoy` (and `groupdel azdecoy` if the group
+   remains). Files it still owns are the ones moved in step 4.
+7. Reboot. That clears any grant marker under `/run/azazel-activation/granted/`
+   and anything still loaded in the kernel.
+8. Run the detection above, with `--live`, again. It must print nothing. Then
+   run `packaging/install.sh`, which runs the same check before it writes.
+
+If you had added `/etc/sysctl.d/60-azazel-decoy.conf` yourself for the decoy
+network, remove it as well; the product never installed it. The same goes for
+any `inet azazel_decoy` table written into `/etc/nftables.conf`,
+`/etc/nftables.d/` or an iptables rules file: the product never persisted the
+table, and the check refuses a configuration that would load it again.
 
 ### Observe-baseline activation tooling (#206, P3)
 

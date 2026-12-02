@@ -25,10 +25,10 @@ issue は `deferred-after-first-light` のラベルを付けて閉じてある�
 
 範囲に入れないもの:
 
-- Delay・Isolate・Redirect の執行（Azazel-Edge 側の実装を待つ）と I4
+- Delay・Isolate・Redirect の執行（Azazel-Edge 側の実装を待つ）
 - ローカルのモデルの admission（HG-05 の測定は行うが、admission はしない）
-- 外部の Knowledge・Deception ノード、外部連携ブローカー
-- Deception の実地展開と HG-06
+- 外部の Knowledge ノード、外部連携ブローカー
+- Deception（Deception Lite と外部の AZ-06）。2026-12-02 にリポジトリから削除した。I4 と HG-06 も無くなった
 
 ## 2. 進め方の規則
 
@@ -47,7 +47,7 @@ Gate A〜D を、どの段階にも適用する。
 | 段階 | 内容 | 合格の印 | issue |
 | --- | --- | --- | --- |
 | 0 受入検査 | §4 の項目を測って記録する | §4 の表が埋まり、§5 の分岐のどれに当たるかが決まっている | #478 |
-| 1 導入 | Debian 13 / amd64、LUKS2、`packaging/install.sh` | HG-01 の[手順](hil-runbooks/hg-01.md)の記録 | #115 |
+| 1 導入 | Debian 13 / amd64、LUKS2、`nftables` を先に入れてから `packaging/install.sh`（旧 Deception Lite の残留検査に `nft` が要る。[ADR-0012](adr/0012-remove-deception.md)） | HG-01 の[手順](hil-runbooks/hg-01.md)の記録 | #115 |
 | 2 preflight | `azazel-nexus hil-preflight` | `HIL_PREFLIGHT_READY` | #115 |
 | 3 commissioning | operator が 2 つの有線 NIC の役割を確定する | HG-04 の[手順](hil-runbooks/hg-04.md)の記録（再起動の前後）と、§5 のドック取り外しの観測 | #115 |
 | 4 起動時の activation | 暗号化された commissioning の証拠を、起動時に読む方法を決めて実装する | 実際の再起動のあとで activation の pass が付与する | #242 |

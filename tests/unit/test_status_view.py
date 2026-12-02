@@ -50,8 +50,7 @@ def _intake(written_at, **extra):
     value = {"schema": STATUS_SCHEMA, "written_at": written_at, "last_accepted_at": NOW - 40,
              "accepted": 12, "processed": 15, "last_processed_at": NOW - 35,
              "refused": {"queue_full": 2, "EDGE_JSON": 5, "EDGE_SHAPE": 4, "overloaded": 3,
-                         "read_error": 3, "evidence_segment_full": 1, "DECOY_JSON": 2,
-                         "decoy_rate_limited": 1},
+                         "read_error": 3, "evidence_segment_full": 1},
              "open_incidents": 1, "queue_drops": 2, "storage_failed": False}
     value.update(extra)
     return value
@@ -205,14 +204,13 @@ def _absent(tmp_path, monkeypatch):
 
 
 def _loop(tmp_path, monkeypatch):
-    """Every snapshot fresh; forwarder and decoy reported; chain broken."""
+    """Every snapshot fresh; forwarder reported; chain broken."""
     _base(tmp_path, monkeypatch, fabric="0.10.0")
     _snapshots(
         tmp_path,
         intake=_intake(NOW - 5, ledger_recovered=1,
                        edge_forward={"dropped": 1, "failed": 2, "sent": 40, "since": 1789900000,
-                                     "reported_at": NOW - 1000, "restarts": 1},
-                       decoy={"accepted": 3, "last_accepted_at": NOW - 7}),
+                                     "reported_at": NOW - 1000, "restarts": 1}),
         explainer=_explainer(tmp_path, NOW - 3, chain_broken=True, mio_available=False,
                              knowledge_available=True,
                              recovery_hint="inspect_incident_chain_then_remove_cursor_and_restart",
@@ -223,7 +221,7 @@ def _loop(tmp_path, monkeypatch):
 
 
 def _stale(tmp_path, monkeypatch):
-    """Snapshots too old, or dated in the future; the decoy closed."""
+    """Snapshots too old, or dated in the future."""
     _base(tmp_path, monkeypatch)
     _snapshots(tmp_path, intake=_intake(NOW + 60),
                explainer=_explainer(tmp_path, NOW - 31),
@@ -491,11 +489,7 @@ for _name, _fields in (
                                                     "reported_at", "restarts")),
                     "edge_forward_freshness", "edge_forward_freshness.status",
                     "edge_forward_freshness.reported_by", "edge_forward_freshness.age_s",
-                    "edge_forward_freshness.age_reason",
-                    "decoy", "decoy.accepted", "decoy.last_accepted_at", "decoy_status",
-                    "decoy_status.listening", "decoy_status.observer",
-                    "decoy_status.hardware_evidence", "decoy_status.refused",
-                    "decoy_status.refused.{code}")),
+                    "edge_forward_freshness.age_reason")),
         ("explainer", ("schema", "written_at", "last_explained_at", "explained", "refused",
                        "refused.{code}", "pending", "cursor_lag", "chain_broken",
                        "recovery_hint", "storage_failed", "mio_available",
@@ -750,7 +744,6 @@ def test_sources_name_schema_written_at_and_freshness(tmp_path, monkeypatch):
     forward = loop["intake"]["snapshot"]["edge_forward_freshness"]
     assert forward == {"status": "stale", "reported_by": "edge", "age_s": 1000,
                        "age_reason": None}
-    assert loop["intake"]["snapshot"]["decoy_status"]["observer"] == "nexus"
     audit = next(h for h in view["sections"]["health"] if h["subject"] == "audit")
     assert audit["status"] == "ok" and audit["source"]["freshness"] == "fresh"
     # The advisory names a document: a code in the view, the sentence on the terminal.

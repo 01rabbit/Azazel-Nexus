@@ -18,7 +18,6 @@ import re
 
 import pytest
 
-from azazel_nexus import decoy as decoy_module
 from azazel_nexus.cognition import AdmissionGate, LocalModelProvider, admit_local_model
 from azazel_nexus.compatibility import (
     ADMITTED_ARCHITECTURE,
@@ -38,11 +37,11 @@ from azazel_nexus.resource_profile import ResourceProfile
 # One source of truth for which module may reach the network. Imported
 # rather than restated: two copies of an exemption list is one copy that
 # stops matching, and the one that stops matching is the one nobody reads.
-from tests.unit.test_runtime_boundary import EGRESS_EXEMPT, LISTENER_EXEMPT, _exempt
+from tests.unit.test_runtime_boundary import EGRESS_EXEMPT
 
 
-def test_the_three_embedded_features_are_tracked() -> None:
-    assert set(READINESS) == {"knowledge_lite", "mio", "deception_lite"}
+def test_the_two_embedded_features_are_tracked() -> None:
+    assert set(READINESS) == {"knowledge_lite", "mio"}
 
 
 #: The features that can supply their capability, and the ones that cannot.
@@ -79,36 +78,6 @@ def test_knowledge_lite_functional_claims_nothing_about_crypto_peers_or_authorit
     assert "nexus#70" in limits
     assert "az-04" in limits
     assert "edge authority" in limits
-
-
-def test_exactly_one_of_them_has_a_functional_layer_that_reaches_only_this_host() -> None:
-    """Deception Lite, and only it. The two states must not blur together."""
-
-    loopback = {f for f, r in READINESS.items() if r.loopback_only}
-    assert loopback == {"deception_lite"}
-    for feature in READINESS:
-        readiness = READINESS[feature]
-        assert readiness.value == (
-            "loopback-only" if readiness.loopback_only else CONTROL_PLANE_ONLY
-        )
-
-
-def test_a_feature_cannot_be_both_functional_and_loopback_only() -> None:
-    """A capability nothing outside can be affected by is not being supplied."""
-
-    with pytest.raises(ValueError, match="not supplying its capability"):
-        Readiness(
-            feature="x",
-            functional=True,
-            missing="",
-            issue="",
-            loopback_only=True,
-            means="a fixture",
-            does_not_mean=("anything",),
-        )
-
-
-# -- each declaration, tied to the code that makes it true -----------------
 
 
 def test_knowledge_lite_is_functional_because_a_real_bundle_is_admitted_and_served(lab_host) -> None:
@@ -216,112 +185,6 @@ def test_mio_is_not_functional_without_minted_admission_evidence() -> None:
     )
 
 
-def test_the_library_half_of_deception_lite_still_starts_nothing() -> None:
-    """`decoy.py` defines no verb that could start, bind or spawn.
-
-    This is the same scan `test_decoy.py` runs. It is repeated here because
-    here it carries a second meaning: the control plane stays a control plane.
-    A decoy runtime that had grown into the library would be a runtime inside
-    the half that `test_boundary_static.py` guarantees cannot act.
-
-    It no longer establishes that *nothing* starts a decoy -- Nexus#69 landed
-    the runtime half, in the runtime distribution. The tie for that half is
-    the test below.
-    """
-
-    tree = ast.parse(pathlib.Path(decoy_module.__file__).read_text(encoding="utf-8"))
-    verbs = {"start", "run", "exec", "execute", "launch", "bind", "listen", "spawn"}
-    acting = {
-        node.name
-        for node in ast.walk(tree)
-        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
-        and not any(
-            isinstance(d, ast.Name) and d.id == "property" for d in node.decorator_list
-        )
-        and node.name.lstrip("_").split("_")[0] in verbs
-    }
-    assert acting == set()
-
-
-def test_deception_lite_is_loopback_only_because_nothing_can_bind_an_address() -> None:
-    """The mechanical reason the declaration says `loopback-only` (Nexus#69).
-
-    Decoys start and listen now, so `control-plane-only` would be false. What
-    keeps them from supplying the capability is that **no module in the
-    runtime distribution names an internet address family**: there is no path
-    by which one could bind an address or a port, so nothing outside this host
-    can reach a decoy.
-
-    If that stops being true, this fails, and whoever made it stop has to come
-    to `functional_readiness.py` and say what the feature now supplies.
-    """
-
-    runtime_root = (
-        pathlib.Path(__file__).resolve().parents[2]
-        / "runtime"
-        / "src"
-        / "azazel_nexus_runtime"
-    )
-    reaching = {}
-    scanned = 0
-    for path in sorted(runtime_root.rglob("*.py")):
-        tree = ast.parse(path.read_text(encoding="utf-8"))
-        scanned += 1
-        if (_exempt(path, EGRESS_EXEMPT, runtime_root)
-                or _exempt(path, LISTENER_EXEMPT, runtime_root)):
-            continue
-        found = sorted(
-            {
-                node.attr
-                for node in ast.walk(tree)
-                if isinstance(node, ast.Attribute)
-                and node.attr in {"AF_INET", "AF_INET6", "AF_PACKET", "create_connection"}
-            }
-        )
-        if found:
-            reaching[path.name] = found
-    assert scanned > 1, "a vacuous scan: the runtime distribution was not found"
-    assert reaching == {}, f"{reaching} can reach past this host"
-
-
-def test_the_decoy_listener_is_called_only_by_the_ungranted_decoy_so_the_row_stays_loopback_only() -> None:
-    """#196 P1 adds one module that can bind an address: `decoy_listener.py`.
-
-    The row may stay `loopback-only` only while nothing that runs on a node
-    runs it. Since the decoy body (§12) its one caller is `az-decoyd`, whose
-    unit the activation pass never grants in this build (the
-    `DECEPTION_EXPOSURE` tier is withheld as `isolation_evidence_absent`). Any
-    other importer fails this, and whoever made it fail has to come to
-    `functional_readiness.py` -- which, per
-    `docs/deception-redirect-prerequisites.md` §5, moves to a new word only
-    after `HG-06` passes on hardware.
-    """
-
-    runtime_root = (
-        pathlib.Path(__file__).resolve().parents[2]
-        / "runtime" / "src" / "azazel_nexus_runtime"
-    )
-    assert LISTENER_EXEMPT == {"decoy_listener.py"}
-    importers = []
-    for path in sorted(runtime_root.rglob("*.py")):
-        if _exempt(path, LISTENER_EXEMPT, runtime_root):
-            continue
-        tree = ast.parse(path.read_text(encoding="utf-8"))
-        for node in ast.walk(tree):
-            names = []
-            if isinstance(node, ast.Import):
-                names = [alias.name for alias in node.names]
-            elif isinstance(node, ast.ImportFrom):
-                names = [node.module or ""] + [alias.name for alias in node.names]
-            if any("decoy_listener" in name for name in names):
-                importers.append(path.relative_to(runtime_root).as_posix())
-    assert importers == ["decoyd.py"]
-    assert READINESS["deception_lite"].loopback_only is True
-    from azazel_nexus.activation import DECEPTION_EXPOSURE_UNITS
-
-    assert "azazel-decoyd.service" in DECEPTION_EXPOSURE_UNITS
-
-
 def test_the_one_module_that_reaches_the_network_cannot_be_reached_through() -> None:
     """The scan above grew an exemption (Nexus#105), so the claim needs the
     narrower reason the declaration always gave.
@@ -329,9 +192,9 @@ def test_the_one_module_that_reaches_the_network_cannot_be_reached_through() -> 
     `functional_readiness.py` says the reason is "the absence of any internet
     address family in the distribution **that binds**". The scan was broader
     than that -- it refused any mention at all -- and the artifact fetch
-    service needs outbound TCP. Outbound TCP does not make a decoy reachable:
-    reaching one from outside needs a `bind` to a non-loopback address and a
-    `listen`, and the exempt module does neither.
+    service needs outbound TCP. Outbound TCP does not make this host
+    reachable: being reached from outside needs a `bind` to a non-loopback
+    address and a `listen`, and the exempt module does neither.
 
     So the exemption is allowed to connect, and this is what keeps it from
     doing anything else. Had the declaration claimed the broader reason, the
@@ -363,8 +226,7 @@ def test_the_one_module_that_reaches_the_network_cannot_be_reached_through() -> 
         assert serving == [], (
             f"{name} may connect outward. It may not {serving}: a module that "
             "bound or listened would be a path by which something outside "
-            "this host could arrive, which is exactly what `loopback-only` "
-            "says cannot happen"
+            "this host could arrive"
         )
 
 
@@ -377,53 +239,6 @@ def _is_client_wrap(node) -> bool:
         if keyword.arg == "server_side":
             return False
     return True
-
-    readiness = readiness_for("deception_lite")
-    assert readiness.loopback_only is True
-    assert readiness.functional is False, (
-        "nothing in the runtime distribution can bind an address, so no "
-        "hostile party can reach a decoy; if external exposure has landed, "
-        "update the declaration"
-    )
-
-
-def test_the_loopback_runtime_really_binds_so_the_word_is_not_control_plane_only() -> None:
-    """The other half of the tie: something must actually run.
-
-    `loopback-only` claims a functional layer exists. A declaration that said
-    so while the runtime bound nothing would be the overstatement this module
-    was written to prevent, in the opposite direction.
-    """
-
-    import tempfile
-
-    from azazel_nexus_runtime.decoy_loopback import (
-        LoopbackCatalogue,
-        LoopbackDecoy,
-        LoopbackRuntime,
-        ResponderState,
-    )
-
-    with tempfile.TemporaryDirectory() as tmp:
-        runtime = LoopbackRuntime(
-            pathlib.Path(tmp) / "decoys",
-            catalogue=LoopbackCatalogue.of(
-                [LoopbackDecoy(name="alpha", responder="ssh-banner")]
-            ),
-            generation_digest="sha256:" + "ef" * 32,
-            clock=lambda: "2026-09-21T00:00:00Z",
-        )
-        try:
-            assert runtime.start() == ("alpha",)
-            assert runtime.state("alpha") is ResponderState.LISTENING
-            assert runtime.path_for("alpha").is_socket()
-        finally:
-            runtime.stop()
-
-    assert readiness_for("deception_lite").value == "loopback-only"
-
-
-# -- what a declaration must carry -----------------------------------------
 
 
 @pytest.mark.parametrize(
@@ -484,13 +299,11 @@ def test_an_unknown_feature_is_refused_rather_than_assumed_functional() -> None:
 
 def test_the_word_is_not_one_the_other_vocabularies_use() -> None:
     from azazel_nexus.cognition import RemoteState
-    from azazel_nexus.decoy import DecoyState
     from azazel_nexus.integration import MISSING
     from azazel_nexus.lite_service import LiteState
 
     taken = (
         {state.value for state in LiteState}
-        | {state.value for state in DecoyState}
         | {state.value for state in RemoteState}
         | {MISSING}
     )

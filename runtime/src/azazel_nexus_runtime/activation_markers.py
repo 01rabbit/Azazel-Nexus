@@ -44,7 +44,6 @@ from typing import Iterable, NamedTuple
 __all__ = [
     "MarkerIdentity",
     "inspect_grant_marker",
-    "EXPOSURE_UNITS",
     "GRANTABLE_UNITS",
     "NON_GRANTABLE_MARKER_UNITS",
     "MARKER_GUARDED_UNITS",
@@ -61,21 +60,10 @@ __all__ = [
 #: (§6.2, phase P4; the loop's audit writer `azazel-auditd-loop.service`
 #: since ADR 0008), `azazel-edge-core.service` (EDGE_BASELINE, phase P5),
 #: which the library still grants only on launchable, boot-bound Edge
-#: evidence, and the three Deception Lite exposure units (DECEPTION_EXPOSURE,
-#: #196). The single source for the pass's scope check, its tripwire, this
-#: writer and the unit-content and loaded-unit checks (#253).
-#:
-#: The three exposure units are here so that #253 checks their files and
-#: loaded definitions on every pass (a queued start must wait for its
-#: marker), not so that a pass can grant them: no activation policy may name
-#: them (`activation_policy.ACTIVATION_UNIT_ALLOWLIST`), the library withholds
-#: their tier in this build (`isolation_evidence_absent`), and the pass's
-#: tripwire narrows everything if any of them is ever granted.
+#: evidence. The single source for the pass's scope check, this writer and
+#: the unit-content and loaded-unit checks (#253).
 GRANTABLE_UNITS = frozenset({
     "azazel-auditd-loop.service",
-    "azazel-decoy-netd.service",
-    "azazel-decoy-nsd.service",
-    "azazel-decoyd.service",
     "azazel-edge-core.service",
     "azazel-edge-intaked.service",
     "azazel-edge-probed.service",
@@ -96,19 +84,6 @@ NON_GRANTABLE_MARKER_UNITS = frozenset()
 #: Units whose files and loaded systemd definitions must be checked for the
 #: per-boot marker guard. This includes units the pass can never grant.
 MARKER_GUARDED_UNITS = GRANTABLE_UNITS | NON_GRANTABLE_MARKER_UNITS
-
-#: The Deception Lite exposure units (#196 §10, review n1), marked together
-#: or not at all. The same names as `activation.DECEPTION_EXPOSURE_UNITS` (a
-#: test compares them); restated because this module imports nothing from
-#: the library. systemd counts a unit skipped for a missing marker as a
-#: success for the unit that `Requires=` it, so a marker set holding the
-#: decoy without the helper, or the helper without the namespace unit, would
-#: let a dependent start on a dependency that never ran.
-EXPOSURE_UNITS = frozenset({
-    "azazel-decoy-netd.service",
-    "azazel-decoy-nsd.service",
-    "azazel-decoyd.service",
-})
 
 #: The Knowledge Context broker's unit: the one marker a withdrawal removes
 #: on its own (restated from `units.CONTEXTD_UNIT`; this module imports
@@ -321,9 +296,6 @@ def write_grant_markers(units: Iterable[str], root: Path = Path("/"), *, context
         return ()
     if not set(names) <= GRANTABLE_UNITS:
         raise GrantMarkerRefused("grant marker for a unit no pass grants")
-    if set(names) & EXPOSURE_UNITS and not EXPOSURE_UNITS <= set(names):
-        raise GrantMarkerRefused(
-            "grant markers for part of the Deception Lite exposure tier")
     parent = _open_parent(root)
     if parent is None:
         raise GrantMarkerRefused("grant marker directory unavailable")

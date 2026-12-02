@@ -24,17 +24,19 @@ Two consequences that are not separately negotiable:
 - Effective capability is an **intersection**, never a sum:
   `resource profile ∩ topology profile ∩ verified asset set ∩ current
   trust/health state`. A dimension can only remove capability. RAM alone never
-  enables NIC roles, capture, enforcement, or Deception.
+  enables NIC roles, capture or enforcement.
 
-## This is a documentation-stage repository
+## The current goal is first light
 
-There is no package, no dependency manifest, no Azazel-Fabric pin, and no
-product code. Everything in `docs/` is a **target contract**: a statement of
-intended behavior with no release evidence behind it. The outstanding bootstrap
-work is listed in [contract ownership](docs/contract-ownership.md) §6 and
-sequenced as Phase 0 of the [roadmap](docs/roadmap.md).
+The repository has a package, a separate privileged runtime, an exact
+Azazel-Fabric pin and a large unit suite, but nothing has yet run end to end on
+the target hardware. Development is narrowed to one goal,
+[first light](docs/first-light.md): the integrated loop I0–I3 once on the
+8 GiB pilot machine. A pull request that this goal does not need is deferred.
+Read [`AGENTS.md`](AGENTS.md) for the areas that are frozen or removed.
 
-That constrains what a pull request may claim.
+Everything in `docs/` that has no evidence gate behind it is still a
+**target contract**. That constrains what a pull request may claim.
 
 ### Status vocabulary — apply it strictly
 
@@ -45,7 +47,7 @@ Write in the series status vocabulary from the
 
 **Do not describe unimplemented behavior in the present indicative.** "Nexus
 validates the renderer digest on every boot" reads as a statement about a
-running system; nothing in this repository runs. Write what the design
+running system; nothing in this repository has run on the target hardware. Write what the design
 requires — "the activation controller MUST validate…" — or what a release will
 have to carry. A reviewer will read any present-tense operational sentence as a
 claim and ask for the evidence, and there is none.

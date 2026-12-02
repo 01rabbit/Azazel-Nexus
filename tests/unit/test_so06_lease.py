@@ -105,7 +105,7 @@ def capture(monkeypatch, producer, make):  # noqa: F811
 
     monkeypatch.setattr(so06_lease, "run_lease", fake)
     bundle = so06_replay.capture_replays(scenarios(), edge_core=producer, lease_netns=True)
-    assert len(calls) == 16
+    assert len(calls) == 11
     return bundle
 
 
@@ -165,7 +165,7 @@ def test_mutation_an_unpinned_lease_diverges_in_every_sample(monkeypatch, produc
     # Each run's ledger stamped from the wall clock, as without the pin.
     bundle = capture(monkeypatch, producer, lambda n: lease(now=time.time() + n))
     record = emit(bundle)
-    assert sum(not s["paths"][LEASE]["byte_identical"] for s in record["samples"]) == 15
+    assert sum(not s["paths"][LEASE]["byte_identical"] for s in record["samples"]) == 10
     assert record["execution_result"] == "FAIL"
 
 

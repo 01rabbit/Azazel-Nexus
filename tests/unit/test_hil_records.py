@@ -417,7 +417,7 @@ def test_captured_gates_require_the_capture(gate):
                for r in platform_reasons(record))
 
 
-@pytest.mark.parametrize("gate", ["HG-02", "HG-06", "HG-07"])
+@pytest.mark.parametrize("gate", ["HG-02", "HG-07"])
 def test_gates_without_a_capture_tool_are_not_asked_for_one(gate):
     record = fixture_record()
     record["gate_id"] = gate

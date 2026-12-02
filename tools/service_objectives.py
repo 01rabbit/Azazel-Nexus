@@ -21,7 +21,6 @@ PATHS = (
 )
 DEPENDENCIES = (
     "knowledge_node_absent",
-    "deception_node_absent",
     "remote_path_unreachable",
 )
 CASES = ("healthy",) + tuple(

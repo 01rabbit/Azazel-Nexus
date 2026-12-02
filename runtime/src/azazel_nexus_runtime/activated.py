@@ -57,7 +57,6 @@ from typing import Optional, Sequence
 from azazel_nexus.activation import (
     ARTIFACT_TRANSPORT,
     CORE_UNITS,
-    DECEPTION_EXPOSURE_UNITS,
     REMOTE_INFERENCE_TRANSPORT,
     ActivationController,
     ActivationLease,
@@ -1003,15 +1002,6 @@ def _run_once(
             manager, root,
             "production activation granted edge-core without launchable Edge "
             "evidence bound to the signed package",
-        )
-    if granted & set(DECEPTION_EXPOSURE_UNITS):
-        # #196 P1: this build has no isolation evidence, so a Deception Lite
-        # exposure unit is never granted; one that was means a change
-        # supplied authority the design does not have.
-        _narrow_now(
-            manager, root,
-            "production activation granted a Deception Lite exposure unit "
-            "without isolation evidence",
         )
     if granted:
         # The grant batch has been reloaded. What the manager now holds for

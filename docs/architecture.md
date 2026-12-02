@@ -2,6 +2,11 @@
 
 ## 1. Purpose and doctrine
 
+> **Deception removed (2026-12-02).** Deception Lite and the external AZ-06
+> module were removed from this repository. Passages below that still describe
+> Deception, decoys, a decoy zone or redirection to a decoy are retired: they are
+> not targets and are not to be implemented here. See [`AGENTS.md`](../AGENTS.md).
+
 Azazel-Nexus is a portable defensive system built around a rugged Linux PC deployed at a network edge. It must provide situational awareness, bounded response, and a defensible explanation of every consequential action even when there is no upstream connection.
 
 The architecture separates three concerns deliberately:
@@ -10,12 +15,11 @@ The architecture separates three concerns deliberately:
 2. **Decision and enforcement** evaluate declared policy deterministically and apply only authorized controls.
 3. **Cognition** helps humans understand and investigate the situation, but never becomes a direct actuator.
 
-AZ-01 Azazel-Edge is the system of record for the first two concerns. A Nexus embeds Knowledge Lite and Deception Lite alongside Edge and M.I.O.; optional full nodes enrich those capabilities through constrained interfaces. The [Integrated-node doctrine](nexus-integrated-node.md) defines this baseline and extension model.
+AZ-01 Azazel-Edge is the system of record for the first two concerns. A Nexus embeds Knowledge Lite alongside Edge and M.I.O.; an optional full Knowledge node enriches it through constrained interfaces. The [Integrated-node doctrine](nexus-integrated-node.md) defines this baseline and extension model.
 
 Shared contracts belong to AZ-05 Azazel-Fabric, not to this repository:
-**Fabric describes, Knowledge advises, Edge decides and enforces, Deception
-materializes an Edge-approved environment, and Nexus integrates released
-components without creating another decision authority.**
+**Fabric describes, Knowledge advises, Edge decides and enforces, and Nexus
+integrates released components without creating another decision authority.**
 [Contract ownership](contract-ownership.md) maps every record used here to
 Fabric or to Nexus and marks which Fabric contracts do not exist yet.
 
@@ -53,15 +57,15 @@ already relied on by Edge and Deception; rc2 → rc5 changes only
  |                              |              nftables / tc  |
  |                       Decision Explanation                  |
  |                              |                             |
- |       Knowledge Lite / Deception Lite (embedded)            |
+ |              Knowledge Lite (embedded)                      |
  |                  M.I.O. Cognitive Router                    |
  |                    |                 |                     |
  |                 local model       Sanitizer --> remote API  |
  |                    +-------- Cognition Merger --------+    |
  +----------------------------+-----------------------------+
-              |                                     |
-      AZ-04 Full Knowledge                  AZ-06 Full Deception
-      optional deep-memory node              optional engagement host
+              |
+      AZ-04 Full Knowledge
+      optional deep-memory node
 ```
 
 The rugged PC is a class of hardware, not a named device dependency. A field build should use an x86_64 Linux-compatible unit with a TPM where available, hardware-backed or disk-encrypted storage, battery power, and an operator-accessible display. USB radios and adapters are treated as replaceable mission equipment, not part of the trusted computing base.
@@ -98,9 +102,8 @@ Suricata eve.json
 
 Edge Core decides; Nexus records that decision as Edge's and shows it as
 "Edge would …" because the shipped posture is observe-only. Nothing in Nexus
-writes to Edge, signals it or changes its configuration. Enforcement,
-decision signing keys and a reachable decoy are I4 prerequisites that the
-loop document lists; none of them exists here.
+writes to Edge, signals it or changes its configuration. Enforcement
+belongs to Edge and is not part of this repository's plan.
 
 ## 3. Core node: AZ-01 Azazel-Edge
 
@@ -140,7 +143,7 @@ Verification failure is a failed action, not a presumed success. Emergency contr
 
 ## 4. Embedded capabilities and external extensions
 
-Nexus is normally operated in its self-contained configuration: AZ-01 Edge, M.I.O., Knowledge Lite, and Deception Lite are all available on the rugged Linux PC. External nodes are additive; losing them must return Nexus to its normal embedded capability rather than remove knowledge or redirection outright.
+Nexus is normally operated in its self-contained configuration: AZ-01 Edge, M.I.O. and Knowledge Lite are all available on the rugged Linux PC. External nodes are additive; losing them must return Nexus to its normal embedded capability rather than remove knowledge or redirection outright.
 
 ### 4.1 Embedded Tactical Knowledge Cache (Knowledge Lite)
 
@@ -148,23 +151,11 @@ Knowledge Lite is a bounded cache and short-term mission memory, not a replica o
 
 It emits a cited `ContextResult` such as `seen_before`, `behavior_hint`, `ioc_match`, `recent_history`, and confidence. Any recommended action is advisory-only. Its retention and size limits are mission-profile controlled.
 
-### 4.2 Embedded Tactical Decoy Runtime (Deception Lite)
-
-Deception Lite ensures a safe redirection destination exists without AZ-06. It hosts a deliberately small, isolated set of decoys—such as SSH, web, and an optional administration-facing service—on a dedicated decoy bridge. The default security rule is absolute: **decoy traffic cannot reach the protected network, host control plane, or Internet.**
-
-Edge selects and enables redirection only through an arbiter-approved action. Lite telemetry is labeled separately in the Evidence Plane.
-
-### 4.3 AZ-04 Azazel-Knowledge
+### 4.2 AZ-04 Azazel-Knowledge
 
 Azazel-Knowledge supplies signed, versioned, mission-approved deep context: broader detection content, indicators, asset context, playbook references, retrieval material, and historical intelligence. It is an input to evaluators and M.I.O.; it has no enforcement authority.
 
 The contract is pull-oriented where possible: Edge requests a content-addressed package, verifies signature and compatibility, merges eligible fresh context with Knowledge Lite, and records package version in its evidence ledger. Priority is fresh trusted AZ-04 context, then embedded cache, then no context. Important approved context is synchronized into a signed tactical bundle so loss of AZ-04 returns the node from `FULL` to `LITE`, not to an empty state.
-
-### 4.4 AZ-06 Azazel-Deception
-
-Azazel-Deception provides fuller, explicitly bounded decoy or engagement services in a segregated network zone. It receives only the configuration and event contracts needed for its mission. It cannot route to the protected network, issue Edge enforcement intents, or receive unrestricted evidence.
-
-Deception telemetry returns to the Evidence Plane as a separately labeled source. Enabling, disabling, or reconfiguring a deception service requires an arbiter-approved policy action and an auditable receipt. Edge may select Lite for simple probes and AZ-06 for sustained or complex engagement. If AZ-06 becomes unavailable, it stops new full-node redirects and returns eligible redirect policy to Deception Lite.
 
 ## 5. M.I.O. dual cognition
 
@@ -213,9 +204,8 @@ The user interface and service implementations are replaceable behind stable con
 | Evaluation | Nexus-local assessment; **Fabric** `schema.decision` for the operator-facing explanation | rules engine, approved analyzers |
 | Enforcement | **Fabric** `schema.action` intent and plans; Nexus owns the receipt and lease state | nftables, tc, route/bridge adapter |
 | Knowledge context | **Fabric** `cti_contracts` — *mapped, not adopted*; today the explainer's `knowledge.lookup` by technique id returns citations checked by Nexus-local `lite_import.read_knowledge_refs` | Knowledge Lite (`azazel-knowledge-lited`); AZ-04 full node target |
-| Deception | **Fabric** `deception_contracts` | Deception Lite runtime, AZ-06 full host |
 | Cognition | **Fabric** `mio_contracts` — *published in the pinned Fabric, not adopted here* | local model, remote provider, deterministic fallback |
-| Operator UI | **Fabric** `view.status`; Nexus owns sessions and approval handling. `azazel-nexus status` prints the six-axis view, a `fabric status view:` line from `project_capability` (`ModeState`/`StatusView`), and the `edge loop:` section | console (`azazel-nexus status`) today; touchscreen and API client target |
+| Operator UI | **Fabric** `view.status`; Nexus owns sessions and approval handling. `azazel-nexus status` prints the five-axis view, a `fabric status view:` line from `project_capability` (`ModeState`/`StatusView`), and the `edge loop:` section | console (`azazel-nexus status`) today; touchscreen and API client target |
 | Alerts | **Fabric** `notify.model`; Nexus owns the priority queue | local audio, visual UI, optional relay |
 | Audit | **Fabric** `schema.audit` envelope (not yet projected); Nexus owns chain enforcement and anchoring. The chain is Nexus-local (`azazel_nexus.audit`); auditd accepts `edge.incident.opened\|escalated\|closed` only from the explainer's uid | append-only ledger (auditd) plus the intake's own incident ledger; signed checkpoints target |
 | Provisioning and commissioning | **Fabric** `provisioning_contracts` — *published in the pinned Fabric; `InterfaceIdentity` consumed, the rest not adopted*; Nexus owns admission, rendering, and activation | inventory, commissioning record, generation |

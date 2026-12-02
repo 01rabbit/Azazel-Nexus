@@ -4,7 +4,7 @@ M.I.O.: recorded ceiling: unknown; capability state: unknown; source: entryd rou
 
 CLI baseline capability state: CORE (fixed CORE component set; no live provider assessment)
     continuing: arbiter_interface, audit, deterministic_explanations, evaluators, evidence, operator_plane
-    not available: extended_knowledge, knowledge_lite, full_host_redirect, deception_lite, local_cognition, remote_cognition
+    not available: extended_knowledge, knowledge_lite, local_cognition, remote_cognition
 
 enforcement ready: no
 edge-baseline-ready: no
@@ -20,7 +20,6 @@ if-2  not commissionable
 
 external modules:
     AZ-04 Knowledge: absent -- no module endpoint is configured on this node
-    AZ-06 Deception: absent -- no module endpoint is configured on this node
     Remote M.I.O.: absent -- no remote cognition route is configured on this node
 
 Knowledge Lite: functional
@@ -57,20 +56,16 @@ integration:
         the node is CORE; a capability state is what the node can do and never what it is permitted to decide
     freshness [knowledge_lite]: unavailable
         trust_unreadable | freshness: absent
-    freshness [deception_lite]: loopback-only
-        the functional layer exists and reaches only this host: decoys start and listen, and only on private Unix sockets in the runtime's own directory. Nothing outside this host can reach one: the one module that can bind an address (decoy_listener, #196 P1) is called only by the decoy daemon az-decoyd, whose unit is never granted in this build, so no hostile party can be observed by it yet (Nexus#69). This is an embedded feature that really runs and that nothing outside this host can be affected by, which is not the capability being supplied, and is not the same fact as an external peer being absent. The runtime itself reports: no decoy catalogue is present; nothing is approved
     cognition_route [mio]: CORE ONLY; remote M.I.O. disabled; local M.I.O. control-plane-only
         the control plane is implemented and the functional layer is not: the Core reserve is unmeasured (HG-05), so the resource gate refuses every local model provider and none is ever admitted (Nexus#68). This is an embedded feature that cannot supply its capability, which is not the same fact as an external peer being absent | no local model provider is declared; deterministic explanations continue unchanged | resource: envelope 'diagnostic'; headroom undecidable because the Core reserve is unmeasured for Nexus (docs/hardware-gates.md HG-05). The envelope is a hardware class and never evidence that a capability fits | topology: no commissioned egress path is required, because no remote provider is enabled; topology neither permits nor blocks anything here | trust: no provider is running, so there is no health window to report; an absent provider is not an unhealthy one
     knowledge_supplier [knowledge]: none
         nothing is supplying this capability; AZ-04 peer is a capability extension and its absence is unavailable, not a defect
-    deception_supplier [deception]: none
-        nothing is supplying this capability; AZ-06 peer is a capability extension and its absence is unavailable, not a defect
     edge [edge_core]: absent
         no Edge package is installed on this node. This is a deployment step, not a security finding; enforcement-capable and baseline-ready are not claimed
 
 enforcement capable: no
 baseline ready: no
-continuing regardless: audit, deterministic explanations, inventory and commissioning, local-only decoy observation, operator plane
+continuing regardless: audit, deterministic explanations, inventory and commissioning, operator plane
 Integration broker (informational): CORE; Core deterministic; transport unavailable: Fabric#25
 
 fabric status view: refused (projection_refused)

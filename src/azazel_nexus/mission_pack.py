@@ -36,7 +36,7 @@ MAX_MANIFEST_BYTES = 1024 * 1024
 MAX_COMPONENTS = 128
 MIN_FREE_BYTES = 2 * 1024**3
 KINDS = frozenset({"model", "knowledge_lite", "adapter", "policy", "runbook",
-                   "reasoning_playbook", "deception_asset"})
+                   "reasoning_playbook"})
 DIGEST = re.compile(r"sha256:[0-9a-f]{64}\Z")
 NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,127}\Z")
 

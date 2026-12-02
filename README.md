@@ -6,7 +6,7 @@ The system is designed around a simple operational rule:
 
 > The field node remains safe and useful when disconnected.
 
-Azazel-Edge is the core decision and enforcement node. Every Nexus contains an embedded tactical knowledge cache and an embedded decoy runtime, so it is a complete field node rather than a dependent controller. AZ-04 Azazel-Knowledge and AZ-06 Azazel-Deception extend retained context and engagement capacity when present, and neither adds authority the node did not already have.
+Azazel-Edge is the core decision and enforcement node. Every Nexus contains an embedded tactical knowledge cache, so it is a complete field node rather than a dependent controller. AZ-04 Azazel-Knowledge extends retained context when present and adds no authority the node did not already have. Deception (the embedded Deception Lite and the external AZ-06 module) was removed from this repository on 2026-12-02 and is not a goal here.
 
 ## Current focus: first light
 
@@ -31,12 +31,11 @@ operational evidence exist). See the
 | --- | --- |
 | **Edge Core verification and activation** | software implementation complete; hardware-unverified. The package check, the generation, the audit chain and the activation controller with its privilege boundary are implemented and tested; no claim about what systemd enforces has been evidenced ([hardware gates](docs/hardware-gates.md)) |
 | **Knowledge Lite** | functional: a correct bundle is imported offline by an operator and its claims served read-only. Not a release, and not a statement about this node's cryptographic implementation ([the consumer](docs/knowledge-lite-consumer.md)) |
-| **Deception Lite** | **loopback-only.** The lifecycle and a functional layer bound to a private Unix socket are implemented. External reachability, redirection and field engagement are **not demonstrated** ([Deception Lite](docs/deception-lite.md)) |
-| **Integrated Edge loop** | I0–I3 implemented: the shipped Edge Core is observe-only, its alerts flow one way into intake, evidence and an incident ledger, are explained locally (a deterministic reference banner until a model is admitted) with Knowledge citations when available, shown by `azazel-nexus status` as "Edge would …" and forwarded to the audit chain. The end-to-end stage runs in a Linux container; the VM run and the x86_64 Edge package path are pending, and the redirect to a decoy (I4) waits for Edge ([integrated defensive loop](docs/integration-loop.md)) |
+| **Integrated Edge loop** | I0–I3 implemented: the shipped Edge Core is observe-only, its alerts flow one way into intake, evidence and an incident ledger, are explained locally (a deterministic reference banner until a model is admitted) with Knowledge citations when available, shown by `azazel-nexus status` as "Edge would …" and forwarded to the audit chain. The end-to-end stage runs in a Linux container; the run on the pilot machine and the x86_64 Edge package path are pending ([integrated defensive loop](docs/integration-loop.md)) |
 | **M.I.O. (Mission Intelligence Operator)** | The model-free `FAST_ASSESS` and deterministic reference path are available in the current mainline; local or remote model execution remains separately gated by commissioning, admission and hardware evidence. This candidate pins the optional shared MIO advice runtime to `0.1.0.dev20261108+gitguidance8` ([pin record](docs/adr/0009-fabric-pin-v0-10-0.md)); the updated candidate still needs its wheelhouse and integration gates. The explainer also stores a model-free deterministic guidance (`content_kind=deterministic_guidance`, `model_calls=0`, built by `azazel_mio.guidance`) beside each explanation record; the incident card and the handoff package show it as advisory material, never as a model output or an executable recommendation. Knowledge Lite uses a local socket. The optional full-node Context broker is in main, disabled by default, and lacks production commissioning and peer-egress configuration. The incident UI distinguishes full-node advisory status and freshness from Knowledge Lite ([runtime control plane](docs/mio-runtime.md), [Context consumer status](docs/knowledge-context-consumer.md)). M.I.O. output remains advisory and cannot change Edge's deterministic decision. Optional generation-budget receipts distinguish selected inputs, unverified legacy results and provider cleanup status; production generation admission remains closed ([generation boundary](docs/mio-generation-admission-boundary.md)). |
 | **Platform baseline** | **Debian 13 / amd64**, fixed for v1 ([program plan §15 OF-07](https://github.com/01rabbit/Azazel/blob/main/docs/roadmaps/nexus-boot-program-plan.md), adopted in [ADR-0002](docs/adr/0002-debian-13-baseline.md)). Nothing has been installed from it: no host, no image, no measurement. Ubuntu, Fedora and the RHEL family are a [future evaluation profile](https://github.com/01rabbit/Azazel/blob/main/docs/roadmaps/future-platform-profiles.md), not a v1 support target |
 | **Installer and HIL preflight** | target-local preflight implemented (`azazel-nexus hil-preflight`), and it refuses a host off the baseline; **8 GiB target evidence pending** ([HIL preflight](docs/hil-preflight.md), [Nexus #115](https://github.com/01rabbit/Azazel-Nexus/issues/115)) |
-| **AZ-04 Knowledge / AZ-06 Deception** | optional expansion. They extend depth and endurance through explicit contracts and **do not increase the baseline node's authority** ([integrated-node doctrine](docs/nexus-integrated-node.md)) |
+| **AZ-04 Knowledge** | optional expansion. It extends depth and endurance through explicit contracts and **does not increase the baseline node's authority** ([integrated-node doctrine](docs/nexus-integrated-node.md)) |
 
 **What this does not say.** No measurement of the Core reserve exists on any
 memory class, so every local model provider is refused at the resource gate
@@ -92,19 +91,19 @@ open.
 - **Offline-safe default.** Loss of cloud access, a mission module, or an AI service never disables local evidence collection, policy evaluation, audit, or configured containment.
 - **Evidence before interpretation.** Raw artifacts, normalized events, decisions, and enforcement results are correlated and retained with provenance.
 - **Least disclosure.** External cognition receives only data produced by a mission-specific sanitizer and never gets enforcement credentials or direct control-plane access.
-- **Self-contained first.** Knowledge Lite and Deception Lite are normal embedded capabilities, not external prerequisites. Full external nodes expand depth and endurance through explicit contracts and cannot expand the core node's authority.
+- **Self-contained first.** Knowledge Lite is a normal embedded capability, not an external prerequisite. A full external node expands depth and endurance through explicit contracts and cannot expand the core node's authority.
 - **Fabric owns the shared contracts.** Nexus does not define a canonical form for any record that crosses a product boundary; it consumes Azazel-Fabric behind an exact release pin (`v0.10.0`, ADR-0001) as an optional extra, through one boundary module.
-- **Capacity is not capability.** RAM selects a resource envelope and nothing more. Capture, enforcement, and Deception additionally require commissioned interfaces, verified assets, and current trust — evaluated independently and intersected.
+- **Capacity is not capability.** RAM selects a resource envelope and nothing more. Capture and enforcement additionally require commissioned interfaces, verified assets, and current trust — evaluated independently and intersected.
 - **Roles are confirmed, never inferred.** An interface gets a logical role only through read-only inventory plus explicit operator confirmation against a composite identity, never from an interface name, link state, or default route.
 - **Identity has one home.** Permanent MACs, serials, TPM identity and asset IDs live in the encrypted commissioning record and nowhere else — not the terminal, the journal, the audit or a report ([inventory confidentiality](docs/inventory-confidentiality.md)).
 
 ## Azazel role model
 
-> **Fabric describes. Knowledge advises. Edge decides and enforces. Deception materializes an Edge-approved environment. Nexus integrates released components without creating another decision authority.**
+> **Fabric describes. Knowledge advises. Edge decides and enforces. Nexus integrates released components without creating another decision authority.**
 
 Or, from the operator's side of the console:
 
-> **Edge decides. M.I.O. understands and explains. Knowledge remembers. Deception provides the engagement space.**
+> **Edge decides. M.I.O. understands and explains. Knowledge remembers.**
 
 This division is intentional. It keeps the authority to change the field boundary in one deterministic place, while allowing the operator to benefit from richer context and analysis. `CORE`, `LITE`, and `FULL` describe how much capability is currently available; they never describe how much authority anything holds.
 
@@ -122,14 +121,12 @@ This division is intentional. It keeps the authority to change the field boundar
      |                                   |             |       |
      |                            M.I.O. cognition    Enforce  |
      |                              local / remote    tc/nft   |
-     |              Knowledge Lite / Deception Lite            |
+     |                     Knowledge Lite                      |
      +-----------------------+--------------------+------------+
                              |                    |
                     optional mission links   protected boundary
                              |                    |
-             +---------------+---+          WAN / LAN / Wi-Fi
-             |                   |
-   AZ-04 Azazel-Knowledge   AZ-06 Azazel-Deception
+                  AZ-04 Azazel-Knowledge     WAN / LAN / Wi-Fi
 ```
 
 ## Documents
@@ -173,12 +170,8 @@ This division is intentional. It keeps the authority to change the field boundar
 
 **Plan**
 
-- [First light](docs/first-light.md) — the current goal: I0–I3 on the 8 GiB pilot machine, its stages, stop rules and acceptance checks.
-- [Implementation roadmap](docs/roadmap.md) — the staged delivery plan. It describes what is intended, not what exists; this page's table is what exists.
-- [Redirect to Deception Lite: the Nexus-side prerequisites](docs/deception-redirect-prerequisites.md) — design proposal for I4 (#196): enforcement, the decision key and a reachable decoy; awaiting owner decisions.
+- [First light](docs/first-light.md) — the current goal: I0–I3 on the 8 GiB pilot machine, its stages, stop rules and acceptance checks. It describes what is intended, not what exists; this page's table is what exists.
 - [オーナー判断の一覧](docs/owner-decisions.md) — #355〜#382 の PR が残したオーナー判断を、既定値・選択肢・影響・優先度で表にしたもの。
-- [ゴールの最終報告](docs/goal-final-report.md) — Arm・共通中核・UI・Knowledge 連携のゴール（#355〜#383）で守った設計原則、成果物の所在、コンテナでの検証結果、レビューで直した問題、実機・Arm VM で未実行のものをまとめたもの。
-- [Live issue map and evidence status](docs/issue-map.md) — current open-issue classifications, main CI evidence, and hardware boundary.
 
 **Project**
 

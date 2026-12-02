@@ -29,7 +29,6 @@ from .commissioning_draft import (
 from .operator_store import load_operator_trust
 from .operator_trust import ApprovalRefused
 from .compatibility import TestedTupleSet
-from .decoy import IsolationCheck, evaluate as evaluate_decoy
 from .edge_package import (
     EDGE_PACKAGE_ROOT,
     PROBE_STATE_PATH,
@@ -86,7 +85,6 @@ __all__ = ["main"]
 #: missing from a status screen is a module an operator believes is fine.
 EXTERNAL_MODULES = (
     ("AZ-04 Knowledge", "no module endpoint is configured on this node"),
-    ("AZ-06 Deception", "no module endpoint is configured on this node"),
     ("Remote M.I.O.", "no remote cognition route is configured on this node"),
 )
 
@@ -95,11 +93,10 @@ EXTERNAL_MODULES = (
 #: Not in `layout.LAYOUT`: that declares `/etc/azazel` and `/var/lib/azazel`,
 #: and `/data/azazel` is a tier whose volume, ownership and encryption are a
 #: packaging decision this module does not make. Naming the paths here is safe
-#: because **both services read an absent root correctly** -- Knowledge Lite
-#: reports `unavailable` and the decoy runtime reports `disabled` -- so a node
-#: without the tier gets the truth rather than an error.
+#: because **the service reads an absent root correctly** -- Knowledge Lite
+#: reports `unavailable` -- so a node without the tier gets the truth rather
+#: than an error.
 KNOWLEDGE_LITE_ROOT = Path("/var/lib/azazel/knowledge")
-DECEPTION_LITE_ROOT = Path("/data/azazel/deception-lite")
 
 
 def _profile_report() -> ProfileReport:
@@ -122,8 +119,6 @@ def _capability_report() -> CapabilityReport:
         lost=(
             "extended_knowledge",
             "knowledge_lite",
-            "full_host_redirect",
-            "deception_lite",
             "local_cognition",
             "remote_cognition",
         ),
@@ -243,7 +238,7 @@ def _integration_view(
     knowledge: dict,
     edge: EdgeInspection,
 ) -> IntegrationView:
-    """The six axes, from what this node has actually established.
+    """The five axes, from what this node has actually established.
 
     `as_of` is passed in rather than read here: a clock read inside a status
     builder makes two runs of the same node differ, and `docs/mio-runtime.md`
@@ -252,7 +247,7 @@ def _integration_view(
 
     Every argument below is a fact this node holds. Nothing is invented:
     `host=None` says the node has not been commissioned into a tested tuple,
-    the decoy has no catalogue and no isolation result, and the edge axis
+    and the edge axis
     carries whatever `edge_package.inspect` established at the fixed package
     location -- one of eight words, not a placeholder.
     """
@@ -264,18 +259,12 @@ def _integration_view(
         cognition=read_cognition(
             [], profile=profile, tested=TestedTupleSet(), host=None
         ),
-        decoy=evaluate_decoy(
-            "deception-lite",
-            catalogue=None,
-            commissioning=None,
-            isolation=IsolationCheck(passed=None),
-        ),
         edge=edge.presence,
     )
 
 
 def _render_integration(view: IntegrationView, out: TextIO) -> None:
-    """Print the six axes, and then what continues.
+    """Print the five axes, and then what continues.
 
     What continues is printed **last and always**, not as a footnote that a
     long list of red pushes off the screen. Rendered by `status_view`, from

@@ -187,15 +187,42 @@ jobs:
           if os.geteuid() != 0:
               sys.exit("the report check unexpectedly executes as non-root")
           text = pathlib.Path(os.environ["REPORT_PATH"]).read_text()
-          for stage in ("install accounts", "CORE + Lite configurations",
+          # The I0-I3 path first light depends on, as far as a container
+          # without systemd can run it, then the Lite stages.
+          for stage in ("install files", "install accounts", "inventory",
+                        "operator-confirmed commissioning", "verified generation",
+                        "activation", "health and status", "audit chain",
+                        "Edge probe to status", "integrated defensive loop",
+                        "CORE + Lite configurations",
                         "Knowledge Lite trust enrollment",
                         "Knowledge Lite import, repin, revocation and audit stop"):
               if not re.search(r"^ok\s+" + re.escape(stage) + r"\s+\(", text, re.M):
                   sys.exit(f"root harness did not execute required stage: {stage}")
           if re.search(r"^FAILED\s", text, re.M):
               sys.exit("the root harness report contains a failed stage")
-          print("root harness executed install accounts, CORE + Lite and Lite trust stages")
+          print("root harness executed the I0-I3 path, CORE + Lite and Lite trust stages")
           PY
+
+      # A host that ran a pre-first-light build may still carry Deception Lite
+      # residue (ADR-0012). On a real root Debian host the installer must
+      # refuse it before changing anything, and leave the residue in place.
+      - name: Installer refuses retired Deception Lite residue
+        run: |
+          unit=/usr/lib/systemd/system/azazel-decoyd.service
+          printf '[Unit]\nDescription=left by an older build\n' > "$unit"
+          before="$(find /usr/libexec/azazel /etc/azazel /var/lib/azazel -printf '%p %m %u %s\n' 2>/dev/null | sort | sha256sum)"
+          set +e
+          PYTHON=/opt/venv/bin/python sh packaging/install.sh --without-service-manager > /tmp/retired.out 2>&1
+          status=$?
+          set -e
+          cat /tmp/retired.out
+          after="$(find /usr/libexec/azazel /etc/azazel /var/lib/azazel -printf '%p %m %u %s\n' 2>/dev/null | sort | sha256sum)"
+          test "$status" -eq 1
+          grep -q 'retired Deception Lite install' /tmp/retired.out
+          grep -q 'usr/lib/systemd/system/azazel-decoyd.service' /tmp/retired.out
+          test -f "$unit"
+          test "$before" = "$after"
+          rm "$unit"
 
   core-has-no-optional-dependency:
     name: CORE imports with nothing installed
@@ -465,23 +492,6 @@ jobs:
               landed = routing.fallback_for(trigger, from_route=routing.Route.DETERMINISTIC_HANDOFF)
               if landed.ceiling is not routing.Route.DETERMINISTIC_HANDOFF:
                   raise SystemExit(f"{trigger.value} widened the route on a node with nothing")
-          # Deception Lite (#54). The decoy is the only internal feature that
-          # can be reached from outside, so the check here is that on a node
-          # with nothing it is disabled -- and that redirect is not eligible,
-          # which must hold in every state and not only the configured ones.
-          import azazel_nexus.decoy as decoy  # noqa: F401
-          resting = decoy.evaluate(
-              "any",
-              catalogue=None,
-              commissioning=None,
-              isolation=decoy.IsolationCheck(passed=None),
-          )
-          if resting.state is not decoy.DecoyState.DISABLED:
-              raise SystemExit(f"a node with no catalogue must be disabled, got {resting.state!r}")
-          if resting.exposed or resting.redirect_eligible:
-              raise SystemExit("a disabled decoy must be neither exposed nor redirect-eligible")
-          if resting.blocks_deterministic_path():
-              raise SystemExit("a disabled decoy blocks the deterministic path")
           # The integration view (#55). The claim that has to hold on a node
           # with nothing installed is the one about what it does *not* claim.
           import azazel_nexus.integration as integration  # noqa: F401
@@ -489,7 +499,6 @@ jobs:
               capability=azazel_nexus.capability.CapabilityState.CORE,
               knowledge=None,
               cognition=nothing,
-              decoy=resting,
               edge=integration.EdgePresence.ABSENT,
           )
           if view.enforcement_capable or view.baseline_ready:
@@ -508,7 +517,7 @@ jobs:
           # when Knowledge Lite crossed the line -- which is how the status
           # rows and docs/integration-display.md came to be updated with it.
           # Naming the feature that went through that review keeps the cost
-          # for the next one: M.I.O. or Deception Lite becoming functional
+          # for the next one: M.I.O. becoming functional
           # fails here until the same review happens. Deleting the check
           # instead would have spent the tripwire on its first use.
           reviewed = {"knowledge_lite"}
@@ -524,24 +533,11 @@ jobs:
                   f"{sorted(reviewed - declared)} was reviewed as functional and "
                   "no longer declares it; this list is describing the past"
               )
-          # Two words, not one. Deception Lite's functional layer exists and
-          # reaches only this host (Nexus#69), so it reports `loopback-only`;
-          # M.I.O. has no functional layer and reports `control-plane-only`.
-          if readiness.CONTROL_PLANE_ONLY == readiness.LOOPBACK_ONLY:
-              raise SystemExit("the two unsupplied words collapsed into one")
-          deception = readiness.readiness_for("deception_lite")
-          if deception.value != readiness.LOOPBACK_ONLY or not deception.loopback_only:
-              raise SystemExit(
-                  "Deception Lite is no longer declared loopback-only; if its "
-                  "reach changed, docs/deception-lite.md and the status rows "
-                  "have to be updated with it"
-              )
           # Every feature checked against its own declaration, on the row that
           # actually carries it. A feature with no row here is a feature whose
           # display nothing checks, so an added one fails until it has one.
           rows = {
               "knowledge_lite": ("freshness", "knowledge_lite"),
-              "deception_lite": ("freshness", "deception_lite"),
               "mio": ("cognition_route", "mio"),
           }
           if set(rows) != set(readiness.READINESS):
@@ -560,7 +556,6 @@ jobs:
               capability=azazel_nexus.capability.CapabilityState.CORE,
               knowledge=empty,
               cognition=nothing,
-              decoy=resting,
               edge=integration.EdgePresence.ABSENT,
           )
           for name, entry in sorted(readiness.READINESS.items()):
@@ -581,8 +576,8 @@ jobs:
                               f"{name} declares a limit its reason drops: {limit!r}"
                           )
                   # A functional feature reports what it holds, not one of the
-                  # two words that mean "cannot supply".
-                  if row.value in (readiness.CONTROL_PLANE_ONLY, readiness.LOOPBACK_ONLY):
+                  # word that means "cannot supply".
+                  if row.value == readiness.CONTROL_PLANE_ONLY:
                       raise SystemExit(
                           f"{name} is functional and its row still reports {row.value!r}"
                       )
@@ -596,7 +591,7 @@ jobs:
                           "node that has no content at all"
                       )
               else:
-                  if entry.value not in (readiness.CONTROL_PLANE_ONLY, readiness.LOOPBACK_ONLY):
+                  if entry.value != readiness.CONTROL_PLANE_ONLY:
                       raise SystemExit(f"{name} reports an unknown word {entry.value!r}")
                   if entry.value not in row.value:
                       raise SystemExit(
@@ -615,10 +610,9 @@ jobs:
           if supplied:
               raise SystemExit(f"{supplied} reported a capability nothing on this node supplies")
           # Being functional is not being a supplier, and the supplier axis is
-          # where the two are most easily confused. Both embedded features
-          # report `none` here: one because it cannot supply at all, the other
-          # because it is functional and has nothing to serve.
-          for axis, subject in (("deception_supplier", "deception"), ("knowledge_supplier", "knowledge")):
+          # where the two are most easily confused. Knowledge reports `none`
+          # here because it is functional and has nothing to serve.
+          for axis, subject in (("knowledge_supplier", "knowledge"),):
               for v in (view, present):
                   if v.row(axis, subject).value != "none":
                       raise SystemExit(f"{subject} was reported as a supplier on a node with nothing")
@@ -1110,7 +1104,6 @@ jobs:
             tests/unit/test_edge_intake_fabric.py \
             tests/unit/test_edge_loop_status.py \
             tests/unit/test_status_claims.py \
-            tests/unit/test_exposure_interfaces.py \
             tests/unit/test_platform_profile.py \
             tests/unit/test_commissioning_fabric.py \
             tests/unit/test_inventory_fabric.py \
@@ -1122,6 +1115,74 @@ jobs:
             echo "a Fabric-dependent test skipped on the job that installs Fabric" >&2
             exit 1
           fi
+
+  # The residue check's live half (ADR-0012) against a real systemd and a
+  # real kernel ruleset. The Debian 13 jobs run in containers without
+  # systemd; the runner host has both. Nothing here installs Nexus: an
+  # older build's unit is imitated by a unit of the same name running
+  # /bin/sleep, then its file is deleted while it is still loaded and
+  # running, and the old table is created in the kernel.
+  retired-deception-live:
+    name: Retired Deception Lite residue on a real systemd and kernel
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Install nftables
+        run: sudo apt-get update && sudo DEBIAN_FRONTEND=noninteractive apt-get install -y nftables
+
+      - name: A clean host passes
+        run: |
+          sudo test ! -e /var/lib/azazel
+          sudo python3 -IS tools/retired_deception_live.py --live /
+
+      - name: A unit still loaded and running after its file is gone, and the old table, are found
+        run: |
+          set -eu
+          unit=/etc/systemd/system/azazel-decoyd.service
+          printf '[Service]\nExecStart=/bin/sleep infinity\n' | sudo tee "$unit" >/dev/null
+          sudo systemctl daemon-reload
+          sudo systemctl start azazel-decoyd.service
+          sudo rm "$unit"
+          sudo nft add table inet azazel_decoy
+          set +e
+          sudo python3 -IS tools/retired_deception_live.py --live / > /tmp/found.txt
+          status=$?
+          set -e
+          cat /tmp/found.txt
+          test "$status" -eq 1
+          grep -qx 'loaded:azazel-decoyd.service' /tmp/found.txt
+          grep -qx 'active:azazel-decoyd.service' /tmp/found.txt
+          grep -qx 'running:azazel-decoyd.service' /tmp/found.txt
+          grep -qx 'nft:table inet azazel_decoy' /tmp/found.txt
+          if grep -q 'etc/systemd/system/azazel-decoyd.service' /tmp/found.txt; then
+            echo "the deleted file was reported; the finding must come from systemd" >&2
+            exit 1
+          fi
+
+      - name: After the retirement procedure the host is clean again
+        run: |
+          set -eu
+          sudo systemctl stop azazel-decoyd.service
+          sudo systemctl daemon-reload
+          sudo systemctl reset-failed azazel-decoyd.service 2>/dev/null || true
+          sudo nft delete table inet azazel_decoy
+          sudo python3 -IS tools/retired_deception_live.py --live /
+
+      - name: A host that cannot answer is refused, with no Azazel state on it
+        run: |
+          set -eu
+          sudo test ! -e /var/lib/azazel
+          sudo mv /usr/sbin/nft /usr/sbin/nft.hidden
+          set +e
+          sudo python3 -IS tools/retired_deception_live.py --live / > /tmp/found.txt
+          status=$?
+          set -e
+          sudo mv /usr/sbin/nft.hidden /usr/sbin/nft
+          cat /tmp/found.txt
+          test "$status" -eq 1
+          grep -qx 'nft:unverifiable' /tmp/found.txt
 
   knowledge-context-candidate:
     name: Knowledge Context against the reviewed Fabric candidate
@@ -1191,5 +1252,17 @@ jobs:
           echo "pytest summary: $summary"
           if [[ ! $summary =~ ^=+\ 5\ passed(,\ [0-9]+\ warnings?)?\ in\ [0-9.]+s ]]; then
             echo "C2 must report exactly 5 passed with no skip, failure or error" >&2
+            exit 1
+          fi
+
+      # ADR-0012: a v4 proposal (the clock-lab candidate) that an older build
+      # signed with a Deception scope. Only this job has the candidate, so
+      # this is where the v4 cases run, and they may not skip here.
+      - name: Retired v4 commissioning with a Deception scope (candidate Fabric, no skips)
+        run: |
+          set -o pipefail
+          python -m pytest tests/unit/test_deception_removal_migration.py -q -rs | tee "$RUNNER_TEMP/migration.txt"
+          if grep -qE '[0-9]+ skipped' "$RUNNER_TEMP/migration.txt"; then
+            echo "the v4 migration cases skipped with the candidate Fabric installed" >&2
             exit 1
           fi
