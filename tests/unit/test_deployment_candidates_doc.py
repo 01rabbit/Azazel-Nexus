@@ -35,27 +35,90 @@ def test_the_document_exists_and_is_reachable_from_the_readme():
 
 
 STATES = ("`evaluation candidate`", "`8 GiB pilot target`", "`hardware-verified`")
-ISSUE_LINK = re.compile(r"https://github\.com/01rabbit/Azazel-Nexus/issues/\d+")
+HEADER = "| System | State | RAM class | Evidence |"
+#: The issues that record an owner ratification. A ratification link to any
+#: other issue is refused: adding one here is the deliberate step, and the
+#: reviewer of that change is the check that the record exists.
+RATIFICATION_ISSUES = frozenset({"115", "478"})
+ISSUE_MARKDOWN = re.compile(
+    r"\[#(\d+)\]\(https://github\.com/01rabbit/Azazel-Nexus/issues/(\d+)\)"
+)
+RELATIVE_LINK = re.compile(r"\]\((?!https?:)([^)#\s]+)(?:#[^)]*)?\)")
 
 
-def _candidate_rows() -> list[str]:
-    """The rows of the candidate table, read as a table and not as prose."""
+def _table_span(lines: list[str]) -> tuple[int, int]:
+    """The line range of the candidate table: header, delimiter and rows."""
 
-    lines = DOC.read_text(encoding="utf-8").splitlines()
-    header = lines.index("| System | State | RAM class | Evidence |")
-    rows = []
-    for line in lines[header + 2:]:
-        if not line.startswith("|"):
-            break
-        rows.append(line)
-    return rows
+    starts = [i for i, line in enumerate(lines) if line == HEADER]
+    assert len(starts) == 1, f"expected exactly one candidate table, found {len(starts)}"
+    start = starts[0]
+    assert lines[start + 1].startswith("| ---"), "the candidate table has no delimiter row"
+    end = start + 2
+    while end < len(lines) and lines[end].startswith("|"):
+        end += 1
+    return start, end
 
 
-def _outside_candidate_table() -> str:
-    rows = set(_candidate_rows())
-    return " ".join(
-        line for line in DOC.read_text(encoding="utf-8").splitlines() if line not in rows
-    )
+def _cells(row: str) -> list[str]:
+    return [cell.strip() for cell in row.strip().strip("|").split("|")]
+
+
+def _candidate_rows(text: str | None = None) -> list[list[str]]:
+    """The rows of the candidate table, as cells, read by position."""
+
+    lines = (text if text is not None else DOC.read_text(encoding="utf-8")).splitlines()
+    start, end = _table_span(lines)
+    return [_cells(line) for line in lines[start + 2:end]]
+
+
+def _outside_candidate_table(text: str | None = None) -> str:
+    """Every line of the document except the table's own line range.
+
+    By position and not by content: a copy of a candidate row pasted
+    elsewhere is outside the table and is checked like any other prose.
+    """
+
+    lines = (text if text is not None else DOC.read_text(encoding="utf-8")).splitlines()
+    start, end = _table_span(lines)
+    return " ".join(lines[:start] + lines[end:])
+
+
+def _entry_problems(cells: list[str], doc_dir: Path) -> list[str]:
+    """What is wrong with one candidate row; an empty list means nothing."""
+
+    if len(cells) != 4:
+        return [f"expected 4 cells, found {len(cells)}"]
+    system, state, _ram, evidence = cells
+    if system == "—":
+        return []
+    problems = []
+    if state not in STATES:
+        problems.append(f"state {state!r} is not one of the three")
+    issues = ISSUE_MARKDOWN.findall(evidence)
+    if any(text != url for text, url in issues):
+        problems.append("an issue link whose text and target disagree")
+    ratified = {number for number, _ in issues} & RATIFICATION_ISSUES
+    if not ratified:
+        problems.append("no link to a recorded ratification issue")
+    unknown = {number for number, _ in issues} - RATIFICATION_ISSUES
+    if unknown:
+        problems.append(f"links to issues that are not ratification records: {sorted(unknown)}")
+    if state == "`hardware-verified`":
+        targets = [
+            (doc_dir / target).resolve()
+            for target in RELATIVE_LINK.findall(evidence)
+        ]
+        records = [
+            path for path in targets
+            if path.is_file() and (REPO / "docs" / "evidence") in path.parents
+        ]
+        if not records:
+            problems.append("hardware-verified without a linked gate record under docs/evidence/")
+    for state_word in STATES:
+        for other in (system, _ram, evidence):
+            if state_word in other:
+                problems.append(f"a state word outside the State column: {state_word}")
+    return problems
 
 
 def test_every_entry_carries_a_state_and_a_ratification_link():
@@ -64,22 +127,98 @@ def test_every_entry_carries_a_state_and_a_ratification_link():
 
     rows = _candidate_rows()
     assert rows, "the candidate table is gone"
-    for row in rows:
-        cells = [cell.strip() for cell in row.strip("|").split("|")]
-        assert len(cells) == 4, row
-        system, state, _ram, evidence = cells
-        if system == "—":
-            continue
-        assert state in STATES, f"{system}: state {state!r} is not one of the three"
-        assert ISSUE_LINK.search(evidence), f"{system}: no linked ratification record"
+    for cells in rows:
+        assert _entry_problems(cells, DOC.parent) == [], cells
 
 
-def test_hardware_verified_needs_a_gate_record_not_an_issue():
-    """Ratification can choose a machine. Only a gate record can verify one."""
+def test_the_pilot_entry_links_the_issue_that_ratified_it():
+    pilots = [cells for cells in _candidate_rows() if cells[1] == "`8 GiB pilot target`"]
+    assert len(pilots) == 1, "exactly one pilot target is ratified"
+    numbers = {number for number, _ in ISSUE_MARKDOWN.findall(pilots[0][3])}
+    assert "478" in numbers
 
-    for row in _candidate_rows():
-        if "`hardware-verified`" in row:
-            assert "evidence/" in row, f"hardware-verified without a gate record: {row}"
+
+# -- the checks themselves, against rows that must fail ----------------------
+
+GOOD_ROW = ("| Example machine | `8 GiB pilot target` | nominal 8 GB | owner ratification: "
+            "[#478](https://github.com/01rabbit/Azazel-Nexus/issues/478) |")
+
+
+def _doc(*rows: str, after: str = "") -> str:
+    return "\n".join(["# t", "", HEADER, "| --- | --- | --- | --- |", *rows, "", after])
+
+
+def test_the_good_row_passes_so_the_negative_cases_mean_something():
+    [cells] = _candidate_rows(_doc(GOOD_ROW))
+    assert _entry_problems(cells, DOC.parent) == []
+
+
+@pytest.mark.parametrize("evidence, expected", [
+    ("[#999](https://github.com/01rabbit/Azazel-Nexus/issues/999)",
+     "no link to a recorded ratification issue"),
+    ("https://github.com/01rabbit/Azazel-Nexus/issues/478",
+     "no link to a recorded ratification issue"),
+    ("[#478](https://github.com/01rabbit/Azazel-Nexus/issues/115)",
+     "an issue link whose text and target disagree"),
+    ("[#478](https://github.com/01rabbit/Azazel-Nexus/issues/478), "
+     "[#12](https://github.com/01rabbit/Azazel-Nexus/issues/12)",
+     "not ratification records"),
+    ("[#478](https://github.com/someone-else/Azazel-Nexus/issues/478)",
+     "no link to a recorded ratification issue"),
+], ids=["any-issue", "bare-url", "text-target-mismatch", "extra-issue", "other-repo"])
+def test_a_ratification_link_that_is_not_a_record_is_refused(evidence, expected):
+    row = f"| Example machine | `8 GiB pilot target` | nominal 8 GB | {evidence} |"
+    [cells] = _candidate_rows(_doc(row))
+    assert any(expected in p for p in _entry_problems(cells, DOC.parent))
+
+
+@pytest.mark.parametrize("evidence", [
+    "[#478](https://github.com/01rabbit/Azazel-Nexus/issues/478), evidence/hg-01.md",
+    "[#478](https://github.com/01rabbit/Azazel-Nexus/issues/478), "
+    "[record](evidence/does-not-exist.md)",
+    "[#478](https://github.com/01rabbit/Azazel-Nexus/issues/478), [record](first-light.md)",
+], ids=["plain-string", "missing-file", "not-under-evidence"])
+def test_hardware_verified_needs_an_existing_gate_record(evidence):
+    """Ratification can choose a machine. Only a gate record can verify one,
+    and a record is a file that exists under docs/evidence/, not the word."""
+
+    row = f"| Example machine | `hardware-verified` | nominal 8 GB | {evidence} |"
+    [cells] = _candidate_rows(_doc(row))
+    assert any("gate record" in p for p in _entry_problems(cells, DOC.parent))
+
+
+def test_hardware_verified_with_an_existing_record_passes():
+    record = next((REPO / "docs" / "evidence").glob("*.md"))
+    evidence = ("[#478](https://github.com/01rabbit/Azazel-Nexus/issues/478), "
+                f"[record](evidence/{record.name})")
+    row = f"| Example machine | `hardware-verified` | nominal 8 GB | {evidence} |"
+    [cells] = _candidate_rows(_doc(row))
+    assert _entry_problems(cells, DOC.parent) == []
+
+
+@pytest.mark.parametrize("row, expected", [
+    ("| Example machine | `8 GiB pilot target` | nominal 8 GB |", "expected 4 cells"),
+    ("| Example machine `8 GiB pilot target` | pilot | nominal 8 GB | "
+     "[#478](https://github.com/01rabbit/Azazel-Nexus/issues/478) |", "not one of the three"),
+    ("| Example machine | `pilot` | nominal 8 GB `8 GiB pilot target` | "
+     "[#478](https://github.com/01rabbit/Azazel-Nexus/issues/478) |", "outside the State column"),
+], ids=["short-row", "state-in-system", "state-in-ram"])
+def test_a_row_is_read_by_column(row, expected):
+    [cells] = _candidate_rows(_doc(row))
+    assert any(expected in p for p in _entry_problems(cells, DOC.parent))
+
+
+def test_a_candidate_row_copied_outside_the_table_is_outside_it():
+    """The copy is prose a reader can find without the table around it."""
+
+    text = _doc(GOOD_ROW, after="Some paragraph.\n\n" + GOOD_ROW)
+    assert "Example machine" in _outside_candidate_table(text)
+    assert "Example machine" not in _outside_candidate_table(_doc(GOOD_ROW))
+
+
+def test_a_second_candidate_table_is_refused():
+    with pytest.raises(AssertionError, match="exactly one candidate table"):
+        _candidate_rows(_doc(GOOD_ROW, after=f"{HEADER}\n| --- | --- | --- | --- |\n{GOOD_ROW}"))
 
 
 @pytest.mark.parametrize(

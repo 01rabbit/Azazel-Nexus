@@ -4,9 +4,8 @@ on:
   push:
     branches:
       - main
+  # Every pull request, whatever its base (see ci.yml).
   pull_request:
-    branches:
-      - main
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
