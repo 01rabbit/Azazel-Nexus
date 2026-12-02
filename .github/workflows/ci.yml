@@ -218,11 +218,36 @@ jobs:
           cat /tmp/retired.out
           after="$(find /usr/libexec/azazel /etc/azazel /var/lib/azazel -printf '%p %m %u %s\n' 2>/dev/null | sort | sha256sum)"
           test "$status" -eq 1
-          grep -q 'retired Deception Lite install' /tmp/retired.out
+          grep -q 'retired component' /tmp/retired.out
           grep -q 'usr/lib/systemd/system/azazel-decoyd.service' /tmp/retired.out
           test -f "$unit"
           test "$before" = "$after"
           rm "$unit"
+
+      # ADR-0013: the same refusal for what an older build left for the
+      # Knowledge Context broker and the activation recheck. The broker's
+      # ledger is audit evidence: it is kept and never named.
+      - name: Installer refuses retired Knowledge Context residue and keeps its ledger
+        run: |
+          timer=/usr/lib/systemd/system/azazel-activation-recheck.timer
+          printf '[Timer]\nOnBootSec=30s\n' > "$timer"
+          mkdir -p /var/lib/azazel/state/knowledge-context
+          echo '{}' > /var/lib/azazel/state/knowledge-context/audit.jsonl
+          before="$(find /usr/libexec/azazel /etc/azazel /var/lib/azazel -printf '%p %m %u %s\n' 2>/dev/null | sort | sha256sum)"
+          set +e
+          PYTHON=/opt/venv/bin/python sh packaging/install.sh --without-service-manager > /tmp/retired.out 2>&1
+          status=$?
+          set -e
+          cat /tmp/retired.out
+          after="$(find /usr/libexec/azazel /etc/azazel /var/lib/azazel -printf '%p %m %u %s\n' 2>/dev/null | sort | sha256sum)"
+          test "$status" -eq 1
+          grep -q 'retired component' /tmp/retired.out
+          grep -q 'usr/lib/systemd/system/azazel-activation-recheck.timer' /tmp/retired.out
+          if grep -q 'state/knowledge-context' /tmp/retired.out; then exit 1; fi
+          test -f "$timer" && test -f /var/lib/azazel/state/knowledge-context/audit.jsonl
+          test "$before" = "$after"
+          rm "$timer"
+          rm -r /var/lib/azazel/state/knowledge-context
 
   core-has-no-optional-dependency:
     name: CORE imports with nothing installed
