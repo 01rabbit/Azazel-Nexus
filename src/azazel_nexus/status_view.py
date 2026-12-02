@@ -206,32 +206,22 @@ def _require(condition) -> None:
         raise _Refused("refused")
 
 
-#: Closed vocabularies for the recent row's Full Node Context availability
-#: (`local_advisory.read_fast_assistance` and `incident_explain` projection).
-FULL_NODE_STATUS_WORDS = frozenset({"unknown", "not_queried", "received", "unavailable"})
+#: Closed vocabulary for the recent row's Knowledge availability
+#: (`local_advisory.read_fast_assistance`).
 KNOWLEDGE_DEPENDENCY_WORDS = frozenset({"available", "partial", "absent", "not_queried", "timeout",
                                         "expired", "rejected", "unavailable", "unknown"})
 
 
-def _fast_assistance_availability(fast, now=None) -> dict:
-    """Only the two closed words the UI needs to say why Knowledge was not used."""
-    node = fast.get("full_node_context")
-    status = node.get("full_node_context_status") if isinstance(node, dict) else None
+def _fast_assistance_availability(fast) -> dict:
+    """Only the closed word the UI needs to say why Knowledge was not used.
+
+    Full Node Context is not shown (ADR-0013): an older build's projection is
+    dropped by the recent reader before it gets here.
+    """
     dependency = fast.get("dependency_outcome")
     knowledge = dependency.get("knowledge") if isinstance(dependency, dict) else None
-    out = {"full_node_context_status": status if status in FULL_NODE_STATUS_WORDS else "unknown",
-           "knowledge_dependency": knowledge if knowledge in KNOWLEDGE_DEPENDENCY_WORDS else "unknown"}
-    if isinstance(node, dict) and node.get("technique_knowledge") is not None:
-        # The closed, re-validated technique record (fixed keys only); a record that
-        # fails the reader refuses the row rather than being shown.
-        from .technique_knowledge import read_projection
-        try:
-            record = read_projection(node["technique_knowledge"])
-        except ValueError:
-            raise _Refused("refused") from None
-        from .technique_knowledge import display_projection
-        out["technique_knowledge"] = _plain(display_projection(record, now))
-    return out
+    return {"knowledge_dependency": knowledge if knowledge in KNOWLEDGE_DEPENDENCY_WORDS
+            else "unknown"}
 
 
 def _pick(value: dict, fields) -> dict:
@@ -800,7 +790,6 @@ def _recent_extra(value, snapshot, now=None, reader="operator"):
     from .edge_intake import ACTIONS
     from .incident_explain import (
         CITATION_STATES, CODES, CONTENT_KINDS, LEGACY_HANDOFF, POLICY_REASONS, SHOWN_STATES,
-        full_node_reference_state,
     )
     from .lite_import import TECHNIQUE_ID
     from .local_advisory import HANDOFF_NOTICE
@@ -833,24 +822,10 @@ def _recent_extra(value, snapshot, now=None, reader="operator"):
         omitted = explanation.get("knowledge_refs_omitted", 1)
         _require(type(omitted) is int and 1 <= omitted <= 16)
         copy = _pick(row, INCIDENT_FIELDS)
-        # One closed word from the stored trace (never the trace itself), judged at `as_of`.
-        # Only the read-only UI's view carries it; the operator and root views are unchanged.
-        if reader == "ui":
-            copy["full_node_reference"] = full_node_reference_state(
-                row.get("full_node_trace"), row["technique_ids"], now)
-            if "technique_past_reference" in row:
-                # DESIGN-D53: only the read-only UI's view; a derived, closed projection.
-                from . import technique_past_reference as _past
-                try:
-                    _past.read(row["technique_past_reference"], row["incident_id"])
-                except ValueError:
-                    raise _Refused("refused") from None
-                copy["technique_past_reference"] = _plain(
-                    _past.view(row["technique_past_reference"], row["state"], now))
         copy["explanation"] = _pick(explanation, EXPLANATION_FIELDS)
         if isinstance(explanation.get("fast_assistance"), dict):
             copy["explanation"]["fast_assistance"] = _fast_assistance_availability(
-                explanation["fast_assistance"], now)
+                explanation["fast_assistance"])
         if "guidance" in explanation:
             from .guidance_record import guidance_view, read_guidance
             read_guidance(explanation["guidance"], public=True)

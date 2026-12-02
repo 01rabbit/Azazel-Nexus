@@ -602,11 +602,10 @@ class UiApp:
         decides 401/404 on its own and never reads this."""
         kind = self.source.kind
         if kind == "live":
-            # No Knowledge Context broker since 2026-12-02 (ADR-0013).
-            return {"handoff": True, "full_context_from_observation": False}
+            return {"handoff": True}
         if kind == "fixture":
-            return {"handoff": False, "full_context_from_observation": None}
-        return {"handoff": None, "full_context_from_observation": None}
+            return {"handoff": False}
+        return {"handoff": None}
 
     def view_document(self) -> bytes:
         now = self.clock()

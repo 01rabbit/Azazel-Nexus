@@ -13,7 +13,7 @@ import sys
 import tempfile
 import threading
 import time
-from collections import Counter, OrderedDict, deque
+from collections import Counter, deque
 from dataclasses import asdict
 from pathlib import Path
 
@@ -27,10 +27,8 @@ from azazel_nexus.incident_explain import (
     build_recent_incident, build_recent_incidents, read_recent_incidents, explanation_summary,
     SHOWN_STATES, closed_pairs, read_control, read_retention_boundary, read_mio_reply, read_record, read_transition, read_pending,
     slow_analysis_projection, guard_public_model_text,
-    utc_seconds, without_current_full_node,
 )
 from azazel_nexus.lite_import import read_knowledge_refs
-from azazel_nexus import technique_past_reference
 from azazel_nexus.store_dirs import fsync_directory, store_directory
 
 from .edge_intaked import DailySegments, EvidenceStore, SegmentFull
@@ -362,10 +360,6 @@ def advise(frame, *, caller_epoch=None, private_metadata=None):
     return reply
 
 
-#: Latest observed ledger sequence kept in memory per incident.
-LATEST_SEQUENCE_MAX = 4096
-
-
 def poll_generation_result(receipt, *, deadline_s=0.05, caller_epoch=None, private_metadata=None):
     """Relay a bound result poll through entryd's explainer-only socket."""
     stale = {"state": "stale", "usage": "unknown"}
@@ -453,8 +447,6 @@ class Explainer:
         self.mio_result = mio_result or (lambda receipt, **kw: poll_generation_result(receipt,
             caller_epoch=self.restart_epoch, private_metadata=self._generation_metadata, **kw))
         self.knowledge = knowledge or (lambda ids: lookup_context(ids, deadline_s=KNOWLEDGE_MAX_S))
-        # Memory only (AP R1 section 4): the latest observed sequence.
-        self._latest_sequence = OrderedDict()
         self.store_limits = store_limits or {}
         self.generation_store = None
         self._generation_store_failed = False
@@ -534,7 +526,7 @@ class Explainer:
         left alone; then the other rows from the oldest in the builder's order.
         A row's slow analysis is reduced to degraded, then its explanation to
         unavailable (status_write_failed) when that is shorter; pending rows are
-        left untouched in both steps. The ledger and full_node_trace are not touched.
+        left untouched in both steps. The ledger is not touched.
         Returns whether any row changed.
         """
         now = self.clock() if now is None else now  # one reading per pass
@@ -553,16 +545,6 @@ class Explainer:
         targets = ([r for r in order if r["incident_id"] == own] if own_first else []) + [
             r for r in order if r["incident_id"] != own]
         changed = False
-        # DESIGN-D53 5: past references first (closed rows, then open rows, oldest first).
-        # The "pending rows are not reduced" rule below is about explanations only.
-        for state in ("closed", "open"):
-            for row in order:
-                if row["state"] == state and technique_past_reference.is_retained(
-                        row.get("technique_past_reference")):
-                    row["technique_past_reference"] = technique_past_reference.size_dropped_stub()
-                    changed = True
-                    if self._fits(rows, now):
-                        return True
         for row in targets:
             e = row["explanation"]
             if e["state"] == "pending":
@@ -622,7 +604,7 @@ class Explainer:
             if sequence is not None:
                 self._supersede_generation_for_transition(ident, sequence)
             previous = next((r for r in self.recent if r["incident_id"] == ident), None)
-            row = build_recent_incident(t, previous, sequence=sequence)
+            row = build_recent_incident(t, previous)
             if sequence is not None and isinstance(row.get("explanation"), dict):
                 if row["explanation"].get("slow_analysis") is not None:
                     row["explanation"] = {**row["explanation"],
@@ -640,11 +622,6 @@ class Explainer:
                 self.recent = build_recent_incidents(trial, now)["incidents"]
                 if reduced:
                     self.refuse("status_write_failed")
-            if sequence is not None:
-                self._latest_sequence.pop(ident, None)
-                self._latest_sequence[ident] = sequence
-                while len(self._latest_sequence) > LATEST_SEQUENCE_MAX:
-                    self._latest_sequence.popitem(last=False)
         except Exception:  # noqa: BLE001 - display projection must not cost the audit record
             self.refuse("transition_refused")
         old = self.audit_severities.get(ident)
@@ -689,8 +666,6 @@ class Explainer:
                 if displaced and row["explanation"]["state"] in SHOWN_STATES:
                     continue
                 row["explanation"] = _unavailable_explanation(code)
-                if "full_node_trace" in row:
-                    row["full_node_trace"]["transition_query"] = "not_explained"
         self._keep_window(ident, own_first=False)
 
     @staticmethod
@@ -1144,7 +1119,12 @@ class Explainer:
         v = decode_checkpoint(read_file(path, CHECKPOINT_BYTES))
         self._checkpoint_value = canonical(v)
         self.cursor = v["cursor"]
-        self.recent = v.get("recent", {"incidents": []})["incidents"]
+        # The rows as the strict reader returns them: an older build's
+        # Full Node Context fields (ADR-0013) are dropped here, so they are
+        # neither shown nor written back into the next checkpoint or snapshot.
+        # `decode_checkpoint` keeps them only for the rollback conversions.
+        self.recent = (read_recent_incidents(canonical(v["recent"]))["incidents"]
+                       if "recent" in v else [])
         self.audit_severities = v.get("audit_severities", dict(v["explained_ids"]))
         self.audit_forward_dropped = v.get("audit_forward_dropped", 0)
         self.audit_forward_refused = v.get("audit_forward_refused", 0)
@@ -1305,7 +1285,6 @@ class Explainer:
                                 self.audit_severities.clear()
                                 for row in self.recent:
                                     row["state"] = "closed"
-                                    self._close_full_node(row)
                                 self._keep_window(None)
                         else:
                             t = read_transition(event)
@@ -1347,118 +1326,6 @@ class Explainer:
     def break_chain(self):
         self.cursor["broken"] = self.chain_broken = True
         self.refuse("chain_broken")
-
-    # -- Full-node reference (DESIGN-M5, AP R1) -------------------------------
-
-    @staticmethod
-    def _rule_era(row):
-        """Whether this row's current Full-node fields come from an active rule."""
-        fast = row["explanation"].get("fast_assistance")
-        node = fast.get("full_node_context") if type(fast) is dict else None
-        return "full_node_trace" in row or (type(node) is dict and "query_origin" in node)
-
-    def _close_full_node(self, row):
-        """Edge reset: the row is closed; its current Full-node fields are not kept."""
-        if self._rule_era(row):
-            # Capture before remove: the technique answer becomes a past reference first.
-            past = technique_past_reference.merge(
-                row.get("technique_past_reference"), technique_past_reference.capture_from_row(row))
-            if past is not None:
-                row["technique_past_reference"] = past
-            row["explanation"] = without_current_full_node(row["explanation"])
-        if "full_node_trace" in row:
-            row["full_node_trace"]["transition_query"] = "closed"
-
-    def _observe_full_node(self, t, frame, sequence, mio):
-        """No Full Node Context is asked for (ADR-0013): the broker is gone.
-
-        The returned word is the one an absent observation rule always gave,
-        so the record and the row keep the shape they had on a node without
-        the rule, and nothing about either changes.
-        """
-        return {"word": "rule_absent", "origin": None, "queried": False, "adopted": False}
-
-    def _is_latest(self, row, ident, sequence, t):
-        """Whether an explanation of ledger `sequence` is of the row's latest transition."""
-        if row["state"] != "open":
-            return False
-        trace = row.get("full_node_trace")
-        if trace is not None:
-            return trace["observed_sequence"] == sequence
-        if ident in self._latest_sequence:
-            return self._latest_sequence[ident] == sequence
-        return row["count"] == t["count"] and row["first_seen"] == t["first_seen"]
-
-    def _settle_row(self, row, summary, t, sequence, attempt, explained_at):
-        """Write a finished explanation to the row (F3), and the trace if a rule is active."""
-        latest = self._is_latest(row, t["incident_id"], sequence, t)
-        shown_before = row["explanation"].get("state")
-        quiet = attempt is None or attempt["word"] == "rule_absent"
-        if not latest:
-            # The row's explanation is about to be replaced by one of an earlier transition.
-            # Capture before remove: an answer the row still shows as current (an escalation
-            # explained before this older transition) becomes the past reference first.
-            past = technique_past_reference.merge(
-                row.get("technique_past_reference"), technique_past_reference.capture_from_row(row))
-            if not quiet:
-                # The late answer itself was never shown as current: offer it too, built from
-                # this call's arguments only (never from the row's current, past or trace).
-                past = technique_past_reference.merge(
-                    past, technique_past_reference.capture_late(
-                        summary, t, sequence, attempt, utc_seconds(explained_at)))
-            if past is not None:
-                row["technique_past_reference"] = past
-        row["explanation"] = summary if latest or quiet else without_current_full_node(summary)
-        if attempt is None:
-            return
-        trace = row.get("full_node_trace")
-        if quiet:
-            if trace is not None and latest:
-                trace["transition_query"] = "rule_absent"
-            return
-        if trace is None:
-            if latest:
-                word, seen = attempt["word"], sequence
-            else:
-                # DESIGN-M5 2.5: a valid explanation of an earlier transition still
-                # leaves its attempt and receipt. The row's own latest transition
-                # gives the word (closed row: closed; explanation still pending:
-                # pending; else not_explained) and the memory's latest sequence.
-                # Without that sequence (after a restart) nothing can be written.
-                seen = self._latest_sequence.get(t["incident_id"])
-                if seen is None:
-                    return
-                word = ("closed" if row["state"] != "open"
-                        else "pending" if shown_before == "pending" else "not_explained")
-            trace = {"transition_query": word, "last_attempt": None,
-                     "last_receipt": None, "observed_sequence": seen}
-            row["full_node_trace"] = trace
-        elif latest:
-            trace["transition_query"] = attempt["word"]
-        if not attempt["queried"]:
-            return
-        ids = sorted(set(t["technique_ids"]))
-        node = summary.get("fast_assistance", {}).get("full_node_context", {})
-        received_at = attempt.get("received_at")
-        outcome = node.get("outcome")
-        status_received = attempt["adopted"] and node.get("full_node_context_status") == "received"
-        if not status_received:
-            result = "unavailable"
-        elif outcome in {"complete", "partial", "stale"}:
-            # An advisory without the ledger's receipt time cannot be recorded as
-            # a receipt; it is not "received but not adopted" either.
-            result = "received" if received_at else "unavailable"
-        elif outcome in {"rejected", "expired", "unavailable"}:
-            result = "received_not_adopted"
-        else:
-            result = "unavailable"
-        trace["last_attempt"] = {"attempted_at": utc_seconds(explained_at), "result": result,
-                                 "technique_ids": ids}
-        if result == "received":
-            trace["last_receipt"] = {
-                "received_at": received_at, **{k: node[k] for k in (
-                    "outcome", "source_kind", "claim_status", "trust", "snapshot_state",
-                    "generated_at", "expires_at", "limitations")}, "technique_ids": ids}
 
     def explain(self, t, sequence):
         codes = []
@@ -1507,7 +1374,6 @@ class Explainer:
                 except Exception:  # noqa: BLE001 - caller cannot inject partial refs
                     refs, state = [], "unavailable"
                     codes.append("knowledge_reply_refused")
-        attempt = self._observe_full_node(t, frame, sequence, mio)
         record = {"incident_id": t["incident_id"], "incident_sequence": sequence,
                   "explained_at": self.clock(),
                   "transition": t["event_type"].removeprefix("edge.incident."),
@@ -1561,7 +1427,7 @@ class Explainer:
         summary = explanation_summary(value)
         for row in self.recent:
             if row["incident_id"] == t["incident_id"]:
-                self._settle_row(row, summary, t, sequence, attempt, value["explained_at"])
+                row["explanation"] = summary
         self._keep_window(t["incident_id"])
         handle = self._generation_current.get(t["incident_id"])
         if handle is not None:

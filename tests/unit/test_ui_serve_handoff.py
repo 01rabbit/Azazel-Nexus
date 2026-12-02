@@ -319,33 +319,32 @@ def test_cli_bytes_are_unchanged(tmp_path, principal):
 def test_capabilities_live_and_fixture(ui, tmp_path, monkeypatch):
     sid, _ = ui.login()
     caps = get(ui, "/api/view", sid).json()["capabilities"]
-    assert caps == {"handoff": True, "full_context_from_observation": False}
+    assert caps == {"handoff": True}
     monkeypatch.setenv("AZAZEL_ROOT", str(tmp_path))
     h = Harness(tmp_path / "h2")
     try:
         s2, _ = h.login()
-        assert get(h, "/api/view", s2).json()["capabilities"] == {
-            "handoff": False, "full_context_from_observation": None}
+        assert get(h, "/api/view", s2).json()["capabilities"] == {"handoff": False}
         # capabilities never authorize: server judgement is independent.
         monkeypatch.setattr(h.app, "_capabilities",
-                            lambda: {"handoff": True, "full_context_from_observation": True})
+                            lambda: {"handoff": True})
         h.app._view_cache = None
-        assert get(h, "/api/view", s2).json()["capabilities"] == {
-            "handoff": True, "full_context_from_observation": True}
+        assert get(h, "/api/view", s2).json()["capabilities"] == {"handoff": True}
         assert get(h, f"/api/handoff/{INCIDENT}", s2).status == 404
         assert get(h, f"/api/handoff/{INCIDENT}").status == 401
     finally:
         h.close()
 
 
-def test_full_context_from_observation_is_always_false(ui, monkeypatch):
-    """The observation rule left with the Knowledge Context broker (ADR-0013)."""
+def test_full_context_capability_is_not_offered(ui, monkeypatch):
+    """The observation rule left with the Knowledge Context broker (ADR-0013),
+    and the capability itself left with the readers (PR2b)."""
     from azazel_nexus_runtime import runtime_paths as rt_paths
     monkeypatch.setattr(rt_paths, "ROOT", ui.root)
     sid, _ = ui.login()
     ui.app._view_cache = None
     caps = get(ui, "/api/view", sid).json()["capabilities"]
-    assert caps["full_context_from_observation"] is False
+    assert "full_context_from_observation" not in caps
 
 
 def test_ui_serve_does_not_import_the_observation_constant():

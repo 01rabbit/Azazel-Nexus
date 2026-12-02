@@ -1,0 +1,12 @@
+{
+ "fast_assistance_statuses": [
+  "not_queried",
+  "received",
+  "not_queried",
+  "not_queried",
+  "not_queried",
+  "not_queried",
+  "not_queried"
+ ],
+ "pending": 1
+}

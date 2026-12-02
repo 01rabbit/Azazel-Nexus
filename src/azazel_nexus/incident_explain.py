@@ -27,6 +27,7 @@ from .local_advisory import (
     MACHINE_FIELDS,
     MIO_ASSISTANCE_STATES,
     REFERENCE_BANNERS,
+    read_archived_fast_assistance,
     read_delivered,
     read_fast_assistance,
     read_frame,
@@ -856,7 +857,14 @@ EDGE_CLAIM_SUFFIX = ":edge"
 KNOWLEDGE_CLAIM_PREFIX = "knowledge:"
 
 
-def read_record(value):
+def read_record(value, *, archived=False):
+    """Validate an explanation record.
+
+    By default the record is about to be written, or was just written, and its
+    fast-assistance projection must pass the live reader. `archived=True` is
+    for a record read back from the ledger: an older build's retired
+    Full Node Context keys are accepted there as written (ADR-0013).
+    """
     _shape(value, RECORD_FIELDS, (FABRIC_RECORD_FIELD, EVIDENCE_FIELD, "incident_sequence", GUIDANCE_FIELD))
     if type(value["incident_id"]) is not str or not re.fullmatch(r"inc-[0-9a-f]{16}", value["incident_id"]):
         raise ValueError("record_refused")
@@ -895,7 +903,8 @@ def read_record(value):
     if PROVENANCE_FIELD in m:
         _read_provenance(m)
     if "fast_assistance" in m:
-        fast = read_fast_assistance(m["fast_assistance"])
+        fast = (read_archived_fast_assistance if archived
+                else read_fast_assistance)(m["fast_assistance"])
         # Older records predate incident_sequence and remain readable. New
         # records bind this projection to Edge's incident sequence. M.I.O.'s
         # ledger_seq is a separate counter and is validated independently.
@@ -1011,33 +1020,22 @@ RECOVERY_HINT = "inspect_incident_chain_then_remove_cursor_and_restart"
 CLOSE_REASONS = ("idle", "capacity", "shutdown")
 
 
-def build_recent_incident(transition, previous=None, record=None, sequence=None):
+def build_recent_incident(transition, previous=None, record=None):
     """Project a validated transition and optional validated explanation, without identities.
 
-    `sequence` is the ledger sequence of this transition. It only matters to a
-    row that already has a `full_node_trace` (DESIGN-M5 2.4): the trace is
-    copied from `previous`, and no row ever gets a trace here.
+    A row carries no full-node reference: the producer was removed (ADR-0013),
+    and the reader drops what an older build left (`read_recent_incidents`).
     """
     t = read_transition(transition)
     clean = explanation_input(t)
     explanation = (previous["explanation"] if previous else
                    {"state": "pending", "route": "unavailable", "outcome": "unavailable",
                     "summary": "", "knowledge_refs": [], "failure_codes": []})
-    past = previous.get("technique_past_reference") if previous else None
     if record is not None:
-        # Note (DESIGN-D53): this branch replaces the previous explanation without capturing its
-        # technique answer. The daemon never passes `record` here; a caller that starts to must
-        # capture first, as the branch below does.
         r = read_record(record)
         if r["incident_id"] != t["incident_id"]:
             raise ValueError("recent_refused")
         explanation = explanation_summary(r)
-    elif previous and t["event_type"] in {"edge.incident.updated", "edge.incident.closed"}:
-        # A newly observed transition cannot inherit a previous full-node receipt.
-        # The technique answer is copied once to a past reference first (DESIGN-D53).
-        from . import technique_past_reference as _past
-        past = _past.merge(past, _past.capture_from_row(previous))
-        explanation = without_current_full_node(explanation)
     if (record is None and previous and t["event_type"] == "edge.incident.updated"
             and t["most_severe"] < previous["most_severe"]):
         explanation = {"state": "pending", "route": "unavailable", "outcome": "unavailable",
@@ -1049,59 +1047,7 @@ def build_recent_incident(transition, previous=None, record=None, sequence=None)
     # Audit records do not carry this; the ledger, recent rows and status do.
     if "evidence_stored" in t or previous and "evidence_stored" in previous:
         row["evidence_stored"] = False
-    if past is not None:
-        row["technique_past_reference"] = json.loads(json.dumps(past))
-    if previous and "full_node_trace" in previous:
-        trace = json.loads(json.dumps(previous["full_node_trace"]))
-        if record is None:
-            if t["event_type"] == "edge.incident.closed":
-                trace["transition_query"] = "closed"
-            elif (t["event_type"] == "edge.incident.opened"
-                  or t["most_severe"] < previous["most_severe"]):
-                trace["transition_query"] = "pending"
-            else:
-                trace["transition_query"] = "not_explained"
-        if sequence is not None:
-            trace["observed_sequence"] = sequence
-        row["full_node_trace"] = trace
     return row
-
-
-def adopt_full_node_reply(advise, observed):
-    """The advise result with the Full-derived fields of `observed`, or None.
-
-    AP R1 section 5: everything outside the Full-derived fields must be the
-    same as the advise result. `unknowns` may differ only in
-    `KNOWLEDGE_CONTEXT_` items and `next_checks` only in the incomplete-check
-    text and in the advise side's fixed "did not query Knowledge" text; `trace`, `trace_id` and `frame_id` stay the advise side's, and
-    `full_node_context_origin` is the explainer's own and not compared.
-    """
-    own = {"trace", "trace_id", "frame_id", "full_node_context_origin"}
-    full = {"fabric_knowledge_context_advisory", "full_node_context_status",
-            "full_node_context_received_at", "handoff", "reasoning_trace",
-            "technique_knowledge"}
-
-    def comparable(value):
-        out = {k: v for k, v in value.items() if k not in own | full}
-        out["dependency_outcome"] = {k: v for k, v in value["dependency_outcome"].items()
-                                     if k != "knowledge"}
-        out["unknowns"] = [u for u in value["unknowns"] if not u.startswith("KNOWLEDGE_CONTEXT_")]
-        out["next_checks"] = [c for c in value["next_checks"]
-                              if c not in (FULL_NODE_INCOMPLETE_CHECK, MIO_KNOWLEDGE_NOT_QUERIED_CHECK)]
-        return out
-
-    if observed.get("full_node_context_status") not in {"received", "unavailable"}:
-        return None
-    if comparable(advise) != comparable(observed):
-        return None
-    adopted = dict(observed)
-    adopted.pop("full_node_context_origin", None)
-    for key in own - {"full_node_context_origin"}:
-        if key in advise:
-            adopted[key] = advise[key]
-        else:
-            adopted.pop(key, None)
-    return adopted
 
 
 #: A displayed citation: what was cited, and from which verified bundle,
@@ -1124,47 +1070,6 @@ MIO_KNOWLEDGE_NOT_QUERIED_CHECK = (
     "This fast result did not query Knowledge; consult the separate validated Knowledge analysis "
     "lane for Knowledge context before relying on this assessment.")
 
-FULL_NODE_INCOMPLETE_CHECK = (
-    "Request an authorized current full-node Knowledge snapshot; this partial or stale advisory "
-    "is not a complete current snapshot."
-)
-FULL_NODE_LIMITATIONS = (
-    "Source reports are unverified and advisory only.",
-    "Producer limitations were reported; their text is withheld.",
-    "Source-level freshness deadlines are not included in this projection.",
-)
-FULL_NODE_FRESHNESS_LIMITATION = "source-level freshness deadlines are not included in this projection"
-
-
-#: Who asked for the full-node reference (explaind writes it; AP R1 section 6).
-FULL_NODE_ORIGINS = ("observation_rule_v1", "observation_rule_v1_repeat", "none")
-FULL_NODE_TRACE_QUERIES = ("queried", "repeat", "no_candidate", "rule_absent",
-                           "pending", "not_explained", "closed")
-FULL_NODE_ATTEMPT_RESULTS = ("received", "received_not_adopted", "unavailable")
-FULL_NODE_REFERENCE_STATES = ("not_recorded", "none", "unknown", "expired", "set_changed", "in_window")
-_ISO_UTC = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?Z")
-_ISO_UTC_SECONDS = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z")
-
-
-def without_current_full_node(explanation):
-    """The explanation with its current full-node projection set to `not_queried`.
-
-    One conversion for every place that must stop an explanation from claiming
-    a full-node reference for a transition it was not made for: a new
-    unexplained transition, an Edge reset, and a late explanation of an
-    earlier transition. It also drops the incomplete-check texts and the
-    origin (`query_origin`), which belongs to the dropped projection.
-    """
-    fast = explanation.get("fast_assistance")
-    if type(fast) is dict and "full_node_context" in fast:
-        fast = dict(fast)
-        fast["full_node_context"] = _full_node_projection(None, "not_queried", "not_queried")
-        fast["unknowns"] = [x for x in fast["unknowns"] if not x.startswith("KNOWLEDGE_CONTEXT_")]
-        fast["next_checks"] = [x for x in fast["next_checks"] if x != FULL_NODE_INCOMPLETE_CHECK]
-        return {**explanation, "fast_assistance": fast}
-    return explanation
-
-
 def utc_seconds(epoch):
     """`YYYY-MM-DDTHH:MM:SSZ` from an epoch, truncated to whole seconds."""
     if type(epoch) not in (int, float) or not math.isfinite(epoch) or epoch < 0:
@@ -1174,143 +1079,6 @@ def utc_seconds(epoch):
 
 def _iso_epoch(text):
     return datetime.fromisoformat(text.replace("Z", "+00:00")).timestamp()
-
-
-def _technique_set(ids):
-    if (type(ids) is not list or not 1 <= len(ids) <= 8
-            or any(type(i) is not str or not TECHNIQUE_ID.fullmatch(i) for i in ids)
-            or ids != sorted(set(ids))):
-        raise ValueError("recent_refused")
-
-
-def read_full_node_trace(value):
-    """The row's `full_node_trace` (DESIGN-M5 2.2, 2.8), or ValueError."""
-    _shape(value, ("transition_query", "last_attempt", "last_receipt", "observed_sequence"))
-    if type(value["transition_query"]) is not str or value["transition_query"] not in FULL_NODE_TRACE_QUERIES:
-        raise ValueError("recent_refused")
-    _int(value["observed_sequence"], 2**63 - 1, 1)
-    attempt, receipt = value["last_attempt"], value["last_receipt"]
-    if attempt is not None:
-        _shape(attempt, ("attempted_at", "result", "technique_ids"))
-        if (type(attempt["attempted_at"]) is not str or not _ISO_UTC_SECONDS.fullmatch(attempt["attempted_at"])
-                or type(attempt["result"]) is not str or attempt["result"] not in FULL_NODE_ATTEMPT_RESULTS):
-            raise ValueError("recent_refused")
-        _iso_epoch(attempt["attempted_at"])
-        _technique_set(attempt["technique_ids"])
-    if receipt is not None:
-        _shape(receipt, ("received_at", "outcome", "source_kind", "claim_status", "trust",
-                         "snapshot_state", "generated_at", "expires_at", "limitations",
-                         "technique_ids"))
-        if (type(receipt["received_at"]) is not str or not _ISO_UTC.fullmatch(receipt["received_at"])
-                or type(receipt["outcome"]) is not str
-                or receipt["outcome"] not in {"complete", "partial", "stale"}):
-            raise ValueError("recent_refused")
-        _iso_epoch(receipt["received_at"])
-        _technique_set(receipt["technique_ids"])
-        _read_full_node_projection({
-            "full_node_context_status": "received", "outcome": receipt["outcome"],
-            **{k: receipt[k] for k in ("source_kind", "claim_status", "trust", "snapshot_state",
-                                      "generated_at", "expires_at", "limitations")}})
-    if value["transition_query"] == "queried" and attempt is None:
-        raise ValueError("recent_refused")
-    if attempt is not None and attempt["result"] == "received" and (
-            receipt is None or receipt["technique_ids"] != attempt["technique_ids"]):
-        raise ValueError("recent_refused")
-
-
-def full_node_reference_state(trace, technique_ids, now):
-    """The reader-side word for a stored trace (DESIGN-M5 2.3); never stored."""
-    if trace is None:
-        return "not_recorded"
-    receipt = trace["last_receipt"]
-    if receipt is None:
-        return "none"
-    if type(now) not in (int, float) or not math.isfinite(now) or now < 0:
-        return "unknown"
-    if now >= _iso_epoch(receipt["expires_at"]):
-        return "expired"
-    if set(receipt["technique_ids"]) != set(technique_ids):
-        return "set_changed"
-    return "in_window"
-
-
-def _full_node_projection(advisory, status, knowledge_outcome, query_origin=None,
-                          technique_knowledge=None):
-    """Project only closed metadata; never copy source prose or subjects.
-
-    `technique_knowledge` is the closed record of a technique answer
-    (`technique_knowledge.read_projection`). It is copied as it is and into no
-    other field of the explanation.
-    """
-    result = {"full_node_context_status": status, "outcome": "not_queried",
-              "source_kind": None, "claim_status": None, "trust": None,
-              "snapshot_state": None, "generated_at": None, "expires_at": None,
-              "limitations": []}
-    if query_origin is not None:
-        result["query_origin"] = query_origin
-    if advisory is not None:
-        result.update(outcome=advisory["snapshot_state"],
-                      source_kind=advisory["source_kind"], claim_status=advisory["claim_status"],
-                      trust=advisory["trust"], snapshot_state=advisory["snapshot_state"],
-                      generated_at=advisory["generated_at"], expires_at=advisory["expires_at"],
-                      limitations=[FULL_NODE_LIMITATIONS[0]])
-        if FULL_NODE_FRESHNESS_LIMITATION in advisory["limitations"]:
-            result["limitations"].append(FULL_NODE_LIMITATIONS[2])
-        if any(item != FULL_NODE_FRESHNESS_LIMITATION for item in advisory["limitations"]):
-            result["limitations"].append(FULL_NODE_LIMITATIONS[1])
-    elif status == "unavailable":
-        result["outcome"] = "unavailable"
-    elif status == "received":
-        result["outcome"] = knowledge_outcome if knowledge_outcome in {"expired", "rejected"} else "unavailable"
-    elif status == "unknown":
-        result["outcome"] = "unknown"
-    if technique_knowledge is not None:
-        from .technique_knowledge import read_projection
-        result["technique_knowledge"] = read_projection(technique_knowledge)
-    return result
-
-
-def _read_full_node_projection(value):
-    _shape(value, ("full_node_context_status", "outcome", "source_kind", "claim_status", "trust",
-                   "snapshot_state", "generated_at", "expires_at", "limitations"),
-           ("query_origin", "technique_knowledge"))
-    if "technique_knowledge" in value:
-        from .technique_knowledge import read_projection
-        try:
-            read_projection(value["technique_knowledge"])
-        except ValueError:
-            raise ValueError("recent_refused") from None
-    if "query_origin" in value and (type(value["query_origin"]) is not str
-                                    or value["query_origin"] not in FULL_NODE_ORIGINS):
-        raise ValueError("recent_refused")
-    status, outcome = value["full_node_context_status"], value["outcome"]
-    if type(status) is not str or status not in {"unknown", "not_queried", "received", "unavailable"}:
-        raise ValueError("recent_refused")
-    if type(outcome) is not str or outcome not in {"unknown", "not_queried", "unavailable", "rejected", "expired", "complete", "partial", "stale"}:
-        raise ValueError("recent_refused")
-    fields = ("source_kind", "claim_status", "trust", "snapshot_state", "generated_at", "expires_at")
-    if outcome in {"complete", "partial", "stale"}:
-        if (status not in {"received", "unknown"} or value["source_kind"] != "fabric_knowledge_context_response_v1"
-                or value["claim_status"] != "source_reported_unverified"
-                or value["trust"] != "unverified_advisory_only" or value["snapshot_state"] != outcome):
-            raise ValueError("recent_refused")
-        for key in ("generated_at", "expires_at"):
-            if type(value[key]) is not str or not re.fullmatch(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?Z", value[key]):
-                raise ValueError("recent_refused")
-        if datetime.fromisoformat(value["expires_at"].replace("Z", "+00:00")) <= datetime.fromisoformat(value["generated_at"].replace("Z", "+00:00")):
-            raise ValueError("recent_refused")
-        if value["limitations"] not in ([FULL_NODE_LIMITATIONS[0]],
-                                         [FULL_NODE_LIMITATIONS[0], FULL_NODE_LIMITATIONS[1]],
-                                         [FULL_NODE_LIMITATIONS[0], FULL_NODE_LIMITATIONS[2]],
-                                         [FULL_NODE_LIMITATIONS[0], FULL_NODE_LIMITATIONS[2], FULL_NODE_LIMITATIONS[1]]):
-            raise ValueError("recent_refused")
-    else:
-        if any(value[k] is not None for k in fields) or value["limitations"] != []:
-            raise ValueError("recent_refused")
-        if (status, outcome) not in {("unknown", "unknown"), ("not_queried", "not_queried"),
-                                     ("unavailable", "unavailable"), ("received", "unavailable"),
-                                     ("received", "expired"), ("received", "rejected")}:
-            raise ValueError("recent_refused")
 
 
 def explanation_summary(record):
@@ -1368,12 +1136,6 @@ def explanation_summary(record):
             ],
             "dependency_outcome": fast.get("dependency_outcome", {}),
         }
-        advisory = fast.get("fabric_knowledge_context_advisory")
-        if "full_node_context_status" in fast or advisory is not None:
-            summary["fast_assistance"]["full_node_context"] = _full_node_projection(
-                advisory, fast.get("full_node_context_status", "unknown"),
-                fast["dependency_outcome"]["knowledge"], fast.get("full_node_context_origin"),
-                fast.get("technique_knowledge"))
     if GUIDANCE_FIELD in r:
         summary[GUIDANCE_FIELD] = public_guidance(r[GUIDANCE_FIELD])
     if omitted:
@@ -1866,11 +1628,9 @@ def read_recent_incidents(raw):
             _shape(row, ("incident_id", "state", "first_seen", "last_seen", "count", "most_severe",
                          "edge_would", "policy_reason", "technique_ids", "explanation"),
                    ("evidence_stored", "full_node_trace", "technique_past_reference"))
-            if "technique_past_reference" in row:
-                from .technique_past_reference import read as read_past_reference
-                read_past_reference(row["technique_past_reference"], row["incident_id"])
-            if "full_node_trace" in row:
-                read_full_node_trace(row["full_node_trace"])
+            # Written by an older build (ADR-0013): accepted, not read, not shown.
+            row.pop("technique_past_reference", None)
+            row.pop("full_node_trace", None)
             if "evidence_stored" in row and row["evidence_stored"] is not False:
                 return None
             ident = row["incident_id"]
@@ -1937,8 +1697,8 @@ def read_recent_incidents(raw):
                 f = e["fast_assistance"]
                 _shape(f, ("state", "unknowns", "next_checks", "knowledge", "dependency_outcome"),
                        ("full_node_context",))
-                if "full_node_context" in f:
-                    _read_full_node_projection(f["full_node_context"])
+                # An older build's full-node projection (ADR-0013): accepted, not shown.
+                f.pop("full_node_context", None)
                 if type(f["state"]) is not str or f["state"] not in MIO_ASSISTANCE_STATES:
                     return None
                 for key in ("unknowns", "next_checks"):

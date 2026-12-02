@@ -1113,14 +1113,12 @@ def test_storage_is_a_table_and_direct_and_snapshot_cards_say_where_they_read():
     assert "この情報源" in reasons["access_permission_denied"]
 
 
-def test_full_node_panel_uses_text_nodes_and_shows_separate_bounded_metadata():
+def test_full_node_panel_is_gone_and_text_nodes_remain():
+    """ADR-0013 / PR2b: an older build's full-node fields are never read by the page."""
     script = _code((STATIC / "app.js").read_text(encoding="utf-8"))
-    for fragment in ('fast.full_node_context', 'full.full_node_context_status', 'full.outcome',
-                     'full.source_kind', 'full.claim_status', 'full.trust', 'full.snapshot_state',
-                     'full.generated_at', 'full.expires_at', 'list(full.limitations)',
-                     'Date.parse(full.expires_at) <= Date.now()', 'fullOutcome = "expired"'):
-        assert fragment in script
-    assert '期限表示は端末時計に依存し、画面更新時に再評価します。' in script
+    for fragment in ("full_node_context", "full_node_reference", "technique_past_reference",
+                     "full_context_from_observation"):
+        assert fragment not in script, fragment
     assert 'node.textContent = String(text)' in script
     assert 'innerHTML' not in script
 

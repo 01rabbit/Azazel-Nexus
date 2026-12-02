@@ -13,7 +13,6 @@ from azazel_nexus.handoff import contains_network_address
 
 from azazel_mio import (
     AssistantCore,
-    FabricKnowledgeContextResponseAdvisory,
     KnowledgeLiteAdvisory,
     MioSituationFrame,
 )
@@ -104,7 +103,6 @@ def _frame(source: dict, *, with_selection=False):
 def fast_assistance(source: dict, *, deadline_s: float, knowledge_lookup=None,
                     knowledge_max_s: float = 0.25, core_reserve_s: float = 0.025,
                     situation_frame=None,
-                    fabric_knowledge_context_response: dict | None = None,
                     full_node_context_status: FullNodeContextStatus | None = None) -> dict:
     """Read optional authenticated local context, then run the model-free core.
 
@@ -113,15 +111,13 @@ def fast_assistance(source: dict, *, deadline_s: float, knowledge_lookup=None,
     This is a software budget, not a hardware latency guarantee.
     """
     from .mio_fast_degraded import fast_assessment_degraded
+    # No Full Node Context is ever received (ADR-0013): only `not_queried`, or
+    # `unavailable` from a caller that says so.
     if full_node_context_status is None:
-        full_node_context_status = (FullNodeContextStatus.RECEIVED
-                                    if fabric_knowledge_context_response is not None
-                                    else FullNodeContextStatus.NOT_QUERIED)
-    if not isinstance(full_node_context_status, FullNodeContextStatus):
+        full_node_context_status = FullNodeContextStatus.NOT_QUERIED
+    if full_node_context_status not in (FullNodeContextStatus.NOT_QUERIED,
+                                        FullNodeContextStatus.UNAVAILABLE):
         raise ValueError("invalid_full_node_context_status")
-    if (full_node_context_status is FullNodeContextStatus.RECEIVED) != (
-            fabric_knowledge_context_response is not None):
-        raise ValueError("inconsistent_full_node_context_status")
     if deadline_s <= 0:
         return fast_assessment_degraded("timeout")
     end = time.monotonic() + deadline_s
@@ -183,21 +179,10 @@ def fast_assistance(source: dict, *, deadline_s: float, knowledge_lookup=None,
         frame = MioSituationFrame.from_dict(payload)
     if time.monotonic() >= end:
         return fast_assessment_degraded("timeout")
-    # Preserve the consumer clock's sub-second precision. Knowledge Context
-    # producers may legitimately sign a response generated later in this same
-    # second; truncating `now` would falsely classify it as future-dated.
     now = datetime.now(timezone.utc).isoformat().replace('+00:00', 'Z')
-    fabric_response = None
-    if fabric_knowledge_context_response is not None:
-        if type(fabric_knowledge_context_response) is not dict:
-            return fast_assessment_degraded("rejected")
-        fabric_response = FabricKnowledgeContextResponseAdvisory(
-            response=fabric_knowledge_context_response
-        )
     result = AssistantCore(model=None).explain(
         frame, now=now, knowledge_attempted=attempted,
-        knowledge_lite_advisories=advisories,
-        fabric_knowledge_context_response=fabric_response).to_dict()
+        knowledge_lite_advisories=advisories).to_dict()
     # Nexus transport metadata is separate from the shared MIO output contract.
     result["full_node_context_status"] = full_node_context_status.value
     return result
