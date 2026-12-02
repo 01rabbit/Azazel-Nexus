@@ -9,7 +9,7 @@ the decision; a unit without its marker is skipped by PID 1
 (``unmet condition check``) instead of started.
 
 Why not ``/run/azazel/activation``: ``/run/azazel`` is where units' nested
-``RuntimeDirectory=`` leaves (``azazel/mio``, ``azazel/remote``,
+``RuntimeDirectory=`` leaves (``azazel/mio``,
 ``azazel/fetch``) live, and systemd chowns a runtime directory to the
 starting unit's account (recursively) and removes it when that unit stops.
 When ``/run/azazel`` itself was the shared ``RuntimeDirectory=`` of the

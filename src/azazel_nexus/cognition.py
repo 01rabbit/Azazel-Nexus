@@ -19,11 +19,9 @@ currently *say*, never what it may decide.
 Remote assistance is **disabled by default and has no code path here**. It is
 not "configured off"; there is no client, no socket, no URL and no egress
 function in this module, and `tests/unit/test_cognition.py` scans for their
-absence. Send-path code exists elsewhere (the runtime's `mio_remoted.py` and
-`inference_egress.py`), and **this build still cannot send**: the shipped
-`mio_remoted.TRANSPORT` is `None`, no Provider Registry is commissioned and no
-key holds the sanitizer role, and each of the three refuses on its own
-(`docs/mio-sanitizer.md` §5). There is no setting that turns it on. `remote`
+absence. The send path that existed elsewhere (the runtime's remote inference
+transport) was removed on 2026-12-02 (ADR-0014), so **this build cannot
+send** at all, and there is no setting that turns it on. `remote`
 therefore reads `disabled`, which is a decision, not a failure -- and
 `disabled` and `unavailable` are different words here, as they are
 everywhere else in this product.

@@ -408,16 +408,6 @@ class DirectLlamaFixture:
             self.log_files.clear()
 
 
-class NoRemote:
-    """Fail loudly if a local-only scenario dispatches remote content."""
-
-    def observe(self, **_):
-        return "remote_unavailable"
-
-    def handle(self, *args, **kwargs):
-        raise AssertionError("local-only E2E attempted remote inference")
-
-
 def compose(root: Path, record, observed, *, model_id="e2e-model", runtime_id="e2e-llama",
             generation_lane=None, generation_id="uncommissioned",
             local_route_admitted=True):
@@ -448,7 +438,8 @@ def compose(root: Path, record, observed, *, model_id="e2e-model", runtime_id="e
         runtime=runtime, server=observed, model_id=model_id, runtime_id=runtime_id,
         generation_lane=generation_lane, generation_id=generation_id,
     )
-    router = MioRouter(local=local, remote=NoRemote())
+    # No remote route exists (ADR-0014): the router has no remote service.
+    router = MioRouter(local=local)
     entry = MioEntryService(
         router=router, profile_reader=lambda: MioProfile.LOCAL_ONLY,
         local_admitted=lambda: local_route_admitted,

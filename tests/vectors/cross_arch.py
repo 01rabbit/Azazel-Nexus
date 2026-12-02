@@ -1052,62 +1052,6 @@ def mio_route(ctx: Context):
             "terminals": terminals}
 
 
-def mio_consent(ctx: Context):
-    """The opt-in store's generations and the send gate, on an injected clock."""
-    from azazel_nexus.mio_profile import PREREQUISITES
-    from azazel_nexus_runtime.mio_remote_consent import (
-        ConsentRefused,
-        ConsentStore,
-        decode_record,
-        encode_record,
-    )
-
-    directory = ctx.tmp / "mio"
-    directory.mkdir()
-    directory.chmod(0o700)
-    ticks = iter(f"2026-10-28T00:00:{second:02d}Z" for second in range(60))
-    store = ConsentStore(directory, owner=os.geteuid(), clock=lambda: next(ticks),
-                         monotonic=iter(range(10**6)).__next__)
-
-    def observe(label, record=None):
-        reading = store.reading()
-        with store.send_gate() as gate:
-            gate_view = {"status": gate.status, "generation": gate.generation,
-                         "permits": gate.permits}
-        return {"step": label, "status": reading.status, "generation": reading.generation,
-                "permits": reading.permits, "active": reading.opt_in.active(),
-                "reason": reading.opt_in.reason(), "gate": gate_view,
-                "record": None if record is None else encode_record(record).decode()}
-
-    steps = [observe("absent")]
-    for prerequisite in PREREQUISITES:
-        record = store.set_prerequisite(prerequisite, operator="uid:1001",
-                                        expected_generation=store.reading().generation)
-        steps.append(observe(f"set:{prerequisite.value}", record))
-    # The completing set is pending (closed) until its record is confirmed.
-    record = store.confirm(record.generation, operator="uid:1001")
-    steps.append(observe("confirmed", record))
-    record, drained = store.withdraw("operator_request", operator="uid:1001")
-    steps.append({**observe("withdrawn", record), "drained": drained})
-    record = store.set_prerequisite(list(PREREQUISITES)[0], operator="uid:1001",
-                                    expected_generation=store.reading().generation)
-    steps.append(observe("set_after_withdrawal", record))
-
-    canonical = encode_record(record)
-    decodes = []
-    for label, raw in (("canonical", canonical),
-                       ("spaced", canonical.replace(b",", b", ")),
-                       ("duplicate", canonical[:-1] + b',"at":"x"}'),
-                       ("empty", b""),
-                       ("oversized", b" " * 4097)):
-        try:
-            decoded = decode_record(raw)
-            decodes.append({"input": label, "generation": decoded.generation})
-        except ConsentRefused:
-            decodes.append({"input": label, "refused": "ConsentRefused"})
-    return {"steps": steps, "decodes": decodes}
-
-
 # -- the registry ------------------------------------------------------------
 
 #: Name -> builder. The name is the key in `digests.json`.
@@ -1124,7 +1068,6 @@ VECTORS: dict[str, Callable[[Context], object]] = {
     "status.read_model": status_read_model,
     "platform_profile.selection": platform_profile_selection,
     "mio.route": mio_route,
-    "mio.consent": mio_consent,
 }
 
 

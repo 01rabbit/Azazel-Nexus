@@ -147,32 +147,15 @@ recheck that refuses, raises or returns anything but a permitting
 `OPT_IN_WITHDRAWN` is recorded with a fixed reason
 (`remote_opt_in_withdrawn` / `remote_recheck_failed`), and
 `mio_profile.disposition_on_withdrawal` decides between one local fallback and
-refusal. Entry passes a recheck that re-evaluates `remote_admission` with the
-same inputs as the selection, except that the opt-in is read again from the
-remote opt-in store (`mio_remote_consent`): a generation moved since the
-selection, a withdrawn, incomplete or unconfirmed (granted but not yet recorded) opt-in, or a store that cannot be
-believed (unreadable, malformed, rolled back) reads as `NO_OPT_IN`. Trust is
-still `unchecked` and the endpoint allowlist empty, so remote is never
-selected and production behaviour is unchanged. Evidence:
-`tests/unit/test_mio_router.py`, `tests/unit/test_mio_router_deadline.py`,
-`tests/unit/test_mio_entryd.py` and `tests/unit/test_mio_entryd_opt_in.py`,
-all with mock providers. Cancelling a remote request **already in flight** is
-not implemented: there is no remote transport in this build.
-
-**Opt-in store and withdrawal generation** (implemented; mock and
-temporary-directory evidence only). The opt-in is written only by the
-operator's `mio.remote.opt_in.set` / `mio.remote.opt_in.withdraw` verbs on
-entryd's operator socket (`OPERATOR` class only; no file, flag or environment
-variable grants one) and persisted with a generation that every change raises
-and nothing lowers, so a withdrawal survives a restart. The signed envelope
-binds the generation the sanitizer boundary read (`opt_in_generation`), and
-`mio_remoted` compares it with the generation in force under a send gate held
-until its transport returns, **before** the absent transport is reported; a
-withdrawal returns only once senders on the previous generation have drained.
-So a send never starts after a confirmed withdrawal
-(`tests/unit/test_mio_remoted.py`, threads with real `flock`). Details:
-[runtime](mio-runtime.md) *Remote opt-in store*. This consent is separate from
-Knowledge peer authorisation and grants nothing there.
+refusal. Entry no longer passes a recheck: the remote opt-in, its consent store and
+the remote transport were removed on 2026-12-02
+([ADR-0014](adr/0014-remove-remote-inference.md)). Entry's admission always
+reads as no opt-in, and the router replaces any admission that permits
+remote before selecting, so remote is never permitted or selected; a remote
+route that reached the attempt loop anyway is recorded as not started
+(`remote_removed`) and nothing is sent.
+The recheck machinery described above is kept in the route model only until
+PR3b removes remote from it.
 
 ### A profile is a ceiling, not a grant
 

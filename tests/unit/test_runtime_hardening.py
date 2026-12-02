@@ -213,13 +213,12 @@ def test_no_unit_but_the_artifact_fetcher_is_allowed_an_internet_family():
     | before Nexus#105 | no unit at all may take an internet family |
     | Nexus#105 | one may: the artifact fetcher, by a field it must set |
     | Nexus#98 | two may, and the second is a **different field** |
+    | ADR-0014 | one again: the remote inference transport and its field were removed |
 
-    The second is the remote inference transport. It is `is_inference_transport`
-    rather than a second unit setting `is_artifact_fetcher`, because the two
-    are not the same permission: one pulls public bytes in against a digest
-    declared beforehand, the other pushes what this node observed out. Sharing
-    the flag would have shared the account, and a node where one credential
-    did both is a node where one compromise is two.
+    The second was the remote inference transport (`is_inference_transport`,
+    a different field from `is_artifact_fetcher` because pushing what this node
+    observed out is not pulling public bytes in). It was removed on 2026-12-02
+    with its unit and account, so the fetcher is again the only exemption.
 
     Naming each loosening here is the point: a hardening guarantee that
     quietly weakened and left no trace is one nobody can audit.
@@ -230,26 +229,27 @@ def test_no_unit_but_the_artifact_fetcher_is_allowed_an_internet_family():
         assert len(families) == 1
         allowed = set(families[0].split())
         assert "AF_PACKET" not in allowed
-        if not (profile.is_artifact_fetcher or profile.is_inference_transport):
+        if not profile.is_artifact_fetcher:
             assert allowed & {"AF_INET", "AF_INET6"} == set(), profile.unit
 
 
 def test_exactly_one_profile_holds_each_network_role():
-    """A third would be a diff a reviewer sees, not a set that grew.
+    """Another would be a diff a reviewer sees, not a set that grew.
 
-    Each role is counted separately, so a second fetcher cannot hide behind
-    the transport's exemption and the reverse.
+    Each role is counted separately. The inference transport role was removed
+    (ADR-0014) and no profile can declare it any more.
     """
 
     fetchers = [p.unit for p in PROFILES if p.is_artifact_fetcher]
-    transports = [p.unit for p in PROFILES if p.is_inference_transport]
     hosts = [p.unit for p in PROFILES if p.is_model_host]
     assert fetchers == ["azazel-model-fetchd.service"]
-    assert transports == ["azazel-mio-remoted.service"]
     assert hosts == ["azazel-mio-locald.service"]
-    assert len(set(fetchers + transports + hosts)) == 3, (
-        "one unit holds two roles; the three acts are kept in three units"
+    assert len(set(fetchers + hosts)) == 2, (
+        "one unit holds two roles; the two acts are kept in two units"
     )
+    assert not any(hasattr(p, "is_inference_transport") for p in PROFILES)
+    assert not any(p.unit == "azazel-mio-remoted.service" or p.account == "azremote"
+                   for p in PROFILES)
 
 
 def test_the_artifact_fetcher_still_denies_every_address():
@@ -505,7 +505,6 @@ GRANT_LOOP_UNITS = frozenset({
     "azazel-mio-entryd.service",
     "azazel-mio-locald.service",
     "azazel-mio-referenced.service",
-    "azazel-mio-remoted.service",
     "azazel-model-fetchd.service",
     "azazel-watchdog.service",
 })
@@ -780,8 +779,6 @@ def test_entry_and_knowledge_profiles_have_exact_least_privilege_scope(
     ("unit", "paths"),
     [
         ("azazel-mio-locald.service", ["/var/lib/azazel/mio", "/var/lib/azazel/run/mio"]),
-        ("azazel-mio-remoted.service",
-         ["/var/lib/azazel/remote", "/var/lib/azazel/run/remote"]),
     ],
 )
 def test_provider_hosts_write_only_their_own_socket_leaf(unit, paths):
@@ -1056,7 +1053,7 @@ def test_the_probe_preflight_is_read_only_with_the_probe_sandbox():
     for field in ("executable", "account", "address_families", "read_write_paths",
                   "optional_read_write_paths", "supplementary_groups",
                   "capability_bounding_set", "unit_type", 
-                  "is_artifact_fetcher", "is_model_host", "is_inference_transport",
+                  "is_artifact_fetcher", "is_model_host",
                   "default_dependencies"):
         assert getattr(preflight, field) == getattr(probed, field), field
     # The governed probe waits for its grant marker; the ungoverned preflight

@@ -49,8 +49,8 @@ carries.
 `ServiceProfile` refuses a profile that sets both `is_artifact_fetcher` and
 `is_model_host`: together they are a path from a remote byte to a local
 execution, which is the shape the two accounts exist to keep apart. #98's
-remote inference transport inherits neither account, neither allowlist and
-neither egress exception.
+remote inference transport, which had its own third account, was removed on
+2026-12-02 ([ADR-0014](adr/0014-remove-remote-inference.md)).
 
 ---
 

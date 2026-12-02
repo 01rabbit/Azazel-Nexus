@@ -48,10 +48,10 @@ Arm VM での受入（V1〜V3、main `7ef1702`）の結果を反映）。** #355
 
 | # | 事項 | 現在の既定値 | 選択肢 | 影響 | PR・ADR |
 | --- | --- | --- | --- | --- | --- |
-| M1 | remoted が送信同意ストアを読む権限 | ストアは entryd の 0700 ディレクトリにあり、azremote は読めない。読めなければ `opt_in_unavailable` で拒否（fail-closed） | (a) 専用ディレクトリを group azremote の読取専用にする／(b) entryd に読取専用の照会動詞を設ける | transport を配線するときに必須。どちらも権限か protocol を増やす | #361 |
-| M2 | 撤回の drain で entryd を待たせる上限 | entryd の accept loop は単一スレッド。送信中に撤回すると最大 65 秒ほかの要求を待たせる（transport が無い現在は起きない） | 待つ上限と「drained: false」の運用を決める | transport の配線時に必要 | #361 |
-| M3 | 再起動をまたいだ同意ストアの巻き戻し | プロセス内の巻き戻し・削除は検出。再起動をまたぐ root の差替え・削除は検出できない（local trust） | 現状維持／ストアの識別子（作成時の乱数 epoch など）を envelope に束縛する | 世代番号の振り直しによる古い envelope との一致を塞げる | #361 |
-| M4 | envelope の署名者が `opt_in_generation` を入れる | この build に sanitizer の署名者は無い | 署名者を作るときに、許可済みのときだけストアの `reading().generation` を入れる | 送信直前の撤回世代照合が端から端まで成立する | #361 |
+| M1 | ~~remoted が送信同意ストアを読む権限~~（対象の送信路と同意ストアを [ADR-0014](adr/0014-remove-remote-inference.md) で削除。決定不要） | ストアは entryd の 0700 ディレクトリにあり、azremote は読めない。読めなければ `opt_in_unavailable` で拒否（fail-closed） | (a) 専用ディレクトリを group azremote の読取専用にする／(b) entryd に読取専用の照会動詞を設ける | transport を配線するときに必須。どちらも権限か protocol を増やす | #361 |
+| M2 | ~~撤回の drain で entryd を待たせる上限~~（対象の送信路と同意ストアを [ADR-0014](adr/0014-remove-remote-inference.md) で削除。決定不要） | entryd の accept loop は単一スレッド。送信中に撤回すると最大 65 秒ほかの要求を待たせる（transport が無い現在は起きない） | 待つ上限と「drained: false」の運用を決める | transport の配線時に必要 | #361 |
+| M3 | ~~再起動をまたいだ同意ストアの巻き戻し~~（対象の送信路と同意ストアを [ADR-0014](adr/0014-remove-remote-inference.md) で削除。決定不要） | プロセス内の巻き戻し・削除は検出。再起動をまたぐ root の差替え・削除は検出できない（local trust） | 現状維持／ストアの識別子（作成時の乱数 epoch など）を envelope に束縛する | 世代番号の振り直しによる古い envelope との一致を塞げる | #361 |
+| M4 | ~~envelope の署名者が `opt_in_generation` を入れる~~（対象の送信路と同意ストアを [ADR-0014](adr/0014-remove-remote-inference.md) で削除。決定不要） | この build に sanitizer の署名者は無い | 署名者を作るときに、許可済みのときだけストアの `reading().generation` を入れる | 送信直前の撤回世代照合が端から端まで成立する | #361 |
 | M5 | LOCAL 経路の予測の供給 | `predictions_reader` は既定で空。予測の無い候補は `UNPREDICTABLE` で除外されるため、通常起動では LOCAL は選ばれない | 実測の観測から `route_evidence.predict` を供給する配線を作る（実測なしに予測を作らない） | 決まるまで、認可済みローカル AI へ退避する経路（【守る設計】2）は通常起動で働かない | #356 |
 | M6 | embedding の配信を「AI advice (local model)」と表示するか | モデルの関与があるものとして表示 | 現状維持／`content_kind` に語彙を足して区別する | 区別すると recent.json・status・UI の検証規則に波及する | #356 |
 | M7 | redaction record を外に出すか（Fabric `SanitizedRemoteFrame` の採用） | record はノードに残し、id（digest）だけを送る。`SanitizedRemoteFrame` は不採用 | (a) record を送る／(b) `redactions=()` で送る／(c) Fabric に参照だけの欄を加法的に足してもらう | 採用の可否が決まる。(a) は伏せた欄の存在を相手に知らせ、(b) は「伏せていない」と述べることになる | #380、[契約の所有 §3.3](contract-ownership.md#33-mio-cognition-path) |

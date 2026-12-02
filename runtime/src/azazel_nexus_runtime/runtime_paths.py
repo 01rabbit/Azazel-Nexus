@@ -70,7 +70,6 @@ _SOCKET_LEAVES = {
     # The model-free playbook reference service: its own leaf, never the
     # model host's, so reaching references never reaches a model verb.
     "mio-reference": "mio-reference",
-    "remote": "remote",
     "knowledge": "knowledge",
     "knowledge-read": "knowledge-read",
     "edge-intake": "edge-intake",

@@ -11,7 +11,6 @@ import azazel_nexus_runtime.runtime_paths as runtime_paths
         ("watchdog", "watchdog"),
         ("fetch", "fetch"),
         ("mio", "mio"),
-        ("remote", "remote"),
         ("mio-entry", "mio-entry"),
         ("knowledge", "knowledge"),
         ("knowledge-read", "knowledge-read"),

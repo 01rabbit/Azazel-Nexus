@@ -45,14 +45,14 @@ def root(monkeypatch):
         base = Path(directory)
         monkeypatch.setenv("AZAZEL_ROOT", directory)
         monkeypatch.setattr(runtime_paths, "ROOT", base)
-        for leaf in ("mio-entry", "mio-advise", "mio", "remote"):
+        for leaf in ("mio-entry", "mio-advise", "mio"):
             runtime_paths.socket_path(leaf).parent.mkdir(parents=True)
         runtime_paths.mio_state_dir().mkdir(parents=True)
         runtime_paths.mio_local_state_dir().mkdir(parents=True, exist_ok=True)
         real_getpwnam = client.pwd.getpwnam
 
         def getpwnam(name):
-            if name in {"azmio", "azremote", "azmioentry", "azmioref"}:
+            if name in {"azmio", "azmioentry", "azmioref"}:
                 return SimpleNamespace(pw_uid=os.getuid())
             if name in {"azexplain", "azarbiter"}:
                 raise KeyError(name)

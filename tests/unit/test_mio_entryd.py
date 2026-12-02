@@ -75,7 +75,7 @@ def test_client_failures_are_unavailable(monkeypatch, failure):
 
     monkeypatch.setattr(client, "_exchange", fail)
     assert client.LocalSocketClient().handle(None)["reason"] == "local_unavailable"
-    assert client.RemoteSocketClient().handle(None)["outcome"] == "unavailable"
+    assert not hasattr(client, "RemoteSocketClient")  # ADR-0014
 
 
 def test_fixed_probe_never_supplies_payload_or_accepts_response_text(monkeypatch):
@@ -149,7 +149,6 @@ def test_main_unwritable_ledger_does_not_bind(tmp_path, monkeypatch):
 
 def test_selection_audit_failure_propagates(service, monkeypatch):
     monkeypatch.setattr(service.local, "observe", lambda **_: "local_unavailable")
-    monkeypatch.setattr(service.remote, "observe", lambda **_: "remote_unavailable")
     original = service.router.ledger.append
 
     def append(event, **kwargs):
@@ -235,8 +234,6 @@ def test_explainer_p3_through_handler_never_dispatches_remote(service, monkeypat
     service._profile_reader = lambda: profile
     service._local_admitted = lambda: local_admitted
     monkeypatch.setattr(service.local, "observe", lambda **_: "local_not_admitted")
-    monkeypatch.setattr(service.remote, "observe", lambda **_: "remote_not_admitted")
-    monkeypatch.setattr(service.remote, "handle", lambda *a, **kw: pytest.fail("remote request"))
     monkeypatch.setattr(service.reference, "reference", lambda *a, **kw: (None, "no_pack"))
     monkeypatch.setattr(service.local, "handle", lambda *a, **kw: {"outcome": "not_advice", "refusal": "not_advice"})
     frame = build_frame(transition(), 1)
@@ -286,9 +283,6 @@ def test_edge_sequence_outside_mio_trace_grammar_skips_only_fast_assistance(
     monkeypatch.setattr(service.local, "assess",
                         lambda *args, **kwargs: pytest.fail("unsupported fast frame was sent"))
     monkeypatch.setattr(service.local, "observe", lambda **_: "local_not_admitted")
-    monkeypatch.setattr(service.remote, "observe", lambda **_: "remote_not_admitted")
-    monkeypatch.setattr(service.remote, "handle",
-                        lambda *args, **kwargs: pytest.fail("remote request"))
     monkeypatch.setattr(service.reference, "reference", lambda *args, **kwargs: (None, "no_pack"))
     monkeypatch.setattr(service.local, "handle",
                         lambda *args, **kwargs: {"outcome": "not_advice", "refusal": "not_advice"})
@@ -306,10 +300,9 @@ def test_edge_sequence_outside_mio_trace_grammar_skips_only_fast_assistance(
 
 @pytest.mark.parametrize("profile", list(MioProfile))
 @pytest.mark.parametrize("privacy", list(PrivacyClass))
-def test_entry_rechecks_remote_with_the_same_no_opt_in_reading(service, monkeypatch,
-                                                               profile, privacy):
-    # This build has no opt-in reader: the recheck entry passes re-reads the
-    # same admission, which never permits remote, so nothing changes.
+def test_entry_never_permits_remote(service, monkeypatch, profile, privacy):
+    # No opt-in exists (ADR-0014): the admission entry passes never permits
+    # remote, and no recheck is passed because there is nothing to re-read.
     from azazel_nexus.remote_trust import Exclusion
 
     service._profile_reader = lambda: profile
@@ -323,16 +316,19 @@ def test_entry_rechecks_remote_with_the_same_no_opt_in_reading(service, monkeypa
     monkeypatch.setattr(service.router, "handle", spy)
     reply = service.handle(request(privacy=privacy))
     assert seen["remote"].permitted is False
-    again = seen["remote_recheck"]()
-    assert again == seen["remote"]
-    assert again.permitted is False
+    assert "remote_recheck" not in seen and "remote_request" not in seen
     if privacy in {PrivacyClass.P0_PUBLIC, PrivacyClass.P1_SANITIZED} and profile in {
         MioProfile.FASTEST_PERMITTED,
     }:
-        assert again.excluded_by is Exclusion.CONSENT
+        assert seen["remote"].excluded_by is Exclusion.CONSENT
     assert reply["route"] == Route.DETERMINISTIC_HANDOFF.value
-    assert not any(e.get("terminal_event") == "remote opt-in withdrawn"
-                   for e in recorded(service))
+    assert not any(e["event_type"].startswith("mio.remote.") for e in recorded(service))
+
+
+def test_the_opt_in_verbs_are_gone():
+    assert not hasattr(entry, "OPT_IN_SET_VERB") and not hasattr(entry, "OPT_IN_VERBS")
+    for registry in (entry.REGISTRY, entry.ADVISE_REGISTRY):
+        assert not any(name.startswith("mio.remote.") for name in registry.names())
 
 
 def _fast_frame():
@@ -365,9 +361,6 @@ def _advise_fast(service, monkeypatch, *, assess_result, absent, core):
                         SimpleNamespace(fast_assistance=run_core))
     monkeypatch.setattr(service, "_local_admitted", lambda *a, **k: False)
     monkeypatch.setattr(service.local, "observe", lambda **_: "local_unavailable")
-    monkeypatch.setattr(service.remote, "observe", lambda **_: "remote_unavailable")
-    monkeypatch.setattr(service.remote, "handle",
-                        lambda *a, **k: pytest.fail("remote request"))
     monkeypatch.setattr(service.reference, "reference", lambda *a, **k: (None, "no_pack"))
     monkeypatch.setattr(service.local, "handle",
                         lambda *a, **k: {"outcome": "not_advice", "refusal": "not_advice"})
@@ -537,7 +530,6 @@ def _break_appends(service, monkeypatch):
 
 def test_runtime_chain_break_refuses_the_request_and_every_later_one(service, monkeypatch):
     monkeypatch.setattr(service.local, "observe", lambda **_: "local_unavailable")
-    monkeypatch.setattr(service.remote, "observe", lambda **_: "remote_unavailable")
     calls = _break_appends(service, monkeypatch)
     with pytest.raises(RequestRefused) as first:
         service.handle(request())
@@ -552,7 +544,6 @@ def test_runtime_chain_break_refuses_the_request_and_every_later_one(service, mo
 
 def test_runtime_chain_break_in_the_reply_ledger_seq_read_is_a_refusal(service, monkeypatch):
     monkeypatch.setattr(service.local, "observe", lambda **_: "local_unavailable")
-    monkeypatch.setattr(service.remote, "observe", lambda **_: "remote_unavailable")
 
     def head():
         raise AuditChainBroken("fixture broken tail")
@@ -659,7 +650,6 @@ def test_a_write_failure_with_an_unreadable_chain_is_a_fixed_refusal_and_the_loo
     from azazel_nexus import audit
 
     monkeypatch.setattr(service.local, "observe", lambda **_: "local_unavailable")
-    monkeypatch.setattr(service.remote, "observe", lambda **_: "remote_unavailable")
     failed = []
     real_append, real_head = audit.AuditLedger.append, audit.AuditLedger.head
 
@@ -684,36 +674,3 @@ def test_a_write_failure_with_an_unreadable_chain_is_a_fixed_refusal_and_the_loo
     assert second == {"ok": False, "refusal": "verb_unavailable"}
 
 
-@pytest.mark.parametrize("failure", [AuditUnavailable("fixture"), OSError("fixture")],
-                         ids=["audit_unavailable", "oserror"])
-def test_when_the_post_commit_record_and_the_refusal_record_both_fail_the_loop_survives(
-        service, monkeypatch, failure):
-    from azazel_nexus.mio_profile import PREREQUISITES
-    from azazel_nexus_runtime import transport
-    from azazel_nexus_runtime.principal import PrincipalPolicy
-
-    monkeypatch.setattr(service, "_explainer_uid", None, raising=False)
-    names = [p.value for p in PREREQUISITES]
-    service.rate = type("R", (), {"take": lambda self, uid: True})()
-    monkeypatch.setattr(transport, "peer_credentials", lambda c: (1, os.getuid(), os.getgid()))
-    monkeypatch.setattr(transport, "peer_supplementary_groups", lambda c: ())
-    policy = PrincipalPolicy(os.getgid(), frozenset())
-    for name in names[:-1]:
-        _serve_once(service, monkeypatch, "mio.remote.opt_in.set", {
-            "prerequisite": name,
-            "expected_generation": service.consent.reading().generation})
-    real = service.router._record
-
-    def record(event, **kw):
-        if event.get("event_type") in {"mio.remote.opt_in", "runtime.request_refused"}:
-            raise failure
-        return real(event, **kw)
-
-    monkeypatch.setattr(service.router, "_record", record)
-    reply = _serve_once(service, monkeypatch, "mio.remote.opt_in.set", {
-        "prerequisite": names[-1],
-        "expected_generation": service.consent.reading().generation})
-    assert reply == {"ok": False, "refusal": "verb_unavailable"}
-    assert service.consent.reading().status == "withdrawn"
-    assert service.ledger_broken is False
-    assert service.refusals_unrecorded >= 2

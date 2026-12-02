@@ -137,7 +137,6 @@ def test_entry_router_runtime_roundtrip_and_audit(service, tmp_path, monkeypatch
         },
     )
     monkeypatch.setattr(entry.local, 'observe', lambda **_: 'fixture')
-    monkeypatch.setattr(entry.remote, 'observe', lambda **_: 'fixture')
     reply = entry.handle(SimpleNamespace(
         verb=mio_entryd.ADVISE_VERB, arguments={'deadline_ms': 1000}, payload=frame(privacy),
     ))
@@ -343,10 +342,9 @@ def test_router_keeps_local_advisory_after_explanation_failure(
         return SimpleNamespace(text=failure)
 
     local._server.infer = infer
-    remote = SimpleNamespace(handle=lambda *a, **k: pytest.fail('private remote dispatch'))
-    router = MioRouter(local=local, remote=remote)
+    router = MioRouter(local=local)
     reply = router.handle(
-        local_request=explanation_request(local), remote_request=None,
+        local_request=explanation_request(local),
         profile=MioProfile.FASTEST_PERMITTED, privacy_class=PrivacyClass.P2_MISSION,
         remote=RemoteAdmission(False, Exclusion.PRIVACY_CLASS, 'fixture privacy'),
         local_admitted=True, local_refusal='fixture',
@@ -364,7 +362,6 @@ def test_entry_advisory_defaults_to_refused_and_malformed_payload_is_safe(tmp_pa
     monkeypatch.setattr(runtime_paths, 'ROOT', tmp_path)
     entry = mio_entryd.MioEntryService()
     monkeypatch.setattr(entry.local, 'observe', lambda **_: 'local_unavailable')
-    monkeypatch.setattr(entry.remote, 'observe', lambda **_: 'remote_unavailable')
     req = SimpleNamespace(verb=mio_entryd.ADVISE_VERB,
                           arguments={'deadline_ms': 1000}, payload=frame())
     result = entry.handle(req)
@@ -672,7 +669,6 @@ def test_metadata_crosses_socket_router_and_operator_entry(tmp_path, monkeypatch
         predictions_reader=lambda: {
             Route.LOCAL: Prediction('local', True, 10, 10, 10, False, 'fixture')})
     monkeypatch.setattr(entry.local, 'observe', lambda **_: 'fixture')
-    monkeypatch.setattr(entry.remote, 'observe', lambda **_: 'fixture')
     reply = entry.handle(SimpleNamespace(verb=mio_entryd.ADVISE_VERB,
                          arguments={'deadline_ms': 1000}, payload=frame()))
     assert reply['outcome'] == 'answered'
@@ -730,22 +726,6 @@ def test_metadata_maximum_and_absence(monkeypatch):
     del document['provenance']
     assert mio_socket_client.LocalSocketClient().handle(request())['outcome'] == 'failed'
 
-
-
-def test_remote_entry_has_null_playbook_and_no_knowledge(tmp_path, monkeypatch, trusted_metadata):
-    monkeypatch.setattr(runtime_paths, 'ROOT', tmp_path)
-    entry = mio_entryd.MioEntryService()
-    monkeypatch.setattr(entry.local, 'observe', lambda **_: 'fixture')
-    monkeypatch.setattr(entry.remote, 'observe', lambda **_: 'fixture')
-    monkeypatch.setattr(entry.router, 'handle', lambda **kw: SimpleNamespace(
-        route=Route.REMOTE, outcome=SimpleNamespace(value='answered'),
-        selection=SimpleNamespace(reason='fixture'),
-        reply={**json.loads(response()), **trusted_metadata, 'outcome': 'advisory'},
-    ))
-    reply = entry.handle(SimpleNamespace(
-        verb=mio_entryd.ADVISE_VERB, arguments={'deadline_ms': 1000}, payload=frame(),
-    ))
-    assert 'playbook' not in reply and 'knowledge' not in reply
 
 
 @pytest.mark.parametrize('field', ['advice', *FIELD_NAMES])

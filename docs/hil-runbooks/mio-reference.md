@@ -42,7 +42,7 @@ This runbook produces target-hardware observations only. It does not admit a
 model, does not exercise an AI answer and does not close HG-05: local model
 admission stays closed (`LOCAL_MODEL_ADMISSION_ENABLED` is `False`, the loader
 answers `ADMISSION_DISABLED`). **Never enable admission, start
-`azazel-mio-locald.service` or `azazel-mio-remoted.service`, set `AZAZEL_ROOT`
+`azazel-mio-locald.service`, set `AZAZEL_ROOT`
 or patch code to make a step run.** A step that cannot run is `not-run` with
 its reason.
 

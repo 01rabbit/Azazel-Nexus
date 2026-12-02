@@ -25,6 +25,9 @@ policy, in this order:
    broker, its observation service or the activation recheck left behind is
    present (`retired_residue.KNOWLEDGE_CONTEXT`, ADR-0013), for the same
    reason.
+9. ``retired_remote_inference``: nothing the removed remote inference
+   transport left behind is present (`retired_residue.REMOTE_INFERENCE`,
+   ADR-0014), for the same reason.
 
 It never asks a service how it is: no socket, status file or self-report is
 consulted, so a daemon cannot vouch for itself. Any exception, absence or
@@ -52,7 +55,11 @@ from azazel_nexus.operator_trust import OperatorTrust
 
 from .bootstrap_resources import BootstrapResourceThresholds, require_bootstrap_resources
 from .bootstrap_state_capacity import BootstrapStateFloors, require_bootstrap_state_capacity
-from .retired_residue import require_no_deception, require_no_knowledge_context
+from .retired_residue import (
+    require_no_deception,
+    require_no_knowledge_context,
+    require_no_remote_inference,
+)
 
 __all__ = [
     "HEALTH_CHECKS",
@@ -65,7 +72,7 @@ __all__ = [
 HEALTH_CHECKS = (
     "state_capacity", "resources", "activation_ledger",
     "operator_trust", "lab_marker", "watchdog_fences", "retired_deception",
-    "retired_knowledge_context",
+    "retired_knowledge_context", "retired_remote_inference",
 )
 _FENCE_LIMIT = 65536
 _FENCES = "fences.json"
@@ -143,6 +150,8 @@ class NodeHealthProbes:
     retired_deception: Callable[[], None]
     #: Raises when retired Knowledge Context residue is present (ADR-0013).
     retired_knowledge_context: Callable[[], None]
+    #: Raises when retired remote inference residue is present (ADR-0014).
+    retired_remote_inference: Callable[[], None]
 
 
 PRODUCTION_PROBES = NodeHealthProbes(
@@ -153,6 +162,7 @@ PRODUCTION_PROBES = NodeHealthProbes(
     watchdog_fences=read_watchdog_fences,
     retired_deception=require_no_deception,
     retired_knowledge_context=require_no_knowledge_context,
+    retired_remote_inference=require_no_remote_inference,
 )
 
 
@@ -234,6 +244,7 @@ def collect_node_health(
         "watchdog_fences": lambda: _fences(probes),
         "retired_deception": lambda: probes.retired_deception(),
         "retired_knowledge_context": lambda: probes.retired_knowledge_context(),
+        "retired_remote_inference": lambda: probes.retired_remote_inference(),
     }
     findings = []
     for name in HEALTH_CHECKS:

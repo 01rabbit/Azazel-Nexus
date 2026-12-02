@@ -1,8 +1,8 @@
 """In-process M.I.O. route owner; composed by a future entry, never a daemon.
 
 Admission and predictions are supplied readings, not inferred from readiness.
-Each decision is durable before its dispatch. Audit failures propagate, including
-failures in the remote hook before transport; they are never provider failures.
+Each decision is durable before its dispatch. Audit failures propagate; they are
+never provider failures.
 
 One request has one deadline on the monotonic clock. The first attempt, the
 fallback and the reading of each reply all take what is left of it; nothing is
@@ -11,15 +11,14 @@ for one, and a reply that arrives after the deadline is discarded. At most two
 AI attempts are made. Every request that no AI answered ends in the
 deterministic handoff, which calls no AI and records why it was reached.
 
-Remote permission is looked at again, and may only narrow. A caller that can
-re-read the remote admission passes `remote_recheck`; it is consulted before
-every remote attempt and at every fallback that could land on remote, and only
-ever for a remote route the selection already permitted. It is a synchronous
-call with no timeout of its own: it must not block. A recheck that refuses, raises, or returns
-anything but a permitting `RemoteAdmission` removes the remote route: the
-attempt is not made, `OPT_IN_WITHDRAWN` is recorded, and the request falls
-back to local once or is refused (`mio_profile.disposition_on_withdrawal`).
-Nothing a recheck returns adds a route the selection did not permit.
+There is no remote transport (ADR-0014). The selection still takes a remote
+admission and records it, but the router itself never lets it permit remote:
+a permitting admission from any caller is replaced, before the selection is
+made and recorded, by one that excludes remote (`REMOTE_REMOVED_ADMISSION`).
+So remote is never in a recorded permitted set and never selected. Should a
+route ever reach the attempt loop as remote anyway, it is not attempted: the
+router records `mio.route.not_started` with `remote_removed`, counts no AI
+attempt and hands off.
 """
 
 from __future__ import annotations
@@ -33,13 +32,8 @@ from datetime import UTC, datetime
 from types import SimpleNamespace
 from typing import Any
 
-from azazel_nexus.mio_profile import (
-    InFlightDisposition,
-    MioProfile,
-    disposition_on_withdrawal,
-)
-from azazel_nexus.remote_envelope import EnvelopeRefusal
-from azazel_nexus.remote_trust import RemoteAdmission
+from azazel_nexus.mio_profile import MioProfile
+from azazel_nexus.remote_trust import Exclusion, RemoteAdmission
 from azazel_nexus.route_audit import (
     outcome_and_record,
     select_and_record,
@@ -55,7 +49,6 @@ from azazel_nexus.routing import Route
 from azazel_nexus.sanitizer import PrivacyClass
 
 from .mio_locald import LocalRuntimeService
-from .mio_remoted import RemoteInferenceService
 from .mio_route_ledger import RouteLedger
 from .runtime_paths import mio_state_dir
 
@@ -73,10 +66,15 @@ HANDOFF_RESERVE_MS = 200
 #: starting one would only spend the time the handoff needs.
 MIN_AI_ATTEMPT_MS = 100
 _FIXED_REFUSAL = re.compile(r"[a-z][a-z0-9_]{0,63}")
-#: Fixed reason words for a remote route removed by a recheck. The admission's
-#: own reason was recorded with the selection; none is copied from a recheck.
-REMOTE_WITHDRAWN = "remote_opt_in_withdrawn"
-REMOTE_RECHECK_FAILED = "remote_recheck_failed"
+#: The fixed reason a remote route is never attempted: the transport was
+#: removed (ADR-0014).
+REMOTE_REMOVED = "remote_removed"
+#: What the router selects with in place of any admission that permits remote.
+REMOTE_REMOVED_ADMISSION = RemoteAdmission(
+    permitted=False, excluded_by=Exclusion.NO_ENDPOINT,
+    reason="the remote inference transport was removed (ADR-0014); "
+           "no remote endpoint exists on this node",
+)
 
 
 @dataclass(frozen=True)
@@ -95,13 +93,6 @@ class RouterReply:
 def terminal_for(reply: Mapping[str, Any]) -> TerminalEvent:
     """Readiness is not an advisory, and received bytes are not an answer."""
     outcome = reply.get("outcome")
-    if outcome == "not_sent" and reply.get("refusal") in {
-        *(refusal.value for refusal in EnvelopeRefusal),
-        "malformed_payload",
-        "class_not_remote_eligible",
-        "class_not_permitted",
-    }:
-        return TerminalEvent.SANITIZER_FAILED
     return {
         "advisory": TerminalEvent.ANSWERED,
         "timed_out": TerminalEvent.TIMED_OUT,
@@ -113,21 +104,18 @@ def terminal_for(reply: Mapping[str, Any]) -> TerminalEvent:
 class MioRouter:
     """Serialize calls through one owner with its own segmented route chain.
 
-    Requests are separate because the existing local and remote services have
-    different verbs. Neither request is copied to an audit record. This owner
-    adds no socket, provider, admission override or process launcher.
+    The request is not copied to an audit record. This owner adds no socket,
+    provider, admission override or process launcher.
     """
 
     def __init__(
         self,
         *,
-        remote: RemoteInferenceService | None = None,
         local: LocalRuntimeService | None = None,
         clock: Callable[[], str] = lambda: datetime.now(UTC).isoformat(),
         monotonic: Callable[[], float] = time.monotonic,
     ) -> None:
         self.ledger = RouteLedger(mio_state_dir())
-        self._remote = remote if remote is not None else RemoteInferenceService()
         self._local = local if local is not None else LocalRuntimeService()
         self._clock = clock
         #: The one clock every deadline of a request is measured on.
@@ -172,64 +160,13 @@ class MioRouter:
         return SimpleNamespace(**fields)
 
     @staticmethod
-    def _remote_recheck(selection: Selection,
-                        recheck: Callable[[], RemoteAdmission] | None) -> str | None:
-        """None while remote stays permitted; otherwise the fixed reason it went.
+    def _without_remote(remote: RemoteAdmission) -> RemoteAdmission:
+        """The admission the selection is made with: never one that permits remote."""
+        if type(remote) is RemoteAdmission and not remote.permitted:
+            return remote
+        return REMOTE_REMOVED_ADMISSION
 
-        Narrowing only. A remote route the selection did not permit is never
-        reported as permitted, whatever the recheck says -- it is not even
-        asked. Without a recheck the selection's admission stands. A recheck
-        that raises or returns anything but a permitting `RemoteAdmission`
-        removes the route (fail-closed); its exception text is not recorded.
-        """
-        if Route.REMOTE not in selection.permitted:
-            return REMOTE_WITHDRAWN
-        if recheck is None:
-            return None
-        try:
-            admission = recheck()
-        except Exception:
-            return REMOTE_RECHECK_FAILED
-        if type(admission) is not RemoteAdmission:
-            return REMOTE_RECHECK_FAILED
-        return None if admission.permitted is True else REMOTE_WITHDRAWN
-
-    def _still_permitted(
-        self, selection: Selection, failed: Route,
-        recheck: Callable[[], RemoteAdmission] | None,
-    ) -> tuple[tuple[Route, ...], str | None]:
-        """The recorded permitted set, less remote if it is gone or just failed.
-
-        A subset of `selection.permitted` by construction, and never empty --
-        the deterministic handoff is always in it -- so `fallback_once` reads
-        it as a narrowing and never as "unrestricted". The recheck is asked
-        only when remote could be the fallback's target; the second value is
-        its fixed withdrawal reason when it removed remote, otherwise None.
-        """
-        withdrawn = None
-        if Route.REMOTE in selection.permitted and failed is not Route.REMOTE:
-            withdrawn = self._remote_recheck(selection, recheck)
-        remote_gone = failed is Route.REMOTE or withdrawn is not None
-        return tuple(route for route in selection.permitted
-                     if not (route is Route.REMOTE and remote_gone)), withdrawn
-
-    def _attempt(self, route: Route, local_request: Any, remote_request: Any,
-                 budget_ms: int) -> dict:
-        if route is Route.REMOTE:
-            # The remote attempt is bounded by the same share of the one
-            # deadline: the service hands it to its transport, and the socket
-            # client uses it as its socket timeout. Nothing it does can wait
-            # past the deadline on the remote side's own clock alone.
-            reply = self._remote.handle(remote_request, audit=self._record,
-                                        deadline_ms=budget_ms)
-            self._record({
-                "event_type": "mio.remote.response",
-                "outcome": reply["outcome"],
-                "refusal": reply["refusal"],
-                "response_digest": reply.get("response_digest"),
-                "advisory_fields": reply.get("advisory_fields", 0),
-            })
-            return reply
+    def _attempt(self, route: Route, local_request: Any, budget_ms: int) -> dict:
         request = self._bounded(local_request, budget_ms)
         if getattr(getattr(request, "verb", None), "name", None) == "mio.local.infer":
             return self._local.handle(request, audit=self._record)
@@ -239,7 +176,6 @@ class MioRouter:
         self,
         *,
         local_request: Any,
-        remote_request: Any,
         profile: MioProfile,
         privacy_class: PrivacyClass,
         remote: RemoteAdmission,
@@ -248,7 +184,6 @@ class MioRouter:
         predictions: Mapping[Route, Prediction],
         deadline_ms: int,
         deadline_at: float | None = None,
-        remote_recheck: Callable[[], RemoteAdmission] | None = None,
     ) -> RouterReply:
         # The request's one deadline. An entry that started measuring earlier
         # passes its own; otherwise it begins here. Nothing below adds to it.
@@ -259,7 +194,7 @@ class MioRouter:
             occurred_at=self._clock(),
             profile=profile,
             privacy_class=privacy_class,
-            remote=remote,
+            remote=self._without_remote(remote),
             local_admitted=local_admitted,
             local_refusal=local_refusal,
             predictions=predictions,
@@ -271,47 +206,22 @@ class MioRouter:
         attempts = 0
         failures: list[dict] = []
         cause = "selected"
-        #: The one fallback, whether a failure or a withdrawal spent it.
+        #: The one fallback, once a failure spent it.
         spent = False
         # Two AI attempts maximum. There is no retry to the failed provider,
         # and the fallback target comes from the permitted set recorded above.
         while route is not Route.DETERMINISTIC_HANDOFF and attempts < MAX_AI_ATTEMPTS:
             if route is Route.REMOTE:
-                # Looked at again just before the attempt, inside the same
-                # deadline: the budget below is taken after it returns.
-                withdrawn = self._remote_recheck(selection, remote_recheck)
-                if withdrawn is not None:
-                    # A permit change, not a failure: nothing is sent, and the
-                    # withdrawn route is not the one that serves the request.
-                    disposition = disposition_on_withdrawal(
-                        local_available=not spent and Route.LOCAL in selection.permitted,
-                    )
-                    outcome_and_record(
-                        ledger=self.ledger,
-                        occurred_at=self._clock(),
-                        route=route,
-                        terminal_event=TerminalEvent.OPT_IN_WITHDRAWN,
-                        fallback_available=disposition is InFlightDisposition.LOCAL_FALLBACK,
-                        reason=withdrawn,
-                    )
-                    if disposition is not InFlightDisposition.LOCAL_FALLBACK:
-                        cause = REMOTE_WITHDRAWN
-                        break
-                    # Reached only with the fallback unspent (`local_available`
-                    # above requires it). The failed route is remote itself,
-                    # so `fallback_once` already excludes it; no narrowed set
-                    # is needed to keep the withdrawn route out.
-                    fallback = fallback_once(
-                        selection=selection,
-                        failed=route,
-                        already_spent=False,
-                    )
-                    self._record(fallback.as_event())
-                    spent = True
-                    route = fallback.route
-                    cause = ("no_permitted_fallback" if route is Route.DETERMINISTIC_HANDOFF
-                             else "fallback")
-                    continue
+                # Unreachable: remote is never in the permitted set. Recorded
+                # as not started, never as an attempt, and nothing is called.
+                self._record({
+                    "event_type": "mio.route.not_started",
+                    "route": route.value,
+                    "reason": REMOTE_REMOVED,
+                    "remaining_ms": self.remaining_ms(deadline_at),
+                })
+                cause = REMOTE_REMOVED
+                break
             budget = self.remaining_ms(deadline_at) - HANDOFF_RESERVE_MS
             if budget < MIN_AI_ATTEMPT_MS:
                 # Not started: an attempt with no room cannot answer, and it
@@ -325,7 +235,7 @@ class MioRouter:
                 cause = "deadline_budget_insufficient"
                 break
             attempts += 1
-            reply = self._attempt(route, local_request, remote_request, budget)
+            reply = self._attempt(route, local_request, budget)
             late = self._monotonic() >= deadline_at
             if late:
                 # Whatever came back, it came back too late to be the answer.
@@ -373,39 +283,20 @@ class MioRouter:
                 # nothing wider is tried in its place.
                 cause = "ai_attempts_ended"
                 break
-            # Re-read at the fallback: a remote withdrawn since the selection
-            # is not the route a fallback lands on.
-            still_permitted, withdrawn = self._still_permitted(selection, route, remote_recheck)
-            if withdrawn is not None:
-                # Remote was a permitted target and the recheck removed it.
-                # Recorded as the permit change it is, so the audit says why
-                # the fallback cannot reach it; nothing is sent to it.
-                outcome_and_record(
-                    ledger=self.ledger,
-                    occurred_at=self._clock(),
-                    route=Route.REMOTE,
-                    terminal_event=TerminalEvent.OPT_IN_WITHDRAWN,
-                    fallback_available=False,
-                    reason=withdrawn,
-                )
             fallback = fallback_once(
                 selection=selection,
                 failed=route,
                 # Reached only with the fallback unspent: `fallback_available`
                 # above requires it, so a FELL_BACK outcome implies this.
                 already_spent=False,
-                still_permitted=still_permitted,
             )
             spent = True
             event = fallback.as_event()
             if route is Route.LOCAL and "readiness" in reply:
                 event["reason"] = "local readiness refused: " + reply["reason"] + "; " + fallback.reason
-            if withdrawn is not None:
-                event["reason"] += "; remote removed by recheck: " + withdrawn
             self._record(event)
             route = fallback.route
             cause = ("fallback" if route is not Route.DETERMINISTIC_HANDOFF
-                     else REMOTE_WITHDRAWN if withdrawn is not None
                      else "no_permitted_fallback")
         return self._handoff(selection, attempts, failures, cause)
 

@@ -16,7 +16,7 @@ TMPFILES_RULE = PACKAGING / "tmpfiles.d" / "azazel-nexus-bootstrap.conf"
 EXPECTED_RULE = b"d /run/systemd/system.control :0755 :root :root - -\n"
 _ENTRYPOINTS = (
     "az-activated", "az-commissiond", "az-auditd", "az-auditd-loop", "az-watchdog",
-    "az-edge-probed", "az-edge-intaked", "az-incident-explaind", "az-model-fetchd", "az-mio-locald", "az-mio-remoted",
+    "az-edge-probed", "az-edge-intaked", "az-incident-explaind", "az-model-fetchd", "az-mio-locald",
     "az-mio-entryd", "az-mio-referenced", "az-knowledge-lited", "az-mio-identity",
     "az-units-observe", "az-noc-observe", "az-ui",
 )
@@ -97,7 +97,7 @@ def test_installer_respects_tmpfiles_override_precedence_without_starting_servic
     script = (PACKAGING / "install.sh").read_text()
     call = "systemd-tmpfiles --create azazel-nexus-bootstrap.conf"
     assert script.count(call) == 1
-    assert script.index("systemctl mask azazel-mio-remoted.service") < script.index(call)
+    assert script.index("systemctl mask azazel-knowledge-lited.service") < script.index(call)
     assert script.index(call) < script.index("systemctl enable azazel-activated.service")
     assert "systemd-tmpfiles --create /" not in script
 

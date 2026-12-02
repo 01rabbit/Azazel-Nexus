@@ -172,7 +172,7 @@ azazel-auditd.service             audit ledger
 ```
 
 alongside the control units (`azazel-activated`, `azazel-commissiond`,
-`azazel-watchdog`, `azazel-model-fetchd`, `azazel-mio-remoted`). Every unit
+`azazel-watchdog`, `azazel-model-fetchd`). Every unit
 except the activation controller is installed masked and preset-disabled
 (`packaging/install.sh`, `packaging/azazel-nexus.preset`) and enabled only when
 activation admits it.

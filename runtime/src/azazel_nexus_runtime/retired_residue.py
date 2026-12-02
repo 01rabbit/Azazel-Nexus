@@ -1,6 +1,6 @@
 """What a pre-first-light install of a removed component could have left on a host.
 
-Two components were removed on 2026-12-02 and are installed and granted by
+Three components were removed on 2026-12-02 and are installed and granted by
 nothing in this build:
 
 - Deception Lite (ADR-0012): its units, wrappers, AppArmor profiles, account,
@@ -9,7 +9,10 @@ nothing in this build:
   `azazel-knowledge-contextd`, the observation service
   `azazel-mio-contextobsd` and the root activation recheck with its timer,
   their wrappers, two accounts and two groups, the broker's commissioning
-  directory and the two socket directories, and their grant markers.
+  directory and the two socket directories, and their grant markers;
+- the remote inference transport (ADR-0014): `azazel-mio-remoted`, its
+  wrapper, the `azremote` account and group, its Provider Registry directory
+  and its socket directory, and its grant marker.
 
 A unit may still be loaded or running after its file was deleted. Nothing in
 this build manages any of it, so such a host is refused rather than left
@@ -21,7 +24,8 @@ half-managed:
   the `inet azazel_decoy` table in the kernel's ruleset. A live check that
   cannot be made refuses on every host.
 - the activation pass reports the node unhealthy (`activation_health`,
-  checks `retired_deception` and `retired_knowledge_context`), so nothing is
+  checks `retired_deception`, `retired_knowledge_context` and
+  `retired_remote_inference`), so nothing is
   granted. At boot it checks the files, the running units' cgroups, the
   kernel's interfaces and profiles, and whether a firewall configuration
   would load the old table. It does not start tools: the live ruleset was
@@ -36,9 +40,11 @@ a fixed `...:unverifiable` label and refuses like a finding.
 Detection only. Nothing here stops, deletes or moves anything; the operator
 retires the residue by the procedures in `docs/operations.md`. Audit
 evidence is **not** residue: the decoy's evidence and refusal logs under the
-intake's state directory, and the broker's and the observation service's
-ledgers under `var/lib/azazel/state/`, are kept where they are; this build
-never reads or removes them, and they never block.
+intake's state directory, the broker's and the observation service's
+ledgers under `var/lib/azazel/state/`, and the remote opt-in records (the
+route ledger's rows and entryd's `remote-consent` store under
+`var/lib/azazel/state/mio`), are kept where they are; this build never
+removes them, and they never block.
 
 Each finding is one of the fixed labels below, never text read from the
 host, so a finding can be logged and shown without disclosing anything. The
@@ -57,9 +63,10 @@ from pathlib import Path
 from typing import Callable, Optional
 
 __all__ = [
-    "DECEPTION", "KNOWLEDGE_CONTEXT", "COMPONENTS", "LEGACY_UNITS", "Retired",
+    "DECEPTION", "KNOWLEDGE_CONTEXT", "REMOTE_INFERENCE", "COMPONENTS", "LEGACY_UNITS",
+    "Retired",
     "residue", "residue_of", "require_none", "require_no_deception",
-    "require_no_knowledge_context", "main",
+    "require_no_knowledge_context", "require_no_remote_inference", "main",
 ]
 
 #: Where a unit file, a mask link or a drop-in directory for one could be.
@@ -234,7 +241,21 @@ KNOWLEDGE_CONTEXT = Retired(
             "azmio-contextobs"),
 )
 
-COMPONENTS = (DECEPTION, KNOWLEDGE_CONTEXT)
+REMOTE_INFERENCE = Retired(
+    check="retired_remote_inference",
+    units=("azazel-mio-remoted.service",),
+    paths=(
+        "usr/libexec/azazel/az-mio-remoted",
+        # The commissioned Provider Registry and the transport's socket leaf.
+        # Not the opt-in records: they are under entryd's state and are kept.
+        "var/lib/azazel/remote",
+        "var/lib/azazel/run/remote",
+    ),
+    accounts=("azremote",),
+    groups=("azremote",),
+)
+
+COMPONENTS = (DECEPTION, KNOWLEDGE_CONTEXT, REMOTE_INFERENCE)
 #: Every legacy unit of every removed component, for the live check.
 LEGACY_UNITS = tuple(unit for component in COMPONENTS for unit in component.units)
 
@@ -315,6 +336,13 @@ def require_no_knowledge_context(root: Path = Path("/")) -> None:
 
     if residue_of(KNOWLEDGE_CONTEXT, root):
         raise RuntimeError("retired Knowledge Context residue present")
+
+
+def require_no_remote_inference(root: Path = Path("/")) -> None:
+    """Raise when remote inference transport residue is present (health check)."""
+
+    if residue_of(REMOTE_INFERENCE, root):
+        raise RuntimeError("retired remote inference residue present")
 
 
 def main(argv: Optional[list[str]] = None) -> int:

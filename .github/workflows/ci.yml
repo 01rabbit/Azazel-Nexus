@@ -249,6 +249,31 @@ jobs:
           rm "$timer"
           rm -r /var/lib/azazel/state/knowledge-context
 
+      # ADR-0014: the same refusal for the remote inference transport. The
+      # remote opt-in records under entryd's state are audit evidence: kept,
+      # never named.
+      - name: Installer refuses retired remote inference residue and keeps the opt-in records
+        run: |
+          unit=/usr/lib/systemd/system/azazel-mio-remoted.service
+          printf '[Unit]\nDescription=left by an older build\n' > "$unit"
+          mkdir -p /var/lib/azazel/state/mio/remote-consent
+          echo '{}' > /var/lib/azazel/state/mio/remote-consent/opt-in.json
+          before="$(find /usr/libexec/azazel /etc/azazel /var/lib/azazel -printf '%p %m %u %s\n' 2>/dev/null | sort | sha256sum)"
+          set +e
+          PYTHON=/opt/venv/bin/python sh packaging/install.sh --without-service-manager > /tmp/retired.out 2>&1
+          status=$?
+          set -e
+          cat /tmp/retired.out
+          after="$(find /usr/libexec/azazel /etc/azazel /var/lib/azazel -printf '%p %m %u %s\n' 2>/dev/null | sort | sha256sum)"
+          test "$status" -eq 1
+          grep -q 'retired component' /tmp/retired.out
+          grep -q 'usr/lib/systemd/system/azazel-mio-remoted.service' /tmp/retired.out
+          if grep -q 'remote-consent' /tmp/retired.out; then exit 1; fi
+          test -f "$unit" && test -f /var/lib/azazel/state/mio/remote-consent/opt-in.json
+          test "$before" = "$after"
+          rm "$unit"
+          rm -r /var/lib/azazel/state/mio/remote-consent
+
   core-has-no-optional-dependency:
     name: CORE imports with nothing installed
     runs-on: ubuntu-latest

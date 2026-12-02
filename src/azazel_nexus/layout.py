@@ -299,9 +299,6 @@ LAYOUT = (
     PathSpec("/var/lib/azazel/run/mio", 0o2710,
              "local model runtime host socket leaf; entryd reaches it through the operator group",
              owner="azmio", group="azazel-operator"),
-    PathSpec("/var/lib/azazel/run/remote", 0o2710,
-             "remote inference transport socket leaf; entryd reaches it through the operator group",
-             owner="azremote", group="azazel-operator"),
     PathSpec("/var/lib/azazel/models/staging", 0o2750,
              "root-owned model staging; inherit the runtime read group", group="azmio"),
     PathSpec("/var/lib/azazel/models/store", 0o2750,
@@ -315,16 +312,6 @@ LAYOUT = (
         "may run a program are not the same account, and a directory both "
         "could write is a path from a fetched byte to an executed one",
         owner="azmio", group="azmio",
-    ),
-    PathSpec(
-        "/var/lib/azazel/remote",
-        0o750,
-        "the remote inference transport's own directory: the commissioned "
-        "Provider Registry it reads and the only path it may write. Separate "
-        "from the fetcher's and the local runtime's because the account that "
-        "may push what this node observed is not the account that may pull a "
-        "file, nor the one that may run a program",
-        group="azremote",
     ),
     PathSpec(
         "/var/lib/azazel/lite-trust",

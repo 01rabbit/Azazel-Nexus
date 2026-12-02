@@ -407,14 +407,12 @@ def compose(tmp_path, monkeypatch, *, rate=None, **limits):
         router=router, clock=clock.mono, wall_clock=clock.wall,
         rate=rate(clock) if rate else None)
     service.local.observe = lambda **_: "local_unavailable"
-    service.remote.observe = lambda **_: "remote_unavailable"
     return service, clock
 
 
 def restart(svc, clock):
     restarted = entry.MioEntryService(router=svc.router, clock=clock.mono, wall_clock=clock.wall)
     restarted.local.observe = svc.local.observe
-    restarted.remote.observe = svc.remote.observe
     return restarted
 
 

@@ -172,5 +172,5 @@ count as interoperability.
 
 Related: [Knowledge Lite trust](knowledge-lite-trust.md),
 [Knowledge Lite consumer](knowledge-lite-consumer.md),
-[remote inference](remote-inference.md),
-[runtime boundary](runtime-boundary.md).
+[runtime boundary](runtime-boundary.md). The remote inference transport this
+document once pointed to was removed ([ADR-0014](adr/0014-remove-remote-inference.md)).

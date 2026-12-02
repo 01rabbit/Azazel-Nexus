@@ -1,0 +1,61 @@
+{
+ "root": {
+  "consent_status": "incomplete",
+  "routes": [
+   "deterministic handoff",
+   "deterministic handoff",
+   "deterministic handoff"
+  ],
+  "events": [
+   "mio.capability.transition",
+   "mio.entry.availability",
+   "mio.entry.request",
+   "mio.entry.started",
+   "mio.remote.opt_in",
+   "mio.remote.opt_in.set",
+   "mio.remote.opt_in.withdrawn",
+   "mio.route.handoff",
+   "mio.route.selected",
+   "mio.route.terminal"
+  ],
+  "stopped_before_the_row": false
+ },
+ "root-granted": {
+  "consent_status": "granted",
+  "routes": [
+   "deterministic handoff",
+   "deterministic handoff"
+  ],
+  "events": [
+   "mio.capability.transition",
+   "mio.entry.availability",
+   "mio.entry.request",
+   "mio.entry.started",
+   "mio.remote.opt_in",
+   "mio.remote.opt_in.set",
+   "mio.route.handoff",
+   "mio.route.selected",
+   "mio.route.terminal"
+  ],
+  "stopped_before_the_row": false
+ },
+ "root-unrecorded": {
+  "consent_status": "withdrawn",
+  "routes": [
+   "deterministic handoff",
+   "deterministic handoff"
+  ],
+  "events": [
+   "mio.capability.transition",
+   "mio.entry.availability",
+   "mio.entry.request",
+   "mio.entry.started",
+   "mio.remote.opt_in",
+   "mio.remote.opt_in.set",
+   "mio.route.handoff",
+   "mio.route.selected",
+   "mio.route.terminal"
+  ],
+  "stopped_before_the_row": true
+ }
+}

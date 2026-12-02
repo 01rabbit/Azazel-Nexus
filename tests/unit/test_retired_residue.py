@@ -25,8 +25,9 @@ from azazel_nexus.activation import CORE_UNITS, UnitState
 from azazel_nexus_runtime import activation_health, retired_residue
 from azazel_nexus_runtime.activation_health import collect_node_health
 from azazel_nexus_runtime.retired_residue import (
-    DECEPTION, KNOWLEDGE_CONTEXT, LEGACY_UNITS, main, require_no_deception,
-    require_no_knowledge_context, require_none, residue,
+    COMPONENTS, DECEPTION, KNOWLEDGE_CONTEXT, LEGACY_UNITS, REMOTE_INFERENCE, main,
+    require_no_deception, require_no_knowledge_context, require_no_remote_inference,
+    require_none, residue,
 )
 from tools import retired_residue_live
 from tools.retired_residue_live import LiveTools
@@ -201,7 +202,7 @@ def test_an_oversized_passwd_is_unverifiable(tmp_path, monkeypatch):
     (tmp_path / "etc/passwd").write_text("root:x:0:0::/root:/bin/sh\n")
     assert residue(tmp_path) == tuple(sorted(
         f"account:{name}:unverifiable"
-        for name in DECEPTION.accounts + KNOWLEDGE_CONTEXT.accounts))
+        for component in COMPONENTS for name in component.accounts))
 
 
 # -- running units and the firewall, from files ------------------------------
@@ -432,6 +433,7 @@ def test_the_production_probes_are_the_residue_checks():
     probes = activation_health.PRODUCTION_PROBES
     assert probes.retired_deception is require_no_deception
     assert probes.retired_knowledge_context is require_no_knowledge_context
+    assert probes.retired_remote_inference is require_no_remote_inference
 
 
 def test_a_pass_on_a_host_with_residue_grants_nothing(tmp_path, monkeypatch):
@@ -671,5 +673,125 @@ def test_install_refuses_knowledge_context_residue_and_keeps_its_ledgers(tmp_pat
     assert "usr/libexec/azazel/az-knowledge-contextd" in result.stderr
     assert "state/knowledge-context" not in result.stderr
     assert "Knowledge" in result.stderr and "Nothing was changed." in result.stderr
+    assert sorted(p.relative_to(destdir) for p in destdir.rglob("*")) == before
+    assert not (destdir / "STAGER-RAN").exists()
+
+
+# -- the remote inference transport (ADR-0014) --------------------------------
+
+
+@pytest.mark.parametrize("relative", [
+    *(f"{directory}/{name}" for directory in ("usr/lib/systemd/system", "etc/systemd/system",
+                                              "run/systemd/system", "lib/systemd/system")
+      for unit in REMOTE_INFERENCE.units for name in (unit, unit + ".d")),
+    "usr/libexec/azazel/az-mio-remoted",
+    "run/azazel-activation/granted/azazel-mio-remoted.service",
+])
+def test_each_remote_inference_file_an_older_build_left_is_found(tmp_path, relative):
+    _touch(tmp_path, relative)
+    assert residue(tmp_path) == (relative,)
+    with pytest.raises(RuntimeError):
+        require_no_remote_inference(tmp_path)
+    require_no_deception(tmp_path)  # each check refuses only its own component
+    require_no_knowledge_context(tmp_path)
+
+
+@pytest.mark.parametrize("relative", ["var/lib/azazel/remote", "var/lib/azazel/run/remote"])
+def test_each_remote_inference_directory_an_older_build_left_is_found(tmp_path, relative):
+    _touch(tmp_path, relative, directory=True)
+    assert residue(tmp_path) == (relative,)
+
+
+def test_the_transport_account_and_group_are_found(tmp_path):
+    _touch(tmp_path, "etc/passwd")
+    (tmp_path / "etc/passwd").write_text(
+        "root:x:0:0::/root:/bin/sh\nazremote:x:996:996::/nonexistent:/usr/sbin/nologin\n")
+    _touch(tmp_path, "etc/group")
+    (tmp_path / "etc/group").write_text("root:x:0:\nazremote:x:996:\nazazel-operator:x:995:\n")
+    assert residue(tmp_path) == ("account:azremote", "group:azremote")
+
+
+def test_a_running_remote_transport_is_found_by_its_cgroup(tmp_path):
+    (tmp_path / "sys/fs/cgroup/system.slice/azazel-mio-remoted.service").mkdir(parents=True)
+    assert residue(tmp_path) == ("running:azazel-mio-remoted.service",)
+
+
+def test_the_remote_opt_in_records_are_kept_and_never_residue(tmp_path):
+    """The opt-in store and the route ledger's rows are audit evidence."""
+    for leaf in ("opt-in.json", "send.gate", "send.seal"):
+        _touch(tmp_path, f"var/lib/azazel/state/mio/remote-consent/{leaf}")
+    _touch(tmp_path, "var/lib/azazel/state/mio/route/2026-12-01.jsonl")
+    before = sorted(p.relative_to(tmp_path) for p in tmp_path.rglob("*"))
+    assert residue(tmp_path) == ()
+    require_none(tmp_path)
+    assert sorted(p.relative_to(tmp_path) for p in tmp_path.rglob("*")) == before
+
+
+def test_a_remote_transport_systemd_still_holds_is_found(tmp_path):
+    host = tmp_path / "host"
+    host.mkdir()
+    found = retired_residue_live.residue(host, live=_live_tools(
+        tmp_path, show=_show(**{"azazel-mio-remoted.service": ("not-found", "active")})))
+    assert "active:azazel-mio-remoted.service" in found
+
+
+def test_remote_inference_residue_makes_only_its_check_fail(tmp_path, monkeypatch):
+    from azazel_nexus.audit import AuditLedger
+    from test_runtime_activation_health import POLICY, _probes
+
+    monkeypatch.setattr(activation_health, "_OWNER", os.getuid())
+    ledger = AuditLedger(tmp_path / "activation.jsonl", private=True)
+    host = tmp_path / "host"
+    host.mkdir()
+    probes, _ = _probes(retired_deception=lambda: require_no_deception(host),
+                        retired_knowledge_context=lambda: require_no_knowledge_context(host),
+                        retired_remote_inference=lambda: require_no_remote_inference(host))
+    _touch(host, "usr/lib/systemd/system/azazel-mio-remoted.service")
+    healthy, findings = collect_node_health(policy=POLICY, ledger=ledger, probes=probes)
+    findings = dict(findings)
+    assert healthy is False
+    assert (findings["retired_remote_inference"], findings["retired_knowledge_context"],
+            findings["retired_deception"]) == ("failed", "ok", "ok")
+
+
+def test_a_pass_on_a_host_with_remote_inference_residue_grants_nothing(tmp_path, monkeypatch):
+    from azazel_nexus_runtime import activated, activation_markers
+    from test_runtime_activation_health import _probes
+    from test_runtime_activation_pass import SCOPE, World, _assert_refused, _owned_by_the_test
+
+    monkeypatch.setattr(activation_markers, "_OWNER", os.getuid())
+    monkeypatch.setattr(activated, "_collect_input_status", lambda _root: {})
+    monkeypatch.setattr(activation_health, "_OWNER", os.getuid())
+    _owned_by_the_test(monkeypatch)
+    host = tmp_path / "host"
+    host.mkdir()
+
+    def health(policy, ledger):
+        probes, _ = _probes(retired_remote_inference=lambda: require_no_remote_inference(host))
+        return collect_node_health(policy=policy, ledger=ledger, probes=probes)
+
+    world = World(tmp_path / "node")
+    assert sorted(world.run(health=health).granted) == list(SCOPE)
+    _touch(host, "usr/libexec/azazel/az-mio-remoted")
+    world2 = World(tmp_path / "node2")
+    _assert_refused(world2, world2.run(health=health), ["node_health"])
+    assert all(world2.manager.state(d.name) is UnitState.MASKED for d in CORE_UNITS)
+    assert world2.markers() is None
+
+
+def test_install_refuses_remote_inference_residue_and_keeps_the_opt_in_records(tmp_path):
+    root = _copied_installer(tmp_path)
+    destdir = tmp_path / "image"
+    _touch(destdir, "usr/lib/systemd/system/azazel-mio-remoted.service")
+    _touch(destdir, "var/lib/azazel/remote/providers.signed")
+    _touch(destdir, "var/lib/azazel/state/mio/remote-consent/opt-in.json")
+    before = sorted(p.relative_to(destdir) for p in destdir.rglob("*"))
+    result = _install(root, destdir)
+    assert result.returncode == 1, result.stdout + result.stderr
+    assert "retired component" in result.stderr
+    assert "usr/lib/systemd/system/azazel-mio-remoted.service" in result.stderr
+    assert "var/lib/azazel/remote" in result.stderr
+    assert "remote-consent" not in result.stderr
+    assert "remote inference" in result.stderr and "Nothing was changed." in result.stderr
     assert sorted(p.relative_to(destdir) for p in destdir.rglob("*")) == before
     assert not (destdir / "STAGER-RAN").exists()

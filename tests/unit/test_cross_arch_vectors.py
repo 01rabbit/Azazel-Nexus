@@ -93,24 +93,52 @@ def _committed(ref):
     return json.loads(shown.stdout) if shown.returncode == 0 else None
 
 
+def _kept(name):
+    """Where `name`'s history is kept now: a live vector, or a retired one."""
+    if name in DOCUMENT["vectors"]:
+        return DOCUMENT["vectors"][name]
+    return DOCUMENT.get("retired_vectors", {}).get(name)
+
+
 def test_history_is_append_only_against_main_and_the_last_commit():
     """Recorded reasons are never rewritten or dropped: every committed history
     (on `origin/main`, and at `HEAD` for uncommitted edits) is a prefix of the
-    one in the working tree, vector by vector. A vector may be added; none is
-    removed without its history going with a deliberate change to this test."""
+    one in the working tree, vector by vector. A vector may be added. A vector
+    whose subject was removed from the product moves to `retired_vectors` with
+    its whole history and a reason (ADR-0014 retired `mio.consent`); it is
+    never dropped, and a retired vector stays retired."""
     compared = []
     for ref in ("origin/main", "HEAD"):
         committed = _committed(ref)
         if committed is None:
             continue
         compared.append(ref)
-        for name, entry in committed["vectors"].items():
-            assert name in DOCUMENT["vectors"], f"{name} was removed since {ref}"
-            current = DOCUMENT["vectors"][name]["history"]
-            assert current[:len(entry["history"])] == entry["history"], (
-                f"{name}: the history committed at {ref} was rewritten")
+        for section in ("vectors", "retired_vectors"):
+            for name, entry in committed.get(section, {}).items():
+                kept = _kept(name)
+                assert kept is not None, f"{name} was removed since {ref}"
+                if section == "retired_vectors":
+                    assert name in DOCUMENT["retired_vectors"], (
+                        f"{name} was retired at {ref} and is live again")
+                    assert kept["retired"] == entry["retired"], (
+                        f"{name}: the retirement recorded at {ref} was rewritten")
+                assert kept["history"][:len(entry["history"])] == entry["history"], (
+                    f"{name}: the history committed at {ref} was rewritten")
     if not compared:
         pytest.skip("no git checkout with origin/main or HEAD to compare the history with")
+
+
+@pytest.mark.parametrize("name", sorted(DOCUMENT.get("retired_vectors", {})))
+def test_a_retired_vector_keeps_its_pin_history_and_says_why(name):
+    """Not computed any more (its subject is gone), never deleted."""
+    entry = DOCUMENT["retired_vectors"][name]
+    assert name not in vectors.VECTORS and name not in DOCUMENT["vectors"]
+    assert set(entry) == {"sha256", "covers", "history", "retired"}
+    assert entry["history"] and entry["history"][-1]["sha256"] == entry["sha256"]
+    assert set(entry["retired"]) == {"date", "reason"}
+    assert re.fullmatch(r"\d{4}-\d{2}-\d{2}", entry["retired"]["date"])
+    assert entry["retired"]["date"] >= entry["history"][-1]["date"]
+    assert entry["retired"]["reason"].strip()
 
 
 def test_the_canonical_form_recorded_beside_the_pins_is_the_one_used():
