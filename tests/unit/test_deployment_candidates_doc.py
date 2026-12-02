@@ -43,7 +43,6 @@ RATIFICATION_ISSUES = frozenset({"115", "478"})
 ISSUE_MARKDOWN = re.compile(
     r"\[#(\d+)\]\(https://github\.com/01rabbit/Azazel-Nexus/issues/(\d+)\)"
 )
-RELATIVE_LINK = re.compile(r"\]\((?!https?:)([^)#\s]+)(?:#[^)]*)?\)")
 
 
 def _table_span(lines: list[str]) -> tuple[int, int]:
@@ -104,16 +103,13 @@ def _entry_problems(cells: list[str], doc_dir: Path) -> list[str]:
     if unknown:
         problems.append(f"links to issues that are not ratification records: {sorted(unknown)}")
     if state == "`hardware-verified`":
-        targets = [
-            (doc_dir / target).resolve()
-            for target in RELATIVE_LINK.findall(evidence)
-        ]
-        records = [
-            path for path in targets
-            if path.is_file() and (REPO / "docs" / "evidence") in path.parents
-        ]
-        if not records:
-            problems.append("hardware-verified without a linked gate record under docs/evidence/")
+        # Refused outright for now. A linked, existing file under
+        # docs/evidence/ proves nothing about *this* entry: the record must be
+        # matched to the machine, its firmware and configuration, name the
+        # gate and be a passing result. That check, against the HIL record
+        # contract, is a separate pull request and comes before the first row.
+        problems.append("hardware-verified is not accepted until a record can be "
+                        "matched to the entry, its gate and a passing result")
     for state_word in STATES:
         for other in (system, _ram, evidence):
             if state_word in other:
@@ -172,28 +168,46 @@ def test_a_ratification_link_that_is_not_a_record_is_refused(evidence, expected)
     assert any(expected in p for p in _entry_problems(cells, DOC.parent))
 
 
+def _some_record(pattern):
+    found = sorted((REPO / "docs" / "evidence").glob(pattern))
+    assert found, f"no evidence file matching {pattern}"
+    return found[0].name
+
+
 @pytest.mark.parametrize("evidence", [
     "[#478](https://github.com/01rabbit/Azazel-Nexus/issues/478), evidence/hg-01.md",
     "[#478](https://github.com/01rabbit/Azazel-Nexus/issues/478), "
     "[record](evidence/does-not-exist.md)",
     "[#478](https://github.com/01rabbit/Azazel-Nexus/issues/478), [record](first-light.md)",
-], ids=["plain-string", "missing-file", "not-under-evidence"])
-def test_hardware_verified_needs_an_existing_gate_record(evidence):
-    """Ratification can choose a machine. Only a gate record can verify one,
-    and a record is a file that exists under docs/evidence/, not the word."""
+    # A real file under docs/evidence/ about something else entirely: an Arm
+    # VM run, which is never hardware evidence.
+    "[#478](https://github.com/01rabbit/Azazel-Nexus/issues/478), "
+    f"[record](evidence/{_some_record('arm-vm-acceptance-*.md')})",
+    # A real record of a bootstrap step, unrelated to any hardware gate.
+    "[#478](https://github.com/01rabbit/Azazel-Nexus/issues/478), "
+    f"[record](evidence/{_some_record('bootstrap-*.json')})",
+    # A record that says it failed.
+    "[#478](https://github.com/01rabbit/Azazel-Nexus/issues/478), "
+    "[HG-01 failed](evidence/hg-01-failed.md)",
+], ids=["plain-string", "missing-file", "not-under-evidence", "unrelated-vm-record",
+        "unrelated-bootstrap-record", "failed-record"])
+def test_hardware_verified_is_refused_whatever_it_links(evidence):
+    """Ratification can choose a machine. Only a record matched to the entry,
+    its gate and a passing result can verify one; no check does that matching
+    yet, so every such row is refused, an existing file included."""
 
     row = f"| Example machine | `hardware-verified` | nominal 8 GB | {evidence} |"
     [cells] = _candidate_rows(_doc(row))
-    assert any("gate record" in p for p in _entry_problems(cells, DOC.parent))
+    assert any("hardware-verified is not accepted" in p
+               for p in _entry_problems(cells, DOC.parent))
 
 
-def test_hardware_verified_with_an_existing_record_passes():
-    record = next((REPO / "docs" / "evidence").glob("*.md"))
-    evidence = ("[#478](https://github.com/01rabbit/Azazel-Nexus/issues/478), "
-                f"[record](evidence/{record.name})")
-    row = f"| Example machine | `hardware-verified` | nominal 8 GB | {evidence} |"
-    [cells] = _candidate_rows(_doc(row))
-    assert _entry_problems(cells, DOC.parent) == []
+def test_no_row_is_hardware_verified_today():
+    assert all(cells[1] != "`hardware-verified`" for cells in _candidate_rows())
+
+
+def test_the_document_says_why_hardware_verified_is_closed():
+    assert "**No row may be `hardware-verified` yet.**" in _flat()
 
 
 @pytest.mark.parametrize("row, expected", [

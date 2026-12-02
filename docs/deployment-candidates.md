@@ -33,6 +33,13 @@ as what somebody hopes.
 An entry reaches any of these only with **owner ratification and a linked
 evidence record**. A name in a document is not an entry.
 
+**No row may be `hardware-verified` yet.** A linked file is not enough: the
+record has to be shown to belong to this entry (the machine, its firmware
+version and configuration), to name the gate, and to be a passing result.
+Until a check that does this against the HIL record contract exists, the
+test of this document refuses every `hardware-verified` row. Adding that
+check is its own pull request, and comes before the first such row.
+
 | System | State | RAM class | Evidence |
 | --- | --- | --- | --- |
 | Panasonic TOUGHBOOK CF-20 (CF-20E0193VJ), used unit | `8 GiB pilot target` | nominal 8 GB, usable MiB unmeasured | owner ratification: [#478](https://github.com/01rabbit/Azazel-Nexus/issues/478), [#115](https://github.com/01rabbit/Azazel-Nexus/issues/115) |
