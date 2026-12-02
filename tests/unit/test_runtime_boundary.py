@@ -96,7 +96,7 @@ def test_the_runtime_exists_as_its_own_distribution():
 #: afterwards, and "the test still passes" would have been true either way.
 #:
 #: Adding another name here is a deliberate act with a reviewer attached.
-EGRESS_EXEMPT = {"artifact_egress.py", "inference_egress.py"}
+EGRESS_EXEMPT = {"artifact_egress.py"}
 
 
 #: The runtime modules permitted to **listen** on an internet address family.
@@ -506,12 +506,12 @@ def test_the_exemption_names_a_module_that_exists_and_uses_it():
         )
 
 
-def test_exactly_the_two_egress_modules_are_exempt():
+def test_exactly_the_one_egress_module_is_exempt():
     """The count is asserted, so widening is a diff a reviewer sees rather
     than a set that grew. The Knowledge Context transport left with its
-    broker (ADR-0013)."""
+    broker (ADR-0013), the inference transport with remote M.I.O. (ADR-0014)."""
 
-    assert EGRESS_EXEMPT == {"artifact_egress.py", "inference_egress.py"}
+    assert EGRESS_EXEMPT == {"artifact_egress.py"}
 
 
 def test_the_runtime_uses_only_the_librarys_public_names():
@@ -555,7 +555,6 @@ EXPECTED_SCRIPTS = (
     "az-mio-referenced",
     "az-knowledge-lited",
     "az-mio-locald",
-    "az-mio-remoted",
     "az-model-fetchd",
     "az-watchdog",
 )

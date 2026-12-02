@@ -50,7 +50,7 @@ def root(monkeypatch):
         base = Path(directory)
         monkeypatch.setenv("AZAZEL_ROOT", directory)
         monkeypatch.setattr(runtime_paths, "ROOT", base)
-        for leaf in ("mio-entry", "mio-advise", "mio", "remote", "mio-reference"):
+        for leaf in ("mio-entry", "mio-advise", "mio", "mio-reference"):
             runtime_paths.socket_path(leaf).parent.mkdir(parents=True)
         runtime_paths.mio_state_dir().mkdir(parents=True)
         runtime_paths.mio_reference_state_dir().mkdir(parents=True)
@@ -59,7 +59,7 @@ def root(monkeypatch):
         def getpwnam(name):
             # Only the socket owners the client verifies; the explainer and
             # arbiter accounts stay absent, so this caller is neither.
-            if name in {"azmioref", "azmio", "azremote", "azmioentry"}:
+            if name in {"azmioref", "azmio", "azmioentry"}:
                 return SimpleNamespace(pw_uid=os.getuid())
             if name in {"azexplain", "azarbiter"}:
                 raise KeyError(name)
@@ -201,40 +201,3 @@ def test_the_activation_library_grants_the_reference_without_model_wiring(tmp_pa
     assert units.state("azazel-mio-locald.service") is UnitState.MASKED
     verdict = next(v for v in outcome.verdicts if v.unit == "azazel-mio-locald.service")
     assert verdict.reason.startswith("wiring_absent") and LOCAL_MODEL_PROVIDER in verdict.reason
-
-
-def test_a_remote_daemon_that_never_answers_cannot_hold_the_request(root):
-    """Real socket: accepts, reads, never replies. The attempt's share of the
-    one deadline is the socket timeout, not the 0.5 s probe default."""
-    import time
-
-    from azazel_nexus_runtime.transport import bind_socket
-
-    listener = bind_socket(runtime_paths.socket_path("remote"), expected_gid=os.getgid())
-    held = []
-    stop = threading.Event()
-
-    def accept():
-        listener.settimeout(0.05)
-        while not stop.is_set():
-            try:
-                connection, _ = listener.accept()
-            except OSError:
-                continue
-            held.append(connection)  # never answered, never closed
-
-    thread = threading.Thread(target=accept)
-    thread.start()
-    try:
-        began = time.monotonic()
-        reply = client.RemoteSocketClient().handle(None, deadline_ms=120)
-        elapsed = time.monotonic() - began
-    finally:
-        stop.set()
-        thread.join(5)
-        for connection in held:
-            connection.close()
-        listener.close()
-    assert reply == {"outcome": "unavailable", "refusal": "remote_unavailable"}
-    assert held, "the daemon accepted the connection"
-    assert 0.1 <= elapsed < 0.4

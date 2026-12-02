@@ -32,7 +32,7 @@ def root(monkeypatch):
 
         path = runtime_paths.socket_path
 
-        for leaf in ("mio-entry", "mio-advise", "mio", "remote"):
+        for leaf in ("mio-entry", "mio-advise", "mio"):
             path(leaf).parent.mkdir(parents=True)
         runtime_paths.mio_state_dir().mkdir(parents=True)
         monkeypatch.setattr(client.pwd, "getpwnam", lambda _: SimpleNamespace(pw_uid=os.getuid()))

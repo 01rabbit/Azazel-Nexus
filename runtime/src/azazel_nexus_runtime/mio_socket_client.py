@@ -1,7 +1,7 @@
 """Bounded AF_UNIX probes and local advisory payload exchange.
 
 These probes confer no admission. Fixed uncommissioned identifiers cannot
-activate a commissioned model or supply a remote envelope. Reply text is never
+activate a commissioned model. Reply text is never
 copied to the route ledger. Framing follows the existing bootstrap clients;
 server ownership and kernel credentials follow repin_confirmation._exchange.
 """
@@ -93,23 +93,20 @@ PROBE_MAX_S = 0.5
 
 def _probe(leaf: str, deadline_s: float = PROBE_MAX_S) -> str:
     try:
-        if leaf == "mio":
-            reply = _exchange("mio", "azmio", "model.activate", {
-                "model_id": "uncommissioned", "runtime_id": "uncommissioned",
-            }, deadline_s=deadline_s)
-            if reply.get("readiness") == "refused":
-                return "local_not_admitted"
-            return "local_no_admission_evidence"
-        reply = _exchange("remote", "azremote", "remote.infer", {
-            "provider_id": "uncommissioned", "request_id": "route-probe",
+        # Only the local model host is probed: the remote inference transport
+        # was removed (ADR-0014).
+        if leaf != "mio":
+            raise ValueError("unknown provider leaf")
+        reply = _exchange("mio", "azmio", "model.activate", {
+            "model_id": "uncommissioned", "runtime_id": "uncommissioned",
         }, deadline_s=deadline_s)
-        if reply.get("outcome") == "not_sent":
-            return "remote_not_admitted"
-        return "remote_no_admission_evidence"
+        if reply.get("readiness") == "refused":
+            return "local_not_admitted"
+        return "local_no_admission_evidence"
     except (OSError, KeyError, ValueError, AuditUnavailable, SocketMisconfigured):
         # Includes absent accounts/socket, refused connection, malformed frame,
         # deadline and explicit protocol refusal. Never report exception text.
-        return "local_unavailable" if leaf == "mio" else "remote_unavailable"
+        return "local_unavailable"
 
 
 def _reply_metadata(reply: dict) -> dict:
@@ -309,19 +306,3 @@ class ReferenceSocketClient:
         except Exception:  # noqa: BLE001 - a malformed reference is no reference
             return None, "reference_refused"
 
-
-class RemoteSocketClient:
-    def observe(self, *, deadline_s: float = PROBE_MAX_S) -> str:
-        return _probe("remote", min(PROBE_MAX_S, deadline_s))
-
-    def handle(self, request, *, audit=None, deadline_ms=None) -> dict:
-        """No transport is reachable from here; the probe is still bounded.
-
-        `deadline_ms` is the attempt's share of the request's one deadline and
-        is the socket timeout of the exchange, so a remote daemon that accepts
-        and never answers cannot hold the request past it.
-        """
-        bound = PROBE_MAX_S if deadline_ms is None else min(PROBE_MAX_S, deadline_ms / 1000)
-        if bound <= 0:
-            return {"outcome": "timed_out", "refusal": "deadline"}
-        return {"outcome": "unavailable", "refusal": _probe("remote", bound)}

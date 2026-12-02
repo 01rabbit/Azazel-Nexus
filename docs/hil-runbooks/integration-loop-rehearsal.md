@@ -360,7 +360,7 @@ It is **only** for a disposable VM, and the run record must say it was used.
 
 > Units started by hand for a rehearsal (`systemctl unmask`, `--job-mode=ignore-requirements`)
 > must be stopped and cleared before the next activation pass:
-> `systemctl stop azazel-mio-locald azazel-mio-entryd azazel-knowledge-lited azazel-mio-remoted`,
+> `systemctl stop azazel-mio-locald azazel-mio-entryd azazel-knowledge-lited`,
 > `systemctl reset-failed`, then re-mask. Otherwise azazel-activated's normal pass
 > cannot confirm them stopped and ends with `RollbackFailed` (masking does not stop
 > a running process; a `failed` unit also counts as unconfirmed).

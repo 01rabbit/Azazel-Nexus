@@ -218,7 +218,7 @@ hardware.
 | --- | --- | --- |
 | Deterministic | The default and the only route that answers. once started, `az-mio-entryd` routes to `deterministic handoff` and adds the fixed notice; `az-mio-referenced` returns verified playbook text or a reason when none is usable. | Nothing to enable: there is no inference setting. Supply playbooks with the Mission Pack steps below. |
 | Local model | Closed by a code kill switch (`LOCAL_MODEL_ADMISSION_ENABLED = False`). Entry never selects LOCAL. | Prepare the pieces below up to the point the code allows. Turning the route on needs a reviewed code change, not a setting. |
-| Remote provider | Absent. `az-mio-remoted` has no transport (`no_transport`, "absent rather than disabled"). | None. The `FULL` ceiling and the opt-in store do not make a remote route appear. |
+| Remote provider | Removed ([ADR-0014](adr/0014-remove-remote-inference.md)). There is no transport and no opt-in. | None. The `FULL` ceiling does not make a remote route appear. |
 
 **Deterministic path.** The ceiling (CORE/LITE/FULL) is chosen with
 `az-nexus-commission proposal-export --operator LABEL` and the separate
@@ -258,7 +258,7 @@ the target machine is needed to complete them.
    three enables, and stops nothing that is running. Building the binary is in
    [Local runtime](mio-local-runtime.md#pinned-runtime-build-and-offline-installation).
 2. Model bytes (software step). The current activation policy does not
-   name `azazel-model-fetchd`, `azazel-mio-locald` or `azazel-mio-remoted`, so
+   name `azazel-model-fetchd` or `azazel-mio-locald`, so
    no pass grants them and preparing fetch files does not make them start at
    a later boot. Bring the model in with the offline import
    ([Offline model import](model-import.md)). `azazel-nexus model-import-fetched MODEL_ID [--acknowledge-license]`
@@ -295,12 +295,11 @@ fixed refusal `VERB_UNAVAILABLE` (`ledger`), still withdraws revoked admissions
 and releases resources, and writes nothing more to that ledger. Only a restart
 clears this, and a restart verifies the chain again before serving.
 
-**Remote path.** There is nothing to configure. entryd keeps the operator's
-remote opt-in (`mio.remote.opt_in.status`, `.set`, `.withdraw`) on its operator
-socket, but no operator client for those verbs ships, and the sender refuses
-every request for lack of a transport. The design constraints are in
-[remote inference](remote-inference.md) and
-[remote commissioning](remote-commissioning.md).
+**Remote path.** There is none. The remote inference transport, its opt-in
+verbs and its consent store were removed on 2026-12-02
+([ADR-0014](adr/0014-remove-remote-inference.md)); the entry service never
+permits remote. A host that ran an older build is refused until its residue
+is retired (see "Retiring a pre-first-light remote inference install" below).
 
 To see what the node currently reports, run `azazel-nexus status` (or
 `status --json`; the `azazel-nexus` commands in this section assume
@@ -1478,6 +1477,46 @@ Nothing is removed automatically. Retire it by hand, as root, in this order:
    `userdel azmioctx`, then `groupdel azknowledge-context-client` and
    `groupdel azmio-contextobs` (and a remaining `azknowledgeegress` or
    `azmioctx` group). Files they still own are the ones moved in step 2.
+5. Reboot. That clears any grant marker under `/run/azazel-activation/granted/`.
+6. Run the detection above, with `--live`, again. It must print nothing. Then
+   run `packaging/install.sh`, which runs the same check before it writes.
+
+### Retiring a pre-first-light remote inference install
+
+The remote inference transport and the remote M.I.O. opt-in were removed on
+2026-12-02 ([ADR-0014](adr/0014-remove-remote-inference.md)). An older build
+installed the masked unit `azazel-mio-remoted.service`, its wrapper
+`az-mio-remoted`, the `azremote` account and group, the transport's directory
+`/var/lib/azazel/remote` (the commissioned Provider Registry, if one was ever
+placed there) and its socket directory `/var/lib/azazel/run/remote`. This
+build does not manage any of it, so it refuses such a host with the same
+check as the other retired components: `packaging/install.sh` refuses to
+install (with the running systemd's answer as well), and the activation pass
+reports the node unhealthy (`retired_remote_inference`) and grants nothing.
+List the findings with `sudo python3 -IS tools/retired_residue_live.py --live /`.
+
+The remote opt-in records are audit evidence, not residue: the route
+ledger's `mio.remote.opt_in*` rows under `/var/lib/azazel/state/mio/route`
+and the consent store `/var/lib/azazel/state/mio/remote-consent`. This build
+never reads, changes or removes them, and they never block. Leave them where
+they are; do not delete them.
+
+Nothing is removed automatically. Retire it by hand, as root, in this order:
+
+1. Keep the unit masked while you work (it never ran in a released build,
+   since nothing wired it): `systemctl stop azazel-mio-remoted.service` and
+   `systemctl mask azazel-mio-remoted.service`.
+2. Move the transport's directory aside instead of deleting it:
+   `mkdir -m 0700 /var/lib/azazel/retired-remote-inference` and move
+   `/var/lib/azazel/remote` into it. Delete the socket directory
+   `/var/lib/azazel/run/remote`.
+3. Delete the unit file `azazel-mio-remoted.service` from
+   `/usr/lib/systemd/system/`, with any mask link or drop-in under
+   `/etc/systemd/system/` and `/run/systemd/system/`; then
+   `systemctl daemon-reload`. Delete the wrapper
+   `/usr/libexec/azazel/az-mio-remoted`.
+4. Remove the account and its group: `userdel azremote`, then a remaining
+   `groupdel azremote`. Files it still owns are the ones moved in step 2.
 5. Reboot. That clears any grant marker under `/run/azazel-activation/granted/`.
 6. Run the detection above, with `--live`, again. It must print nothing. Then
    run `packaging/install.sh`, which runs the same check before it writes.

@@ -245,7 +245,7 @@ the same module, `runtime/pyproject.toml`); `az-nexus-commission` is
 4. **Every governed unit masked and inactive, no override.** Assistant:
 
    ```sh
-   systemctl is-enabled azazel-auditd.service azazel-commissiond.service azazel-watchdog.service azazel-model-fetchd.service azazel-mio-locald.service azazel-mio-remoted.service azazel-mio-entryd.service azazel-knowledge-lited.service azazel-edge-intaked.service azazel-incident-explaind.service azazel-edge-probed.service azazel-edge-core.service
+   systemctl is-enabled azazel-auditd.service azazel-commissiond.service azazel-watchdog.service azazel-model-fetchd.service azazel-mio-locald.service azazel-mio-entryd.service azazel-knowledge-lited.service azazel-edge-intaked.service azazel-incident-explaind.service azazel-edge-probed.service azazel-edge-core.service
    systemctl is-active  azazel-mio-entryd.service azazel-knowledge-lited.service azazel-edge-intaked.service azazel-incident-explaind.service azazel-edge-probed.service azazel-edge-core.service
    systemd-delta --no-pager | grep -i azazel
    ```
@@ -695,8 +695,8 @@ sudo tail -n 1 /var/lib/azazel/state/activation.jsonl
 Common expectation, unless the case says otherwise: `granted=0`; `reasons`
 `health_not_established` (no lease and no health; or the generation reason
 named in the case), possibly with `wiring_absent` as well, which the library
-checks first for `azazel-model-fetchd`, `azazel-mio-locald` and
-`azazel-mio-remoted` (`_withholding_reason` in `src/azazel_nexus/activation.py`);
+checks first for `azazel-model-fetchd` and `azazel-mio-locald`
+(`_withholding_reason` in `src/azazel_nexus/activation.py`);
 no `granted/` directory; every unit `masked` and `inactive`;
 `observed_inputs.high_water` `not_attempted` (the floors are not raised).
 

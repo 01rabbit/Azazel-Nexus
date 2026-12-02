@@ -62,9 +62,10 @@ ACTIVATION_POLICY_SCHEMA = "azazel-nexus/activation-policy/v1"
 #: loop's audit writer `azazel-auditd-loop.service` (2026-10-30, ADR 0008:
 #: without it no Knowledge Lite import or trust change can be recorded on
 #: the ordinary path). The Knowledge Context broker and its observation
-#: service were removed on 2026-12-02 (ADR-0013). The bootstrap helpers
-#: auditd and commissiond, watchdog, fetchd, locald and remoted stay
-#: excluded (§6.2) and cannot be named by a policy.
+#: service were removed on 2026-12-02 (ADR-0013), and the remote inference
+#: transport too (ADR-0014). The bootstrap helpers auditd and commissiond,
+#: watchdog, fetchd and locald stay excluded (§6.2) and cannot be named by a
+#: policy.
 ACTIVATION_UNIT_ALLOWLIST = (
     "azazel-auditd-loop.service",
     "azazel-edge-core.service",

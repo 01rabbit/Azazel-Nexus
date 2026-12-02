@@ -181,11 +181,10 @@ def test_a_route_request_never_reads_the_admission(make_service, monkeypatch):
     assert exchange.admission_calls() == [] and attempts == []
 
 
-def test_the_explainer_still_never_reaches_remote(make_service, monkeypatch):
+def test_the_explainer_reaches_only_local_or_the_handoff(make_service, monkeypatch):
     enable(monkeypatch)
     service, exchange, attempts = make_service({"admitted": True})
     service._explainer_uid = 4242
-    monkeypatch.setattr(service.remote, "handle", lambda *a, **kw: pytest.fail("remote"))
     principal = Principal(4242, 7, 1, frozenset({PrincipalClass.SERVICE}))
     request = SimpleNamespace(verb=entry.ADVISE_VERB, arguments={"deadline_ms": 2000},
                               payload={**FRAME, "privacy_class": "P3-restricted"},
@@ -219,7 +218,9 @@ def test_the_three_reads_share_the_probe_quarter(make_service, monkeypatch):
     assert len(exchange.assess_calls) == 1
     assert 0 < exchange.assess_calls[0][1] <= 0.045
     reads = [deadline for _, deadline in exchange.calls]
-    assert len(reads) == 3  # local probe, remote probe (refused), admission
+    # The local probe and the admission read: there is no remote probe any
+    # more (ADR-0014); the shares are still computed for three reads.
+    assert len(reads) == 2
     assert sum(reads) <= left_ms / 4 / 1000 + 1e-9
     assert all(read <= left_ms / 4 / 3 / 1000 + 1e-9 for read in reads)
     assert all(read >= entry.MIN_PROBE_S for read in reads)
@@ -257,8 +258,10 @@ def test_500ms_budget_keeps_third_recalculated_read_at_minimum(
 
     reads = [deadline for _, deadline in exchange.calls]
     assert assess_budgets == [pytest.approx(0.045)]
-    assert len(reads) == 3  # local probe, remote probe, then admission
-    assert reads == pytest.approx([0.00625, 0.00625, 0.00625 * 5 / 6])
+    # The local probe, then the admission read recalculated after it (no
+    # remote probe, ADR-0014): 75 ms less the probe's 6.25 ms, over twelve.
+    assert len(reads) == 2
+    assert reads == pytest.approx([0.00625, 0.00625 * 11 / 12])
     assert all(read >= entry.MIN_PROBE_S for read in reads)
     assert reply["route"] == Route.DETERMINISTIC_HANDOFF.value
     assert Route.LOCAL.value in selected(service)["permitted"]

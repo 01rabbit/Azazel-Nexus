@@ -222,7 +222,6 @@ def test_500ms_entry_service_calls_fast_lane_with_bounded_reply(tmp_path, monkey
     target.reference = SimpleNamespace(reference=lambda *args, **kwargs:
                                        (None, "reference_service_unavailable"))
     monkeypatch.setattr(target.local, "observe", lambda **_: "fixture")
-    monkeypatch.setattr(target.remote, "observe", lambda **_: "fixture")
     checked = []
     order = []
     route = target.router.handle

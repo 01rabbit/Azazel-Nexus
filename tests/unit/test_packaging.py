@@ -379,7 +379,6 @@ def test_service_socket_directories_are_setgid_for_operator_group_inheritance():
         "/var/lib/azazel/run/mio-advise",
         "/var/lib/azazel/run/mio",
         "/var/lib/azazel/run/mio-reference",
-        "/var/lib/azazel/run/remote",
         "/var/lib/azazel/run/knowledge",
         "/var/lib/azazel/run/knowledge-read",
         # The read-only UI's login code (U5): a file, not a socket, that the
@@ -425,7 +424,8 @@ def test_every_declared_daemon_socket_has_an_installed_daemon_owned_leaf():
 
     `runtime_paths.socket_path` deliberately never creates a missing parent,
     so a leaf absent from the layout is a daemon that fails to bind at start
-    (found by the container M.I.O. rehearsal: locald and remoted had none).
+    (found by the container M.I.O. rehearsal: locald and the removed remote
+    transport had none).
     """
 
     from azazel_nexus_runtime import runtime_paths
@@ -434,7 +434,7 @@ def test_every_declared_daemon_socket_has_an_installed_daemon_owned_leaf():
         "audit": "azaudit", "audit-submit": "azaudit", "commission": "azcommission", "watchdog": "azwatch",
         "fetch": "azfetch", "mio-entry": "azmioentry", "mio-advise": "azmioentry", "mio": "azmio",
         "mio-reference": "azmioref",
-        "remote": "azremote", "knowledge": "azknowledge", "knowledge-read": "azknowledge", "edge-intake": "azintake",
+        "knowledge": "azknowledge", "knowledge-read": "azknowledge", "edge-intake": "azintake",
     }
     owners = {spec.path: spec.owner for spec in LAYOUT}
     assert set(runtime_paths._SOCKET_LEAVES) == set(expected_owner)

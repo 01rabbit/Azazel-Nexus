@@ -85,13 +85,35 @@ controller's stop authority over the broker.
   Never make either remove it automatically, and never delete the broker's
   or the observation service's ledgers.
 
+The remote inference transport and the remote M.I.O. opt-in were removed on
+2026-12-02 ([ADR-0014](docs/adr/0014-remove-remote-inference.md)):
+`mio-remoted`, its egress client and signed envelope, the `azremote` account,
+the opt-in verbs and consent store on the entry service, the router's remote
+attempt and recheck, and the activation capability for the transport.
+
+- Do not add a remote inference transport, an egress path for inference, an
+  opt-in verb or a consent store. The artifact fetcher is the only unit with
+  an internet address family.
+- The route model still names a remote candidate that is never permitted, and
+  the status read model still shows it; they are the next removal (PR3b), not
+  work to extend.
+- An older build's opt-in records (the route ledger's `mio.remote.opt_in*`
+  rows, the consent store under `/var/lib/azazel/state/mio/remote-consent`) are
+  **accepted and not shown**: entryd verifies the rows with the chain, never
+  reads the store, and nothing displays either. Never delete or rewrite them.
+- Residue of the transport on an older host is refused by the same check as
+  the others (`install.sh`, and the health check `retired_remote_inference`)
+  and retired by hand
+  ([operations](docs/operations.md#retiring-a-pre-first-light-remote-inference-install)).
+  Never make either remove it automatically.
+
 ## Being removed next: do not extend
 
 These parts are planned for removal after Deception, one pull request at a
 time. Do not add features to them, and do not make first-light work depend on
 them:
 
-- remote inference and remote M.I.O. (`mio-remoted`, the remote opt-in);
+- the remote candidate in the route model and the status read model (PR3b);
 - model fetching and local model admission (`model-fetchd`, model import);
 - the external integration broker (`integration_broker`).
 

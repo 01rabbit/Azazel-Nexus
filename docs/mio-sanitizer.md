@@ -3,11 +3,10 @@
 Status: **implemented** (`src/azazel_nexus/sanitizer.py`), unit tested and
 mutation checked. This is `docs/mio-runtime.md` §6 and
 `docs/IMPLEMENTATION_SPEC.md` §6.3. This module and `cognition.py` contain no
-egress path. The repository does contain send-path code since #98
-(`runtime/src/azazel_nexus_runtime/mio_remoted.py`,
-`runtime/src/azazel_nexus_runtime/inference_egress.py`), but **nothing can be
-sent**: the shipped `TRANSPORT` is `None`, no Provider Registry is commissioned
-and no key holds the sanitizer role (§5).
+egress path, and neither does anything else: the send-path code added in #98
+(the remote inference transport) was removed on 2026-12-02
+([ADR-0014](adr/0014-remove-remote-inference.md)), so **nothing can be sent**
+(§5).
 
 Related: [M.I.O. runtime control plane](mio-runtime.md) ·
 [M.I.O. dual cognition doctrine](mio-dual-cognition.md) ·
@@ -124,21 +123,15 @@ remote party counting, and a fine bucket does not.
 - **No remote path in this module.** No client, no socket, no endpoint, no
   egress function, in this module or in `cognition.py`. Both are scanned for
   their absence.
-- **Send-path code exists elsewhere, and still cannot send.** Since #98 the
-  runtime distribution has `mio_remoted.py` (`az-mio-remoted`) and
-  `inference_egress.py`. The shipped `mio_remoted.TRANSPORT` is `None` — this
-  distribution contains no inference transport, so `activated` withholds the
-  unit rather than granting it, and there is no setting that turns it on. No
-  Provider Registry is commissioned and no key holds the sanitizer role, so no
-  envelope can be minted and none verifies. Each of the three refuses on its
-  own; commissioning the registry and the signer waits for the target hardware
-  (#115, [remote commissioning](remote-commissioning.md) §3). See
-  [remote inference](remote-inference.md) §12.
+- **No send path anywhere.** The remote inference transport (`az-mio-remoted`,
+  `inference_egress.py`) and the signed envelope this sanitizer's result was
+  bound into were removed on 2026-12-02
+  ([ADR-0014](adr/0014-remove-remote-inference.md)). The classification here
+  stays until the route model drops remote (PR3b); nothing sends what it
+  allows.
 - **No response handling here.** §6's *"a remote response cannot request or
-  trigger follow-up disclosure"* belongs to the response reader on the
-  remoted side (`advisory_response.py`, which builds only bounded advisory
-  text and fields), not to `sanitize`; with no transport, no response can
-  arrive.
+  trigger follow-up disclosure"* belonged to the removed transport; with no
+  transport, no response can arrive.
 - **No rate or privacy budget is counted here.** §5's per-mission request rate
   and cumulative privacy budget need state across requests; `sanitize` is a
   pure function and holds none. `routing.Budgets` declares the limits and

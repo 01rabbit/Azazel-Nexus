@@ -293,7 +293,6 @@ OBSERVED_UNITS = (
     "azazel-mio-entryd.service",
     "azazel-mio-locald.service",
     "azazel-mio-referenced.service",
-    "azazel-mio-remoted.service",
     "azazel-model-fetchd.service",
     "azazel-noc-observe.service",
     "azazel-ui.service",

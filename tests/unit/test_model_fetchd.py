@@ -244,16 +244,12 @@ def test_it_is_the_only_profile_that_pulls_bytes_in() -> None:
         for profile in PROFILES
         if set(profile.address_families) & {"AF_INET", "AF_INET6"}
     )
-    # These are distinct profiles: model remote sends inference and does not
-    # download artifacts.
-    assert with_internet == ["azazel-mio-remoted.service", UNIT]
+    # The remote inference transport, the other unit with an internet
+    # family, was removed (ADR-0014).
+    assert with_internet == [UNIT]
 
     fetchers = [p.unit for p in PROFILES if p.is_artifact_fetcher]
     assert fetchers == [UNIT], "this is the only unit that pulls artifacts"
-    assert not next(p for p in PROFILES if p.unit == UNIT).is_inference_transport, (
-        "the fetcher must not also be the transport; pulling a file and "
-        "pushing a report are different credentials"
-    )
 
 
 def test_the_service_module_opens_nothing_itself() -> None:

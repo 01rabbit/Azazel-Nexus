@@ -51,6 +51,7 @@ def _probes(**changes):
         "watchdog_fences": lambda: {},
         "retired_deception": lambda: None,
         "retired_knowledge_context": lambda: None,
+        "retired_remote_inference": lambda: None,
     }
     fields.update(changes)
     return NodeHealthProbes(**fields), seen
@@ -138,6 +139,7 @@ def _raise(*args):
     ("watchdog_fences", {"watchdog_fences": lambda: []}),
     ("retired_deception", {"retired_deception": _raise}),
     ("retired_knowledge_context", {"retired_knowledge_context": _raise}),
+    ("retired_remote_inference", {"retired_remote_inference": _raise}),
 ])
 def test_each_failing_check_makes_the_node_unhealthy(ledger, check, changes):
     before = _snapshot(ledger.path)
@@ -252,10 +254,11 @@ def test_production_probes_reuse_the_bootstrap_checks():
     assert PRODUCTION_PROBES.resources is require_bootstrap_resources
     assert PRODUCTION_PROBES.watchdog_fences is read_watchdog_fences
     from azazel_nexus_runtime.retired_residue import (
-        require_no_deception, require_no_knowledge_context,
+        require_no_deception, require_no_knowledge_context, require_no_remote_inference,
     )
     assert PRODUCTION_PROBES.retired_deception is require_no_deception
     assert PRODUCTION_PROBES.retired_knowledge_context is require_no_knowledge_context
+    assert PRODUCTION_PROBES.retired_remote_inference is require_no_remote_inference
     assert PRODUCTION_PROBES.lab_host.__module__ == "azazel_nexus.lab_host"
     assert PRODUCTION_PROBES.operator_trust.__module__ == "azazel_nexus.operator_store"
 

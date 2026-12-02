@@ -71,7 +71,6 @@ class UnitKey(str, Enum):
     EDGE_INTAKE = "edge-intake"
     MODEL_FETCH = "model-fetch"
     MIO_LOCAL = "mio-local"
-    MIO_REMOTE = "mio-remote"
     MIO_ENTRY = "mio-entry"
     MIO_REFERENCE = "mio-reference"
     KNOWLEDGE_LITE = "knowledge-lite"
@@ -93,7 +92,6 @@ UNIT_NAMES: dict[UnitKey, str] = {
     UnitKey.EDGE_INTAKE: "azazel-edge-intaked.service",
     UnitKey.MODEL_FETCH: "azazel-model-fetchd.service",
     UnitKey.MIO_LOCAL: "azazel-mio-locald.service",
-    UnitKey.MIO_REMOTE: "azazel-mio-remoted.service",
     UnitKey.MIO_ENTRY: "azazel-mio-entryd.service",
     UnitKey.MIO_REFERENCE: "azazel-mio-referenced.service",
     UnitKey.KNOWLEDGE_LITE: "azazel-knowledge-lited.service",

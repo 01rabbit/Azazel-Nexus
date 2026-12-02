@@ -7,7 +7,11 @@ from dataclasses import replace
 
 import pytest
 from nacl.signing import SigningKey
-from test_inference_egress import PINS
+import pathlib
+import sys
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / "fixtures"))
+from tls.pins import PINS  # noqa: E402
 
 from azazel_nexus.knowledge_peer import (
     CAPABILITY_DOMAIN,

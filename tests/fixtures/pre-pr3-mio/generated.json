@@ -1,0 +1,21 @@
+{
+ "consent_status": "incomplete",
+ "routes": [
+  "deterministic handoff",
+  "deterministic handoff",
+  "deterministic handoff"
+ ],
+ "events": [
+  "mio.capability.transition",
+  "mio.entry.availability",
+  "mio.entry.request",
+  "mio.entry.started",
+  "mio.remote.opt_in",
+  "mio.remote.opt_in.set",
+  "mio.remote.opt_in.withdrawn",
+  "mio.route.handoff",
+  "mio.route.selected",
+  "mio.route.terminal"
+ ],
+ "status_snapshot_state": null
+}

@@ -176,7 +176,7 @@ class ServiceProfile:
     #: chowns a runtime directory to the unit's user and removes it on stop,
     #: which a unit that owns nothing there has no business doing. A unit that
     #: does own something there names its own leaf (`azazel/mio`,
-    #: `azazel/remote`, ...), never the bare `azazel` (#206 P6): when that
+    #: `azazel/fetch`, ...), never the bare `azazel` (#206 P6): when that
     #: name was shared, the controller -- which sends READY and exits within
     #: milliseconds -- removed `/run/azazel` exactly as the granted loop units
     #: ordered after it set up their execution directories, and they failed
@@ -212,19 +212,6 @@ class ServiceProfile:
     #: choose. A host declared without them cannot be built, so the ceilings
     #: cannot be dropped in a refactor that keeps the flag.
     is_model_host: bool = False
-    #: Whether this unit is the remote inference transport.
-    #:
-    #: The third and last exemption kind, and the one that carries the most:
-    #: the fetcher pulls public bytes **in**, this pushes what the node
-    #: **saw** out. It is a separate flag rather than reuse of
-    #: `is_artifact_fetcher` precisely so that the fetcher's account,
-    #: allowlist and egress exception are not the ones this runs under.
-    #:
-    #: Like the fetcher it may take an internet address family, and like the
-    #: fetcher it still carries `IPAddressDeny=any`: the addresses it may
-    #: reach arrive as a commissioning drop-in built from the signed Provider
-    #: Registry, so shipping this unit ships a service that can reach nothing.
-    is_inference_transport: bool = False
     #: Extra systemd unit conditions, rendered in declaration order.
     conditions: tuple[tuple[str, str], ...] = ()
     default_dependencies: bool = True
@@ -257,7 +244,9 @@ class ServiceProfile:
                 "is required to be reachable at all, and a unit whose families "
                 "are unstated inherits whatever systemd's default is"
             )
-        reaches_network = self.is_artifact_fetcher or self.is_inference_transport
+        # The remote inference transport, the other network-reaching kind,
+        # was removed on 2026-12-02 (ADR-0014).
+        reaches_network = self.is_artifact_fetcher
         forbidden = {"AF_PACKET"} | (
             set() if reaches_network else {"AF_INET", "AF_INET6"}
         )
@@ -282,16 +271,14 @@ class ServiceProfile:
             for name, held in (
                 ("artifact fetcher", self.is_artifact_fetcher),
                 ("model host", self.is_model_host),
-                ("inference transport", self.is_inference_transport),
             )
             if held
         ]
         if len(roles) > 1:
             raise ValueError(
                 f"{self.unit} would hold {roles} at once. Pulling public bytes "
-                "in, running a program, and pushing what this node observed "
-                "out are three acts with three blast radii; a unit holding two "
-                "of them is a node where one compromise is two"
+                "in and running a program are two acts with two blast radii; a "
+                "unit holding both is a node where one compromise is two"
             )
         # No unit holds CAP_SYS_ADMIN or CAP_NET_ADMIN: nothing in this
         # product creates a namespace or changes the host's network.
@@ -411,13 +398,13 @@ class ServiceProfile:
             raise ValueError(
                 f"{self.unit} is after and requires {UI_SOCKET} only, has no "
                 "grant marker and no [Install] section")
-        if self.is_artifact_fetcher or self.is_model_host or self.is_inference_transport:
+        if self.is_artifact_fetcher or self.is_model_host:
             raise ValueError(f"{self.unit} holds no network role")
 
 
 #: The governed units that start only with this boot's grant marker (#206
-#: §5): the six loop units, and the four other `Requires=` dependents of the
-#: controller (watchdog, fetch, local and remote model hosts), for which no
+#: §5): the six loop units, and the three other `Requires=` dependents of the
+#: controller (watchdog, fetch and the local model host), for which no
 #: pass writes a marker, so the controller's READY can never release a stale
 #: queued start of theirs. Not auditd or commissiond: the supporting-only
 #: bootstrap starts those and writes no marker; they stay masked on the
@@ -432,7 +419,6 @@ GRANT_MARKER_UNITS = (
     "azazel-mio-entryd.service",
     "azazel-mio-locald.service",
     "azazel-mio-referenced.service",
-    "azazel-mio-remoted.service",
     "azazel-model-fetchd.service",
     "azazel-watchdog.service",
 )
@@ -521,7 +507,6 @@ SYSTEM_ACCOUNTS = (
     "azmio",
     "azmioentry",
     "azmioref",
-    "azremote",
     "azknowledge",
     # The passive NOC observer (U3). Not a specification service account:
     # no daemon classifies it as a service principal, and it is in no
@@ -640,47 +625,6 @@ PROFILES: tuple[ServiceProfile, ...] = (
             "Registry, so this unit as shipped can reach nothing. Adding a "
             "real endpoint is a change to commissioned data that is reviewed "
             "and signed, never a change to this file."
-        ),
-    ),
-    ServiceProfile(
-        unit="azazel-mio-remoted.service",
-        executable="/usr/libexec/azazel/az-mio-remoted",
-        account="azremote",
-        description="Azazel-Nexus remote inference transport",
-        documentation="https://github.com/01rabbit/Azazel-Nexus/blob/main/docs/remote-inference.md",
-        address_families=("AF_UNIX", "AF_INET", "AF_INET6"),
-        # Its own socket leaf (installer-owned azremote:azazel-operator
-        # 2710), never the whole run tree.
-        read_write_paths=("/var/lib/azazel/remote", "/var/lib/azazel/run/remote"),
-        after=(ACTIVATION_CONTROLLER_UNIT,),
-        requires=(ACTIVATION_CONTROLLER_UNIT,),
-        conditions=_grant_condition("azazel-mio-remoted.service"),
-        is_inference_transport=True,
-        # Its own runtime directory. The socket that could send what this
-        # node observed is not the socket everything else answers on, and it
-        # is not the fetcher's.
-        runtime_directory="azazel/remote",
-        runtime_directory_mode="0750",
-        extra=(
-            # A provider that fails repeatedly must not fill the journal with
-            # the same refusal, and a journal nobody can read is a journal
-            # nobody reads.
-            ("LogRateLimitIntervalSec", "30"),
-            ("LogRateLimitBurst", "50"),
-            ("LogExtraFields", "AZ_SERVICE=mio-remote"),
-        ),
-        rationale=(
-            "The only unit that could send what this node observed, and it "
-            "sends nothing: no Provider Registry is commissioned and no key "
-            "holds the sanitizer role, so no provider symbol resolves and no "
-            "envelope verifies. It is not root, it writes one directory, and "
-            "it runs under its own account -- never the fetcher's and never "
-            "the local runtime's. azfetch pulls public bytes in; azremote "
-            "pushes what this node saw out; a node where one credential did "
-            "both is a node where one compromise is two. IPAddressDeny=any "
-            "stays on it: the addresses it may reach arrive as a "
-            "commissioning drop-in built from the signed Provider Registry, "
-            "so this unit as shipped can reach nothing."
         ),
     ),
     ServiceProfile(

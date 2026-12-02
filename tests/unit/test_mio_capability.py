@@ -23,7 +23,6 @@ def owner(tmp_path, monkeypatch):
     service = MioEntryService(router=router, profile_reader=lambda: MioProfile.CORE,
                               clock=lambda: time[0], wall_clock=lambda: time[0])
     service.local.observe = lambda **_: "local_unavailable"
-    service.remote.observe = lambda **_: "remote_unavailable"
     return service, time
 
 
@@ -73,7 +72,6 @@ def test_restart_uses_last_transition_not_ledger_head(owner):
     restarted = MioEntryService(router=service.router, profile_reader=lambda: MioProfile.CORE,
                                 clock=lambda: time[0], wall_clock=lambda: time[0])
     restarted.local.observe = service.local.observe
-    restarted.remote.observe = service.remote.observe
     time[0] += 10
     restarted.reconcile_capability()
     assert len(transitions(service)) == 1
@@ -170,7 +168,6 @@ def test_restart_keeps_the_rate_bound_from_the_last_transition(owner):
     restarted = MioEntryService(router=service.router, profile_reader=lambda: MioProfile.CORE,
                                 clock=lambda: time[0], wall_clock=lambda: time[0])
     restarted.local.observe = lambda **_: "local_not_admitted"
-    restarted.remote.observe = service.remote.observe
     restarted.reconcile_capability()
     assert len(transitions(service)) == 1  # 3 s after the last transition: not due
     time[0] += 7
@@ -184,11 +181,13 @@ def test_a_request_probes_each_daemon_once_and_both_records_agree(owner):
     service, time = owner
     calls = []
     service.local.observe = lambda **_: calls.append("local") or "local_not_admitted"
-    service.remote.observe = lambda **_: calls.append("remote") or "remote_unavailable"
     service.handle(SimpleNamespace(arguments={
         "privacy_class": PrivacyClass.P0_PUBLIC.value, "deadline_ms": 1000}))
-    assert calls == ["local", "remote"]
+    # Only locald is probed: the remote transport was removed (ADR-0014) and
+    # its health is the fixed word the probe read on every node.
+    assert calls == ["local"]
     events = [item.event for item in service.router.ledger]
     availability = next(e for e in events if e["event_type"] == "mio.entry.availability")
     assert availability["local"] == "local_not_admitted"
+    assert availability["remote"] == "remote_unavailable"
     assert transitions(service)[0]["reasons"]["health"]["local"] == "not_admitted"

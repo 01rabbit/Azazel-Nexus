@@ -54,7 +54,6 @@ from typing import Optional, Sequence
 from azazel_nexus.activation import (
     ARTIFACT_TRANSPORT,
     CORE_UNITS,
-    REMOTE_INFERENCE_TRANSPORT,
     ActivationController,
     ActivationLease,
     ActivationOutcome,
@@ -76,7 +75,6 @@ from azazel_nexus.hil_preflight import COMMISSIONING_DIR, luks_backing, read_boo
 from azazel_nexus.operator_store import load_operator_trust
 
 from .commissioning_input import load_commissioning_evidence
-from .mio_remoted import TRANSPORT
 from .model_fetch import ENDPOINT_FOR
 from .node_config import load_declared_node
 from .activation_markers import GRANTABLE_UNITS, reset_grant_markers, write_grant_markers
@@ -184,8 +182,6 @@ def wired_capabilities() -> frozenset:
                 break
         finally:
             reading.close()
-    if TRANSPORT is not None:
-        wired.add(REMOTE_INFERENCE_TRANSPORT)
     return frozenset(wired)
 
 

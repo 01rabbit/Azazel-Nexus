@@ -656,13 +656,13 @@ same `ExecStart` and properties to exercise them.
 
 Units started by hand for a rehearsal (`systemctl unmask`, `--job-mode=ignore-requirements`)
 must be stopped and cleared before the next activation pass:
-`systemctl stop azazel-mio-locald azazel-mio-entryd azazel-knowledge-lited azazel-mio-remoted`,
+`systemctl stop azazel-mio-locald azazel-mio-entryd azazel-knowledge-lited`,
 `systemctl reset-failed`, then re-mask. Otherwise azazel-activated's normal pass
 cannot confirm them stopped and ends with `RollbackFailed` (masking does not stop
 a running process; a `failed` unit also counts as unconfirmed).
 Every governed unit except auditd and commissiond (the loop units,
-`azazel-watchdog`, `azazel-model-fetchd`, `azazel-mio-locald` and
-`azazel-mio-remoted`) also starts only with this boot's grant marker
+`azazel-watchdog`, `azazel-model-fetchd` and `azazel-mio-locald`) also starts
+only with this boot's grant marker
 `/run/azazel-activation/granted/<unit>` (#206 §5): a rehearsal creates it by
 hand (root `0644` in a root `0755` directory), records that it did, and the
 next activation pass removes it before deciding anything.

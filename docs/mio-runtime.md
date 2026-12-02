@@ -8,17 +8,17 @@ the Nexus-owned runtime control plane for M.I.O.
 | §2 capacity envelopes | implemented (`resource_profile.py`, since #26) |
 | §3 provider admission | implemented for local model providers (`cognition.py`, `compatibility.py`). What may be *offered* as a model, and what offering one does not mean, is fixed by [the model catalog contract](model-catalog.md) (Nexus#94) — it reaches `present` and stops there. The resource gate **refuses for lack of a measured Core reserve** — [`HG-05`](hardware-gates.md) — and since Nexus#68 the path a measurement would travel is built and driven: [the measurement procedure](core-reserve-measurement.md). Approval and staged activation are reached only with a reserve, where they refuse for having no implementation |
 | §4 confinement | not implemented; needs a running provider, which §3 does not yet admit — and will not until approval and staged activation are implemented, one gate past the reserve |
-| §5 route selection | implemented (`routing.py`) as the local-first ladder, with the envelope and budgets declared rather than discovered. Remote is `disabled`: send-path code exists since #98 (`mio_remoted.py`, `inference_egress.py`), but the shipped `TRANSPORT` is `None` and no Provider Registry or sanitizer signer is commissioned, so nothing can be sent ([the sanitizer](mio-sanitizer.md) §5). **Being replaced by policy-first / fastest-permitted** — [the route policy](mio-route-policy.md), Nexus#81 |
+| §5 route selection | implemented (`routing.py`) as the local-first ladder, with the envelope and budgets declared rather than discovered. Remote is `disabled`: the remote inference transport (#98) was removed on 2026-12-02 ([ADR-0014](adr/0014-remove-remote-inference.md)), so nothing can be sent. **Being replaced by policy-first / fastest-permitted** — [the route policy](mio-route-policy.md), Nexus#81 |
 | §6 deterministic sanitizer | implemented (`sanitizer.py`) — see [the sanitizer](mio-sanitizer.md), which records three points the contract leaves open |
 | §7 fallback | implemented (`routing.py`): all eight triggers, each with what it must never do. The invariant that a fallback never widens is checked over all 8 × 3 pairings |
 | §8 publishing state and reasons | implemented (`CognitionReading`, four independent reasons) |
 | §9 audit visibility | route selection and terminal outcomes are written to the entry daemon’s own verified chain; the broader audit producers below remain incomplete |
 
-**Remote assistance remains unadmitted.** The library has no network client;
-the runtime entry uses only local Unix socket clients. The separate remoted
-still has no commissioned provider or inference transport. Enabling it needs an
-enumerated privacy-class admission, a deterministic sanitizer, and explicit
-operator permission, plus Fabric `mio_contracts` for the wire shape (§10).
+**Remote assistance is removed.** The library has no network client; the
+runtime entry uses only local Unix socket clients. The remote inference
+transport, its opt-in and its consent store were removed on 2026-12-02
+([ADR-0014](adr/0014-remove-remote-inference.md)). The route model still names
+a remote candidate, which is never permitted; PR3b removes it.
 
 Related: [M.I.O. dual cognition doctrine](mio-dual-cognition.md) (Edge-owned
 semantics) · [the deterministic sanitizer](mio-sanitizer.md) ·
@@ -313,322 +313,19 @@ from auditd's chain and watchdog's chain; see *Route ledger segments and
 retention* below. `az-mio-entryd` now composes this
 owner with Unix socket adapters, retaining the separate provider accounts.
 The router’s direct service defaults remain available to existing in-process
-callers; the entry always supplies socket clients. Remoted retains its startup
-refusal. Locald serves bounded refusals with production admission closed.
+callers; the entry always supplies socket clients. Locald serves bounded
+refusals with production admission closed.
 
-### Remote opt-in store
+### Remote opt-in store (removed)
 
-Implemented; mock and temporary-directory evidence only, no systemd run.
-`azazel_nexus_runtime.mio_remote_consent` keeps the operator's remote opt-in
-in `/var/lib/azazel/state/mio/remote-consent/opt-in.json` (entryd's own state
-leaf; leaf `0700`, file `0600`, owner `azmioentry`). It is written only by
-three verbs on entryd's operator socket (`mio-entry`), each admitted to the
-`OPERATOR` class alone -- not `SERVICE`, not ROOT, and absent from the
-explainer's `mio-advise` listener -- with no free-text argument:
-
-| verb | argument | effect |
-| --- | --- | --- |
-| `mio.remote.opt_in.status` | none | reads status, generation, granted and missing |
-| `mio.remote.opt_in.set` | `prerequisite` (one of the four `mio_profile.PREREQUISITES`), `expected_generation` (required, an integer from 0 to 2^63-1) | records it if `expected_generation` is the generation in force; next generation |
-| `mio.remote.opt_in.withdraw` | `reason` (`operator_request`, `privacy_review`, `provider_change`, `incident_response`) | withdraws; next generation |
-
-`set` names the generation the caller confirmed (`expected_generation`; 0 when
-there is no record yet), read from `status` or from the reply to the caller's
-last `set` -- the latter only when the reply's status and generation are
-both what that `set` should produce: `incomplete` at the premise plus one for
-a `set` before the fourth, `granted` at the premise plus two for the `set`
-that completes the four. Anything else means something came in between, so
-stop and read `status`; an `unsettled` reply (the grant may be in force, see
-below) follows the procedure for `unsettled`, not this one. The store compares it with the record it reads under its write
-lock, in the same exclusive section as the write (the way `confirm` does), so a
-`set` sent before a `withdraw` and handled after it is refused and writes no
-consent record. entryd also compares it before it writes its own lines for the
-`set` (the marker and `mio.remote.opt_in.set`), so a refusal there adds none of
-them. Once entryd's early comparison has passed, those two lines are written
-before the store is called, so they stay whatever then refuses (the comparison
-under the lock, the ceiling, the lock itself), and entryd then tries to write
-`mio.remote.opt_in.not_committed`; it is recorded when that append succeeds
-(when it fails, the refusal detail is `ledger` instead).
-Through the socket the transport may in addition record its own
-`runtime.request_refused` line for any refusal (subject to its aggregation and
-to room in the ledger).
-A request without the argument is refused
-by the transport (`missing_argument`) from the first request of this version:
-the old form is not accepted, so there is no period in which a `set` without a
-premise can open a grant. A premise that does not match the generation in force
-is refused as `verb_unavailable` on the socket, with
-the detail `opt_in_stale` inside entryd, and it does not say which generation is
-in force. `withdraw` and `status` are unchanged. The premise refuses a request
-that the caller did not renew. A caller that reads `status` again and resends
-after every refusal gets past a withdrawal and opens the grant again; not
-resending a refused `set` on its own is the caller's rule, not something the
-product enforces. At the ceiling a withdrawal is written at the same
-generation. The store checks the ceiling before it runs the comparison, so a
-`set` that passed entryd's early comparison at generation M-1 and meets a
-withdrawal that has written M (the ceiling) is refused as exhausted, not as
-stale: the detail inside entryd is `opt_in_store` (a stale premise is
-`opt_in_stale`), the socket says `verb_unavailable` either way, and entryd
-tries to record `not_committed` (as above, recorded when the append succeeds). A `set` that completes the four needs two
-generations to open the grant (pending at N+1, open at N+2). With one
-generation left it can still write the pending record, but opening it is
-refused (the seal of N+2 is above the ceiling) and the record stays
-`unconfirmed`, closed; with two left the grant opens.
-
-Every change writes the next **generation**; nothing lowers it and there is no
-reset verb. After a withdrawal the four prerequisites must be set again. At
-the ceiling (2^63-1) a grant is refused, and a withdrawal is still written,
-at that same generation: a withdrawn record permits nothing whatever its
-generation, so a withdrawal always takes effect. A
-grant is recorded in the route ledger (`mio.remote.opt_in.set`) before it is
-committed; a withdrawal is committed before it is recorded
-(`mio.remote.opt_in.withdrawn` with the generation), so a ledger fault never
-leaves an opt-in in force. The set that completes the four prerequisites is
-written *pending* (`unconfirmed`: `permits` is false for the recheck and the
-send gate), recorded, and only then confirmed by a further generation without
-`pending`; if the record fails the grant is withdrawn (best effort), and if
-that also fails or the process dies the record stays `unconfirmed`, i.e.
-closed. The grant record names both the pending generation and
-`opens_generation`, the one `confirm` writes and a send is bound to. Opening it
-is ordered so that a refusal stays true even if entryd ends at any point:
-
-1. The next generation is **sealed** durably (`send.seal` in the leaf: the
-   generation only, written like a record -- private temporary file, fsync,
-   rename, directory fsync, read back). Every reader (`reading()` and the send
-   gate) reads a record at or below the sealed generation as closed
-   (`unconfirmed`, or `withdrawn` if the record is a withdrawal; `permits`
-   false either way); a seal that exists but cannot be read or
-   decoded is `unavailable`. Not sealed: nothing is confirmed, the grant stays
-   pending, the reply is `opt_in_store`.
-2. `confirm` publishes the next generation (closed by the seal). If it fails
-   the seal holds it closed; entryd narrows best effort without a drain (no
-   sender can hold a sealed generation) and replies `opt_in_store`.
-3. `set` takes the send gate exclusively (bounded wait, `opt_in_gate_wait_s`,
-   2 s). A sender inside a transport call holds it shared; if it is not taken,
-   entryd narrows best effort (no drain) and replies `opt_in_store`; the seal,
-   left in place, is what holds it closed.
-4. The seal is removed (unlink, directory fsync) and read gone, the grant is
-   read back as open, the gate is released and `granted` is returned. A stale
-   seal below the record in force closes nothing; it is replaced by the next
-   `set`'s seal and removed only on this success path.
-5. If the removal or the read back cannot be confirmed, a read is not a
-   ground for anything: a record that reads closed may be a rename whose
-   directory sync failed. Entryd closes by a *confirmed write*, with the gate
-   held and no drain: first `withdraw` (its write is fsynced, renamed,
-   directory-synced and read back, or it raises), then a re-seal of the
-   generation (the same guarantees). When one returns, the gate is released
-   and the reply is the refusal `opt_in_store`. When neither does, the grant is
-   *unsettled*.
-
-Grounds for the refusal `opt_in_store`, by path:
-
-| path | ground |
-| --- | --- |
-| seal not written | none needed: the grant is still pending (closed) |
-| `confirm` fails | (a) the seal is still in place (`unseal` not yet called); the narrowing is best effort |
-| gate not taken in time | (a) the seal is still in place; the narrowing is best effort |
-| after `unseal` was called, no confirmed open | (b) `withdraw` returned, else (c) re-seal returned |
-| `settle_opt_in` (tick, `status`, `set`) | (b) or (c) only; never a read |
-| `withdraw` verb while unsettled | (b) the operator's `withdraw` returned (no drain) |
-
-**Unsettled.** It is not a refusal and not a grant. It means: the audited
-generation `may_be_in_force_generation` (N+1) may already be in force. While
-entryd runs, it holds the send gate exclusively, so every send refuses
-`opt_in_unavailable`; if entryd ends, the OS releases the gate and N+1 can be
-sent on. The reply (to `set`, and to `status` while it lasts) is a reading in
-shape with `status: "unsettled"`, `granted: []`, `generation` as read or
-`null`, and `may_be_in_force_generation`; the socket carries refusals as a code
-only, which is why it is not a refusal. A `set` while unsettled is refused. A
-grant is never inferred from an unreadable store.
-
-**What the caller may rely on.** A `set` reply that does not arrive (EOF,
-timeout, a dropped connection) has an unknown result, exactly like `granted`:
-treat N+1 as possibly in force. Entryd's unsettled state is in memory and is
-not carried over a restart, so after one `status` can answer `granted`. The only
-confirmation that a grant is closed is a `withdraw` that returns a success
-reply: its record was fsynced, renamed, directory-synced and read back before
-the reply. Its `status` reads `withdrawn`; when the store or the seal cannot be
-read it reads `unavailable`, and the route ledger line
-`mio.remote.opt_in.withdrawn` names the generation written (see the recovery
-below). A refusal to `withdraw`, `ledger` included, is not a confirmation. `status` no longer reading `unsettled` is
-not a confirmation (the state may simply have been lost). `withdrawn` confirms
-the record: no sender reads the grant from then on. Senders that had already
-read it are covered only by `drained: true`; with `drained: false` a send on
-the old generation can still happen (*Remote inference*). While unsettled,
-entryd itself holds the gate, so nothing is in flight and the withdrawal is
-written without a drain and answers `drained: true`. The operator repeats
-`withdraw` until it does (it is written without a drain while unsettled and
-releases the gate when it returns).
-
-Remaining cases, exactly:
-
-* Entryd ends after the seal was removed and before its closing write was
-  confirmed (the open could not be read back, withdraw and re-seal both failed,
-  so the grant is unsettled; or entryd died at that moment, before the reply was
-  written). The OS drops the gate's `flock`, and the audited N+1 can be sent on.
-  The caller sees either `unsettled`, or no reply at all, and treats it as above.
-  This includes an open that was read back and then lost with the process
-  before `granted` was written to the socket.
-* For the generation this `set` opens, every ending before `unseal` is called
-  (killed before the seal, after it, after `confirm`, while the gate is waited
-  for) leaves it closed, whatever the caller saw. After a `granted` reply it is
-  in force by design, and an ending of entryd does not change that.
-* A power loss after a closing rename whose directory sync failed is the same
-  class; a read does not release anything for that reason.
-* What was measured is process endings (SIGKILL) with the kernel running. For a
-  power loss the refusal rests on the order above (the seal's file and
-  directory syncs return before `confirm` renames; a refusal after `unseal`
-  waits for a closing write's syncs) and holds only if a sync that returned is
-  durable on the node's filesystem and storage. A drive that acknowledges a
-  flush it has not made breaks it. On macOS `fsync` alone does not guarantee
-  that the data reached the permanent storage, and `F_FULLFSYNC` is not used,
-  so this argument is for the Linux nodes only. Not tested on real power loss.
-* While the directory sync keeps failing, each retry (tick, `status`, `set`)
-  whose `withdraw` reaches its rename writes another withdrawn record, so the
-  generation advances with those retries (a retry that fails before the rename
-  writes nothing; at the generation ceiling the withdrawal is written at the
-  same generation), and the (single-threaded) accept loop is held for the sync. The gate stays
-  held and nothing is sent; this is bounded only by the fault ending. Not
-  changed here.
-* Senders that predate the seal (the base build's reader) do not read it; the
-  seal is not enforced against a mixed deployment.
-
-**Recovery of an unreadable seal (maintenance).** A `send.seal` that exists but
-cannot be read or decoded makes the store read `unavailable`: a `withdraw` can
-still be written (it never reads the seal), but afterwards `status` stays
-`unavailable` and a `set` is refused, also after a restart. The `withdraw`
-reply cannot read `withdrawn` here (its reading includes the seal, so it says
-`unavailable`); what it does confirm is the write: a `withdraw` returns success
-only after its record was fsynced, renamed, directory-synced and read back.
-Procedure: get a success reply (`ok: true`) to `withdraw`, its `status`
-`unavailable`, and find its route ledger line `mio.remote.opt_in.withdrawn`
-with the generation it wrote (sends are then closed by that withdrawn record);
-a refusal, including `ledger`, is not this ground, so repeat. Only then, as
-root with entryd stopped, remove `remote-consent/send.seal` from entryd's state
-leaf; start entryd and check that `status` reads `withdrawn` at that generation
-or above; then `set` the four prerequisites again, one at a time, each naming the generation `status` or the last reply reported. Pass a reply's generation on only when its status and generation are what the `set` should produce (`incomplete` at the premise plus one before the fourth, `granted` at the premise plus two for the fourth): the reply is read after the write, so a `withdraw` (and any `set` after it) that came in between shows only as a generation that jumped, even when the listed prerequisites look the same. Otherwise stop, read `status`, and decide again as a new operation; an `unsettled` reply follows the `unsettled` procedure above.
-Never remove the seal while a grant may be in force and unconfirmed. Statuses:
-`absent`, `incomplete`, `unconfirmed`, `granted`, `withdrawn`, `unavailable`,
-and `unsettled` (a reply of entryd only, never a stored status). A
-withdrawal is never refused for a spent route budget share: it skips the
-share check, like every narrowing. A set over a pending record starts from
-the empty set.
-Writes are a private temporary file, fsync, rename,
-directory fsync and read back.
-
-Reads are fail-closed and never raise: absent is `NO_OPT_IN` (generation 0);
-malformed, non-canonical, oversized, linked, mis-owned, group/other
-accessible, changing while read, or lower than a generation this process has
-already seen (a rolled-back or deleted record) is `unavailable`, which is also
-`NO_OPT_IN`. A grant is refused over such a store; a withdrawal is refused
-over an unreadable one (remote is already refused) and written above the
-generation seen over a rolled-back one. A restart re-reads the record, so a
-withdrawal stays in force. Across a restart the record itself is the floor:
-root replacing the file is out of reach, as for `activation_high_water`.
-
-The send side is `mio_remoted` (*Remote opt-in at the send gate* in
-[remote inference](remote-inference.md)). A withdrawal returns only after the
-send gate has drained senders that read the previous generation (bounded at
-65 s, above the longest request deadline; `drained: false` in the reply and
-the record if that bound expires, and the withdrawal stands). Entry's accept
-loop is single-threaded, so a draining withdrawal holds it; with no transport
-in this build nothing holds the gate. This store is consent to route a
-sanitised question to an online AI provider only; it is not, and does not
-read, Knowledge peer authorisation.
-
-**A withdrawal committed and not recorded (#471).** `withdraw` commits to the
-store and only then writes `mio.remote.opt_in.withdrawn`. If entryd ends
-between the two, the withdrawal is in force (a request that checks whether it may send after the commit is refused; one that read the old generation before the commit may still start its transport after it, as the drain describes, and the backfill does not change or record that) and the ledger has no
-row for it. `main()` calls `recover_withdrawal()` once the ledger is verified,
-prepared and `mio.entry.started` is written, and before the socket is served
-(`ready`). It records the row when it can show that the row is missing. The
-reasoning, in order:
-
-* Ground. The store's latest record holds an explicit withdrawal (operator,
-  time, reason), and the retained ledger, scanned once while it is verified,
-  has no row for the same withdrawal. A withdrawal is identified by
-  `(generation, operator, at, reason)`. Any one of these counts as "recorded"
-  and nothing is written: the original `mio.remote.opt_in.withdrawn` row, an
-  `audit.late_record` whose `late_event` names it, or an `audit.outcome_settled`
-  whose `late_event` names it. A row counts only if it has one of those three
-  shapes and its generation is an int and its operator, time and reason are
-  strings; a row that looks like a candidate and is not well formed is not used
-  and is counted (`malformed_candidates` in the status), and never stops the
-  start. So a restart after the row was written, after a late record of the
-  running process (#467) was written but not yet settled, or after this
-  recovery itself, adds nothing.
-* Retention is decided by order, not by a clock. The ledger only appends and
-  retention retires the oldest segments first. A withdrawal's own row is written
-  after its commit; an anchor is a well-formed row written before that commit,
-  so it is appended before the withdrawal's row. The anchors are the grant rows
-  (`mio.remote.opt_in.set`, `mio.remote.opt_in`) and the withdrawal rows that
-  pass the shape check, each with an int generation of 1 or more, and one
-  counts for a withdrawal when its generation is below the withdrawal's. A row
-  counted as malformed, or of generation 0, is never an anchor. While the ledger
-  is scanned entryd remembers each anchor's sequence; the judgment is made
-  later, against the boundary read then (the start-up records are written
-  after the scan and retention may have moved), and an anchor counts only if its
-  sequence is above the boundary's. If one still stands, the withdrawal's row
-  was not retired. A ledger with no boundary has retired nothing and needs no
-  anchor. Without an anchor nothing is written (`no_earlier_anchor`). The
-  store's `at` and the segment's date are not compared: the ledger takes its
-  segment from a corrected clock, which can differ from the store's.
-* The row. An `audit.late_record` with `performed: true`, `late_event` (the
-  withdrawal's `event_type`, `operator`, `at`, `reason`, `generation`) and
-  `recovered_from: "consent_store"`. The last field tells it from the late record
-  a running entryd writes for a debt of its own (#467). `drained` is not in it:
-  after a restart nobody knows whether the senders were drained, and a value
-  would be a guess, so a reader must not read it as `drained: true` or `false`.
-  It is written to the control reserve like the other late records.
-* The recovery does not change the store's authority state: the store is read
-  and never written, the read does not move the store's rollback floor
-  (`latest_record` compares and does not remember), and the withdrawal stands
-  whether the row is written or not. It does hold back the next grant while it
-  is owed: a `set` needs the audit, and the guard's rule (#467) is that while a
-  debt is open nothing that needs a record runs, whereas a narrowing (`withdraw`)
-  does. This includes the case where only the control reserve is short for the
-  recovery row. The `set` is refused before it reads or writes the store (the
-  request is stopped while the debt cannot be settled), and goes through once
-  the row is written. When the row's write
-  fails after the start succeeded, it is a debt of the same guard, retried on
-  each tick and each status read; `mio.remote.opt_in.status` then carries
-  `audit.withdrawal_record` (`{"generation": N, "state": "owed"}`), a new
-  `withdraw` is not held back by it (its own record becomes a debt behind it,
-  and the reply is the usual `ledger` refusal), and a request that checks after the
-  commit is refused. After the
-  ledger recovers the row is written once. A write of unknown outcome keeps the
-  candidate line: a line found present adds nothing, one found absent is written
-  again. This is the case after the start; entryd that cannot verify the ledger
-  or write `mio.entry.started` does not start (#467), so it never reaches the
-  recovery.
-* Out of scope, with the reason in `audit.withdrawal_record.reason`:
-  `latest_record_not_a_withdrawal` (reported as `{"state": "not_applicable",
-  "reason": ..., "checked_generation": N}`: it is an observation of generation
-  N at start, not a finding. The store keeps one record, so whether an earlier
-  withdrawal was replaced by a later generation cannot be told, and nothing is
-  made up; an ordinary running grant shows this too),
-  `not_operator_withdrawal` (entryd's own `opt_in_not_confirmed` and
-  `audit_record_failed` have their own events), `ceiling_ambiguous` (checked before any
-  matching: at the highest generation a withdrawal is written at the same
-  generation as the one before, so two within the same second have the same
-  identity and one cannot be told from the other; nothing is claimed about the
-  identity there), `no_earlier_anchor`, `ledger_broken` (the chain is
-  broken; nothing is written to it, as in #458), `ledger_unreadable` (the
-  retention boundary could not be read when the decision was made), `store_unreadable`.
-* Why nothing is written when it cannot be shown. A row made from less than the
-  store's record and the ledger's own rows would be a claim the ledger cannot
-  support. Doubt is resolved toward not writing.
-
-This holds for the one case it was measured for: SIGKILL of entryd (kernel
-running) after the store commit of an operator `withdraw` and before its
-record, in a real `main()` process for the start-up call and the tick. It is
-not a general guarantee about other operations, and it is not evidence about a
-power loss.
-
-Tests: `tests/unit/test_mio_remote_consent.py`,
-`tests/unit/test_mio_entryd_opt_in.py`, `tests/unit/test_mio_remoted.py`
-(threads and real `flock` in temporary directories);
-`tests/unit/test_mio_remote_consent_w471.py` (real processes, SIGKILL between
-the store commit and the record, #471).
+The operator's remote opt-in (`mio.remote.opt_in.status`, `.set`,
+`.withdraw`), its consent store and send gate (`mio_remote_consent`) and the
+start-up recovery of an unrecorded withdrawal (#471) were removed on
+2026-12-02 ([ADR-0014](adr/0014-remove-remote-inference.md)). An older build's
+store under `/var/lib/azazel/state/mio/remote-consent` and its
+`mio.remote.opt_in*` rows in the route ledger are kept as written: entryd
+verifies the rows with the chain on start, never reads the store, and shows
+neither. The removed design is on `archive/pre-first-light`.
 
 ### Metadata-only entry daemon
 
@@ -763,7 +460,8 @@ explainer's and intake's `DailySegments` rotation, ageing and clock guards.
   grow.
 
 Before selecting, the entry records bounded availability observations from
-locald (`mio`) and remoted (`remote`). The fixed probes use uncommissioned
+locald (`mio`); the remote observation is the fixed `remote_unavailable` (the
+transport was removed, ADR-0014). The fixed probe uses uncommissioned
 identifiers, carry no payload and never confer admission. They authenticate
 socket ownership/group and server peer UID, use the existing length-prefixed
 framing and EOF rule, and each have a 500 ms I/O budget. These probe budgets
@@ -936,39 +634,11 @@ refusal permits one fallback within the original permitted set; its audit reason
 includes the local refusal that caused it. Malformed remote payloads record only
 the fixed `malformed_payload` reason, never parser exception text.
 
-**Remote permission rechecked after selection** (implemented; mock evidence
-only). `MioRouter.handle` takes an optional `remote_recheck`, a callable that
-re-reads the remote admission. It is consulted before every remote attempt and
-whenever a fallback is chosen, and only for a remote route the selection already
-permitted: it can remove remote, never add it. A refusal, an exception or a
-result that is not a permitting `RemoteAdmission` removes remote (fail-closed).
-A remote attempt is then not made: the router records `OPT_IN_WITHDRAWN` on the
-remote route with the fixed reason `remote_opt_in_withdrawn` (or
-`remote_recheck_failed`) and follows `disposition_on_withdrawal`: one fallback
-to local when local was permitted and the fallback is unspent, otherwise
-refusal and the deterministic handoff (cause `remote_opt_in_withdrawn`). When a
-local attempt fails and remote would be the fallback target, the rechecked set
-is passed to `fallback_once(still_permitted=...)`; if the recheck removed remote,
-the router records the same `OPT_IN_WITHDRAWN` terminal on the remote route
-(`fallback_available=False`, nothing sent), appends the fixed reason to the
-fallback record, and the handoff's cause is `remote_opt_in_withdrawn` rather than
-`no_permitted_fallback`. A fallback after a remote failure needs no recheck:
-`fallback_once` never targets the route that failed. A withdrawal spends the
-request's one fallback; it is not counted as an AI attempt.
-The recheck runs inside the request's one deadline: each attempt's budget is
-taken after it returns. `MAX_AI_ATTEMPTS`, the reserves and
-`InFlightDisposition` are unchanged. Entry passes a recheck that re-evaluates
-`remote_admission` with the opt-in read **again** from the remote opt-in store
-(see *Remote opt-in store* below) and `unchecked_reading()`. A generation that
-moved since the selection, a withdrawn, incomplete or unconfirmed opt-in, and a store that
-cannot be believed all read as `NO_OPT_IN`, so the recheck only narrows. Trust
-stays `unchecked` and the allowlist empty, so in this build remote is still
-never selected and nothing changes in production. Remaining: cancelling a
-remote request already in flight is out of scope (no remote transport). The
-recheck's store read is a local file read of at most 4 KiB that never waits on
-a lock; it takes no share of the request's deadline and its duration is not
-measured. Tests: `tests/unit/test_mio_router.py`,
-`tests/unit/test_mio_router_deadline.py`, `tests/unit/test_mio_entryd.py` (mocks).
+**Remote permission recheck** (removed with the remote opt-in, ADR-0014).
+Entry passes a remote admission that always reads as no opt-in, so remote is
+never permitted and there is nothing to re-read. A selection that named remote
+anyway is not attempted: the router fails it closed with the fixed refusal
+`remote_removed` (`tests/unit/test_mio_router.py`).
 
 **One deadline per request** (implemented; software evidence only). Entry
 measures the request's deadline once, on the monotonic clock, when the request
@@ -981,19 +651,16 @@ fallback never receives a fresh copy of the original `deadline_ms`. An AI attemp
 `deadline_budget_insufficient`. A reply that arrives at or after the deadline is
 discarded (`mio.route.late_reply`) and classified `TIMED_OUT`, never `ANSWERED`.
 All of these constants are software budgets, not measured hardware latency.
-The remote attempt receives the same share as `deadline_ms`: the in-process
-remote service hands it to its transport as `deadline_s` (and sends nothing with
-none left), and entry's remote socket client uses it as the socket timeout of the
-exchange, so a remote daemon that accepts and never answers cannot hold the
-request past it. The remote verb's arguments are unchanged.
 
 Readiness probes and ledger writes taken for a request come out of the same
 deadline. With deadline D, let left = D − `HANDOFF_RESERVE_MS` −
 `MIN_AI_ATTEMPT_MS` − `LEDGER_ALLOWANCE_MS` (50 ms, set aside for the ledger
 writes before the first attempt: request marker, request record, capability
-record, availability and selection). The two probes run one after the other and
-together take at most left/4 (each left/8, never more than `PROBE_MAX_S`); below
-`MIN_PROBE_S` each nothing is probed and the availability record reads
+record, availability and selection). Only locald is probed (the remote probe
+left with the transport, ADR-0014, and the remote health is the fixed
+`remote_unavailable`); the probe keeps its share of two, at most left/8 (never
+more than `PROBE_MAX_S`), so probes take no more than left/4 as before; below
+`MIN_PROBE_S` nothing is probed and the availability record reads
 `not_observed_deadline` (the periodic tick keeps the capability record). The
 guarantee: the first AI attempt starts, with at least `MIN_AI_ATTEMPT_MS`, whenever
 the ledger writes before it take no more than `LEDGER_ALLOWANCE_MS` + 3·left/4. At
@@ -1021,7 +688,7 @@ refusal, a no-answer readiness, an insufficient budget, or a selection that chos
 the handoff — ends in the deterministic handoff. The router records
 `mio.route.handoff` with the cause (`selected`, `fallback`,
 `no_permitted_fallback`, `ai_attempts_ended`, `ai_attempts_exhausted`,
-`deadline_budget_insufficient`, `remote_opt_in_withdrawn`), the number of AI attempts and one bounded entry
+`deadline_budget_insufficient`), the number of AI attempts and one bounded entry
 per failed attempt (route, terminal event, fixed refusal word), then the handoff's
 own terminal record (`FAILED` / `REFUSED`: no advisory answer). The terminal step
 calls no AI and needs nothing from Edge: Edge detection, decisions and evidence are

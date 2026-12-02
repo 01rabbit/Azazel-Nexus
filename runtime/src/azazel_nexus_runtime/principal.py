@@ -152,7 +152,6 @@ DAEMON_ACCOUNTS = tuple(dict.fromkeys((
     "azfetch",
     "azmioentry",
     "azmioref",
-    "azremote",
     "aznoc",
 )))
 

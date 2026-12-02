@@ -9,8 +9,9 @@ Existing [commissioning](commissioning.md) and
 
 The M.I.O. entry and Knowledge Lite daemons now exist, with console scripts,
 fixed socket/state leaves, installer accounts and hardened SUPPORTING units.
-`az-mio-entryd` composes MioRouter with locald (`mio`) and remoted (`remote`)
-socket clients and records deterministic handoff when providers are unavailable
+`az-mio-entryd` composes MioRouter with the locald (`mio`) socket client (the
+remote transport and its client were removed on 2026-12-02, ADR-0014) and
+records deterministic handoff when providers are unavailable
 or unadmitted. Its route ledger is daily segments in `/var/lib/azazel/state/mio/route/`.
 Production reads the M.I.O. profile ceiling through
 `mio_commissioning.commissioned_profile`: the signed commissioning proposal
@@ -18,8 +19,8 @@ Production reads the M.I.O. profile ceiling through
 as `LoadCredential=` inputs of `azazel-mio-entryd.service`. A missing
 credential, a failed verification, an unknown schema, inputs that change
 during verification, or a lab host select CORE. The profile is a ceiling,
-not admission: remote opt-in has no persisted reader (`az-mio-entryd` always
-passes `NO_OPT_IN`), so a FULL ceiling (`mio_profile: FULL`, which maps to
+not admission: there is no remote opt-in (`az-mio-entryd` always passes
+`NO_OPT_IN`, ADR-0014), so a FULL ceiling (`mio_profile: FULL`, which maps to
 `MioProfile.FASTEST_PERMITTED`) still yields no remote route.
 HG-05 remains unmeasured and provider admission remains fail-closed.
 
