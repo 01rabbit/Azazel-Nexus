@@ -49,6 +49,7 @@ def _probes(**changes):
         "operator_trust": lambda: OperatorTrust({"operator-a": KEY}),
         "lab_host": lambda: False,
         "watchdog_fences": lambda: {},
+        "retired_deception": lambda: None,
     }
     fields.update(changes)
     return NodeHealthProbes(**fields), seen
@@ -134,6 +135,7 @@ def _raise(*args):
     ("watchdog_fences", {"watchdog_fences": _raise}),
     ("watchdog_fences", {"watchdog_fences": lambda: None}),
     ("watchdog_fences", {"watchdog_fences": lambda: []}),
+    ("retired_deception", {"retired_deception": _raise}),
 ])
 def test_each_failing_check_makes_the_node_unhealthy(ledger, check, changes):
     before = _snapshot(ledger.path)
@@ -247,6 +249,8 @@ def test_production_probes_reuse_the_bootstrap_checks():
     assert PRODUCTION_PROBES.state_capacity is require_bootstrap_state_capacity
     assert PRODUCTION_PROBES.resources is require_bootstrap_resources
     assert PRODUCTION_PROBES.watchdog_fences is read_watchdog_fences
+    from azazel_nexus_runtime.retired_deception import require_none
+    assert PRODUCTION_PROBES.retired_deception is require_none
     assert PRODUCTION_PROBES.lab_host.__module__ == "azazel_nexus.lab_host"
     assert PRODUCTION_PROBES.operator_trust.__module__ == "azazel_nexus.operator_store"
 
@@ -266,7 +270,7 @@ def test_collector_consults_no_service_self_report_and_never_writes():
         "azazel_nexus.activation_policy", "azazel_nexus.audit",
         "azazel_nexus.lab_host", "azazel_nexus.operator_store",
         "azazel_nexus.operator_trust",
-        ".bootstrap_resources", ".bootstrap_state_capacity",
+        ".bootstrap_resources", ".bootstrap_state_capacity", ".retired_deception",
     }
     code = source.split('"""', 2)[2]
     for word in ("socket", "status", "protocol", "systemd", "edge_loop", "probe_result",

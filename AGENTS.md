@@ -43,9 +43,19 @@ With it went loop stage I4 (redirect to a decoy) and hardware gate HG-06.
 - Edge itself may still report a redirect decision or a decoy port in its
   events. Nexus shows them as "Edge would …" and acts on nothing.
 
-The removed code and documents are kept on the branch
-`archive/pre-first-light` (the state of `main` before the clean-up). Read
-them there for history; do not restore them to `main`.
+The decision, its date and the owner's choice are recorded in
+[ADR-0012](docs/adr/0012-remove-deception.md). The removed code and documents
+are kept on the branch `archive/pre-first-light`, at
+`2c4fd61c51049122981cb8bd3afd4ccae364d840` (`main` before the clean-up). Read
+them there for history; do not restore them to `main` without a new owner
+decision (the ADR says how a restoration would have to be done).
+
+A host that ran an older build may still carry Deception Lite residue.
+`packaging/install.sh` refuses to install over it and the activation pass
+reports the node unhealthy (`retired_deception`); the operator retires it by
+hand ([operations](docs/operations.md#retiring-a-pre-first-light-deception-lite-install)).
+Do not make either of them remove residue automatically, and never delete the
+decoy's evidence or refusal logs.
 
 ## Being removed next: do not extend
 

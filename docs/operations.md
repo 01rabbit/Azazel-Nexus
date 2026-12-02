@@ -1411,6 +1411,62 @@ is auditd's answer from an existing line (below). What each case allows:
   an Edge reset it can ask the same again. Keeping that history across a
   restart is a separate decision.
 
+### Retiring a pre-first-light Deception Lite install
+
+Deception Lite was removed on 2026-12-02
+([ADR-0012](adr/0012-remove-deception.md)). A host that ran an older build may
+still carry what that build installed for it. This build does not manage any
+of it, so `packaging/install.sh` refuses to install over it and the
+activation pass reports the node unhealthy (`retired_deception`) and grants
+nothing. Both name what they found, by fixed labels; to list it yourself:
+
+```
+sudo python3 -IS runtime/src/azazel_nexus_runtime/retired_deception.py /
+```
+
+Nothing is removed automatically. Retire it by hand, as root, in this order,
+and do **not** delete the decoy's evidence: `/var/lib/azazel/edge-intake/decoy-evidence/`
+and `/var/lib/azazel/edge-intake/decoy-refusals.jsonl` are audit evidence.
+They are not residue, this build never reads or removes them, and they never
+block an install or a pass.
+
+1. Stop and disable the units, then keep them masked while you work:
+
+   ```
+   systemctl stop azazel-decoyd.service azazel-decoy-netd.service \
+       azazel-decoy-verify.timer azazel-decoy-verify.service azazel-decoy-nsd.service
+   systemctl mask azazel-decoy-nsd.service azazel-decoy-netd.service azazel-decoyd.service \
+       azazel-decoy-verify.service azazel-decoy-verify.timer
+   ```
+
+2. Remove what the namespace unit built, if it is still there:
+   `ip link delete az-decoy-host0`, `ip netns delete azazel-decoy`, and
+   `nft delete table inet azazel_decoy`. Each may report that the object does
+   not exist; that is fine.
+3. Unload and remove the AppArmor profiles: for each of `azazel-decoy-nsd`,
+   `azazel-decoy-netd`, `azazel-decoy-verify` and `azazel-decoyd`,
+   `apparmor_parser -R /etc/apparmor.d/<profile>` and then delete that file.
+   A child profile left in the kernel goes with a reboot.
+4. Move the decoy's private state aside instead of deleting it:
+   `mkdir -m 0700 /var/lib/azazel/retired-deception` and move
+   `/var/lib/azazel/decoy` and `/var/lib/azazel/run/decoy-intake` into it.
+5. Delete the unit files and their links: `azazel-decoy-nsd.service`,
+   `azazel-decoy-netd.service`, `azazel-decoyd.service`,
+   `azazel-decoy-verify.service`, `azazel-decoy-verify.timer` and
+   `azazel-decoy-trip.target` from `/usr/lib/systemd/system/`, together with
+   any mask link or `<unit>.d/` drop-in under `/etc/systemd/system/` and
+   `/run/systemd/system/`; then `systemctl daemon-reload`. Delete the wrappers
+   `/usr/libexec/azazel/az-decoy-netd` and `/usr/libexec/azazel/az-decoyd`.
+6. Remove the account: `userdel azdecoy` (and `groupdel azdecoy` if the group
+   remains). Files it still owns are the ones moved in step 4.
+7. Reboot. That clears any grant marker under `/run/azazel-activation/granted/`
+   and anything still loaded in the kernel.
+8. Run the detection above again. It must print nothing. Then run
+   `packaging/install.sh`.
+
+If you had added `/etc/sysctl.d/60-azazel-decoy.conf` yourself for the decoy
+network, remove it as well; the product never installed it.
+
 ### Observe-baseline activation tooling (#206, P3)
 
 `az-activation` prepares the inputs the observe-baseline activation pass

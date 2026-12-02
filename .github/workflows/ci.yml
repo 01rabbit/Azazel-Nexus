@@ -187,15 +187,42 @@ jobs:
           if os.geteuid() != 0:
               sys.exit("the report check unexpectedly executes as non-root")
           text = pathlib.Path(os.environ["REPORT_PATH"]).read_text()
-          for stage in ("install accounts", "CORE + Lite configurations",
+          # The I0-I3 path first light depends on, as far as a container
+          # without systemd can run it, then the Lite stages.
+          for stage in ("install files", "install accounts", "inventory",
+                        "operator-confirmed commissioning", "verified generation",
+                        "activation", "health and status", "audit chain",
+                        "Edge probe to status", "integrated defensive loop",
+                        "CORE + Lite configurations",
                         "Knowledge Lite trust enrollment",
                         "Knowledge Lite import, repin, revocation and audit stop"):
               if not re.search(r"^ok\s+" + re.escape(stage) + r"\s+\(", text, re.M):
                   sys.exit(f"root harness did not execute required stage: {stage}")
           if re.search(r"^FAILED\s", text, re.M):
               sys.exit("the root harness report contains a failed stage")
-          print("root harness executed install accounts, CORE + Lite and Lite trust stages")
+          print("root harness executed the I0-I3 path, CORE + Lite and Lite trust stages")
           PY
+
+      # A host that ran a pre-first-light build may still carry Deception Lite
+      # residue (ADR-0012). On a real root Debian host the installer must
+      # refuse it before changing anything, and leave the residue in place.
+      - name: Installer refuses retired Deception Lite residue
+        run: |
+          unit=/usr/lib/systemd/system/azazel-decoyd.service
+          printf '[Unit]\nDescription=left by an older build\n' > "$unit"
+          before="$(find /usr/libexec/azazel /etc/azazel /var/lib/azazel -printf '%p %m %u %s\n' 2>/dev/null | sort | sha256sum)"
+          set +e
+          PYTHON=/opt/venv/bin/python sh packaging/install.sh --without-service-manager > /tmp/retired.out 2>&1
+          status=$?
+          set -e
+          cat /tmp/retired.out
+          after="$(find /usr/libexec/azazel /etc/azazel /var/lib/azazel -printf '%p %m %u %s\n' 2>/dev/null | sort | sha256sum)"
+          test "$status" -eq 1
+          grep -q 'retired Deception Lite install' /tmp/retired.out
+          grep -q 'usr/lib/systemd/system/azazel-decoyd.service' /tmp/retired.out
+          test -f "$unit"
+          test "$before" = "$after"
+          rm "$unit"
 
   core-has-no-optional-dependency:
     name: CORE imports with nothing installed
@@ -1077,7 +1104,6 @@ jobs:
             tests/unit/test_edge_intake_fabric.py \
             tests/unit/test_edge_loop_status.py \
             tests/unit/test_status_claims.py \
-            tests/unit/test_exposure_interfaces.py \
             tests/unit/test_platform_profile.py \
             tests/unit/test_commissioning_fabric.py \
             tests/unit/test_inventory_fabric.py \

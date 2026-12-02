@@ -177,6 +177,23 @@ done <<EOF
 $REQUIRED_TOOLS
 EOF
 
+# Deception Lite was removed on 2026-12-02 (AGENTS.md). A host that ran an
+# older build may still carry its units, wrappers, AppArmor profiles,
+# account, network namespace or grant markers, and nothing in this build
+# manages them any more. Refuse before anything is written, rather than leave
+# them on the host outside the product's control. Detection only: nothing is
+# stopped, removed or moved here, and the decoy's evidence and refusal logs
+# are not residue (they are kept). The procedure is docs/operations.md,
+# "Retiring a pre-first-light Deception Lite install".
+RETIRED_ROOT=${DESTDIR:-/}
+if ! RETIRED=$(python_fixed -IS "$REPO_ROOT/runtime/src/azazel_nexus_runtime/retired_deception.py" "$RETIRED_ROOT"); then
+    echo "refusing to install: this host still has a retired Deception Lite install:" >&2
+    printf '  %s\n' $RETIRED >&2
+    echo "Retire it first (docs/operations.md, \"Retiring a pre-first-light" >&2
+    echo "Deception Lite install\"). Nothing was changed." >&2
+    exit 1
+fi
+
 UNIT_DIR="${DESTDIR:-}$UNIT_DIR"
 PRESET_DIR="${DESTDIR:-}$PRESET_DIR"
 LIBEXEC="${DESTDIR:-}$LIBEXEC"
