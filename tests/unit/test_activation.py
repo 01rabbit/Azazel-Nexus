@@ -23,7 +23,6 @@ import pytest
 from azazel_nexus.activation import (
     ACTIVATION_CONTROLLER_UNIT,
     ARTIFACT_TRANSPORT,
-    KNOWLEDGE_CONTEXT_TRANSPORT,
     LOCAL_MODEL_PROVIDER,
     REMOTE_INFERENCE_TRANSPORT,
     ActivationLease,

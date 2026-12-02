@@ -6270,6 +6270,11 @@ hashes.
 
 ## 2026-11-12: stopping the Knowledge Context broker (work unit 45)
 
+*Retired 2026-12-02: the broker, its stop authority and the recheck were
+removed ([ADR-0013](adr/0013-remove-knowledge-context.md)). The reload after
+each batch (F2), the pass lock, the main-pass budget and the accepted-grant
+record stay. The entry below is history.*
+
 The A1 grant of `azazel-knowledge-contextd.service` gained a stop contract
 (`docs/activation-observe-baseline.md` §8.3). What changed:
 

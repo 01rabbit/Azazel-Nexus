@@ -60,13 +60,6 @@ SPECS = {
     "mio-referenced": dict(dirs=[f"{STATE}/mio-reference", f"{APP}/run/mio-reference"],
                            socket=("mio-reference", "mio-reference"),
                            ledger=f"{STATE}/mio-reference", status=None),
-    "mio-contextobsd": dict(dirs=[f"{STATE}/mio-contextobs", f"{APP}/run/mio-contextobs"],
-                            socket=("mio-contextobs", "mio-contextobs"),
-                            ledger=f"{STATE}/mio-contextobs", status=None),
-    "knowledge-contextd": dict(dirs=[f"{STATE}/knowledge-context",
-                                     f"{APP}/run/knowledge-context"],
-                               socket=("knowledge-context", "knowledge-context"),
-                               ledger=f"{STATE}/knowledge-context", status=None),
 }
 
 ADVICE_FRAME = {"request_id": "w467-unit", "privacy_class": "P0-public",
@@ -76,12 +69,6 @@ ADVICE_FRAME = {"request_id": "w467-unit", "privacy_class": "P0-public",
 
 def _now_z() -> str:
     return datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
-
-
-def _obs_frame() -> dict:
-    from test_mio_contextobsd import obs_frame
-
-    return obs_frame()
 
 
 def advice_frame(variant: int) -> dict:
@@ -109,9 +96,6 @@ def request_for(daemon: str, entry: str, variant: int = 0, expected: int | None 
                                                       else 0 if variant == 0 else 1)}}
     if entry == "verify":
         return {"verb": "audit.verify", "arguments": {}}
-    if entry == "observe":
-        return {"verb": "mio.contextobs.observe", "arguments": {"deadline_ms": 320},
-                "event": _obs_frame()}
     if daemon == "auditd":
         return {"verb": "audit.append",
                 "arguments": {"event_type": "commissioning.permanent_mac_read"},
@@ -124,13 +108,7 @@ def request_for(daemon: str, entry: str, variant: int = 0, expected: int | None 
                 "event": advice_frame(variant)}
     if daemon == "mio-referenced":
         return {"verb": "mio.reference", "arguments": {"deadline_ms": 300}, "event": advice_frame(variant)}
-    if daemon == "mio-contextobsd":
-        return {"verb": "mio.contextobs.observe", "arguments": {"deadline_ms": 320},
-                "event": _obs_frame()}
-    techniques = ["T1059", f"T{1100 + variant}"]          # its own set per request
-    return {"verb": "knowledge.context",
-            "arguments": {"deadline_ms": 2000, "deadline_monotonic_ns": 2**62},
-            "event": {"frame": {"privacy_class": "P0-public", "techniques": techniques}}}
+    raise ValueError(f"no request for {daemon}:{entry}")
 
 
 ENTRIES = {
@@ -138,8 +116,6 @@ ENTRIES = {
     "mio-entryd": ["advise", "refusal", "opt_in_set", "opt_in_withdraw", "tick"],
     "mio-locald": ["infer", "refusal"],
     "mio-referenced": ["reference", "refusal"],
-    "mio-contextobsd": ["observe", "refusal"],
-    "knowledge-contextd": ["context", "refusal"],
 }
 
 
@@ -420,12 +396,12 @@ CASES = [(d, e) for d, entries in ENTRIES.items() for e in entries]
 SYSTEM = frozenset({"audit.outcome_settled", "audit.late_record", "runtime.request_refused",
                     "mio.entry.started", "mio.capability.transition", "mio.capability.carried",
                     "mio.local.playbook_selection", "mio.local.admission", "mio.local.refused",
-                    "mio.local.readiness", "knowledge.context.commissioning"})
+                    "mio.local.readiness"})
 
 #: Entries whose success needs a record: a success reply there is an unaudited result.
 NEEDS_RECORD = {("auditd", "append"), ("mio-entryd", "advise"), ("mio-entryd", "opt_in_set"),
                 ("mio-entryd", "opt_in_withdraw"), ("mio-locald", "infer"),
-                ("mio-referenced", "reference"), ("knowledge-contextd", "context")}
+                ("mio-referenced", "reference")}
 
 
 def served(daemon: str, entry: str, reply: dict) -> bool:
@@ -436,8 +412,6 @@ def served(daemon: str, entry: str, reply: dict) -> bool:
     if body.get("ok") is not True:
         return False
     result = body.get("result", {})
-    if (daemon, entry) == ("knowledge-contextd", "context"):
-        return "response" in result
     if (daemon, entry) == ("mio-locald", "infer"):
         return result.get("outcome") == "failed" and result.get("refusal") == "not_admitted"
     if (daemon, entry) == ("mio-referenced", "reference"):
@@ -450,10 +424,6 @@ def permitted_fault_answer(daemon: str, entry: str, reply: dict) -> bool:
     if reply.get("transport") != "reply":
         return False
     body = reply["reply"]
-    if (daemon, entry) == ("knowledge-contextd", "context"):
-        return (body.get("ok") is True and body.get("result") in (
-            {"refusal": "unavailable", "stage": "refused_before_send"},
-            {"refusal": "unavailable", "stage": "unrecorded"}))
     return body == {"ok": False, "refusal": "verb_unavailable"}
 
 
@@ -464,7 +434,7 @@ def duplicated(events: list) -> list:
 
 
 #: Entries that never write to the ledger on success: a fault is not expected to fire for 1 and 2.
-NO_WRITE = {("mio-contextobsd", "observe"), ("auditd", "verify")}
+NO_WRITE = {("auditd", "verify")}
 
 
 def expected_records(daemon: str, entry: str, case: str, n: int) -> tuple[int, int]:
@@ -477,8 +447,6 @@ def expected_records(daemon: str, entry: str, case: str, n: int) -> tuple[int, i
             return (0, 1) if n == 2 else (0, 0)
         if case == "persist":
             return 0, 2          # one late record for each request made while the fault lasted
-    if (daemon, entry) == ("knowledge-contextd", "context") and case == "pre" and n == 2:
-        return 0, 1
     return (1 if case == "fsync" else 0), 0
 
 
@@ -527,8 +495,7 @@ def check(result: dict, *, clean: dict) -> None:
         if n <= len(clean_events):
             assert detail["event"] == clean_events[n - 1], (where, detail, clean_events)
     # While the record failed, only the permitted answers: the fixed refusal on the socket
-    # (`verb_unavailable`; `ledger` stays inside the daemon), and for knowledge-contextd the
-    # in-band stage of how far it got. Never the result (an advisory, a reference, a line's
+    # (`verb_unavailable`; `ledger` stays inside the daemon). Never the result (an advisory, a reference, a line's
     # sequence) as if it had been recorded.
     if (daemon, entry) in NEEDS_RECORD and fired:
         assert permitted_fault_answer(daemon, entry, result["fault_request"]), (where, result["fault_request"])
@@ -560,36 +527,6 @@ def check(result: dict, *, clean: dict) -> None:
     ops = result.get("ops_total", {})
     during = result.get("ops_during_fault_request", {})
     kinds = [r["event_type"] for r in records]
-    if daemon == "knowledge-contextd" and entry == "context":
-        sends = ops.get("send:knowledge-peer.request_context", 0)
-        fault_sends = during.get("send:knowledge-peer.request_context", 0)
-        # One send per request that got to send: warmup, (fault), recovery. Never a resend.
-        assert fault_sends == (1 if (n == 2 and case in ("pre", "fsync")) else 0), (where, during)
-        assert sends == 2 + fault_sends, (where, ops, during)
-        # Record before send, per request: the line written just before each send is a
-        # `requested` line, and no two sends follow the same one (a `requested` line left by a
-        # request that was refused does not stand in for another's).
-        sent = [c for c in result["peer_calls"] if c["op"].startswith("send:")]
-        assert all(c["last_event"] == "knowledge.context.requested" for c in sent), (where, sent)
-        lines = [c["last_sequence"] for c in sent]
-        assert len(lines) == len(set(lines)) and lines == sorted(lines), (where, lines)
-        assert len({tuple(c["techniques"]) for c in sent}) == len(sent), (where, sent)
-        # Record before send: every send has a `requested` line (a line without a send is fine).
-        assert kinds.count("knowledge.context.requested") >= sends, (where, kinds)
-        verified = [r for r in records if r["event_type"] == "knowledge.context.completed"
-                    and r.get("outcome") == "verified_advisory"]
-        owed = [r for r in late if r["late_event"].get("outcome") == "verified_advisory"]
-        owed += [r for r in settled if r.get("late_event", {}).get("outcome") == "verified_advisory"]
-        # Each send's verified outcome is on the chain once: as its own line or as a late record.
-        assert len(verified) + len(owed) == sends, (where, kinds, late, settled)
-        reply = result["fault_request"]["reply"]["result"]
-        if fault_sends:
-            # Sent and not recorded: not reported as "refused before send", and no second `completed`.
-            assert reply == {"refusal": "unavailable", "stage": "unrecorded"}, (where, reply)
-            added = result["events_added_by_fault_request"]
-            assert added.count("knowledge.context.completed") <= 1, (where, added)
-        else:
-            assert reply == {"refusal": "unavailable", "stage": "refused_before_send"}, (where, reply)
     # The lines each request left, request by request (not totals): where the fault stopped the
     # clean request's lines is known from the clean run's order.
     landed_lines = (n - 1 if case == "pre" else n if case == "fsync" else 0)
@@ -619,37 +556,6 @@ def check(result: dict, *, clean: dict) -> None:
                 # The request's record is preceded by the same request's marker, which no
                 # other request's line stands in for.
                 assert records[i - 1]["event_type"] == "mio.entry.request", (where, variant)
-    if daemon == "knowledge-contextd" and entry == "context":
-        def count(rows, kind, **match):
-            return sum(1 for r in rows if r["event_type"] == kind
-                       and all(r.get(k) == v for k, v in match.items()))
-        requested_landed = 1 if (case == "fsync" or (case == "pre" and n == 2)) else 0
-        assert count(result["records_before"], "knowledge.context.requested") == 1, where
-        assert count(fault_records, "knowledge.context.requested") == requested_landed, (where, fault_records)
-        assert count(second_records, "knowledge.context.requested") == 0, where
-        assert count(recovery_records, "knowledge.context.requested") == 1, (where, recovery_records)
-        sent_by = Counter(tuple(c["techniques"]) for c in result["peer_calls"] if c["op"].startswith("send:"))
-        fault_sent = 1 if (n == 2 and case in ("pre", "fsync")) else 0
-        expected_sent = {("T1059", "T1100"): 1, ("T1059", "T1101"): fault_sent,
-                         ("T1059", "T1103"): 0, ("T1059", "T1102"): 1}
-        assert {k: sent_by.get(k, 0) for k in expected_sent} == expected_sent, (where, sent_by)
-        # A send never outnumbers the `requested` lines of its own request's phase.
-        assert fault_sent <= count(fault_records, "knowledge.context.requested"), where
-        # Each send's verified outcome is on the chain exactly once: warm-up and recovery as
-        # their own lines; the faulted one as its line (fsync) or as one late record (pre).
-        verified = lambda rows: count(rows, "knowledge.context.completed", outcome="verified_advisory")
-        assert verified(result["records_before"]) == 1, where
-        assert verified(fault_records) == (1 if (case == "fsync" and n == 2) else 0), (where, fault_records)
-        assert verified(recovery_records) == 1, (where, recovery_records)
-        # What a late record or a settlement carries for a send is that send's `completed`.
-        for r in records:
-            if r["event_type"] == "audit.late_record":
-                assert r["late_event"]["event_type"] == "knowledge.context.completed", (where, r)
-            if r["event_type"] == "audit.outcome_settled" and "late_event" in r:
-                assert r["late_event"]["event_type"] == "knowledge.context.completed", (where, r)
-        late_verified = [r for r in records if r["event_type"] == "audit.late_record"
-                         and r["late_event"].get("outcome") == "verified_advisory"]
-        assert len(late_verified) == (1 if (case == "pre" and n == 2) else 0), (where, late_verified)
     if daemon == "mio-entryd" and entry == "advise":
         markers = kinds.count("mio.entry.request")
         assess = ops.get("peer-call:locald.assess", 0)
@@ -688,9 +594,6 @@ def check(result: dict, *, clean: dict) -> None:
         assert sorted(generations) == list(range(2, 2 + made)), (where, generations, kinds)
     if daemon == "mio-entryd" and entry == "tick":
         assert kinds.count("mio.capability.transition") == 2, (where, kinds)
-    if daemon == "mio-contextobsd" and entry == "observe":
-        assert result["ledger_final"]["lines"] == result["ledger_before"]["lines"], where
-        assert served(daemon, entry, result["fault_request"]), where
     if daemon == "auditd" and entry == "append":
         # Each distinct event is on the chain at most once.
         events = [r for r in records if r["event_type"] == "commissioning.permanent_mac_read"]
@@ -750,29 +653,3 @@ def test_auditd_resend_of_a_settled_line_returns_the_line_not_a_second_one():
         harness.cleanup()
 
 
-def test_knowledge_resend_after_settling_is_a_new_request_sent_and_recorded_once():
-    """5.0 (d): sent once and unrecorded; after settling, the same request is a new one."""
-    harness = Daemon("knowledge-contextd")
-    try:
-        assert harness.start()
-        harness.ask(request_for("knowledge-contextd", "context", 0))        # one send
-        harness.arm("pre", 2)                                               # the `completed` line fails
-        frame = request_for("knowledge-contextd", "context", 1)
-        first = harness.ask(frame)
-        assert first["reply"]["result"] == {"refusal": "unavailable", "stage": "unrecorded"}
-        harness.arm("off")
-        again = harness.ask(frame)                                          # settled, then new
-        assert "response" in again["reply"]["result"]
-        sends = [line for line in harness.log_lines("ops.log")
-                 if line["op"] == "send:knowledge-peer.request_context"]
-        assert len(sends) == 3                                              # warm-up, faulted, resend
-        final = harness.ledger()
-        assert final["verify"] == "ok"
-        kinds = [r["event_type"] for r in final["records"]]
-        assert kinds.count("knowledge.context.requested") == 3
-        assert kinds.count("audit.late_record") == 1 and kinds.count("audit.outcome_settled") == 0
-        verified = [r for r in final["records"] if r["event_type"] == "knowledge.context.completed"
-                    and r.get("outcome") == "verified_advisory"]
-        assert len(verified) == 2     # warm-up and the resend; the faulted one is the late record
-    finally:
-        harness.cleanup()

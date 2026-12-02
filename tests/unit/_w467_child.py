@@ -30,8 +30,6 @@ ROOTS = {
     "mio-entryd": ["r/var/lib/azazel/state/mio"],
     "mio-locald": ["r/var/lib/azazel/mio"],
     "mio-referenced": ["r/var/lib/azazel/state/mio-reference"],
-    "mio-contextobsd": ["r/var/lib/azazel/state/mio-contextobs"],
-    "knowledge-contextd": ["r/var/lib/azazel/state/knowledge-context"],
 }
 
 STATE = {"seq": None, "mode": "off", "n": 0, "opens": 0, "fsyncs": 0, "fired": False}
@@ -233,58 +231,11 @@ def _entryd() -> None:
     raise SystemExit(entry.main([], stop=_stop, ready=_ready))
 
 
-def _knowledge() -> None:
-    from azazel_nexus_runtime import knowledge_context_config as cfg
-    from azazel_nexus_runtime import knowledge_contextd as kc
-    from stop_helpers import granted_marker
-    from test_knowledge_context_observation_gate import write_rule
-    from test_knowledge_contextd import _policy
-
-    cfg._OWNER = os.getuid()
-    write_rule(pathlib.Path("r"), 60)
-
-    class Peer:
-        def request_context(self, **kw):
-            op("send:knowledge-peer.request_context", root="r/var/lib/azazel/state/knowledge-context",
-               techniques=list(kw.get("frame", {}).get("techniques", [])))
-            return {"authority": "advisory_only"}
-
-    commissioning = SimpleNamespace(status="commissioned", reason_code=None,
-                                    registry_version=None, client=Peer(),
-                                    policy=_policy(), mission="lab", alias_key=b"x" * 32)
-    kc.load_commissioning = lambda: commissioning
-    base = kc.KnowledgeContextBroker
-
-    class Broker(base):
-        def __init__(self, **kwargs):
-            super().__init__(grant_marker=granted_marker, **kwargs)
-
-    kc.KnowledgeContextBroker = Broker
-    raise SystemExit(kc.main([], stop=_stop, ready=_ready))
-
-
-def _contextobsd() -> None:
-    from _technique_fixture import make_response
-
-    from azazel_nexus_runtime import mio_contextobsd as obs
-
-    def request_context(query, *, deadline_s):
-        op("send:broker.request_context")
-        return make_response(["T1059", "T1059.001"])
-
-    obs.request_context = request_context
-    raise SystemExit(obs.main([], stop=_stop, ready=_ready))
-
-
 def main(daemon: str) -> None:
     _install_faults(daemon)
     _install_transport()
     if daemon == "mio-entryd":
         _entryd()
-    elif daemon == "knowledge-contextd":
-        _knowledge()
-    elif daemon == "mio-contextobsd":
-        _contextobsd()
     else:
         module = {"auditd": "auditd", "mio-locald": "mio_locald",
                   "mio-referenced": "mio_referenced"}[daemon]

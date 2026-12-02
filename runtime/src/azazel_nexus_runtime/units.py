@@ -35,14 +35,11 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from enum import Enum
-from pathlib import Path
 from typing import Callable, Iterable, Optional
 
 from azazel_nexus.activation import UnitState
 
 __all__ = [
-    "CONTEXTD_UNIT",
-    "ContextdStopAuthority",
     "UNIT_NAMES",
     "DbusUnitManager",
     "RecordingUnitManager",
@@ -75,10 +72,8 @@ class UnitKey(str, Enum):
     MODEL_FETCH = "model-fetch"
     MIO_LOCAL = "mio-local"
     MIO_REMOTE = "mio-remote"
-    KNOWLEDGE_CONTEXT = "knowledge-context"
     MIO_ENTRY = "mio-entry"
     MIO_REFERENCE = "mio-reference"
-    MIO_CONTEXT_OBSERVE = "mio-contextobs"
     KNOWLEDGE_LITE = "knowledge-lite"
 
 
@@ -99,16 +94,10 @@ UNIT_NAMES: dict[UnitKey, str] = {
     UnitKey.MODEL_FETCH: "azazel-model-fetchd.service",
     UnitKey.MIO_LOCAL: "azazel-mio-locald.service",
     UnitKey.MIO_REMOTE: "azazel-mio-remoted.service",
-    UnitKey.KNOWLEDGE_CONTEXT: "azazel-knowledge-contextd.service",
     UnitKey.MIO_ENTRY: "azazel-mio-entryd.service",
     UnitKey.MIO_REFERENCE: "azazel-mio-referenced.service",
-    UnitKey.MIO_CONTEXT_OBSERVE: "azazel-mio-contextobsd.service",
     UnitKey.KNOWLEDGE_LITE: "azazel-knowledge-lited.service",
 }
-
-
-#: The Knowledge Context broker: the one unit anything here may stop.
-CONTEXTD_UNIT = UNIT_NAMES[UnitKey.KNOWLEDGE_CONTEXT]
 
 
 def resolve(key: str) -> str:
@@ -325,100 +314,3 @@ class DbusUnitManager(UnitManager):
         if not callable(reload):
             raise UnitOperationFailed("the service manager adapter cannot reload")
         reload()
-
-
-class ContextdStopAuthority:
-    """The authority to stop the Knowledge Context broker, and nothing else.
-
-    A separate type, not a method of `DbusUnitManager`: the watchdog and the
-    other users of the manager adapter are not handed a stop. It holds four
-    callables (the session's fixed `stop_contextd`, `unit_job` and the two
-    exact state reads) and
-    refuses any unit but the broker before either is called, so a caller
-    cannot turn it into a way to stop another unit. The session below it
-    refuses a second time and sends a constant body.
-    """
-
-    def __init__(self, *, stop: Callable[[], object],
-                 job: Callable[[str], object],
-                 state: Callable[[str], object],
-                 file_state: Callable[[str], object],
-                 cgroup: Optional[Callable[[str], object]] = None) -> None:
-        if not all(callable(verb) for verb in (stop, job, state, file_state)):
-            raise UnitOperationFailed("a stop authority needs its four verbs")
-        self._stop = stop
-        self._job = job
-        self._state = state
-        self._file_state = file_state
-        #: Takes the broker's ActiveState; None reads nothing, so the answer is `unknown`.
-        self._cgroup = cgroup if callable(cgroup) else None
-
-    @classmethod
-    def from_session(cls, session, *, cgroup_root: Path = Path("/"),
-                     cgroup_caller: str = "service") -> "ContextdStopAuthority":
-        """Built from the controller's own D-Bus session.
-
-        The cgroup is read from files under `cgroup_root` (`/` in production),
-        not from the session: no D-Bus property is added for it.
-        """
-        from .contextd_cgroup import read_contextd_cgroup
-        return cls(stop=getattr(session, "stop_contextd", None),
-                   job=getattr(session, "unit_job", None),
-                   state=getattr(session, "contextd_active_state", None),
-                   file_state=getattr(session, "contextd_file_state", None),
-                   cgroup=(lambda active: read_contextd_cgroup(active, root=cgroup_root))
-                   if cgroup_caller == "service" else
-                   (lambda active: read_contextd_cgroup(
-                       active, root=cgroup_root, caller=cgroup_caller)))
-
-    @staticmethod
-    def _check(unit: str) -> str:
-        if unit != CONTEXTD_UNIT:
-            raise UnitOperationFailed(
-                "the stop authority was asked about a unit outside its scope")
-        return unit
-
-    def job(self, unit: str) -> tuple:
-        """The broker's pending job as `(id, path)`; `(0, "/")` means none."""
-        answer = self._job(self._check(unit))
-        if (type(answer) not in (tuple, list) or len(answer) != 2
-                or type(answer[0]) is not int or type(answer[1]) is not str):
-            raise UnitOperationFailed("systemd returned an invalid job result")
-        return (answer[0], answer[1])
-
-    def active_state(self, unit: str) -> str:
-        """The broker's exact `ActiveState` (`inactive` when it is not loaded)."""
-        answer = self._state(self._check(unit))
-        if type(answer) is not str or not answer:
-            raise UnitOperationFailed("systemd returned an invalid active-state result")
-        return answer
-
-    def file_state(self, unit: str) -> str:
-        """The broker's exact `UnitFileState` (`masked` is not `masked-runtime`)."""
-        answer = self._file_state(self._check(unit))
-        if type(answer) is not str or not answer:
-            raise UnitOperationFailed("systemd returned an invalid unit-file state result")
-        return answer
-
-    def cgroup_state(self, unit: str) -> str:
-        """`empty`, `populated` or `unknown` for the broker's cgroup.
-
-        Anything this cannot establish (no reader, an unreadable ActiveState, a
-        reader that fails or answers something else) is `unknown`, never `empty`.
-        """
-        self._check(unit)
-        if self._cgroup is None:
-            return "unknown"
-        try:
-            answer = self._cgroup(self.active_state(unit))
-        except Exception:  # noqa: BLE001 - unreadable is unknown
-            return "unknown"
-        return answer if answer in ("empty", "populated") else "unknown"
-
-    def stop(self, unit: str) -> str:
-        """Ask the manager to stop the broker (mode `replace`); the job path."""
-        self._check(unit)
-        answer = self._stop()
-        if type(answer) is not str or not answer:
-            raise UnitOperationFailed("systemd returned an invalid stop result")
-        return answer

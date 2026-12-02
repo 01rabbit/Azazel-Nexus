@@ -15,18 +15,7 @@ import pytest
 
 from azazel_nexus_runtime import activated, runtime_paths
 from azazel_nexus_runtime.systemd_bus import SystemdBusSession
-from azazel_nexus_runtime.units import ContextdStopAuthority, DbusUnitManager
-
-
-@pytest.fixture
-def host_cgroup(monkeypatch):
-    """These tests drive `main` with fake bus sessions on a host that is not a
-    cgroup-v2 systemd node. The reader of the host's cgroup (tested on its own in
-    test_runtime_contextd_cgroup.py) answers as a stopped unit's cgroup would."""
-    from azazel_nexus_runtime import contextd_cgroup
-    monkeypatch.setattr(
-        contextd_cgroup, "read_contextd_cgroup",
-        lambda active, root=None: "empty" if active in ("inactive", "failed") else "populated")
+from azazel_nexus_runtime.units import DbusUnitManager
 
 
 @pytest.fixture(autouse=True)
@@ -86,8 +75,8 @@ def test_selected_bootstrap_routes_without_ordinary_fallback(monkeypatch, capsys
 
 
 class BootBus:
-    """A modelled system bus for the bootstrap-stage narrowing: one broker whose state is
-    shared by every session (`world`), and the four contextd verbs of the real session."""
+    """A modelled system bus for the bootstrap-stage narrowing, whose unit state is
+    shared by every session (`world`)."""
 
     def __init__(self, world, *, breaks_on=None):
         self.world = world
@@ -125,7 +114,7 @@ class BootBus:
         if method == "GetUnitFileState":
             return "masked" if unit in self.world.masked else "enabled"
         if method == "GetInactiveState":
-            return not (unit == activated.CONTEXTD_UNIT and self.world.running)
+            return True
         pytest.fail("unexpected widening operation")
 
     def reload(self):
@@ -133,28 +122,9 @@ class BootBus:
         self.world.calls.append(("Reload", ""))
         self._maybe_break("reload")
 
-    def stop_contextd(self):
-        self._live()
-        self.world.calls.append(("StopUnit", activated.CONTEXTD_UNIT))
-        self.world.running = False
-        return "/org/freedesktop/systemd1/job/9"
 
-    def unit_job(self, unit):
-        self._live()
-        return (0, "/")
-
-    def contextd_active_state(self, unit):
-        self._live()
-        return "active" if self.world.running else "inactive"
-
-    def contextd_file_state(self, unit):
-        self._live()
-        return "masked" if unit in self.world.masked else "enabled"
-
-
-def _boot_world(monkeypatch, *, running, first_breaks_on=None, other_units_stuck=False):
-    from azazel_nexus_runtime import activation_withdraw
-    world = SimpleNamespace(calls=[], masked=set(), running=running, sessions=[], bound=[])
+def _boot_world(monkeypatch, *, first_breaks_on=None):
+    world = SimpleNamespace(calls=[], masked=set(), sessions=[], bound=[])
     made = []
 
     def connect(*_args):
@@ -163,53 +133,26 @@ def _boot_world(monkeypatch, *, running, first_breaks_on=None, other_units_stuck
         return bus
 
     monkeypatch.setattr(activated, "reset_grant_markers", lambda _root: None)
-    monkeypatch.setattr(activation_withdraw, "remove_contextd_marker", lambda _root: None)
     monkeypatch.setattr(SystemdBusSession, "connect", staticmethod(connect))
     return world
 
 
-@pytest.mark.usefixtures("host_cgroup")
-def test_bootstrap_narrowing_withdraws_a_running_broker_and_masks_the_rest(monkeypatch, capsys):
-    """Granted and running broker: masked, reloaded, stopped, confirmed masked and quiet."""
-    world = _boot_world(monkeypatch, running=True)
-    activated._narrow_bootstrap_core_units()
-    assert world.running is False and activated.CONTEXTD_UNIT in world.masked
-    operations = [c for c in world.calls if c[1] in (activated.CONTEXTD_UNIT, "")]
-    names = [m for m, _ in operations if m in ("MaskUnitFiles", "Reload", "StopUnit")]
-    assert names[:3] == ["MaskUnitFiles", "Reload", "StopUnit"]
-    assert world.masked == {d.name for d in activated.CORE_UNITS}
-    assert "withdrew the Knowledge Context broker" in capsys.readouterr().err
-
-
-def test_bootstrap_narrowing_hands_a_failed_mask_to_a_fresh_session(monkeypatch, capsys):
-    """The first session finishes on the broker's mask: the withdrawal goes on in a new one,
-    the broker ends masked and quiet, every other unit is masked on a session that works,
-    and the narrowing still fails closed (the withdrawal is reported unconfirmed)."""
-    world = _boot_world(monkeypatch, running=True, first_breaks_on="mask")
+def test_bootstrap_narrowing_hands_a_failed_mask_to_a_fresh_session(monkeypatch):
+    """The first session finishes on its first mask: the narrowing goes on in a new
+    session inside the same deadline, masks every other unit, and still fails closed."""
+    world = _boot_world(monkeypatch, first_breaks_on="mask")
     with pytest.raises(activated.UnitOperationFailed):
         activated._narrow_bootstrap_core_units()
     assert len(world.sessions) >= 2 and world.sessions[0].broken
-    assert world.masked == {d.name for d in activated.CORE_UNITS} and world.running is False
-    assert "could not confirm the withdrawal" in capsys.readouterr().err
-
-
-def test_bootstrap_narrowing_that_cannot_stop_the_broker_fails_closed_with_a_message(
-        monkeypatch, capsys):
-    world = _boot_world(monkeypatch, running=True)
-    monkeypatch.setattr(BootBus, "stop_contextd", lambda self: (_ for _ in ()).throw(
-        activated.UnitOperationFailed("refused")))
-    with pytest.raises(activated.UnitOperationFailed):
-        activated._narrow_bootstrap_core_units()
-    assert activated.CONTEXTD_UNIT in world.masked  # never left unmasked
-    assert "could not confirm the withdrawal" in capsys.readouterr().err
+    first = activated.CORE_UNITS[0].name
+    assert world.masked >= {d.name for d in activated.CORE_UNITS} - {first}
 
 
 @pytest.mark.parametrize("reset_fails", [False, True])
-@pytest.mark.usefixtures("host_cgroup")
 def test_bootstrap_broad_narrowing_removes_grant_markers_first(monkeypatch, capsys,
                                                             reset_fails):
     """#251 L-7: like _emergency_narrow, markers first; a refusal still remasks."""
-    world = _boot_world(monkeypatch, running=False)
+    world = _boot_world(monkeypatch)
     def reset(root):
         world.calls.append(("reset", ""))
         if reset_fails:
@@ -306,7 +249,6 @@ def _pass_lock_held(monkeypatch, taken=None):
     monkeypatch.setattr(activated, "acquire_pass_lock", acquire)
 
 
-
 def test_entrypoint_passes_the_system_bus_manager_to_one_fail_closed_pass(
     monkeypatch, capsys, private_os
 ) -> None:
@@ -333,18 +275,6 @@ def test_entrypoint_passes_the_system_bus_manager_to_one_fail_closed_pass(
             if method == "GetUnitFileState":
                 return "masked"
             raise AssertionError(f"unexpected service-manager call: {method}")
-
-        def stop_contextd(self):
-            raise AssertionError("the pass was replaced; nothing may be stopped")
-
-        def unit_job(self, unit):
-            raise AssertionError("the pass was replaced; nothing may be read")
-
-        def contextd_active_state(self, unit):
-            raise AssertionError("the pass was replaced; nothing may be read")
-
-        def contextd_file_state(self, unit):
-            raise AssertionError("the pass was replaced; nothing may be read")
 
         def __enter__(self):
             return self
@@ -378,13 +308,11 @@ def test_entrypoint_passes_the_system_bus_manager_to_one_fail_closed_pass(
     assert observed["actor"] == "azazel-activated"
     assert str(observed["now"]).endswith("Z")
     assert not calls
-    # The lock is taken with a bounded wait before the pass, and the pass is
-    # given the authority to stop the Knowledge Context broker alone.
+    # The lock is taken with a bounded wait before the pass.
     assert len(taken) == 1 and taken[0][0] == Path("/")
     options = dict(taken[0][1])
     assert options.pop("wait_seconds") == activated.PASS_LOCK_WAIT_SECONDS == 25.0
     assert options == {"clock": time.monotonic, "sleep": time.sleep}
-    assert isinstance(observed["stop_authority"], ContextdStopAuthority)
     assert observed["invocation_id"] == "a" * 32
     assert "granted=0" in capsys.readouterr().out
 
@@ -649,18 +577,6 @@ def _ordinary_context(monkeypatch):
     monkeypatch.setattr(Path, "is_dir", lambda path: path == Path("/run/systemd/system"))
 
     class Session:
-        def stop_contextd(self):
-            raise AssertionError("no stop in this test")
-
-        def unit_job(self, unit):
-            return (0, "/")  # a narrowing confirms no start job is left queued
-
-        def contextd_active_state(self, unit):
-            return "inactive"  # the broker is quiet after the narrowing
-
-        def contextd_file_state(self, unit):
-            return "masked"
-
         def __call__(self, method, unit):
             if method == "MaskUnitFiles":
                 return [[(unit, "", "")]]
@@ -684,7 +600,6 @@ def _ordinary_context(monkeypatch):
 
 
 @pytest.mark.parametrize("failing", [None, "ready", "barrier", "barrier_timeout"])
-@pytest.mark.usefixtures("host_cgroup")
 def test_ready_and_barrier_follow_a_recorded_pass(monkeypatch, capsys, failing, private_os):
     """#251 L-2: READY or its barrier failing withdraws every grant and exits 1."""
     private_os(activated)
@@ -737,10 +652,7 @@ def test_ready_and_barrier_follow_a_recorded_pass(monkeypatch, capsys, failing, 
     expected = ["pass", "ready"] if failing == "ready" else ["pass", "ready", "barrier"]
     assert order == expected + [
         ("record", "activation.readiness_unconfirmed", "azazel-activated"),
-        ("narrow", Path("/"), "activation readiness notification unavailable"),
-        # READY may already have released the held start job: the full
-        # withdrawal of the broker follows the narrowing and is recorded.
-        ("record", "activation.grant_withdrawn", "azazel-activated")]
+        ("narrow", Path("/"), "activation readiness notification unavailable")]
     # The success line is never printed before (or without) READY.
     assert "completed safely" not in captured.out
     assert "readiness notification unavailable; withdrawing grants" in captured.err
@@ -796,35 +708,30 @@ def test_no_ready_from_the_ordinary_code_on_the_bootstrap_path(monkeypatch, caps
     assert activated.main([]) == 0
 
 
-
-def test_a_connect_that_fails_says_so_at_once_and_fails_closed(monkeypatch, capsys):
-    _boot_world(monkeypatch, running=True)
+def test_a_connect_that_fails_fails_closed(monkeypatch):
+    _boot_world(monkeypatch)
 
     def refuse(*_args):
         raise activated.UnitOperationFailed("no bus")
 
     monkeypatch.setattr(SystemdBusSession, "connect", staticmethod(refuse))
-    with pytest.raises(activated.UnitOperationFailed):
+    with pytest.raises(activated.UnitOperationFailed,
+                       match="bootstrap initial/emergency narrowing unconfirmed"):
         activated._narrow_bootstrap_core_units()
-    err = capsys.readouterr().err
-    assert err.count("could not confirm the withdrawal") == 1
 
 
-@pytest.mark.usefixtures("host_cgroup")
-def test_the_emergency_retry_shares_the_first_narrowings_absolute_end(monkeypatch, capsys):
+def test_the_emergency_retry_shares_the_first_narrowings_absolute_end(monkeypatch):
     """One end for the process: once it has passed, a further narrowing says so at once and
     makes no bus call."""
-    world = _boot_world(monkeypatch, running=True)
+    world = _boot_world(monkeypatch)
     activated._narrow_bootstrap_core_units()
     end = activated._bootstrap_shared_end
     assert end is not None  # set by the first call
     monkeypatch.setattr(activated, "_bootstrap_shared_end", activated.time.monotonic() - 1.0)
-    capsys.readouterr()
     before = len(world.calls)
     with pytest.raises(activated.UnitOperationFailed):
         activated._narrow_bootstrap_core_units()
     assert len(world.calls) == before
-    assert capsys.readouterr().err.count("could not confirm the withdrawal") == 1
 
 
 def test_the_shared_end_fits_inside_the_unit_timeout():
@@ -832,46 +739,13 @@ def test_the_shared_end_fits_inside_the_unit_timeout():
     assert activated._BOOTSTRAP_NARROWING_SECONDS <= activated._BOOTSTRAP_PROCESS_SECONDS
 
 
-@pytest.mark.usefixtures("host_cgroup")
-def test_queued_job_records_are_not_a_terminal_message(monkeypatch, capsys):
-    """Exactly one terminal message per invocation, and a job record alone is none."""
-    world = _boot_world(monkeypatch, running=True)
-    real = activated.withdraw_contextd
-
-    def with_job_records(**kwargs):
-        kwargs["sink"]({"event_type": "activation.queued_job_replaced"})
-        kwargs["sink"]({"event_type": "activation.queued_job_ended"})
-        return real(**kwargs)
-
-    monkeypatch.setattr(activated, "withdraw_contextd", with_job_records)
-    activated._narrow_bootstrap_core_units()
-    err = capsys.readouterr().err
-    assert err.count("az-activated bootstrap narrowing") == 1
-    assert "withdrew the Knowledge Context broker" in err
-
-
-@pytest.mark.usefixtures("host_cgroup")
-def test_the_session_is_bound_to_the_final_deadline_before_the_other_units(monkeypatch):
-    """After the withdrawal (bound to its own, shorter deadline) the other masks run under
-    the final deadline: the reserve is not lost."""
-    world = _boot_world(monkeypatch, running=True)
-    activated._narrow_bootstrap_core_units()
-    first_other = next(i for i, (m, u) in enumerate(world.calls)
-                       if m == "MaskUnitFiles" and u != activated.CONTEXTD_UNIT)
-    bound = [(at, r) for at, r in world.bound if at <= first_other]
-    last = bound[-1][1]
-    withdrawal_limit = min(r() for _, r in bound)  # the tightest binding seen
-    assert last() > withdrawal_limit  # the final deadline was set after the shorter one
-    assert last() > activated._BOOTSTRAP_NARROWING_SECONDS - 5.0
-
-
 def test_a_session_that_finishes_among_the_other_units_is_replaced(monkeypatch):
-    world = _boot_world(monkeypatch, running=False)
+    world = _boot_world(monkeypatch)
     real_call = BootBus.__call__
     state = {"n": 0}
 
     def call(self, method, unit):
-        if method == "MaskUnitFiles" and unit != activated.CONTEXTD_UNIT:
+        if method == "MaskUnitFiles":
             state["n"] += 1
             if state["n"] == 3 and not self.broken:
                 self.broken = True
@@ -888,12 +762,12 @@ def test_a_session_that_finishes_among_the_other_units_is_replaced(monkeypatch):
 
 
 def test_every_replacement_session_is_bound_to_the_governing_end(monkeypatch):
-    world = _boot_world(monkeypatch, running=False)
+    world = _boot_world(monkeypatch)
     real_call = BootBus.__call__
     state = {"n": 0}
 
     def call(self, method, unit):
-        if method == "MaskUnitFiles" and unit != activated.CONTEXTD_UNIT:
+        if method == "MaskUnitFiles":
             state["n"] += 1
             if state["n"] == 2 and not self.broken:
                 self.broken = True
@@ -907,21 +781,6 @@ def test_every_replacement_session_is_bound_to_the_governing_end(monkeypatch):
     for session in world.sessions[1:]:
         assert session.limit is not None, "a replacement session was never bound"
         assert 0 < session.limit() <= activated._BOOTSTRAP_NARROWING_SECONDS
-
-
-@pytest.mark.usefixtures("host_cgroup")
-def test_a_job_stage_failure_followed_by_a_withdrawn_broker_says_withdrew(monkeypatch, capsys):
-    world = _boot_world(monkeypatch, running=True)
-    real = activated.withdraw_contextd
-
-    def with_unconfirmed_job(**kwargs):
-        kwargs["sink"]({"event_type": "activation.withdrawal_unconfirmed", "stage": "job"})
-        return real(**kwargs)
-
-    monkeypatch.setattr(activated, "withdraw_contextd", with_unconfirmed_job)
-    activated._narrow_bootstrap_core_units()
-    err = capsys.readouterr().err
-    assert err.count("az-activated bootstrap narrowing") == 1 and "withdrew" in err
 
 
 def test_main_anchors_the_shared_end_at_its_entry(monkeypatch):

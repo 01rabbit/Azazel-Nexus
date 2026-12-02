@@ -939,7 +939,7 @@ authenticated producers for generation health, an activation lease, a
 commissioning record, and Edge baseline evidence. A zero exit status means
 that this safe decision was recorded; it does not mean a service was admitted.
 The installer masks every governed unit and enables, without starting, this
-controller, the Edge probe preflight and the activation recheck timer. Its packaged `Type=notify` service no longer remains
+controller and the Edge probe preflight. Its packaged `Type=notify` service no longer remains
 logically active after the current refusing pass exits. That pass
 sends READY only after its decision and record are complete, so a recorded
 refusal ends with exit status zero and `Result=success`; if READY cannot be

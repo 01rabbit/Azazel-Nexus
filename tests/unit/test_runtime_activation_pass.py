@@ -90,11 +90,6 @@ def loaded_as_declared(unit):
         "Requires": ["azazel-activated.service", "system.slice", "sysinit.target"],
         "After": ["azazel-activated.service", "basic.target", "system.slice"],
     }
-    if unit == "azazel-knowledge-contextd.service":
-        # U49: the cgroup IP filter, deny any and no Allow (the packaged unit).
-        loaded["IPAddressAllow"] = []
-        loaded["IPAddressDeny"] = [(2, bytes(4), 0), (10, bytes(16), 0)]
-        loaded["SliceChainAllow"] = {"system.slice": [], "-.slice": []}
     return loaded
 
 
@@ -119,13 +114,6 @@ class FakeManagerReader:
     def loaded_unit(self, unit):
         self.reads.append(unit)
         return self.loaded.get(unit, loaded_as_declared(unit))
-
-    #: U49: the parent slices' Allow, read whether or not the broker is loaded.
-    slice_chain = {"system.slice": [], "-.slice": []}
-
-    def slice_chain_allow(self):
-        return self.slice_chain
-
 
 def make_policy(units=SCOPE, operators=("operator-a",), skew=300, require_sync=None):
     extra = {} if require_sync is None else {"require_clock_synchronized": require_sync}
@@ -164,7 +152,7 @@ class World:
         self.high_water = HighWater(security_epoch=2, approval_seq=5, generation=1,
                                     time_floor="2026-10-20T00:00:00Z")
         self.unit_files = {unit: f"[Unit]\nDescription={unit}\n".encode()
-                           for unit in SCOPE + (AUDIT_LOOP, "azazel-knowledge-contextd.service")}
+                           for unit in SCOPE + (AUDIT_LOOP,)}
         self.unit_files[EDGE] = EDGE_UNIT_FILE
         self.healthy = True
         self.systemd = FakeManagerReader()
@@ -285,10 +273,6 @@ class World:
 
 def _owned_by_the_test(monkeypatch):
     """The real readers, trusting the test's uid as the probe writer and boot id owner."""
-    from azazel_nexus_runtime import activation_loaded_units
-    # U49: the broker's loaded Allow is compared with its measured file; these
-    # tests have no installed unit files, and the packaged file has no Allow.
-    monkeypatch.setattr(activation_loaded_units, "file_allow", lambda unit: [])
     read_probe, read_boot = edge_package.load_probe_result, edge_package.read_current_boot_id
     monkeypatch.setattr(edge_package, "load_probe_result",
                         lambda path: read_probe(path, owner_uid=os.geteuid()))
@@ -814,8 +798,7 @@ def test_the_pass_scope_and_tripwire_share_one_unit_set():
     assert activation_pass.UNIT_CHECK_SCOPE is MARKER_GUARDED_UNITS
     assert activation_pass.UNIT_CHECK_SCOPE == GRANTABLE_UNITS | NON_GRANTABLE_MARKER_UNITS
     assert GRANTABLE_UNITS == frozenset(EDGE_SCOPE) | {
-        "azazel-mio-referenced.service", "azazel-auditd-loop.service",
-        "azazel-knowledge-contextd.service", "azazel-mio-contextobsd.service"}
+        "azazel-mio-referenced.service", "azazel-auditd-loop.service"}
     assert NON_GRANTABLE_MARKER_UNITS == frozenset()
     assert not hasattr(activation_pass, "P4_UNIT_SCOPE")
     import ast
@@ -1224,14 +1207,6 @@ def test_a_grantable_unit_outside_the_policy_loaded_not_as_declared_refuses(worl
     """READY would release its queued start though this policy never names it."""
     assert EDGE not in world.policy.units
     world.systemd.loaded[EDGE] = loaded
-    _assert_refused(world, world.run(), ["systemd_loaded_units"])
-
-
-def test_context_broker_still_requires_its_loaded_start_guard(world):
-    context = "azazel-knowledge-contextd.service"
-    assert context in activation_pass.UNIT_SCOPE
-    assert context in activation_pass.UNIT_CHECK_SCOPE
-    world.systemd.loaded[context] = _loaded(context, Conditions=[])
     _assert_refused(world, world.run(), ["systemd_loaded_units"])
 
 

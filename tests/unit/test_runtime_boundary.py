@@ -96,8 +96,7 @@ def test_the_runtime_exists_as_its_own_distribution():
 #: afterwards, and "the test still passes" would have been true either way.
 #:
 #: Adding another name here is a deliberate act with a reviewer attached.
-# Knowledge needs mTLS negotiation and retrieval, confined to its named transport.
-EGRESS_EXEMPT = {"artifact_egress.py", "inference_egress.py", "knowledge_egress.py"}
+EGRESS_EXEMPT = {"artifact_egress.py", "inference_egress.py"}
 
 
 #: The runtime modules permitted to **listen** on an internet address family.
@@ -507,11 +506,12 @@ def test_the_exemption_names_a_module_that_exists_and_uses_it():
         )
 
 
-def test_exactly_the_three_egress_modules_are_exempt():
+def test_exactly_the_two_egress_modules_are_exempt():
     """The count is asserted, so widening is a diff a reviewer sees rather
-    than a set that grew."""
+    than a set that grew. The Knowledge Context transport left with its
+    broker (ADR-0013)."""
 
-    assert EGRESS_EXEMPT == {"artifact_egress.py", "inference_egress.py", "knowledge_egress.py"}
+    assert EGRESS_EXEMPT == {"artifact_egress.py", "inference_egress.py"}
 
 
 def test_the_runtime_uses_only_the_librarys_public_names():
@@ -553,10 +553,7 @@ EXPECTED_SCRIPTS = (
     "az-mio-entryd",
     # The model-free playbook reference for the deterministic handoff.
     "az-mio-referenced",
-    # The model-free observation-origin Knowledge Context query (#439).
-    "az-mio-contextobsd",
     "az-knowledge-lited",
-    "az-knowledge-contextd",
     "az-mio-locald",
     "az-mio-remoted",
     "az-model-fetchd",
@@ -585,7 +582,7 @@ EXPECTED_SCRIPTS = (
 OPERATOR_TOOLS = (
     "az-core-reserve-probe", "az-nexus-commission", "az-nexus-bootstrap",
     "az-hil-readiness", "az-hil-capture", "az-nexus-model-admission",
-    "az-activation", "az-nexus-noc", "az-knowledge-context-egress",
+    "az-activation", "az-nexus-noc",
 )
 
 #: Console scripts backed by an **ungoverned observer unit** (U2): a oneshot
@@ -619,9 +616,8 @@ def _declared_scripts() -> dict[str, str]:
 
 
 #: Daemons with a unit that the activation controller does not govern (U5):
-#: the read-only UI, and the activation recheck (a oneshot its timer starts).
-#: Neither an operator tool nor a governed daemon.
-UNGOVERNED_DAEMONS = ("az-ui", "az-activation-recheck")
+#: the read-only UI. Neither an operator tool nor a governed daemon.
+UNGOVERNED_DAEMONS = ("az-ui",)
 
 #: Governed units whose executable Nexus does not stage: Edge Core's own
 #: package binary.
@@ -718,9 +714,7 @@ def test_the_preset_names_every_governed_unit():
     }
     # Plus the ungoverned Edge probe preflight, which the preset enables, and
     # the read-only UI's socket and service (U5), which it disables.
-    # And the activation recheck's timer, which the preset enables.
     assert stated == _governed_units() | {"azazel-edge-probe-preflight.service",
-                                          "azazel-activation-recheck.timer",
                                           "azazel-ui.socket", "azazel-ui.service"}
     assert "disable azazel-ui.socket" in preset.splitlines()
     assert "disable azazel-ui.service" in preset.splitlines()

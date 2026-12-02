@@ -61,24 +61,17 @@ ACTIVATION_POLICY_SCHEMA = "azazel-nexus/activation-policy/v1"
 #: `docs/activation-observe-baseline.md` §6.2; it runs no model) and the
 #: loop's audit writer `azazel-auditd-loop.service` (2026-10-30, ADR 0008:
 #: without it no Knowledge Lite import or trust change can be recorded on
-#: the ordinary path). The optional Knowledge Context egress broker
-#: `azazel-knowledge-contextd.service` is allowlisted (#395 preparation): a
-#: grant only lets it start; its bundle is not a grant input and the broker
-#: stays closed without a commissioned bundle. The model-free context
-#: observation service `azazel-mio-contextobsd.service`, the broker's one
-#: SERVICE principal, is allowlisted with it (2026-11-17, ADR 0010).
-#: The bootstrap helpers auditd and commissiond, watchdog,
-#: fetchd, locald and remoted stay excluded (§6.2) and cannot be named by a
-#: policy.
+#: the ordinary path). The Knowledge Context broker and its observation
+#: service were removed on 2026-12-02 (ADR-0013). The bootstrap helpers
+#: auditd and commissiond, watchdog, fetchd, locald and remoted stay
+#: excluded (§6.2) and cannot be named by a policy.
 ACTIVATION_UNIT_ALLOWLIST = (
     "azazel-auditd-loop.service",
     "azazel-edge-core.service",
     "azazel-edge-intaked.service",
     "azazel-edge-probed.service",
     "azazel-incident-explaind.service",
-    "azazel-knowledge-contextd.service",
     "azazel-knowledge-lited.service",
-    "azazel-mio-contextobsd.service",
     "azazel-mio-entryd.service",
     "azazel-mio-referenced.service",
 )

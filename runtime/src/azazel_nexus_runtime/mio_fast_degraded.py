@@ -1,15 +1,31 @@
 """The fixed, model-free degraded fast-assistance payload.
 
-Its own module so that a model-free process (`mio_contextobsd`) and the fast
-core (`mio_fast_assistance`) can build it without importing the socket
-client, which reads the model admission constant.
+Its own module so that the fast core (`mio_fast_assistance`) and the model
+host can build it without importing the socket client, which reads the model
+admission constant, or the shared M.I.O. package.
 """
 
 from __future__ import annotations
 
 import secrets
+from enum import Enum
 
-__all__ = ["fast_assessment_degraded"]
+
+class FullNodeContextStatus(str, Enum):
+    """Whether Full Node Context was consulted for this assessment.
+
+    The Knowledge Context broker was removed on 2026-12-02 (PR2 of the
+    first-light clean-up), so nothing in this build queries it: every
+    assessment reports `not_queried`, or `unavailable` where the explainer's
+    record says so. The two other words stay readable for existing records.
+    """
+
+    NOT_QUERIED = "not_queried"
+    RECEIVED = "received"
+    UNAVAILABLE = "unavailable"
+
+
+__all__ = ["FullNodeContextStatus", "fast_assessment_degraded"]
 
 
 def fast_assessment_degraded(status: str) -> dict:

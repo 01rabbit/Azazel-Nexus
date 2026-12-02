@@ -942,13 +942,14 @@ def restore_commissioning_inputs(document: dict) -> dict:
             HardwareInventory, ResourceProfile, TopologyProfile,
         )
         schema = document["schema"]
+        # v3 (a Deception scope) and v4 (the clock lab) were removed on
+        # 2026-12-02 (ADR-0012, ADR-0013): neither is restored.
         if schema not in {"azazel-nexus/commissioning-proposal/v1",
-                          "azazel-nexus/commissioning-proposal/v2",
-                          "azazel-nexus/commissioning-proposal/v4"}:
+                          "azazel-nexus/commissioning-proposal/v2"}:
             raise ValueError
         selection = {}
         if schema != "azazel-nexus/commissioning-proposal/v1":
-            # v2 and v4 carry the M.I.O. selection; it is required in both.
+            # v2 carries the M.I.O. selection; it is required there.
             profile = document["mio_profile"]
             if type(profile) is not str or profile not in {"CORE", "LITE", "FULL"}:
                 raise ValueError
@@ -958,15 +959,10 @@ def restore_commissioning_inputs(document: dict) -> dict:
                        topology_profile=TopologyProfile.model_validate(document["topology"]),
                        record_id=document["record"]["record_id"], operator=document["operator"],
                        confirmed_at=document["record"]["created_at"], **selection)
-        if "deception_scope" in document:
-            # Deception Lite was removed (2026-12-02); a proposal carrying an
-            # exposure scope is not one this build can restore.
+        if "deception_scope" in document or "clock_policy" in document:
+            # Deception Lite and the clock lab were removed (2026-12-02); a
+            # proposal carrying either section is not one this build restores.
             raise ValueError
-        if schema == "azazel-nexus/commissioning-proposal/v4":
-            contract = clock_contract_from_dict(document["clock_policy"], consumer_revision=2)
-            if context.get("mio_profile") != "FULL" or contract.skew_budget_us != 5000:
-                raise ValueError
-            context["clock_policy"] = contract.as_dict()
         return context
     except (ImportError, ValueError, TypeError, KeyError, AttributeError, IdentityUnavailable):
         raise CommissioningRecordUnavailable("retained commissioning inputs unavailable") from None

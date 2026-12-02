@@ -58,7 +58,6 @@ from .mio_route_ledger import (
 from .mio_router import HANDOFF_RESERVE_MS, MIN_AI_ATTEMPT_MS, MioRouter
 from .mio_socket_client import (
     PROBE_MAX_S,
-    ContextObserveSocketClient,
     LocalAdmissionReader,
     LocalSocketClient,
     ReferenceSocketClient,
@@ -104,17 +103,8 @@ POLL_GENERATION_RESULT_VERB = EpochVerb(
     admits=frozenset({PrincipalClass.SERVICE}),
 )
 
-#: The explainer's observation-origin Full Node Context request (T1). A
-#: separate request after advice, never part of it. Writes no ledger event.
-CONTEXT_OBSERVE_DEADLINE_MAX_MS = 350
-CONTEXT_OBSERVE_VERB = Verb(
-    "mio.context.observe",
-    arguments=(Argument("deadline_ms", ArgumentKind.ORDINAL,
-                        maximum=CONTEXT_OBSERVE_DEADLINE_MAX_MS),),
-    admits=frozenset({PrincipalClass.SERVICE}),
-    accepts_payload=True,
-    payload_contract="azazel_nexus.local_advisory.read_frame",
-)
+#: No `mio.context.observe`: the Knowledge Context broker and its
+#: observation service were removed on 2026-12-02 (ADR-0013).
 
 #: The remote opt-in (`mio_remote_consent`): the only writers of the store,
 #: and its read. `OPERATOR` alone -- not `SERVICE` (the arbiter, the
@@ -241,8 +231,7 @@ REGISTRY = VerbRegistry([ROUTE_VERB, ADVISE_VERB, OPT_IN_STATUS_VERB,
                          OPT_IN_SET_VERB, OPT_IN_WITHDRAW_VERB])
 #: The explainer's own listener (`mio-advise`, group azmio-advise): advice
 #: only. Its client holds that group and not the operator group (#213 O1).
-ADVISE_REGISTRY = VerbRegistry([ADVISE_VERB, POLL_GENERATION_RESULT_VERB,
-                                CONTEXT_OBSERVE_VERB])
+ADVISE_REGISTRY = VerbRegistry([ADVISE_VERB, POLL_GENERATION_RESULT_VERB])
 LOCAL_REFUSAL = "HG-05 Core reserve unmeasured; no local provider admitted"
 CAPABILITY_INTERVAL_SECONDS = 10
 #: Per-principal request rate (#211 S4). The explainer sends at most six
@@ -357,9 +346,6 @@ class MioEntryService:
         #: no admitted model still reaches it, and it can reach no model verb.
         #: It reads the router's clock, the one the request's deadline is on.
         self.reference = ReferenceSocketClient(clock=lambda: self.router.monotonic())
-        # The observation-origin Knowledge Context relay goes to its own
-        # model-free unit, never to the model host (#439).
-        self.context_observer = ContextObserveSocketClient()
         self._profile_reader = profile_reader
         self._local_admitted = local_admitted
         self._predictions_reader = predictions_reader
@@ -743,13 +729,12 @@ class MioEntryService:
     def handle(self, request) -> dict:
         """Serve one request; a broken chain refuses it instead of ending the daemon.
 
-        Opt-in and context-observation requests need no record, so they are
-        served as before while the chain is broken. Every other request is
+        Opt-in requests need no record, so they are served as before while
+        the chain is broken. Every other request is
         refused with a fixed reason and never reaches the router.
         """
         verb_name = getattr(getattr(request, "verb", None), "name", None)
-        needs_record = (verb_name not in OPT_IN_VERBS
-                        and verb_name != CONTEXT_OBSERVE_VERB.name)
+        needs_record = verb_name not in OPT_IN_VERBS
         if self.ledger_broken and needs_record:
             raise RequestRefused(Refusal.VERB_UNAVAILABLE, "ledger")
         guard = self.guard
@@ -757,8 +742,7 @@ class MioEntryService:
             # A write's outcome is unknown (#467): look it up before anything
             # that needs a record. A withdrawal and the status read go on (the
             # status read looks the line up itself).
-            settles = verb_name not in (OPT_IN_WITHDRAW_VERB.name, OPT_IN_STATUS_VERB.name,
-                                        CONTEXT_OBSERVE_VERB.name)
+            settles = verb_name not in (OPT_IN_WITHDRAW_VERB.name, OPT_IN_STATUS_VERB.name)
             if settles and not self._settle_audit():
                 raise RequestRefused(Refusal.VERB_UNAVAILABLE, "ledger")
         try:
@@ -1332,37 +1316,6 @@ class MioEntryService:
             return fast_assessment_degraded("timeout")  # a late result is discarded
         return outcome.get("result") or fast_assessment_degraded("unavailable")
 
-    def _context_observe(self, request, explainer: bool, deadline_at: float) -> dict:
-        """Relay an explainer's observation-origin request; no ledger, no route."""
-        if not explainer:
-            raise RequestRefused(Refusal.PRINCIPAL_DENIED, "context_observe_explainer")
-        started = self.router.monotonic()
-        try:
-            frame = read_frame(request.payload)
-        except FrameRefused:
-            raise RequestRefused(Refusal.MALFORMED_FRAME, "situation_frame") from None
-        if PrivacyClass(frame["privacy_class"]) is not PrivacyClass.P3_RESTRICTED:
-            raise RequestRefused(Refusal.PRINCIPAL_DENIED, "explainer_privacy")
-        try:
-            transition = read_fast_transition(frame)
-        except ValueError:
-            raise RequestRefused(Refusal.MALFORMED_FRAME, "edge_transition_context") from None
-        if transition is None or not transition["technique_ids"]:
-            raise RequestRefused(Refusal.MALFORMED_FRAME, "edge_transition_context")
-        remaining = deadline_at - self.router.monotonic() - ENTRY_DELIVERY_RESERVE_MS / 1000
-        fast, timing = self.context_observer.observe_context_timed(frame, deadline_s=remaining)
-        fast = read_fast_assistance(fast)
-        reply = {"outcome": "context_observed", "fast_assistance": fast}
-        # Fixed keys, integer milliseconds, no incident data: success, delay
-        # and refusal can be measured by the caller without a ledger write.
-        # `locald` names the relayed hop's timing; the key is kept from when
-        # locald answered this verb, so callers read the same shape.
-        reply["timing"] = {
-            "locald": timing,
-            "entry_ms": max(0, int((self.router.monotonic() - started) * 1000)),
-        }
-        return reply
-
     def _mark(self, key: str, *, performed: bool = False) -> None:
         if hasattr(self.router.ledger, "rebuild_usage"):
             self.router._record({"event_type": REQUEST_MARKER, "caller": key},
@@ -1393,8 +1346,6 @@ class MioEntryService:
                 receipt, deadline_s=request.arguments["deadline_ms"] / 1000, **epoch_args)
             return {"outcome": "generation_result", "slow_analysis": value,
                     **({'generation_metadata': self.local.last_generation_metadata} if epoch_args else {})}
-        if verb_name == CONTEXT_OBSERVE_VERB.name:
-            return self._context_observe(request, explainer, deadline_at)
         if explainer and not is_advice:
             raise RequestRefused(Refusal.PRINCIPAL_DENIED, "explainer_verb")
         local_request = None

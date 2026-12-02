@@ -658,45 +658,6 @@ def test_loaded_unit_reads_only_fixed_properties_of_a_grantable_unit():
     ]
 
 
-def test_loaded_unit_reads_the_marker_guarded_grantable_context_broker():
-    from azazel_nexus_runtime.activation_markers import (
-        GRANTABLE_UNITS,
-        MARKER_GUARDED_UNITS,
-    )
-
-    context = "azazel-knowledge-contextd.service"
-    assert context in MARKER_GUARDED_UNITS
-    assert context in GRANTABLE_UNITS
-    values = {
-        "Id": ("s", context),
-        "FragmentPath": ("s", f"/usr/lib/systemd/system/{context}"),
-        "Conditions": ("a(sbbsi)", [[
-            "ConditionPathExists", False, False,
-            f"/run/azazel-activation/granted/{context}", 0,
-        ]]),
-    }
-    calls = []
-    values.update({
-        "IPAddressAllow": ("a(iayu)", [[2, b"\xc0\x00\x02\x0a", 32]]),
-        "IPAddressDeny": ("a(iayu)", [[10, b"\x00" * 16, 0], [2, b"\x00" * 4, 0]]),
-        "Slice": ("s", "system.slice"),
-    })
-    loaded = SystemdUnitCalls(_loaded_exchange(calls, values)).loaded_unit(context)
-    assert loaded["SliceChainAllow"] == {"system.slice": [], "-.slice": []}
-    assert loaded["Id"] == context
-    assert loaded["Conditions"] == [tuple(values["Conditions"][1][0])]
-    # U49: the cgroup IP filter, canonical, read from the Service interface.
-    assert loaded["IPAddressAllow"] == [(2, b"\xc0\x00\x02\x0a", 32)]
-    assert loaded["IPAddressDeny"] == [(2, b"\x00" * 4, 0), (10, b"\x00" * 16, 0)]
-    assert (PROPERTIES_INTERFACE, "GetAll", "s", ["org.freedesktop.systemd1.Service"],
-            {"path": _unit_object_path(context)}) in calls
-    assert calls[1][3] == [UNIT_INTERFACE]
-    # No other unit's loaded read touches the Service interface.
-    other = []
-    SystemdUnitCalls(_loaded_exchange(other)).loaded_unit(_INTAKE)
-    assert all(call[3] != ["org.freedesktop.systemd1.Service"] for call in other)
-
-
 def test_loaded_unit_reports_a_unit_the_manager_does_not_hold_as_none():
     calls = []
     assert SystemdUnitCalls(_loaded_exchange(calls, not_loaded=True)).loaded_unit(_INTAKE) is None
@@ -768,54 +729,6 @@ def test_bus_session_allows_loaded_unit_reads_only_on_grantable_unit_objects():
         with pytest.raises(UnitOperationFailed):
             session._exchange(PROPERTIES_INTERFACE, "GetAll", signature, body, path=path)
     assert bus.messages == []
-
-
-def test_bus_session_allows_context_broker_getall_but_not_sshd():
-    context = "azazel-knowledge-contextd.service"
-    reply = SimpleNamespace(message_type=1, signature="a{sv}", body=[{}])
-    bus = _BusStub(reply)
-    session = SystemdBusSession(
-        bus=bus, loop=_LoopStub(), previous_loop=None,
-        message_type=SimpleNamespace(ERROR=3, METHOD_RETURN=1),
-        message_factory=_MessageStub,
-    )
-    path = _unit_object_path(context)
-    session._exchange(PROPERTIES_INTERFACE, "GetAll", "s", [UNIT_INTERFACE], path=path)
-    assert len(bus.messages) == 1
-    assert bus.messages[0].path == path
-
-    with pytest.raises(UnitOperationFailed):
-        session._exchange(
-            PROPERTIES_INTERFACE, "GetAll", "s", [UNIT_INTERFACE],
-            path=_unit_object_path("sshd.service"),
-        )
-    assert len(bus.messages) == 1
-
-
-def test_context_broker_is_governed_like_any_grantable_unit():
-    from azazel_nexus_runtime.activation_markers import (
-        GRANTABLE_UNITS,
-        NON_GRANTABLE_MARKER_UNITS,
-    )
-
-    context = "azazel-knowledge-contextd.service"
-    assert context in GRANTABLE_UNITS
-    assert NON_GRANTABLE_MARKER_UNITS == frozenset()
-    calls = []
-
-    def exchange(interface, member, signature, body, **kwargs):
-        calls.append((interface, member, signature, list(body), kwargs))
-        return _Reply("a(sss)", [[]])
-
-    client = SystemdUnitCalls(exchange)
-    for method in ("MaskUnitFiles", "UnmaskUnitFiles"):
-        client(method, context)
-    # Enable reaches the manager call too (the reply shape of this stub is
-    # not Enable's, so only the unit guard is being checked): not refused as
-    # "a non-grantable unit".
-    with pytest.raises(UnitOperationFailed):
-        client("EnableUnitFiles", context)
-    assert [c[1] for c in calls] == ["MaskUnitFiles", "UnmaskUnitFiles", "EnableUnitFiles"]
 
 
 def test_bus_session_sends_getall_of_the_unit_interface_for_a_grantable_unit():

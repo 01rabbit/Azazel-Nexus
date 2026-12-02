@@ -44,6 +44,9 @@ from azazel_nexus.fabric_boundary import CommissioningRecordUnavailable, restore
 from azazel_nexus.observe_baseline import build_observe_baseline, evidence_commissioning_digest
 from azazel_nexus.operator_trust import ApprovalPurpose, ApprovalRefused, OperatorTrust, approval_message
 
+#: What a clock-lab build wrote into a v4 proposal (ADR-0011, retired by ADR-0013).
+CLOCK_POLICY = {"contract_id": "nexus-clocklab-v1", "skew_budget_us": 5000,
+                "health_max_age_ms": 5000}
 SCOPE = {"approved_v4": ["10.20.0.0/24"], "bridge_prefix": "10.255.196.0/30",
          "ingress_role": "deception_bridge"}
 KEY = b"k" * 32
@@ -79,12 +82,11 @@ def _legacy(schema="v3"):
     older build's: the same canonical JSON, the schema raised, the scope added.
     """
     context = _bridged(_context())
-    extra = {}
+    document = json.loads(commissioning_proposal_payload(**context, mio_profile="FULL"))
     if schema == "v4":
-        # v4 is the clock-lab candidate, present only with the candidate Fabric.
-        clocklab = pytest.importorskip("azazel_fabric.knowledge_context_clocklab")
-        extra = {"clock_policy": clocklab.ClockContract(skew_budget_us=5000).as_dict()}
-    document = json.loads(commissioning_proposal_payload(**context, mio_profile="FULL", **extra))
+        # v4 added the clock lab's policy (removed with it, ADR-0013). Its
+        # inner shape is never read: the section alone is refused.
+        document["clock_policy"] = dict(CLOCK_POLICY)
     document["schema"] = f"azazel-nexus/commissioning-proposal/{schema}"
     document["deception_scope"] = dict(SCOPE)
     return context, json.dumps(document, sort_keys=True, separators=(",", ":"),
@@ -136,6 +138,19 @@ def test_its_operator_signature_no_longer_verifies_anything(operator, schema):
             trust=trust, expected_payload=payload, payload=payload,
             signature=_sign(key, payload), node_id=context["inventory"].node_id,
             current_inventory=context["inventory"], protection_key=KEY)
+
+
+def test_a_v4_proposal_without_a_scope_is_not_restored_either():
+    """The clock lab's v4 is retired on its own (ADR-0013), scope or none."""
+    document = json.loads(commissioning_proposal_payload(**_bridged(_context()),
+                                                         mio_profile="FULL"))
+    document["schema"] = "azazel-nexus/commissioning-proposal/v4"
+    document["clock_policy"] = dict(CLOCK_POLICY)
+    with pytest.raises(CommissioningRecordUnavailable):
+        restore_commissioning_inputs(document)
+    document["schema"] = "azazel-nexus/commissioning-proposal/v2"
+    with pytest.raises(CommissioningRecordUnavailable):
+        restore_commissioning_inputs(document)
 
 
 def test_removing_the_scope_does_not_rescue_the_old_signature(operator):

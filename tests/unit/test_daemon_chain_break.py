@@ -12,9 +12,7 @@ from types import SimpleNamespace
 import pytest
 
 from azazel_nexus.audit import AuditChainBroken
-from azazel_nexus_runtime import (
-    knowledge_contextd, mio_contextobsd, mio_locald, mio_referenced, runtime_paths,
-)
+from azazel_nexus_runtime import mio_locald, mio_referenced, runtime_paths
 from azazel_nexus_runtime.protocol import Refusal, RequestRefused
 
 
@@ -43,8 +41,7 @@ def _serve(module, monkeypatch, tmp_path, **patches):
     FakeLedger.broken, FakeLedger.calls, FakeLedger.break_on = False, [], set()
     FakeLedger.unavailable_on = set()
     monkeypatch.setattr(runtime_paths, "ROOT", tmp_path)
-    for name in ("mio_local_state_dir", "mio_reference_state_dir",
-                 "mio_contextobs_state_dir", "knowledge_context_state_dir"):
+    for name in ("mio_local_state_dir", "mio_reference_state_dir"):
         getattr(runtime_paths, name)().mkdir(parents=True, exist_ok=True)
     captured = {}
     monkeypatch.setattr(module, "AuditLedger", FakeLedger)
@@ -147,25 +144,6 @@ def test_referenced_breaks_to_a_fixed_refusal_and_stops_touching_the_ledger(monk
     _transport_refusal_does_not_end_or_touch(served)
 
 
-def test_contextobsd_refusal_records_stop_at_the_break_and_serving_goes_on(monkeypatch, tmp_path):
-    from _technique_fixture import make_response
-    from test_mio_contextobsd import _observe, obs_frame
-
-    served = _serve(mio_contextobsd, monkeypatch, tmp_path)
-    FakeLedger.broken = True
-    served["audit"]({"event_type": "runtime.request_refused", "reason": "x"})
-    FakeLedger.broken = False
-    _transport_refusal_does_not_end_or_touch(served)
-    # A valid observation after the daemon's own ledger broke is still relayed.
-    monkeypatch.setattr(mio_contextobsd, "request_context",
-                        lambda query, *, deadline_s: make_response(["T1059", "T1059.001"]))
-    reply = served["handler"](SimpleNamespace(
-        verb=mio_contextobsd.CONTEXT_OBSERVE_VERB, arguments={"deadline_ms": 320},
-        payload=obs_frame()))
-    assert reply["outcome"] == "context_observed"
-    assert served["audit"].__self__.refusals_unrecorded >= 1
-
-
 def test_locald_periodic_work_survives_a_break_and_still_revokes(monkeypatch, tmp_path):
     from azazel_nexus_runtime import model_admission_evidence as evidence
 
@@ -208,112 +186,6 @@ def test_locald_periodic_work_survives_a_break_and_still_revokes(monkeypatch, tm
     assert len(FakeLedger.calls) == settled
 
 
-def _broker(monkeypatch, tmp_path, answer=None):
-    from stop_helpers import granted_marker
-    from test_knowledge_contextd import OPEN_GATE, _policy, _request
-
-    sent = []
-
-    class Client:
-        def request_context(self, **kw):
-            sent.append({"recorded_at_call": "knowledge.context.requested" in FakeLedger.calls})
-            if answer is None:
-                raise OSError("not needed")
-            return answer
-
-    commissioning = SimpleNamespace(status="commissioned", reason_code=None, registry_version=None,
-                                    client=Client(), policy=_policy(), mission="lab",
-                                    alias_key=b"x" * 32)
-    real = knowledge_contextd.KnowledgeContextBroker
-
-    def broker(**kw):
-        return real(**{**kw, **OPEN_GATE, "grant_marker": granted_marker})
-
-    served = _serve(knowledge_contextd, monkeypatch, tmp_path, KnowledgeContextBroker=broker,
-                    load_commissioning=lambda: commissioning, load_observation_rule=lambda: None)
-    return served, sent, _request
-
-
-def test_knowledge_contextd_sends_nothing_once_the_chain_is_broken(monkeypatch, tmp_path):
-    served, sent, request = _broker(monkeypatch, tmp_path)
-    counter = served["audit"].__self__
-    FakeLedger.broken = True
-    # The pre-send record finds the break: refused, and nothing was sent.
-    assert served["handler"](request()) == {"refusal": "unavailable", "stage": "refused_before_send"}
-    assert sent == [] and counter.refusals_unrecorded == 1
-    FakeLedger.broken = False
-    attempted = len(FakeLedger.calls)
-    assert served["handler"](request()) == {"refusal": "unavailable", "stage": "refused_before_send"}
-    assert len(FakeLedger.calls) == attempted and sent == []
-    assert counter.refusals_unrecorded == 2
-    _transport_refusal_does_not_end_or_touch(served)
-
-
-def test_knowledge_contextd_does_not_enter_the_broker_once_the_chain_is_broken(monkeypatch, tmp_path):
-    # Once the break is known, the request is refused at the entrance: the
-    # broker (its rate window, grant marker and observation records) is not
-    # entered at all, not merely refused again by the pre-send record.
-    served, sent, request = _broker(monkeypatch, tmp_path)
-    broker = served["handler"].__self__
-    FakeLedger.broken = True
-    served["handler"](request())
-    FakeLedger.broken = False
-    entered = []
-    real_handle = broker.handle
-    broker.handle = lambda req: entered.append(req) or real_handle(req)
-    assert served["handler"](request()) == {"refusal": "unavailable", "stage": "refused_before_send"}
-    assert entered == [] and sent == []
-
-
-def test_knowledge_contextd_reports_the_stage_reached_when_the_completion_record_breaks(
-        monkeypatch, tmp_path):
-    served, sent, request = _broker(monkeypatch, tmp_path, answer={"authority": "advisory_only"})
-    counter = served["audit"].__self__
-    FakeLedger.break_on = {"knowledge.context.completed"}
-    reply = served["handler"](request())
-    assert len(sent) == 1
-    assert reply == {"refusal": "unavailable", "stage": "unrecorded"}  # verified, could not be recorded
-    assert counter.refusals_unrecorded == 1
-    FakeLedger.break_on = set()
-    # Known broken now: refused at the entrance, nothing more is sent.
-    assert served["handler"](request())["stage"] == "refused_before_send"
-    assert len(sent) == 1 and counter.refusals_unrecorded == 2
-
-
-def test_knowledge_contextd_records_before_it_sends_on_a_sound_chain(monkeypatch, tmp_path):
-    served, sent, request = _broker(monkeypatch, tmp_path)
-    served["handler"](request())
-    assert len(sent) == 1
-    assert sent[0]["recorded_at_call"] is True
-
-
-def test_knowledge_contextd_keeps_the_clients_stage_when_the_break_is_found_recording_its_failure(
-        monkeypatch, tmp_path):
-    from azazel_nexus_runtime.knowledge_context_socket import KnowledgeContextUnavailable
-
-    served, sent, request = _broker(monkeypatch, tmp_path)
-    counter = served["audit"].__self__
-    FakeLedger.break_on = {"knowledge.context.completed"}
-    reply = served["handler"](request())
-    assert len(sent) == 1
-    assert reply == {"refusal": "unavailable", "stage": "transport"}  # the client's own, not rewritten
-    assert counter.refusals_unrecorded == 1 and counter.broken
-
-
-def test_a_verified_answer_that_could_not_be_recorded_is_unrecorded_and_never_adopted():
-    from azazel_nexus import technique_past_reference as past
-    from azazel_nexus_runtime import knowledge_context_socket as kcs
-    from azazel_nexus_runtime import mio_contextobsd as obs
-    from pathlib import Path
-
-    assert "unrecorded" in kcs.STAGES and "unrecorded" in knowledge_contextd._STAGES
-    projection = obs._refusal_projection("unrecorded")
-    assert (projection["transport"], projection["verification"]) == ("received", "unrecorded")
-    assert past._verified(projection) is None, "only received/ok is ever adopted"
-    js = (Path(obs.__file__).parent / "ui_static" / "app.js").read_text(encoding="utf-8")
-    assert "unrecorded: \"記録できなかったため、結果を採用していません\"" in js
-
-
 def test_locald_stops_the_request_when_the_break_is_found_by_its_admission_refresh(
         monkeypatch, tmp_path):
     from azazel_nexus_runtime import model_admission_evidence as evidence
@@ -351,23 +223,6 @@ def test_locald_stops_the_request_when_the_break_is_found_by_its_admission_refre
     FakeLedger.break_on = {"mio.local.admission"}
     _refused(served["handler"])
     assert touched == ["revoked"], touched
-
-
-def test_knowledge_contextd_treats_a_resend_after_settling_as_a_new_request(monkeypatch, tmp_path):
-    """5.0 (d): sent once and not recorded; settled; the same request again is sent and recorded once."""
-    served, sent, request = _broker(monkeypatch, tmp_path, answer={"authority": "advisory_only"})
-    FakeLedger.unavailable_on = {"knowledge.context.completed"}
-    first = served["handler"](request())
-    assert len(sent) == 1 and first == {"refusal": "unavailable", "stage": "unrecorded"}
-    # While it is still owed, nothing is sent.
-    FakeLedger.unavailable_on = {"knowledge.context.completed", "audit.late_record"}
-    assert served["handler"](request()) == {"refusal": "unavailable", "stage": "refused_before_send"}
-    assert len(sent) == 1
-    FakeLedger.unavailable_on = set()
-    reply = served["handler"](request())          # settled first, then a new request
-    assert "response" in reply and len(sent) == 2
-    requested = [c for c in FakeLedger.calls if c == "knowledge.context.requested"]
-    assert len(requested) == 2                    # one record per request that was sent
 
 
 def test_locald_does_not_start_new_work_when_the_revocation_record_made_a_debt(monkeypatch, tmp_path):
@@ -409,22 +264,6 @@ def test_locald_does_not_start_new_work_when_the_revocation_record_made_a_debt(m
     FakeLedger.unavailable_on = set()
     assert served["handler"](object()) == {"outcome": "assessed"}     # settled, then served
     assert len(started) == 1
-
-
-def test_knowledge_contextd_keeps_the_peers_stage_when_its_failure_cannot_be_recorded_and_records_it_once(
-        monkeypatch, tmp_path):
-    """The send happened once and failed; the record of the failure is owed: one late record, stage unchanged."""
-    served, sent, request = _broker(monkeypatch, tmp_path)           # the client raises: stage `transport`
-    FakeLedger.unavailable_on = {"knowledge.context.completed"}
-    reply = served["handler"](request())
-    assert len(sent) == 1
-    assert reply == {"refusal": "unavailable", "stage": "transport"}   # not rewritten to `unrecorded`
-    assert FakeLedger.calls.count("knowledge.context.requested") == 1
-    FakeLedger.unavailable_on = set()
-    served["handler"](request())                                      # a new request: settles first
-    served["handler"](request())
-    assert FakeLedger.calls.count("audit.late_record") == 1           # recorded once, late
-    assert len(sent) == 3                                             # the later two are their own sends
 
 
 def test_locald_admission_diagnostic_is_the_fixed_refusal_when_its_settling_finds_the_break(

@@ -225,7 +225,7 @@ fi
 # The unit files name these. An installer that enabled a unit whose ExecStart
 # does not exist would "succeed" into a boot failure, which is later and on
 # someone else's hardware.
-for binary in az-activated az-activation-recheck az-commissiond az-auditd az-auditd-loop az-watchdog az-edge-intaked az-incident-explaind az-edge-probed az-model-fetchd az-mio-locald az-mio-identity az-mio-remoted az-knowledge-contextd az-mio-entryd az-mio-referenced az-mio-contextobsd az-knowledge-lited az-units-observe az-noc-observe az-ui; do
+for binary in az-activated az-commissiond az-auditd az-auditd-loop az-watchdog az-edge-intaked az-incident-explaind az-edge-probed az-model-fetchd az-mio-locald az-mio-identity az-mio-remoted az-mio-entryd az-mio-referenced az-knowledge-lited az-units-observe az-noc-observe az-ui; do
     if [ ! -x "$LIBEXEC/$binary" ]; then
         echo "refusing to install: $LIBEXEC/$binary is missing." >&2
         echo "Install azazel-nexus and azazel-nexus-runtime into the stable" >&2
@@ -238,7 +238,7 @@ done
 # Non-login accounts with no shell and no home. Each daemon gets its own, so
 # that a fault in one does not run with another's access.
 if [ "$WITH_ACCOUNTS" = yes ]; then
-    for account in azcommission azaudit azwatch azprobe azintake azexplain azedge azfetch azmio azmioentry azmioref azmioctx azremote azknowledgeegress azknowledge aznoc azui; do
+    for account in azcommission azaudit azwatch azprobe azintake azexplain azedge azfetch azmio azmioentry azmioref azremote azknowledge aznoc azui; do
         if ! getent passwd "$account" >/dev/null 2>&1; then
             # Each account's own group is relied on (azedge for the intake
             # socket, azknowledge for lite-trust), so it is made explicitly
@@ -256,9 +256,6 @@ if [ "$WITH_ACCOUNTS" = yes ]; then
     if ! getent group azknowledge-read >/dev/null 2>&1; then
         groupadd --system azknowledge-read
     fi
-    if ! getent group azknowledge-context-client >/dev/null 2>&1; then
-        groupadd --system azknowledge-context-client
-    fi
     if ! getent group azmission-read >/dev/null 2>&1; then
         groupadd --system azmission-read
     fi
@@ -272,11 +269,6 @@ if [ "$WITH_ACCOUNTS" = yes ]; then
     fi
     if ! getent group azmio-advise >/dev/null 2>&1; then
         groupadd --system azmio-advise
-    fi
-    # The context observation socket's group (#439). Nobody is added to it:
-    # the entry unit carries it as SupplementaryGroups.
-    if ! getent group azmio-contextobs >/dev/null 2>&1; then
-        groupadd --system azmio-contextobs
     fi
     if ! getent group azazel-operator >/dev/null 2>&1; then
         groupadd --system azazel-operator
@@ -383,17 +375,13 @@ make_owned_dir 2750 azcommission azknowledge /var/lib/azazel/lite-trust
 make_owned_dir 0700 azmioentry root /var/lib/azazel/state/mio
 make_owned_dir 0700 azknowledge root /var/lib/azazel/state/knowledge
 make_owned_dir 0700 azmioref root /var/lib/azazel/state/mio-reference
-make_owned_dir 0700 azmioctx root /var/lib/azazel/state/mio-contextobs
 make_owned_dir 2710 azmioentry azazel-operator /var/lib/azazel/run/mio-entry
 make_owned_dir 2710 azmioentry azmio-advise /var/lib/azazel/run/mio-advise
 make_owned_dir 2710 azmio azazel-operator /var/lib/azazel/run/mio
 make_owned_dir 2710 azmioref azazel-operator /var/lib/azazel/run/mio-reference
-make_owned_dir 2710 azmioctx azmio-contextobs /var/lib/azazel/run/mio-contextobs
 make_owned_dir 2710 azremote azazel-operator /var/lib/azazel/run/remote
 make_owned_dir 2710 azknowledge azazel-operator /var/lib/azazel/run/knowledge
 make_owned_dir 2710 azknowledge azknowledge-read /var/lib/azazel/run/knowledge-read
-make_owned_dir 2710 azknowledgeegress azknowledge-context-client /var/lib/azazel/run/knowledge-context
-make_owned_dir 0700 azknowledgeegress root /var/lib/azazel/state/knowledge-context
 make_owned_dir 2750 azknowledge azazel-operator /var/lib/azazel/knowledge
 make_dir 0700 root /var/lib/azazel/secrets
 
@@ -410,12 +398,6 @@ fi
 
 install -d -m 0755 "$UNIT_DIR" "$PRESET_DIR"
 install -m 0644 "$HERE"/systemd/azazel-activated.service "$UNIT_DIR"
-# The periodic recheck of the Knowledge Context broker's grant: a oneshot and
-# its timer. Not governed and never masked. The timer is enabled below (a stop
-# that waits for an operator to enable it is not a stop); nothing requires or
-# binds to either unit.
-install -m 0644 "$HERE"/systemd/azazel-activation-recheck.service "$UNIT_DIR"
-install -m 0644 "$HERE"/systemd/azazel-activation-recheck.timer "$UNIT_DIR"
 install -m 0644 "$HERE"/systemd/azazel-commissiond.service "$UNIT_DIR"
 install -m 0644 "$HERE"/systemd/azazel-auditd.service "$UNIT_DIR"
 # The integrated loop's audit writer (ADR 0008): az-auditd again, granted by
@@ -430,10 +412,8 @@ install -m 0644 "$HERE"/systemd/azazel-edge-intaked.service "$UNIT_DIR"
 install -m 0644 "$HERE"/systemd/azazel-model-fetchd.service "$UNIT_DIR"
 install -m 0644 "$HERE"/systemd/azazel-mio-locald.service "$UNIT_DIR"
 install -m 0644 "$HERE"/systemd/azazel-mio-remoted.service "$UNIT_DIR"
-install -m 0644 "$HERE"/systemd/azazel-knowledge-contextd.service "$UNIT_DIR"
 install -m 0644 "$HERE"/systemd/azazel-mio-entryd.service "$UNIT_DIR"
 install -m 0644 "$HERE"/systemd/azazel-mio-referenced.service "$UNIT_DIR"
-install -m 0644 "$HERE"/systemd/azazel-mio-contextobsd.service "$UNIT_DIR"
 install -m 0644 "$HERE"/systemd/azazel-knowledge-lited.service "$UNIT_DIR"
 # The operator observers (U2): a oneshot and its timer. Not governed, never
 # masked, and not enabled here: an operator enables the timer. Nothing
@@ -473,10 +453,8 @@ systemctl mask azazel-edge-intaked.service
 systemctl mask azazel-model-fetchd.service
 systemctl mask azazel-mio-locald.service
 systemctl mask azazel-mio-remoted.service
-systemctl mask azazel-knowledge-contextd.service
 systemctl mask azazel-mio-entryd.service
 systemctl mask azazel-mio-referenced.service
-systemctl mask azazel-mio-contextobsd.service
 systemctl mask azazel-knowledge-lited.service
 
 # Resolve this fixed rule name through tmpfiles configuration precedence so
@@ -495,11 +473,6 @@ systemctl enable azazel-activated.service
 # controller, so the pass sees Edge health from this boot. It opens no
 # network socket and can only narrow what a pass grants. Enabled, not started.
 systemctl enable azazel-edge-probe-preflight.service
-
-# The recheck's timer (see above): enabled, not started. The recheck evaluates
-# every 30 s whether the Knowledge Context broker's grant still holds and can
-# only withdraw it.
-systemctl enable azazel-activation-recheck.timer
 
 echo "Azazel-Nexus installed. Operational units are masked."
 echo "The next boot records a fail-closed activation decision; no unit is"

@@ -3,8 +3,7 @@
 This module does not accept D-Bus destinations, interfaces, object paths,
 signatures, or unit names from callers. It maps the runtime's narrow semantic
 verbs onto the systemd system-bus API and validates every reply. In
-particular, it never exposes ``StartUnit``. The one ``StopUnit`` it can send
-has the Knowledge Context broker and mode ``replace`` as constants.
+particular, it never exposes ``StartUnit`` or ``StopUnit``.
 
 ``EdgeUnitStateReader`` is the narrower, read-only view handed to
 ``az-edge-probed``: one verb, one unit, three properties, and no route to the
@@ -28,7 +27,7 @@ from .activation_markers import (
 )
 from .bootstrap_systemd_profile import observe_bootstrap_systemd_profile
 from .systemd_socket import FixedSystemBusSocket, SYSTEM_BUS_ADDRESS, require_supported_dbus_next
-from .units import CONTEXTD_UNIT, UNIT_NAMES, UnitOperationFailed
+from .units import UNIT_NAMES, UnitOperationFailed
 
 __all__ = ["EdgeUnitStateReader", "SystemdBusSession", "SystemdUnitCalls", "UnitStatesReader"]
 
@@ -102,16 +101,6 @@ _LOADED_UNIT_PROPERTIES = (
     ("After", "as"),
 )
 _CONDITION_TYPES = (str, bool, bool, str, int)
-#: The cgroup IP filter of a service, read from the `Service` interface (not
-#: `Unit`) and only for the Knowledge Context broker (U49): name, signature.
-SERVICE_INTERFACE = "org.freedesktop.systemd1.Service"
-_IP_FILTER_PROPERTIES = (("IPAddressAllow", "a(iayu)"), ("IPAddressDeny", "a(iayu)"))
-SLICE_INTERFACE = "org.freedesktop.systemd1.Slice"
-#: The only slices the broker's chain may consist of; each is read on its own
-#: fixed object (U49: systemd merges a parent slice's IPAddressAllow).
-_CHAIN_SLICES = ("system.slice", "-.slice")
-_IP_FILTER_LIMIT = 64
-_IP_FAMILY_BYTES = {2: 4, 10: 16}
 _PROPERTY_LIMIT = 256
 #: Bound on the `GetAll` reply of the Unit interface (the bootstrap's bound).
 _ALL_PROPERTIES_LIMIT = 2048
@@ -128,10 +117,6 @@ class _Reply:
 
 _NO_SUCH_UNIT = "org.freedesktop.systemd1.NoSuchUnit"
 
-#: The one body StopUnit is ever sent with. A constant, not an argument: the
-#: stop authority is for the Knowledge Context broker and for nothing else.
-_STOP_CONTEXTD_BODY = (CONTEXTD_UNIT, "replace")
-_JOB_PATH = re.compile(r"/org/freedesktop/systemd1/job/([1-9][0-9]{0,18})")
 
 
 class SystemdUnitCalls:
@@ -149,9 +134,9 @@ class SystemdUnitCalls:
                 "the systemd client refused a unit outside the fixed allowlist"
             )
 
-        # NON_GRANTABLE_MARKER_UNITS is empty at present (contextd is
-        # grantable since A1). The branch stays for a future unit that is
-        # marker-guarded but must never be unmasked or enabled by the pass.
+        # NON_GRANTABLE_MARKER_UNITS is empty at present. The branch stays
+        # for a future unit that is marker-guarded but must never be
+        # unmasked or enabled by the pass.
         if method == "MaskUnitFiles" and unit not in _CORE_UNIT_NAMES:
             raise UnitOperationFailed("the systemd client refused a non-core mask")
         if (method in {"UnmaskUnitFiles", "EnableUnitFiles"}
@@ -251,84 +236,6 @@ class SystemdUnitCalls:
         if reply.signature != "" or list(reply.body) != []:
             raise UnitOperationFailed("systemd returned an invalid Reload reply")
 
-    def stop_contextd(self) -> str:
-        """Manager.StopUnit for the Knowledge Context broker, mode `replace`.
-
-        No argument: the unit and the mode are the constants above. The reply
-        is a job object path of the form `/org/freedesktop/systemd1/job/<n>`
-        (not a unit path); anything else is refused. `replace` also replaces
-        a start job the manager has queued for the broker.
-        """
-        reply = self._exchange(
-            MANAGER_INTERFACE, "StopUnit", "ss", list(_STOP_CONTEXTD_BODY))
-        path = self._one(reply, "o", "StopUnit")
-        if type(path) is not str or _JOB_PATH.fullmatch(path) is None:
-            raise UnitOperationFailed("systemd returned an invalid stop job")
-        return path
-
-    def contextd_active_state(self, unit: str) -> str:
-        """The broker's exact `ActiveState`; `inactive` when systemd holds no object."""
-        if unit != CONTEXTD_UNIT:
-            raise UnitOperationFailed(
-                "the systemd client refused a state read outside the stop scope")
-        unit_reply = self._exchange(
-            MANAGER_INTERFACE, "GetUnit", "s", [unit], allow_no_such_unit=True)
-        if getattr(unit_reply, "no_such_unit", False) is True:
-            return "inactive"
-        expected_path = _unit_object_path(unit)
-        if self._one(unit_reply, "o", "GetUnit") != expected_path:
-            raise UnitOperationFailed("systemd returned an invalid unit object")
-        reply = self._exchange(
-            PROPERTIES_INTERFACE, "Get", "ss", [UNIT_INTERFACE, "ActiveState"],
-            path=expected_path)
-        value = getattr(self._one(reply, "v", "Properties.Get"), "value", None)
-        if not isinstance(value, str) or value not in _ACTIVE_STATES:
-            raise UnitOperationFailed("systemd returned an invalid active state")
-        return value
-
-    def contextd_file_state(self, unit: str) -> str:
-        """The broker's exact `UnitFileState`, as systemd spells it."""
-        if unit != CONTEXTD_UNIT:
-            raise UnitOperationFailed(
-                "the systemd client refused a state read outside the stop scope")
-        return self("GetUnitFileState", unit)
-
-    def unit_job(self, unit: str) -> tuple:
-        """The broker's `Job` property as `(id, path)`; `(0, "/")` is no job.
-
-        Read-only and for the Knowledge Context broker alone. A unit systemd
-        holds no object for has no job.
-        """
-        if unit != CONTEXTD_UNIT:
-            raise UnitOperationFailed(
-                "the systemd client refused a job read outside the stop scope")
-        unit_reply = self._exchange(
-            MANAGER_INTERFACE, "GetUnit", "s", [unit], allow_no_such_unit=True)
-        if getattr(unit_reply, "no_such_unit", False) is True:
-            return (0, "/")
-        expected_path = _unit_object_path(unit)
-        if self._one(unit_reply, "o", "GetUnit") != expected_path:
-            raise UnitOperationFailed("systemd returned an invalid unit object")
-        reply = self._exchange(
-            PROPERTIES_INTERFACE, "Get", "ss", [UNIT_INTERFACE, "Job"],
-            path=expected_path)
-        variant = self._one(reply, "v", "Properties.Get")
-        value = getattr(variant, "value", None)
-        if (getattr(variant, "signature", None) != "(uo)"
-                or type(value) not in (list, tuple) or len(value) != 2):
-            raise UnitOperationFailed("systemd returned an invalid job property")
-        number, path = value
-        if type(number) is not int or type(path) is not str or number < 0:
-            raise UnitOperationFailed("systemd returned an invalid job property")
-        if number == 0:
-            if path != "/":
-                raise UnitOperationFailed("systemd returned an invalid job property")
-            return (0, "/")
-        match = _JOB_PATH.fullmatch(path)
-        if match is None or int(match.group(1)) != number:
-            raise UnitOperationFailed("systemd returned an invalid job property")
-        return (number, path)
-
     def loaded_unit(self, unit: str) -> Optional[dict]:
         """The manager's loaded definition of one marker-guarded unit, or None.
 
@@ -366,69 +273,7 @@ class SystemdUnitCalls:
             loaded[name] = _loaded_value(
                 getattr(variant, "signature", None), getattr(variant, "value", None), signature
             )
-        if unit == CONTEXTD_UNIT:
-            service = self._exchange(
-                PROPERTIES_INTERFACE, "GetAll", "s", [SERVICE_INTERFACE], path=expected_path
-            )
-            service_properties = self._one(service, "a{sv}", "Service.GetAll")
-            if (type(service_properties) is not dict
-                    or len(service_properties) > _ALL_PROPERTIES_LIMIT
-                    or any(type(name) is not str for name in service_properties)):
-                raise UnitOperationFailed("systemd loaded unit properties refused")
-            for name, signature in _IP_FILTER_PROPERTIES:
-                if name not in service_properties:
-                    raise UnitOperationFailed("systemd loaded unit property missing")
-                variant = service_properties[name]
-                loaded[name] = _loaded_value(
-                    getattr(variant, "signature", None), getattr(variant, "value", None),
-                    signature)
-            loaded["SliceChainAllow"] = self._slice_chain_allow(service_properties)
         return loaded
-
-    def slice_chain_allow(self) -> dict:
-        """`{slice: IPAddressAllow}` for system.slice and -.slice, whatever the broker's state.
-
-        Those objects always exist; the read does not depend on the broker
-        being loaded (the pass masks a withdrawn broker, whose loaded read is
-        None).
-        """
-        return self._chain_from("system.slice")
-
-    def _slice_chain_allow(self, service_properties) -> dict:
-        """`{slice: IPAddressAllow}` for the broker's Slice chain, each read once.
-
-        The chain is followed through each slice's own `Slice` property and may
-        only consist of `_CHAIN_SLICES`; anything else, a loop or a missing
-        object is refused.
-        """
-        variant = service_properties.get("Slice")
-        return self._chain_from(_loaded_value(getattr(variant, "signature", None),
-                                              getattr(variant, "value", None), "s"))
-
-    def _chain_from(self, name: str) -> dict:
-        chain: dict = {}
-        while name:
-            if name not in _CHAIN_SLICES or name in chain:
-                raise UnitOperationFailed("systemd slice chain refused")
-            path = _unit_object_path(name)
-            found = self._exchange(
-                MANAGER_INTERFACE, "GetUnit", "s", [name], allow_no_such_unit=True)
-            if (getattr(found, "no_such_unit", False) is True
-                    or self._one(found, "o", "GetUnit") != path):
-                raise UnitOperationFailed("systemd slice chain refused")
-            reply = self._exchange(
-                PROPERTIES_INTERFACE, "GetAll", "s", [SLICE_INTERFACE], path=path)
-            properties = self._one(reply, "a{sv}", "Slice.GetAll")
-            if (type(properties) is not dict or len(properties) > _ALL_PROPERTIES_LIMIT
-                    or "IPAddressAllow" not in properties or "Slice" not in properties):
-                raise UnitOperationFailed("systemd slice properties refused")
-            allow = properties["IPAddressAllow"]
-            chain[name] = _loaded_value(getattr(allow, "signature", None),
-                                        getattr(allow, "value", None), "a(iayu)")
-            parent = properties["Slice"]
-            name = _loaded_value(getattr(parent, "signature", None),
-                                 getattr(parent, "value", None), "s")
-        return chain
 
     def bootstrap_profile(self):
         """Observe fixed Manager properties and classify the reviewed profile.
@@ -474,8 +319,6 @@ def _loaded_value(signature, value, expected: str):
         if any(type(item) is not str or len(item) > _TEXT_LIMIT for item in value):
             raise UnitOperationFailed("systemd loaded unit property refused")
         return list(value)
-    if expected == "a(iayu)":
-        return _ip_filter(value)
     copied = []
     for item in value:
         if (type(item) not in (list, tuple) or len(item) != len(_CONDITION_TYPES)
@@ -484,31 +327,6 @@ def _loaded_value(signature, value, expected: str):
             raise UnitOperationFailed("systemd loaded unit condition refused")
         copied.append(tuple(item))
     return copied
-
-
-def _ip_filter(value: list) -> list:
-    """`a(iayu)` as sorted `(family, packed address, prefix length)` triples.
-
-    Bounded in count, in address width per family and in prefix length; the
-    result is canonical (sorted, bytes), so equal filters compare equal.
-    """
-    if len(value) > _IP_FILTER_LIMIT:
-        raise UnitOperationFailed("systemd loaded unit property refused")
-    copied = []
-    for item in value:
-        if type(item) not in (list, tuple) or len(item) != 3:
-            raise UnitOperationFailed("systemd loaded unit IP filter refused")
-        family, address, prefix = item
-        if type(address) is list and all(type(b) is int and 0 <= b < 256 for b in address):
-            address = bytes(address)
-        elif type(address) is bytearray:
-            address = bytes(address)
-        width = _IP_FAMILY_BYTES.get(family) if type(family) is int else None
-        if (width is None or type(address) is not bytes or len(address) != width
-                or type(prefix) is not int or not 0 <= prefix <= 8 * width):
-            raise UnitOperationFailed("systemd loaded unit IP filter refused")
-        copied.append((family, address, prefix))
-    return sorted(copied)
 
 
 def _unit_object_path(unit: str) -> str:
@@ -669,28 +487,17 @@ class SystemdBusSession:
                 "UnmaskUnitFiles": "asb",
                 "EnableUnitFiles": "asbb",
                 "Reload": "",
-                "StopUnit": "ss",
             }
             if allowed.get(member) != signature or path != MANAGER_PATH:
                 raise UnitOperationFailed("the systemd client refused a call shape")
             if member == "Reload" and list(body) != []:
                 raise UnitOperationFailed("the systemd client refused a call shape")
-            if member == "StopUnit" and tuple(body) != _STOP_CONTEXTD_BODY:
-                raise UnitOperationFailed("the systemd client refused a call shape")
         elif member == "GetAll":
             # The pass's loaded-definition read: the Unit interface of a
             # marker-guarded unit's object, and nothing else. This read-only
             # scope does not widen Mask/Unmask/Enable authority.
-            # U49: the broker's cgroup IP filter lives on the Service interface;
-            # that read is allowed on the broker's object alone.
-            service_read = (list(body) == [SERVICE_INTERFACE]
-                            and path == _unit_object_path(CONTEXTD_UNIT))
-            slice_read = (list(body) == [SLICE_INTERFACE]
-                          and path in {_unit_object_path(name) for name in _CHAIN_SLICES})
-            if (signature != "s"
-                    or (list(body) != [UNIT_INTERFACE] and not service_read and not slice_read)
-                    or (not slice_read and path not in {
-                        _unit_object_path(unit) for unit in MARKER_GUARDED_UNITS})):
+            if (signature != "s" or list(body) != [UNIT_INTERFACE]
+                    or path not in {_unit_object_path(unit) for unit in MARKER_GUARDED_UNITS}):
                 raise UnitOperationFailed("the systemd client refused a property call")
         elif member != "Get" or signature != "ss":
             raise UnitOperationFailed("the systemd client refused a property call")
@@ -704,9 +511,6 @@ class SystemdBusSession:
                 and body[0] == UNIT_INTERFACE and type(body[1]) is str
                 and body[1] in _EDGE_UNIT_PROPERTIES):
             pass  # The three state reads, on a fixed unit's object only.
-        elif (path == _unit_object_path(CONTEXTD_UNIT)
-                and list(body) == [UNIT_INTERFACE, "Job"]):
-            pass  # The broker's pending job, for the stop authority.
         elif (path not in {_unit_object_path(unit) for unit in _UNITS}
                 or list(body) != [UNIT_INTERFACE, "ActiveState"]):
             raise UnitOperationFailed("the systemd client refused a property path")
@@ -788,29 +592,9 @@ class SystemdBusSession:
         """Read one grantable unit's loaded definition; performs no control operation."""
         return self.calls.loaded_unit(unit)
 
-    def slice_chain_allow(self) -> dict:
-        """The Allow of system.slice and -.slice; see `SystemdUnitCalls`."""
-        return self.calls.slice_chain_allow()
-
     def reload(self) -> None:
         """Manager.Reload (argument-less); see `SystemdUnitCalls.reload`."""
         self.calls.reload()
-
-    def stop_contextd(self) -> str:
-        """Stop the Knowledge Context broker; see `SystemdUnitCalls.stop_contextd`."""
-        return self.calls.stop_contextd()
-
-    def unit_job(self, unit: str) -> tuple:
-        """The broker's pending job; see `SystemdUnitCalls.unit_job`."""
-        return self.calls.unit_job(unit)
-
-    def contextd_active_state(self, unit: str) -> str:
-        """The broker's exact ActiveState; see `SystemdUnitCalls`."""
-        return self.calls.contextd_active_state(unit)
-
-    def contextd_file_state(self, unit: str) -> str:
-        """The broker's exact UnitFileState; see `SystemdUnitCalls`."""
-        return self.calls.contextd_file_state(unit)
 
     def close(self) -> None:
         try:

@@ -27,7 +27,6 @@ from .hardening import (
     ALL_PROFILES,
     EDGE_PROBE_PREFLIGHT_UNIT,
     PROFILES,
-    RECHECK_TIMER,
     SYSTEM_ACCOUNTS,
     UI_SOCKET,
     UI_UNIT,
@@ -175,8 +174,7 @@ class ServiceManagerIntent:
         ):
             raise ValueError("unit intents must be immutable tuple data")
         units = (*self.mask_units, *self.enable_units, *self.start_units)
-        # A service, or the recheck's timer (the one enabled timer).
-        if any(not (_UNIT.fullmatch(unit) or unit == RECHECK_TIMER) for unit in units):
+        if any(not _UNIT.fullmatch(unit) for unit in units):
             raise ValueError("service-manager intent contains an invalid unit name")
         if len(set(units)) != len(units):
             raise ValueError("service-manager intent contains duplicate units")
@@ -398,7 +396,7 @@ def build_install_plan(
         raise ValueError("install modes must be explicit booleans")
 
     declared_units = ({service.unit for service in ALL_PROFILES}
-                      | {UI_SOCKET, RECHECK_TIMER})
+                      | {UI_SOCKET})
     declarations = tuple(preset_declarations)
     if not declarations or any(
         action not in {"enable", "disable"} or unit not in declared_units
@@ -414,14 +412,11 @@ def build_install_plan(
     if any(action != "disable" for action, unit in declarations if unit in DISABLED_NOT_MASKED):
         raise ValueError("the read-only UI's units are disabled in the preset, never enabled")
     # The controller, the ungoverned read-only Edge probe preflight that runs
-    # before it (#206 P5), and the timer of the activation recheck, which can
-    # only withdraw the Knowledge Context broker's grant. Nothing governed is
-    # ever enabled here.
-    if enabled != ("azazel-activated.service", EDGE_PROBE_PREFLIGHT_UNIT,
-                   RECHECK_TIMER):
+    # before it (#206 P5). Nothing governed is ever enabled here.
+    if enabled != ("azazel-activated.service", EDGE_PROBE_PREFLIGHT_UNIT):
         raise ValueError(
-            "install plan must enable only the activation controller, the "
-            "Edge probe preflight and the activation recheck timer"
+            "install plan must enable only the activation controller and the "
+            "Edge probe preflight"
         )
 
     # Nexus stages Python wrappers; the separately verified Edge package owns its binary.

@@ -63,12 +63,14 @@ def test_an_unexpected_provider_failure_closes(error):
     assert shown["usable"] is False and shown["reason"] == "clock_health_unavailable"
 
 
-def test_build_app_registers_the_runtime_reader(tmp_path):
-    from azazel_nexus_runtime import knowledge_context_config as config, ui_serve
+def test_build_app_registers_no_reader(tmp_path):
+    """The runtime reader left with the Knowledge Context broker (ADR-0013):
+    nothing registers one, so the clock health of a stored answer is unknown."""
+    from azazel_nexus_runtime import ui_serve
     sock = socket.socket()
     try:
         sock.bind(("127.0.0.1", 0))
         ui_serve.build_app(sock, fixture=None, login_file=tmp_path / "login")
     finally:
         sock.close()
-    assert tk._clock_health_provider is config._clock_health
+    assert tk._clock_health_provider is None

@@ -62,16 +62,14 @@ def test_canonical_policy_decodes_with_digest_over_exact_bytes():
 def test_allowlist_is_code_fixed_to_the_loop_units():
     # The model-free reference service (proposed 2026-10-28, §6.2) is the one
     # addition: it runs no model, so it is none of the excluded hosts.
-    # The loop's audit writer (2026-10-30, ADR 0008) is the second and the
-    # Knowledge Context egress broker the third (#395 preparation), and its
-    # one SERVICE principal, the model-free context observation service, the
-    # fourth (2026-11-17, ADR 0010); the bootstrap helper pair stays outside.
+    # The loop's audit writer (2026-10-30, ADR 0008) is the second; the
+    # bootstrap helper pair stays outside. The Knowledge Context broker and
+    # its observation service were removed (ADR-0013).
     assert ACTIVATION_UNIT_ALLOWLIST == tuple(sorted(
         SUPPORTING + ["azazel-edge-core.service", "azazel-mio-referenced.service",
-                      "azazel-auditd-loop.service",
-                      "azazel-knowledge-contextd.service",
-                      "azazel-mio-contextobsd.service"]))
-    assert "azazel-knowledge-contextd.service" in ACTIVATION_UNIT_ALLOWLIST
+                      "azazel-auditd-loop.service"]))
+    for removed in ("azazel-knowledge-contextd.service", "azazel-mio-contextobsd.service"):
+        assert removed not in ACTIVATION_UNIT_ALLOWLIST
     for excluded in ("azazel-model-fetchd.service", "azazel-mio-remoted.service"):
         assert excluded not in ACTIVATION_UNIT_ALLOWLIST
     assert "azazel-mio-locald.service" not in ACTIVATION_UNIT_ALLOWLIST

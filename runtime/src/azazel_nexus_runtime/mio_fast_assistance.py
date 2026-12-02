@@ -18,7 +18,7 @@ from azazel_mio import (
     MioSituationFrame,
 )
 from azazel_mio.id_grammar import ID_KINDS
-from .knowledge_context_socket import FullNodeContextStatus
+from .mio_fast_degraded import FullNodeContextStatus
 
 
 def _frame(source: dict, *, with_selection=False):

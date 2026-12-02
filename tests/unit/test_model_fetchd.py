@@ -244,11 +244,9 @@ def test_it_is_the_only_profile_that_pulls_bytes_in() -> None:
         for profile in PROFILES
         if set(profile.address_families) & {"AF_INET", "AF_INET6"}
     )
-    # These are distinct profiles: model remote sends inference, and
-    # Knowledge context uses a dedicated loopback/mTLS endpoint. Neither
-    # downloads artifacts.
-    assert with_internet == ["azazel-knowledge-contextd.service",
-                             "azazel-mio-remoted.service", UNIT]
+    # These are distinct profiles: model remote sends inference and does not
+    # download artifacts.
+    assert with_internet == ["azazel-mio-remoted.service", UNIT]
 
     fetchers = [p.unit for p in PROFILES if p.is_artifact_fetcher]
     assert fetchers == [UNIT], "this is the only unit that pulls artifacts"

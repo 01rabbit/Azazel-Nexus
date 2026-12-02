@@ -1,6 +1,10 @@
 # ADR-0011 — The clocklab candidate Fabric is installed by hand and is not the pin
 
-Status: **accepted for the current PR candidate (2026-11-21)**; does not approve a
+Status: **retired (2026-12-02) by [ADR-0013](0013-remove-knowledge-context.md)**:
+the clock lab, its candidate Fabric installer and lock were removed. Kept as
+the record of what was decided.
+
+Former status: **accepted for the current PR candidate (2026-11-21)**; does not approve a
 Nexus release, merge, trust-root change, or deployment. Amends nothing in
 [ADR-0001](0001-fabric-pin.md) or [ADR-0009](0009-fabric-pin-v0-10-0.md).
 

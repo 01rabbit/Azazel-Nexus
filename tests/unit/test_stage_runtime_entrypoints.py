@@ -487,8 +487,6 @@ def test_new_daemon_entrypoints_import_in_isolated_staging_check():
     targets = {
         "az-mio-entryd": "azazel_nexus_runtime.mio_entryd:main",
         "az-mio-referenced": "azazel_nexus_runtime.mio_referenced:main",
-        "az-mio-contextobsd": "azazel_nexus_runtime.mio_contextobsd:main",
-        "az-knowledge-contextd": "azazel_nexus_runtime.knowledge_contextd:main",
         "az-edge-intaked": "azazel_nexus_runtime.edge_intaked:main",
         "az-incident-explaind": "azazel_nexus_runtime.incident_explaind:main",
         "az-knowledge-lited": "azazel_nexus_runtime.knowledge_lited:main",

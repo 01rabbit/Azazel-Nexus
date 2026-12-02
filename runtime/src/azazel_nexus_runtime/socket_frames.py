@@ -1,9 +1,8 @@
 """Deadline-bound reads for the length-prefixed Unix socket exchanges.
 
-Shared by the audit, Knowledge Context and M.I.O. socket clients. Its own
-module so that a client which needs only these (`knowledge_context_socket`,
-and so the model-free context observation service) does not import the audit
-daemon's event schemas and everything they reach.
+Shared by the audit and M.I.O. socket clients. Its own module so that a
+client which needs only these does not import the audit daemon's event
+schemas and everything they reach.
 """
 
 from __future__ import annotations
