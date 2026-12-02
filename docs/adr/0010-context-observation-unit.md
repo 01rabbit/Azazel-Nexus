@@ -1,6 +1,10 @@
 # ADR-0010 — Observation-origin Knowledge Context leaves the model host: a model-free unit is the broker's one caller
 
-Status: **proposed (2026-11-17), a technical decision delegated by the owner**
+Status: **retired (2026-12-02) by [ADR-0013](0013-remove-knowledge-context.md)**:
+the observation service and the broker it served were removed. Kept as the
+record of what was decided.
+
+Former status: **proposed (2026-11-17), a technical decision delegated by the owner**
 (the owner's direction to convene AI specialists, review their result and
 decide where the owner's judgement would otherwise be needed). It changes
 decision 2 of

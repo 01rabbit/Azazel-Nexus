@@ -230,8 +230,7 @@ def test_no_unit_but_the_artifact_fetcher_is_allowed_an_internet_family():
         assert len(families) == 1
         allowed = set(families[0].split())
         assert "AF_PACKET" not in allowed
-        if not (profile.is_artifact_fetcher or profile.is_inference_transport
-                or profile.is_knowledge_context_transport):
+        if not (profile.is_artifact_fetcher or profile.is_inference_transport):
             assert allowed & {"AF_INET", "AF_INET6"} == set(), profile.unit
 
 
@@ -245,29 +244,12 @@ def test_exactly_one_profile_holds_each_network_role():
     fetchers = [p.unit for p in PROFILES if p.is_artifact_fetcher]
     transports = [p.unit for p in PROFILES if p.is_inference_transport]
     hosts = [p.unit for p in PROFILES if p.is_model_host]
-    knowledge = [p.unit for p in PROFILES if p.is_knowledge_context_transport]
     assert fetchers == ["azazel-model-fetchd.service"]
     assert transports == ["azazel-mio-remoted.service"]
     assert hosts == ["azazel-mio-locald.service"]
-    assert knowledge == ["azazel-knowledge-contextd.service"]
-    assert len(set(fetchers + transports + hosts + knowledge)) == 4, (
-        "one unit holds two roles; the four acts are kept in four units"
+    assert len(set(fetchers + transports + hosts)) == 3, (
+        "one unit holds two roles; the three acts are kept in three units"
     )
-
-
-def test_knowledge_context_network_role_is_separate_and_stays_egress_denied():
-    broker = next(p for p in PROFILES if p.is_knowledge_context_transport)
-    settings = _settings(broker.unit)
-    assert broker.account == "azknowledgeegress"
-    assert broker.account != "azremote"
-    assert broker.address_families == ("AF_UNIX", "AF_INET", "AF_INET6")
-    assert settings["IPAddressDeny"] == ["any"]
-    assert "IPAddressAllow" not in settings
-    assert settings["RestrictAddressFamilies"] == ["AF_UNIX AF_INET AF_INET6"]
-    assert "PrivateNetwork" not in settings
-    local = _settings("azazel-mio-locald.service")
-    assert local["RestrictAddressFamilies"] == ["AF_UNIX"]
-    assert local["PrivateNetwork"] == ["yes"]
 
 
 def test_the_artifact_fetcher_still_denies_every_address():
@@ -394,13 +376,9 @@ def test_every_unit_but_the_controller_has_an_empty_capability_bounding_set():
             # auditd's append-only listener only (P4 import records).
             assert settings["SupplementaryGroups"] == ["azaudit-submit"]
         elif profile.unit == "azazel-mio-entryd.service":
-            assert settings["SupplementaryGroups"] == ["azazel-operator azmio-contextobs"]
+            assert settings["SupplementaryGroups"] == ["azazel-operator"]
         elif profile.unit == "azazel-mio-locald.service":
-            # Not the broker's client group (#439).
             assert settings["SupplementaryGroups"] == ["azknowledge-read azmission-read"]
-        elif profile.unit == "azazel-mio-contextobsd.service":
-            # The broker's client group and nothing else.
-            assert settings["SupplementaryGroups"] == ["azknowledge-context-client"]
         elif profile.unit == "azazel-mio-referenced.service":
             # Verified playbooks only: no Knowledge, model or operator group.
             assert settings["SupplementaryGroups"] == ["azmission-read"]
@@ -425,7 +403,7 @@ def test_capabilities_and_supplementary_groups_have_an_exact_allowlist():
     assert widened == {
         "azazel-activated.service", "azazel-commissiond.service",
         "azazel-mio-entryd.service", "azazel-mio-locald.service",
-        "azazel-mio-referenced.service", "azazel-mio-contextobsd.service",
+        "azazel-mio-referenced.service",
         "azazel-incident-explaind.service", "azazel-knowledge-lited.service",
     }
     settings = _settings("azazel-activated.service")
@@ -524,12 +502,10 @@ GRANT_LOOP_UNITS = frozenset({
     "azazel-edge-probed.service",
     "azazel-incident-explaind.service",
     "azazel-knowledge-lited.service",
-    "azazel-mio-contextobsd.service",
     "azazel-mio-entryd.service",
     "azazel-mio-locald.service",
     "azazel-mio-referenced.service",
     "azazel-mio-remoted.service",
-    "azazel-knowledge-contextd.service",
     "azazel-model-fetchd.service",
     "azazel-watchdog.service",
 })
@@ -579,8 +555,7 @@ def test_only_the_controller_may_write_grant_markers_and_it_stays_optional():
     writers = [profile.unit for profile in ALL_PROFILES
                if any(path.removeprefix("-") == "/run/azazel-activation"
                       for path in _settings(profile.unit).get("ReadWritePaths", []))]
-    # The controller and its periodic recheck, which removes a marker.
-    assert writers == [ACTIVATION_CONTROLLER_UNIT, "azazel-activation-recheck.service"]
+    assert writers == [ACTIVATION_CONTROLLER_UNIT]
     # Optional so a node without the tmpfiles directory still narrows; then no
     # marker can be written and nothing granted can start.
     assert "-/run/azazel-activation" in _settings(ACTIVATION_CONTROLLER_UNIT)["ReadWritePaths"]
@@ -886,9 +861,8 @@ def test_the_edge_probe_writes_only_its_result_leaf():
 
 def test_entry_can_traverse_and_connect_to_provider_socket_leaves():
     # Provider leaves are operator-group 2710 and their sockets are 0660.
-    # The context observation leaf has its own group, which only entry carries.
     assert _settings("azazel-mio-entryd.service")["SupplementaryGroups"] == [
-        "azazel-operator azmio-contextobs",
+        "azazel-operator",
     ]
 
 
@@ -1044,13 +1018,8 @@ def test_the_only_ungoverned_unit_is_the_probe_preflight():
     from azazel_nexus_runtime.hardening import UI_PROFILES
 
     assert [p.unit for p in UI_PROFILES] == ["azazel-ui.service"]
-    # The activation recheck is root like the controller, not governed, and
-    # not enabled as a service: its timer is.
-    from azazel_nexus_runtime.hardening import RECHECK_PROFILES
-
-    assert [p.unit for p in RECHECK_PROFILES] == ["azazel-activation-recheck.service"]
     assert ALL_PROFILES == (PROFILES + UNGOVERNED_PROFILES
-                            + OBSERVER_PROFILES + RECHECK_PROFILES + UI_PROFILES)
+                            + OBSERVER_PROFILES + UI_PROFILES)
 
 
 def test_the_probe_preflight_is_not_governed_anywhere():

@@ -196,29 +196,14 @@ Setup never claims enforcement readiness. Edge retains decision and enforcement
 authority. See [Debian installation](debian-live-install.md) for installation
 prerequisites and [hardware gates](hardware-gates.md) for HG-05.
 
-### Full-node Knowledge Context broker
+### Full-node Knowledge Context (removed)
 
-The optional `azazel-knowledge-contextd.service` is shipped preset disabled
-and receives no activation grant until a signed activation policy names it
-(it is grantable since A1; no production policy does). The broker reads a
-root-owned commissioning bundle at start-up, but no bundle is placed, and
-there is no network address allowance or live credential. Bundle placement,
-activation, the address allowance and real credentials remain separate gates.
-Do not manually start it or add a systemd drop-in to enable egress. Installing
-the package only lays down the disabled unit, account and socket directory.
-Its one client is `azazel-mio-contextobsd.service` (`azmioctx`, ADR-0010),
-also masked and preset disabled; a policy that wants the explainer's
-observation-origin query names both units and entryd. The model host
-(`azazel-mio-locald.service`) is not a client and stays outside every policy.
-See [the Knowledge Context consumer boundary](knowledge-context-consumer.md)
-for the AF_UNIX process split and the credential, expiry, revocation and
-recovery decisions still required before live connection work. Its
-"Commissioning and credentials" section carries a read-only checklist of the
-start-up configuration to confirm before requesting activation. Withdrawing a
-grant (drop the unit from the policy and re-sign) closes the next start only;
-a running broker needs `systemctl stop` or a reboot, and the next pass
-reports a containment failure until then. Roll back in this order: policy
-first, confirm closed on the next pass, then the release.
+The full-node Knowledge Context broker, its observation service and the
+activation recheck were removed on 2026-12-02
+([ADR-0013](adr/0013-remove-knowledge-context.md)). Knowledge Lite is the
+knowledge the integrated loop uses. A host installed by an older build may
+still carry their units and accounts; see
+[Retiring a pre-first-light Knowledge Context install](#retiring-a-pre-first-light-knowledge-context-install).
 
 ### Configuring inference
 
@@ -329,23 +314,22 @@ masked."). Use these checks in order. A run with `--without-service-manager`
 prints `SERVICE-MANAGER STAGE NOT EXECUTED`; nothing is masked or enabled
 then, and the checks below do not apply.
 
-1. **Unit state before the first reboot.** Three units are enabled and not
-   started: `azazel-activated.service`, `azazel-edge-probe-preflight.service`
-   and `azazel-activation-recheck.timer`. Every governed unit is masked
+1. **Unit state before the first reboot.** Two units are enabled and not
+   started: `azazel-activated.service` and
+   `azazel-edge-probe-preflight.service`. Every governed unit is masked
    (the `systemctl mask` lines of `install.sh`: the commissioning, audit,
    watchdog, Edge, explainer, model, M.I.O. and Knowledge services).
    The observer timers and `azazel-ui.socket` are neither enabled nor masked.
 
    ```sh
-   systemctl is-enabled azazel-activated.service azazel-edge-probe-preflight.service azazel-activation-recheck.timer
+   systemctl is-enabled azazel-activated.service azazel-edge-probe-preflight.service
    systemctl is-enabled azazel-mio-entryd.service azazel-knowledge-lited.service azazel-auditd.service
    ```
 
-   The first command prints `enabled` three times; the second prints `masked`
+   The first command prints `enabled` twice; the second prints `masked`
    for each. `azazel-nexus setup` prints the controller, the core governed units, entryd
    and Knowledge Lite in its `activation-units` step as a
-   `systemctl status ... --no-pager` command (not the preflight or the recheck
-   timer); it
+   `systemctl status ... --no-pager` command (not the preflight); it
    reads only unit files and `/dev/null` masks and never asks the service
    manager.
 
@@ -1071,8 +1055,9 @@ It prints how many rows lost the key and changes nothing else. To go further bac
 with `rollback_backup_exists`. Restore the backup over the checkpoint and run the
 `74a6189` conversion below alone; it now drops `technique_past_reference` too.
 
-**Rolling the explainer back past the Full-node trace (to `74a6189`).** Once an
-observation rule is in place, checkpoints and recent rows carry a row-level
+**Rolling the explainer back past the Full-node trace (to `74a6189`).** On a
+node where an older build had an observation rule in place, checkpoints and
+recent rows carry a row-level
 `full_node_trace` and a nested `query_origin`; the release at `74a6189` (the one
 before this change) refuses both: its explainer stops at start with
 `cursor_refused` and its readers read the snapshot as `None`. The target of
@@ -1099,10 +1084,9 @@ installed:
 The ledger keeps the original records; the conversion leaves no record of
 itself. The earlier release cannot read the new records either (as for #392),
 so while it runs the Full-node facts of those incidents can be read neither in
-the ui nor with the CLI. Rolling forward again reads them as before. When rolling forward, install
-the new readers and restart the resident ones before putting the observation
-rule file back (order in [Knowledge Context consumer](knowledge-context-consumer.md),
-*Deployment order and rollback*).
+the ui nor with the CLI. Rolling forward again reads them as before. This build
+writes no new Full-node facts (ADR-0013); it still reads the ones an older
+build recorded.
 
 Normal retention overtaking a cursor reports `cursor_overtaken` and resumes from
 the oldest retained segment without operator reset. Outage replay drops `opened`
@@ -1192,35 +1176,10 @@ stale one.
 
 **Audit write failures while running (#467).** An I/O fault on a daemon's own
 ledger (`AuditUnavailable`: the file cannot be opened, written, synced or read)
-no longer ends auditd, entryd, locald, referenced, contextobsd or
-knowledge-contextd. A request whose record cannot be written is answered as
+no longer ends auditd, entryd, locald or referenced. A request whose record cannot be written is answered as
 follows, per daemon: auditd, entryd, locald and referenced refuse it with the
 fixed `VERB_UNAVAILABLE` (`ledger`) (entryd also when the chain cannot be read
-before the append, for example when the retained segments cannot be listed);
-contextobsd writes nothing for a request that succeeds; knowledge-contextd
-answers in-band with a `stage`: `refused_before_send` when the record before the
-send failed (nothing was sent); `unrecorded` only when the send happened, its
-answer was verified, and the `completed` record of that answer could not be
-written (the answer is not used); and, when the send happened and then the peer
-or the client failed and the record of that failure could not be written
-either, the failure's own stage (`transport` and the like) unchanged, with the
-record owed and written once, late. Two records are told apart here: the
-attempt (`requested`), which comes before the send, and the content of the
-completion (`completed`, the one that contract (c) counts once). If `requested`
-cannot be written nothing is sent; the daemon then tries to record that refusal
-as a `completed` record with `reason_code: refused_before_send` (`stage` is a
-field of the reply, not of the record) -- a record of the refusal, not of a
-send. Like any record it may not be written, or its outcome may be unknown
-and settled later like any other line. If the
-send happened, its completion content is on the chain at most once, and
-exactly once when the ledger recovers: as its own line, as one
-`audit.late_record`, or as the `late_event` of one `audit.outcome_settled`. If
-the chain is found broken instead (#458): found while writing the completion of
-a verified answer, the reply is `unrecorded` and that completion is not
-recorded; found while writing a peer or client failure, the reply keeps that
-stage (`transport` and the like) and the failure is not recorded; found only
-while settling a completion line that turned out `present`, that line is the
-record. In every case nothing more is sent until a restart. The send itself happened at most once. `ledger` is the detail the daemon
+before the append, for example when the retained segments cannot be listed). `ledger` is the detail the daemon
 keeps for its own refusals; on the socket the caller sees only `verb_unavailable`. A refusal is still sent when its own
 record cannot be written (it is counted as unrecorded); diagnostics keep
 answering: auditd's `audit.verify` (with `unavailable: true` when the ledger
@@ -1238,8 +1197,7 @@ there, `audit.audit` is there too. A record owed with no such start result shows
 presence alone does not mean a record is owed. While an opt-in grant is `unsettled` (#468) that reply keeps
 its own shape, without the key), locald's `mio.local.admission`
 (`admitted: false` while a record is owed; on a chain found broken, the fixed
-refusal instead, as before). referenced, contextobsd and knowledge-contextd have no
-diagnostic verb. Three cases are told apart:
+refusal instead, as before). referenced has no diagnostic verb. Three cases are told apart:
 
 * Nothing was written (the open or the write failed, a partial line was cut
   back). The request is refused. If nothing had been done yet, the next request
@@ -1311,8 +1269,7 @@ one. The contract is therefore:
     nothing owed.
 * After settling, the same request again is a new request: it is done again and
   recorded once. The reply says what happened, so that the caller can decide
-  whether to ask again: `unrecorded` (knowledge-contextd) means the send
-  happened; the refusal of a withdrawal (`verb_unavailable` on the socket, `ledger` inside the daemon) means that the withdrawal may be in force
+  whether to ask again: the refusal of a withdrawal (`verb_unavailable` on the socket, `ledger` inside the daemon) means that the withdrawal may be in force
   (read `mio.remote.opt_in.status`). Such a result is not returned as if it were
   recorded: locald and referenced return no result.
 * An idempotency key in the frame would close this, and it changes the frame; it
@@ -1372,9 +1329,8 @@ is auditd's answer from an existing line (below). What each case allows:
   `ledger`). Checkable, where the daemon has a diagnostic (listed above):
   auditd's `audit.verify` (its own ledger only), entryd's `status` (an `audit`
   key while a record is owed, not while an opt-in grant is `unsettled`), and
-  locald's `mio.local.admission` (`admitted: false`, no detail). referenced,
-  contextobsd and knowledge-contextd have none; their refusals are the only
-  sign. Do not resend an operation that
+  locald's `mio.local.admission` (`admitted: false`, no detail). referenced
+  has none; its refusals are the only sign. Do not resend an operation that
   sends something out or widens a permission in the expectation that it is
   deduplicated: once the outcome is settled a resend is a new request, judged
   and recorded again.
@@ -1393,23 +1349,6 @@ is auditd's answer from an existing line (below). What each case allows:
   (`incident_id`, `occurred_at`) marks a candidate duplicate, not a proven
   one: an operation repeated on purpose looks the same. Count raw records and
   aggregated ones separately.
-* *Knowledge queries started from an observation.* The issuer's policy: when
-  it is not known whether a query was sent, it is not re-sent automatically,
-  and the local judgement goes on without that context (one missing check
-  does not stop it). Such a query is never recorded as `no_match` or as
-  answered: a `transport` failure (which may come after the send started) is
-  `unavailable`/`not_run`; a response that fails verification is
-  `refused`/`failed`, one whose techniques fail it is `received`/`failed`, one
-  discarded at adoption is `received`/`withdrawn` (the grant marker changed,
-  or the adoption check failed, for example on expiry or clock health -- it
-  does not by itself mean the grant was withdrawn); a
-  verified answer whose record failed is `received`/`unrecorded` (sent and
-  verified, not adopted); and a refusal before the send is `refused`/`not_run`
-  (see [knowledge context consumer](knowledge-context-consumer.md)). Known
-  gap: the explainer remembers which (incident, techniques) it asked only in
-  memory, so after a restart, an eviction (4,096 pairs), an incident close or
-  an Edge reset it can ask the same again. Keeping that history across a
-  restart is a separate decision.
 
 ### Retiring a pre-first-light Deception Lite install
 
@@ -1423,7 +1362,7 @@ to install over it and the activation pass reports the node unhealthy
 labels; to list it yourself, as the installer does:
 
 ```
-sudo python3 -IS tools/retired_deception_live.py --live /
+sudo python3 -IS tools/retired_residue_live.py --live /
 ```
 
 `--live` also asks the running systemd (`systemctl show`) and the kernel's
@@ -1487,6 +1426,61 @@ any `inet azazel_decoy` table written into `/etc/nftables.conf`,
 `/etc/nftables.d/` or an iptables rules file: the product never persisted the
 table, and the check refuses a configuration that would load it again.
 
+### Retiring a pre-first-light Knowledge Context install
+
+The full-node Knowledge Context broker, its observation service, the
+activation recheck and the clock lab were removed on 2026-12-02
+([ADR-0013](adr/0013-remove-knowledge-context.md)). An older build installed
+their units (the broker and the observation service masked, the recheck's
+timer enabled), wrappers, two accounts and two groups, the broker's
+commissioning directory and two socket directories. This build does not
+manage any of it, so it refuses such a host the same way as Deception Lite
+residue, with the same check: `packaging/install.sh` refuses to install
+(with the running systemd's answer as well), and the activation pass reports
+the node unhealthy (`retired_knowledge_context`) and grants nothing. List the
+findings with `sudo python3 -IS tools/retired_residue_live.py --live /`. A
+location that cannot be examined counts as a finding.
+
+The broker's and the observation service's ledgers,
+`/var/lib/azazel/state/knowledge-context` and
+`/var/lib/azazel/state/mio-contextobs`, are audit evidence. They are not
+residue: this build never reads or removes them, and they never block. Keep
+them, or move them aside with the rest as below; do not delete them.
+
+Nothing is removed automatically. Retire it by hand, as root, in this order:
+
+1. Stop and disable the timer, and keep the units masked while you work:
+
+   ```
+   systemctl disable --now azazel-activation-recheck.timer
+   systemctl stop azazel-activation-recheck.service azazel-knowledge-contextd.service \
+       azazel-mio-contextobsd.service
+   systemctl mask azazel-activation-recheck.service azazel-activation-recheck.timer \
+       azazel-knowledge-contextd.service azazel-mio-contextobsd.service
+   ```
+
+2. Move the state aside instead of deleting it (the ledgers are audit
+   evidence): `mkdir -m 0700 /var/lib/azazel/retired-knowledge-context` and move
+   `/var/lib/azazel/state/knowledge-context`,
+   `/var/lib/azazel/state/mio-contextobs` and
+   `/etc/azazel/knowledge-context` into it. Delete the socket directories
+   `/var/lib/azazel/run/knowledge-context` and
+   `/var/lib/azazel/run/mio-contextobs`.
+3. Delete the unit files `azazel-knowledge-contextd.service`,
+   `azazel-mio-contextobsd.service`, `azazel-activation-recheck.service` and
+   `azazel-activation-recheck.timer` from `/usr/lib/systemd/system/`, with any
+   mask link or drop-in under `/etc/systemd/system/` and
+   `/run/systemd/system/`; then `systemctl daemon-reload`. Delete the wrappers
+   `az-knowledge-contextd`, `az-mio-contextobsd` and `az-activation-recheck`
+   under `/usr/libexec/azazel/`.
+4. Remove the accounts and groups: `userdel azknowledgeegress`,
+   `userdel azmioctx`, then `groupdel azknowledge-context-client` and
+   `groupdel azmio-contextobs` (and a remaining `azknowledgeegress` or
+   `azmioctx` group). Files they still own are the ones moved in step 2.
+5. Reboot. That clears any grant marker under `/run/azazel-activation/granted/`.
+6. Run the detection above, with `--live`, again. It must print nothing. Then
+   run `packaging/install.sh`, which runs the same check before it writes.
+
 ### Observe-baseline activation tooling (#206, P3)
 
 `az-activation` prepares the inputs the observe-baseline activation pass
@@ -1517,9 +1511,12 @@ Nothing it does starts or enables a unit itself.
    the only exception is installing the byte-identical installed pair again.
    So neither re-signing the same `--seq` to extend the expiry nor
    re-installing the same approval after its files were removed works any
-   more: request a higher `--seq` and sign it anew. After a retirement of approval N by the activation recheck the floor is N+1,
-   so the next installable `--seq` is N+2 (docs/activation-observe-baseline.md,
-   section 8.3).
+   more: request a higher `--seq` and sign it anew. When the operator who
+   signed the granted approval N is revoked, the next activation pass retires
+   N: the floor becomes N+1 and is recorded (`activation.approval_retired`), so
+   N stays refused after the operator is enrolled again, and the next
+   installable `--seq` is N+2 (docs/activation-observe-baseline.md, section
+   8.3).
 5. **Raising the declared security epoch** (#251) ends every approval for
    the current epoch at once, the installed one included. It only raises
    and cannot be undone. `az-activation epoch-request --operator LABEL

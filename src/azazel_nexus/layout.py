@@ -302,9 +302,6 @@ LAYOUT = (
     PathSpec("/var/lib/azazel/run/remote", 0o2710,
              "remote inference transport socket leaf; entryd reaches it through the operator group",
              owner="azremote", group="azazel-operator"),
-    PathSpec("/var/lib/azazel/run/knowledge-context", 0o2710,
-             "full-node Knowledge broker socket; reachable only by the context observation service's client group",
-             owner="azknowledgeegress", group="azknowledge-context-client"),
     PathSpec("/var/lib/azazel/models/staging", 0o2750,
              "root-owned model staging; inherit the runtime read group", group="azmio"),
     PathSpec("/var/lib/azazel/models/store", 0o2750,
@@ -345,16 +342,8 @@ LAYOUT = (
         "M.I.O. playbook reference service ledger", owner="azmioref",
     ),
     PathSpec(
-        "/var/lib/azazel/state/mio-contextobs", 0o700,
-        "M.I.O. context observation service refusal ledger", owner="azmioctx",
-    ),
-    PathSpec(
         "/var/lib/azazel/state/knowledge", 0o700,
         "Knowledge Lite daemon refusal records", owner="azknowledge",
-    ),
-    PathSpec(
-        "/var/lib/azazel/state/knowledge-context", 0o700,
-        "full-node Knowledge broker outcome ledger", owner="azknowledgeegress",
     ),
     PathSpec(
         "/var/lib/azazel/run/mio-entry", 0o2710,
@@ -376,11 +365,6 @@ LAYOUT = (
         "/var/lib/azazel/run/mio-reference", 0o2710,
         "M.I.O. playbook reference socket; only the entry service is admitted",
         owner="azmioref", group="azazel-operator",
-    ),
-    PathSpec(
-        "/var/lib/azazel/run/mio-contextobs", 0o2710,
-        "M.I.O. context observation socket; only the entry service carries its group",
-        owner="azmioctx", group="azmio-contextobs",
     ),
     PathSpec(
         "/var/lib/azazel/run/knowledge", 0o2710,

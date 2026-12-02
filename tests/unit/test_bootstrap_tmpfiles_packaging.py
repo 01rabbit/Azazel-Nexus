@@ -15,9 +15,9 @@ PACKAGING = REPO_ROOT / "packaging"
 TMPFILES_RULE = PACKAGING / "tmpfiles.d" / "azazel-nexus-bootstrap.conf"
 EXPECTED_RULE = b"d /run/systemd/system.control :0755 :root :root - -\n"
 _ENTRYPOINTS = (
-    "az-activated", "az-activation-recheck", "az-commissiond", "az-auditd", "az-auditd-loop", "az-watchdog",
-    "az-edge-probed", "az-edge-intaked", "az-incident-explaind", "az-model-fetchd", "az-mio-locald", "az-mio-remoted", "az-knowledge-contextd",
-    "az-mio-entryd", "az-mio-referenced", "az-mio-contextobsd", "az-knowledge-lited", "az-mio-identity",
+    "az-activated", "az-commissiond", "az-auditd", "az-auditd-loop", "az-watchdog",
+    "az-edge-probed", "az-edge-intaked", "az-incident-explaind", "az-model-fetchd", "az-mio-locald", "az-mio-remoted",
+    "az-mio-entryd", "az-mio-referenced", "az-knowledge-lited", "az-mio-identity",
     "az-units-observe", "az-noc-observe", "az-ui",
 )
 
@@ -59,7 +59,7 @@ def _copy_installer_tree(tmp_path: Path) -> Path:
     (root / "tools").mkdir()
     for name in ("install_profile_fields.py", "stage_runtime_entrypoints.py",
                  "provision_mission_read.py", "purge_mio_profile_copies.py",
-                 "retired_deception_live.py"):
+                 "retired_residue_live.py"):
         shutil.copy2(REPO_ROOT / "tools" / name, root / "tools" / name)
     pin_reviewed_install_profile(root / "tools", tmp_path)
     shutil.copytree(REPO_ROOT / "src", root / "src")
@@ -144,13 +144,10 @@ def test_staged_install_copies_rule_without_running_tmpfiles(tmp_path):
     installed_rule = destdir / "usr/lib/tmpfiles.d/azazel-nexus-bootstrap.conf"
     assert installed_rule.read_bytes() == TMPFILES_RULE.read_bytes()
     assert not marker.exists(), "staged installation invoked systemd-tmpfiles"
-    installed_context_units = list(destdir.rglob("azazel-knowledge-contextd.service"))
-    assert len(installed_context_units) == 1
-    assert installed_context_units[0].read_bytes() == (
-        PACKAGING / "systemd/azazel-knowledge-contextd.service").read_bytes()
+    assert not list(destdir.rglob("azazel-knowledge-contextd.service"))
     installed_presets = list(destdir.rglob("99-azazel-nexus.preset"))
     assert len(installed_presets) == 1
-    assert "disable azazel-knowledge-contextd.service" in installed_presets[0].read_text()
+    assert "azazel-knowledge-contextd" not in installed_presets[0].read_text()
     assert "SERVICE-MANAGER STAGE NOT EXECUTED" in result.stdout
     profile = destdir / "etc/azazel/mio-profile"
     assert profile.is_dir() and profile.stat().st_mode & 0o777 == 0o700

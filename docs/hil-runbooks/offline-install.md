@@ -173,12 +173,11 @@ installer masks `azazel-commissiond.service`, `azazel-auditd.service`,
 `azazel-edge-probed.service`, `azazel-incident-explaind.service`,
 `azazel-edge-intaked.service`, `azazel-model-fetchd.service`,
 `azazel-mio-locald.service`, `azazel-mio-remoted.service`,
-`azazel-mio-entryd.service`, `azazel-mio-referenced.service`,
-`azazel-mio-contextobsd.service`,
-`azazel-knowledge-lited.service` and `azazel-knowledge-contextd.service`
+`azazel-mio-entryd.service`, `azazel-mio-referenced.service` and
+`azazel-knowledge-lited.service`
 — and only
-`azazel-activated.service`, `azazel-edge-probe-preflight.service` and
-`azazel-activation-recheck.timer` `enabled`. Cross-check the masked set against the installed
+`azazel-activated.service` and `azazel-edge-probe-preflight.service`
+`enabled`. Cross-check the masked set against the installed
 `packaging/install.sh` from the bundle, not against this list alone. The venv
 must read `root 755`. Continue with [HG-01](hg-01.md) steps 3–6 (the
 `az-hil-capture hg-01` acquisition, a reboot without activation, the capture

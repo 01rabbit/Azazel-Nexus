@@ -65,8 +65,8 @@ answer with the run.
 
 | 初期状態・操作 | 許可状態と稼働状態の期待 |
 | --- | --- |
-| fresh install 直後、boot前 | 通常のservice-manager導入では governed unit はmask。activated、probe-preflight、recheck.timerはenableだけでstartされない |
-| generation未公開の初回boot | grant・markerは0。passの台帳は `evidence_preflight_masked` → `refused`（`no_generation`）→ `inputs_incomplete` の3件。markerなしのrecheckは増分0。この件数をgrant bootへ一般化しない |
+| fresh install 直後、boot前 | 通常のservice-manager導入では governed unit はmask。activated、probe-preflightはenableだけでstartされない |
+| generation未公開の初回boot | grant・markerは0。passの台帳は `evidence_preflight_masked` → `refused`（`no_generation`）→ `inputs_incomplete` の3件。この件数をgrant bootへ一般化しない |
 | 正当なgrantの成立 | marker作成・unmask・enable。[`DbusUnitManager`](../../runtime/src/azazel_nexus_runtime/units.py) に `StartUnit` はなく、grantだけでactiveとはしない |
 | disk上maskedからboot開始 | 当bootのpassはunmask・enableまで。boot開始時のtransactionに起動jobがないため、次bootで起動する。ここから計2bootという意味であり、常に2回必要という規則ではない |
 | 既にunmask・enable済みからboot | 次の1bootで条件を再評価し起動する。各対象のmarker、active、MainPID、cgroup、job、READY前後のjournalを照合する |
@@ -77,8 +77,7 @@ answer with the run.
 （[M-5](../activation-observe-baseline.md)）。通常のgrant反映に追加passを使わず、
 状態に応じた再bootで確認する。`--job-mode=ignore-requirements` を代替にしない。
 
-Knowledge Context brokerだけはpreflight・recheckの専用撤回で停止する。
-それ以外はboot単位のgrantであり、7unit構成では残る6unitのprocessがmarkerなしで
+grantはboot単位であり、grantされたunitのprocessはmarkerが消えても
 動き続ける場合がある（設計のM-2）。「新規起動を閉じた」ことを「全process停止」と
 報告しない。即時全閉鎖が必要な操作では、運用者が対象unitを明示stop・maskし、
 各cgroupが空、保留job・socket・通信がないことまで確認する。取消・失効後の

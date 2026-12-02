@@ -2,12 +2,11 @@
 
 `/run/azazel-activation/pass.lock` is a root-owned ``0600`` regular file
 under the same protected directory as the grant markers. The main pass
-(`az-activated`) and the periodic recheck (`az-activation-recheck`) both
-change the markers, the manager's unit state and the activation ledger, so
-they take this lock first and keep it while they do.
-
-* The main pass waits a bounded time for it (it must finish, or narrow).
-* The recheck never waits: if it cannot take the lock it changes nothing.
+(`az-activated`) changes the markers, the manager's unit state and the
+activation ledger, so it takes this lock first and keeps it while it does.
+The main pass waits a bounded time for it (it must finish, or narrow). The
+periodic recheck that also took it was removed with the Knowledge Context
+broker (ADR-0013).
 
 The lock is an ``flock`` on a file opened with ``O_NOFOLLOW``. The file is
 checked after opening (regular, owned by root, mode ``0600``, one link); a

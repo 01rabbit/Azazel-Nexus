@@ -318,7 +318,7 @@ def _fabric_response(state):
 @pytest.mark.parametrize('case', ['complete', 'partial', 'stale', 'expired', 'unavailable', 'not_queried'])
 def test_real_mio_full_node_output_survives_incident_projection(case):
     from azazel_nexus.incident_explain import build_recent_incident, build_recent_incidents, read_recent_incidents
-    from azazel_nexus_runtime.knowledge_context_socket import FullNodeContextStatus
+    from azazel_nexus_runtime.mio_fast_degraded import FullNodeContextStatus
     from test_incident_explain import _record, _t1110
 
     kwargs = {}
@@ -393,9 +393,7 @@ def test_lite_success_does_not_hide_incomplete_full_node_snapshot(snapshot_state
 ])
 def test_locald_never_asks_the_broker_and_lite_is_its_own(monkeypatch, lite, expected):
     """ADR-0010: locald is no broker client; Full Node Context is `not_queried`."""
-    from azazel_nexus_runtime import knowledge_context_socket, mio_locald
-    monkeypatch.setattr(knowledge_context_socket, 'request_context',
-                        lambda *a, **k: pytest.fail('locald asked the broker'))
+    from azazel_nexus_runtime import mio_locald
     assert not hasattr(mio_locald, 'request_context')
     lookup = {'none': None, 'empty': lambda *a, **k: (),
               'available': lambda *a, **k: (_lite_ref(),)}[lite]
@@ -411,9 +409,7 @@ def test_locald_never_asks_the_broker_and_lite_is_its_own(monkeypatch, lite, exp
 
 
 def test_not_queried_survives_socket_reader(monkeypatch):
-    from azazel_nexus_runtime import knowledge_context_socket, mio_locald, mio_socket_client
-    monkeypatch.setattr(knowledge_context_socket, 'request_context',
-                        lambda *a, **k: pytest.fail('locald asked the broker'))
+    from azazel_nexus_runtime import mio_locald, mio_socket_client
     source = {**_lite_frame(), 'privacy_class': 'P0-public'}
     reply = mio_locald.LocalRuntimeService().handle(SimpleNamespace(
         verb=mio_locald.FAST_ASSESS_VERB, arguments={'deadline_ms': 1000}, payload=source))
@@ -426,10 +422,7 @@ def test_not_queried_survives_socket_reader(monkeypatch):
     ('P3-restricted', 1000), ('P0-public', 44),
 ])
 def test_full_node_not_queried_only_when_no_request_is_made(monkeypatch, privacy, deadline_ms):
-    from azazel_nexus_runtime import knowledge_context_socket, mio_locald
-    def forbidden(*args, **kwargs):
-        pytest.fail('broker must not be called')
-    monkeypatch.setattr(knowledge_context_socket, 'request_context', forbidden)
+    from azazel_nexus_runtime import mio_locald
     source = {**_lite_frame(), 'privacy_class': privacy}
     reply = mio_locald.LocalRuntimeService().handle(SimpleNamespace(
         verb=mio_locald.FAST_ASSESS_VERB, arguments={'deadline_ms': deadline_ms}, payload=source))
@@ -613,9 +606,6 @@ def test_normal_locald_assessment_does_not_request_context(monkeypatch):
             {"outcome": "synthetic"},
         )[-1],
     )
-    from azazel_nexus_runtime import knowledge_context_socket
-    monkeypatch.setattr(knowledge_context_socket, "request_context",
-                        lambda *a, **k: pytest.fail("locald asked the broker"))
     assert response["authority"] == "advisory_only"        # what it would have been given
     service = mio_locald.LocalRuntimeService()
     reply = service.handle(SimpleNamespace(

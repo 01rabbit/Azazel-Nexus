@@ -1,8 +1,17 @@
 """Local verified wrapper; signed peer timestamps are never rewritten."""
 from dataclasses import dataclass
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 
-from .knowledge_context_adapter import _instant
+
+def _instant(value: str) -> datetime:
+    """An aware UTC instant from an ISO 8601 string, or ValueError."""
+    try:
+        parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+        if parsed.tzinfo is None or parsed.utcoffset() is None:
+            raise ValueError
+        return parsed.astimezone(UTC)
+    except (ValueError, TypeError, AttributeError, OverflowError) as exc:
+        raise ValueError("invalid timestamp") from exc
 
 VALIDITY_SCHEMA = "azazel-knowledge-clock-validity/1"
 

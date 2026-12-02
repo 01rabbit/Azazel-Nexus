@@ -8,7 +8,9 @@ those records retain the rationale for the original optional-dependency design.
 ## Context
 
 Nexus #402/#403 consume Fabric's Knowledge Context v1 contract on an optional,
-explicitly configured path. Fabric v0.10.0 is now the published stable release
+explicitly configured path. (That path was removed on 2026-12-02,
+[ADR-0013](0013-remove-knowledge-context.md); the pin stays for the
+commissioning contracts.) Fabric v0.10.0 is now the published stable release
 that contains this profile. The profile itself remains experimental in Fabric
 and has no compatibility promise. The release is an annotated signed tag; its
 source commit is `397fcce7a87ca7ab1a5e84bc196c44d70c404907`, and its release

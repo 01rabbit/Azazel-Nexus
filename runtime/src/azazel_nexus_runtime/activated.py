@@ -13,11 +13,8 @@ failure re-masks everything this pass widened -- including the units that
 succeeded -- and requires a positive inactive-state observation. Masking does
 not stop an already running service. Without reviewed stop authority, such a
 service produces an explicit containment failure, not a successful rollback.
-The one exception is the Knowledge Context broker: the controller holds a
-separate, fixed authority to stop that unit alone (`units.ContextdStopAuthority`,
-`activation_withdraw.withdraw_contextd`), used when its grant is withdrawn.
-An inactive observation is not proof of continuing inactivity or an empty
-cgroup; supervision and job/lifetime guarantees remain separate gates.
+The controller holds no authority to stop any unit (ADR-0013). An inactive
+observation is not proof of continuing inactivity or an empty cgroup; supervision and job/lifetime guarantees remain separate gates.
 
 Rolling *forward* is not available. The failure means the service manager did
 not do what it was asked, and a component that responds to that by asking for
@@ -85,22 +82,11 @@ from .node_config import load_declared_node
 from .activation_markers import GRANTABLE_UNITS, reset_grant_markers, write_grant_markers
 from .activation_budget import PassBudgetExpired, bind_remaining, check_budget
 from .activation_retire import (
-    RetireRefused, read_accepted_grant, retirement_pending, write_accepted_grant,
+    RetireRefused, read_accepted_grant, resume_pending_retirement, retire_if_revoked,
+    retirement_pending, write_accepted_grant,
 )
 from .activation_lock import PassLockBusy, PassLockRefused, acquire_pass_lock
-from .activation_withdraw import (
-    WithdrawalUnconfirmed,
-    QueuedJobState,
-    clear_contextd_job,
-    contextd_already_withdrawn,
-    contextd_is_running,
-    contextd_start_is_queued,
-    release_queued_job,
-    withdraw_contextd,
-)
 from .units import (
-    CONTEXTD_UNIT,
-    ContextdStopAuthority,
     DbusUnitManager,
     UnitManager,
     UnitOperationFailed,
@@ -207,24 +193,14 @@ class RollbackFailed(Exception):
     """The node could not be returned to the state it started the pass in."""
 
 
-def _mask_and_confirm_inactive(manager: UnitManager, unit: str, withdrawn=None,
-                               before_mask=None) -> None:
+def _mask_and_confirm_inactive(manager: UnitManager, unit: str) -> None:
     """Prevent future starts; refuse to equate that with stopping a process.
 
     This observation grants no StartUnit/StopUnit authority and is not a
     lifetime guarantee. Unknown or transitional activity is not containment.
-    `withdrawn` (the Knowledge Context broker only) says the unit is the one
-    already-withdrawn `failed` shape, which is accepted here instead of being a
-    containment failure: nothing runs and nothing can start it.
     """
-    if unit == CONTEXTD_UNIT and before_mask is not None:
-        # A start job the pass is still holding for the broker is replaced
-        # first: the mask and the reload after it would make systemd fail it.
-        before_mask()
     manager.mask(unit)
     if manager.is_inactive(unit) is not True:
-        if unit == CONTEXTD_UNIT and withdrawn is not None and withdrawn():
-            return
         raise UnitOperationFailed("masked unit has no confirmed inactive state")
 
 
@@ -266,17 +242,15 @@ class ManagedUnitController(UnitController):
     to take back.
     """
 
-    def __init__(self, manager: UnitManager, withdrawn=None, before_mask=None) -> None:
+    def __init__(self, manager: UnitManager) -> None:
         self.manager = manager
         self.widened: list[str] = []
-        self.withdrawn = withdrawn
-        self.before_mask = before_mask
 
     def state(self, unit: str) -> UnitState:
         return self.manager.state(unit)
 
     def _mask(self, unit: str) -> None:
-        _mask_and_confirm_inactive(self.manager, unit, self.withdrawn, self.before_mask)
+        _mask_and_confirm_inactive(self.manager, unit)
 
     def _unmask_and_enable(self, unit: str) -> None:
         # Recorded before the call, not after. A call that fails part way
@@ -294,12 +268,6 @@ class ActivationDaemon:
     ledger: AuditLedger
     manager: UnitManager
     definitions: Sequence[UnitDefinition] = CORE_UNITS
-    #: Says the broker is in the already-withdrawn `failed` shape (see
-    #: `_mask_and_confirm_inactive`); None where there is no stop authority.
-    contextd_withdrawn: Optional[object] = None
-    #: Replaces a start job the pass is holding for the broker, before the
-    #: broker is masked (see `activation_withdraw.release_queued_job`).
-    contextd_before_mask: Optional[object] = None
 
     def activate(
         self,
@@ -319,8 +287,7 @@ class ActivationDaemon:
         Explicit Edge states remain an injection seam. With no lease, None
         stays unknown, as required by the production boot refusing pass.
         """
-        units = ManagedUnitController(self.manager, self.contextd_withdrawn,
-                                      self.contextd_before_mask)
+        units = ManagedUnitController(self.manager)
         controller = ActivationController(
             units=units,
             generations=self.generations,
@@ -419,12 +386,10 @@ class ActivationDaemon:
 
     def _remask_all(
         self, *, now: str, actor: str, event_type: str, error_type: str,
-        skip: frozenset = frozenset(), reload: bool = True,
+        reload: bool = True,
     ) -> list[str]:
         """Retry narrowing of every governed unit and record the attempt.
 
-        `skip` names units left as they are: only the Knowledge Context
-        broker's queued start job at preflight (see `_run_once`).
         `reload=False` is the boot pass's preflight only: the masks are on disk
         (the next boot's deny-by-default), and the reload that ends the batch
         is the one after the decision (`activate`) or the narrowing that every
@@ -435,11 +400,8 @@ class ActivationDaemon:
 
         failures: list[str] = []
         for definition in self.definitions:
-            if definition.name in skip:
-                continue
             try:
-                _mask_and_confirm_inactive(self.manager, definition.name, self.contextd_withdrawn,
-                                           self.contextd_before_mask)
+                _mask_and_confirm_inactive(self.manager, definition.name)
             except Exception as exc:  # noqa: BLE001 - collect all failures
                 failures.append(f"{definition.name}: {type(exc).__name__}")
         if reload:
@@ -471,8 +433,7 @@ class ActivationDaemon:
         failures: list[str] = []
         for unit in units.widened:
             try:
-                _mask_and_confirm_inactive(self.manager, unit, self.contextd_withdrawn,
-                                           self.contextd_before_mask)
+                _mask_and_confirm_inactive(self.manager, unit)
                 taken_back.append(unit)
             except Exception as exc:  # noqa: BLE001 - recorded below, then escalated
                 failures.append(_unit_failure(unit, exc))
@@ -504,8 +465,7 @@ class ActivationDaemon:
         unreachable: list[str] = []
         for definition in self.definitions:
             try:
-                _mask_and_confirm_inactive(self.manager, definition.name, self.contextd_withdrawn,
-                                           self.contextd_before_mask)
+                _mask_and_confirm_inactive(self.manager, definition.name)
             except Exception as exc:  # noqa: BLE001
                 unreachable.append(_unit_failure(definition.name, exc))
         reload_failure = self._reload()  # the masks above are one batch
@@ -655,103 +615,21 @@ NO_LOCK_NO_RECORD_MESSAGE = (
     "written; failing")
 
 
-def _contextd_aids(root: Path, *, now: str, actor: str, invocation_id: str,
-                   until: float, clock, sleep, record: bool, hold_state=None, fresh):
-    """`(withdrawn_for, clear_for, before_for)`: builders bound to a stop authority.
-
-    `withdrawn_for(authority)` is the already-withdrawn test; `clear_for(authority)
-    (manager)` the full contextd withdrawal (marker, mask, reload, stop, confirm
-    quiet) run after a narrowing; `before_for(authority)()` replaces a start job the
-    pass is holding for the broker, once, BEFORE anything masks the broker. They
-    take the authority as an argument because a narrowing on a fresh bus session
-    must use the authority of THAT session: the first one belongs to a session that
-    is finished and refuses every read and stop. With `record=False` the
-    withdrawal writes nothing to the ledger.
-    """
-    state = hold_state if hold_state is not None else QueuedJobState()
-
-    def withdrawn_for(authority):
-        if authority is None:
-            return None
-        return lambda: contextd_already_withdrawn(authority, root)
-
-    def before_for(authority, target=None):
-        if authority is None:
-            return None
-
-        def transport(limit: float) -> None:
-            # The job operations (Job reads, StopUnit, polling) get their own
-            # transport deadline, so none of them can run into the time the mask,
-            # the reload and the exact-masked confirmation are reserved.
-            if target is not None:
-                bind_remaining(target, limit, clock)
-
-        def before_mask() -> None:
-            release_queued_job(
-                state=state, authority=authority, ledger=_activation_ledger(root),
-                now=now, actor=actor, invocation_id=invocation_id, deadline=until,
-                reason="before_mask", clock=clock, sleep=sleep, transport=transport,
-                sink=None if record else (lambda event: None))
-
-        return before_mask
-
-    def clear_for(authority):
-        if authority is None:
-            return None
-
-        def clear_job(target) -> None:
-            # The FULL withdrawal, not just a job clear: on a path where READY
-            # may already have been sent, the held start job may have run and
-            # the broker may be active.
-            withdraw_contextd(
-                reason="narrowed", manager=target, authority=authority, root=root,
-                ledger=_activation_ledger(root), now=now, actor=actor,
-                invocation_id=invocation_id, deadline=until, final_deadline=until,
-                bind_deadline=lambda d: bind_remaining(target, d, clock),
-                sink=None if record else (lambda event: None), fresh=fresh,
-                clock=clock, sleep=sleep)
-
-        return clear_job
-
-    return withdrawn_for, clear_for, before_for
-
-
 def _narrow_final(manager: UnitManager, root: Path, message: str, *, until: float,
-                  clock=time.monotonic, fresh_manager=None, authority=None,
-                  aids=None) -> None:
+                  clock=time.monotonic, fresh_manager=None) -> None:
     """Narrow under the end of the whole budget, on a new session if this one is finished.
 
     `until` is the monotonic end of the full budget (phases plus reserve), so
     the narrowing may spend the reserve; every bus call it makes is limited to
     what is left. A session whose call timed out or was cancelled is finished
     (`SystemdBusSession.broken`): when `fresh_manager` (a context manager that
-    yields `(manager, stop_authority)` on a NEW session, connecting inside the
-    same deadline) is available the narrowing runs there with that session's
-    manager AND authority together; the old authority would refuse everything.
-    `aids` are the `_contextd_aids` builders; the full broker withdrawal runs
-    after the masks, best effort, before the narrowing raises. Always raises,
-    like `_emergency_narrow`.
+    yields a manager on a NEW session, connecting inside the same deadline) is
+    available the narrowing runs there. Always raises, like `_emergency_narrow`.
     """
-    withdrawn_for, clear_for, before_for = aids if aids is not None else (
-        lambda a: None, lambda a: None, lambda a: None)
 
-    def narrow(target, target_authority) -> None:
+    def narrow(target) -> None:
         bind_remaining(target, until, clock)
-        withdrawn = withdrawn_for(target_authority)
-        clear_job = clear_for(target_authority)
-        options = {} if withdrawn is None else {"withdrawn": withdrawn}
-        before = before_for(target_authority, target)
-        if before is not None:
-            options["before_mask"] = before
-        try:
-            _emergency_narrow(target, root, message, **options)
-        except RuntimeError:
-            if clear_job is not None:
-                try:
-                    clear_job(target)
-                except Exception:  # noqa: BLE001 - best effort; the narrowing already raised
-                    pass
-            raise
+        _emergency_narrow(target, root, message)
 
     def broken(target) -> bool:
         return bool(getattr(getattr(target, "call", None), "broken", False))
@@ -759,17 +637,17 @@ def _narrow_final(manager: UnitManager, root: Path, message: str, *, until: floa
     def on_fresh() -> None:
         stack = contextlib.ExitStack()
         try:
-            other, other_authority = stack.enter_context(fresh_manager())
+            other = stack.enter_context(fresh_manager())
         except Exception:  # noqa: BLE001 - narrow on what there is
             stack.close()
             return
         with stack:
-            narrow(other, other_authority)
+            narrow(other)
 
     if fresh_manager is not None and broken(manager):
         on_fresh()
     try:
-        narrow(manager, authority)
+        narrow(manager)
     except RuntimeError:
         # The session finished DURING this narrowing (a call timed out): what is
         # left of the reserve goes to a new session, not to a refusing one.
@@ -778,8 +656,7 @@ def _narrow_final(manager: UnitManager, root: Path, message: str, *, until: floa
         raise
 
 
-def _emergency_narrow(manager: UnitManager, root: Path, message: str, *,
-                      withdrawn=None, before_mask=None) -> None:
+def _emergency_narrow(manager: UnitManager, root: Path, message: str) -> None:
     """Remove every grant marker, mask every governed unit, then raise."""
     failures: list[str] = []
     try:
@@ -790,7 +667,7 @@ def _emergency_narrow(manager: UnitManager, root: Path, message: str, *,
               file=sys.stderr)
     for definition in CORE_UNITS:
         try:
-            _mask_and_confirm_inactive(manager, definition.name, withdrawn, before_mask)
+            _mask_and_confirm_inactive(manager, definition.name)
         except Exception as exc:  # noqa: BLE001 - fail closed on invariant break
             failures.append(f"{definition.name}: {type(exc).__name__}")
     try:
@@ -802,11 +679,67 @@ def _emergency_narrow(manager: UnitManager, root: Path, message: str, *,
     raise error
 
 
+def _retire_revoked_approval(daemon, producers, *, root: Path, now: str, actor: str) -> str:
+    """Retire the last accepted approval once its operator is explicitly revoked.
+
+    The approval a grant was made under is recorded (`write_accepted_grant`).
+    When a freshly loaded operator trust lists that approval's operator in
+    `revoked`, the approval-sequence floor is raised past it and confirmed,
+    and the raise is recorded as a floor event
+    (`activation.approval_retired`). The floor is the persistent part: the
+    same approval stays refused after the operator is enrolled again, and a
+    ledger recovery never restores a floor below it. A retirement already
+    classified is finished first, whatever the trust says now.
+
+    Nothing here grants. A trust or policy that cannot be read proves no
+    revocation (the approval's own check still refuses a revoked operator).
+    A retirement that cannot be completed is recorded and leaves its pending
+    file, which withholds every grant until a later pass finishes it.
+    Returns `none`, `retired`, `resumed` or `failed`.
+    """
+    read_floor = producers.high_water
+    raise_floor = producers.raise_high_water
+    try:
+        outcome = resume_pending_retirement(root=root, read_floor=read_floor,
+                                            raise_floor=raise_floor, now=now)
+        if outcome == "none":
+            try:
+                trust = producers.operator_trust() if producers.operator_trust else None
+                skew = producers.policy().max_clock_skew_seconds
+            except Exception:  # noqa: BLE001 - nothing proves a revocation
+                trust = None
+            if trust is None:
+                return "none"
+            outcome = retire_if_revoked(root=root, trust=trust, read_floor=read_floor,
+                                        raise_floor=raise_floor, now=now, skew_seconds=skew)
+    except Exception:  # noqa: BLE001 - recorded; the pending file withholds grants
+        daemon._record({"event_type": "activation.approval_retirement_failed",
+                        "occurred_at": now, "actor": actor})
+        return "failed"
+    if outcome not in ("retired", "resumed"):
+        return "none"
+    floor = None
+    try:
+        floor = read_floor()
+    except Exception:  # noqa: BLE001 - recorded without the floor below
+        floor = None
+    event = {"event_type": "activation.approval_retired", "outcome": outcome,
+             "occurred_at": now, "actor": actor}
+    if floor is not None:
+        event["high_water"] = {
+            "security_epoch": floor.security_epoch,
+            "approval_seq": floor.approval_seq,
+            "generation": floor.generation,
+            "time_floor": floor.time_floor,
+        }
+    daemon._record(event)
+    return outcome
+
+
 def _run_once(
     *, manager: UnitManager, root: Path, now: str, actor: str, producers=None,
-    stop_authority: Optional[ContextdStopAuthority] = None,
     deadline: Optional[float] = None, clock=time.monotonic, sleep=time.sleep,
-    invocation_id: str = "", fresh_manager=None, hold_state=None,
+    invocation_id: str = "", fresh_manager=None,
 ) -> ActivationOutcome:
     """One observe-baseline pass (#206 §3.6): SUPPORTING (P4) and edge-core (P5).
 
@@ -833,14 +766,10 @@ def _run_once(
     exactly the granted units. ``producers`` is a test seam; ``main`` never
     passes it, and a relocated root reads no host producer.
 
-    The caller holds the pass lock (``_locked_pass``). ``stop_authority`` is
-    the authority to stop the Knowledge Context broker alone, built by
-    ``main`` from the controller's session: a broker still running at
-    preflight is withdrawn (marker, mask, reload, StopUnit) before the masks
-    are confirmed, and a start job queued for a broker that is not granted is
-    replaced. Without it a running broker is a containment failure, as
-    before. ``deadline`` is the monotonic end of the pass's phases (the budget less
-    ``MAIN_PASS_RESERVE_SECONDS``).
+    The caller holds the pass lock (``_locked_pass``). A governed unit still
+    running at preflight is a containment failure: the controller has no
+    authority to stop it. ``deadline`` is the monotonic end of the pass's
+    phases (the budget less ``MAIN_PASS_RESERVE_SECONDS``).
     """
     if deadline is None:
         deadline = clock() + MAIN_PASS_BUDGET_SECONDS - _AFTER_PHASES
@@ -851,31 +780,13 @@ def _run_once(
         # the end of the phases.
         _narrow_final(narrowing_manager, narrowing_root, message,
                       until=deadline + _AFTER_PHASES, clock=clock,
-                      fresh_manager=fresh_manager, authority=stop_authority, aids=aids)
+                      fresh_manager=fresh_manager)
 
-    if hold_state is None:
-        hold_state = QueuedJobState()
-    aids = _contextd_aids(
-        root, now=now, actor=actor, invocation_id=invocation_id,
-        until=deadline + _AFTER_PHASES, clock=clock, sleep=sleep, record=True,
-        hold_state=hold_state, fresh=fresh_manager)
-    withdrawn = aids[0](stop_authority)
-    # The hook the verdict's own mask, a rollback and a wider narrowing reach runs
-    # while the bus session is still bound to the end of the PHASES, so its job
-    # wait is bounded by that deadline (and always leaves the mask its reserve);
-    # a narrowing that rebinds to the end of the whole budget builds its own.
-    phase_aids = _contextd_aids(
-        root, now=now, actor=actor, invocation_id=invocation_id, until=deadline,
-        clock=clock, sleep=sleep, record=True, hold_state=hold_state,
-        fresh=fresh_manager)
-    release_job = phase_aids[2](stop_authority, manager)
     daemon = ActivationDaemon(
         generations=GenerationStore(root / "var/lib/azazel/generations"),
         ledger=_activation_ledger(root),
         manager=manager,
         definitions=CORE_UNITS,
-        contextd_withdrawn=withdrawn,
-        contextd_before_mask=release_job,
     )
     # Stale markers go first, before any decision: a marker left from an
     # earlier pass in this boot must never admit a queued start.
@@ -884,41 +795,9 @@ def _run_once(
         reset_grant_markers(root)
     except Exception as exc:  # noqa: BLE001 - refuses below, after narrowing
         marker_failure = type(exc).__name__
-    hold: frozenset = frozenset()
-    if stop_authority is not None:
-        # A broker that is running is stopped here, with its marker gone and
-        # a mask in place, before the masks below are confirmed. A broker that
-        # is inactive with a start job queued is NOT masked here: masking and
-        # reloading would make systemd fail that job, and the job cannot run
-        # before READY (the broker is After= and Requires= the controller).
-        # It is left as it is and decided at the verdict: granted, the job
-        # runs after READY. Withheld, or on any narrowing, the job is replaced
-        # FIRST (StopUnit replace, no job left, `queued_job_replaced`
-        # recorded: `release_queued_job`, called before whatever masks the
-        # broker), and only then is the broker masked and the manager
-        # reloaded; the other order lets systemd fail the job ("Failed to
-        # start") with no replacement and no record. Should the pass die,
-        # Requires= fails the job (fail-closed).
-        if contextd_is_running(stop_authority, root):
-            try:
-                withdraw_contextd(
-                    reason="preflight", manager=manager, authority=stop_authority,
-                    root=root, ledger=daemon.ledger, now=now, actor=actor,
-                    invocation_id=invocation_id, deadline=deadline,
-                    final_deadline=deadline + _AFTER_PHASES,
-                    bind_deadline=lambda d: bind_remaining(manager, d, clock),
-                    fresh=fresh_manager, clock=clock, sleep=sleep)
-            except WithdrawalUnconfirmed:
-                bind_remaining(manager, deadline + _AFTER_PHASES, clock)
-                _narrow_now(
-                    manager, root,
-                    "the Knowledge Context broker could not be withdrawn at preflight")
-        elif contextd_start_is_queued(stop_authority):
-            hold = frozenset({CONTEXTD_UNIT})
-            hold_state.held = True
     failures = daemon._remask_all(now=now, actor=actor,
         event_type="activation.evidence_preflight_masked", error_type="preflight",
-        skip=hold, reload=False)
+        reload=False)
     # No reload here: the preflight masks and the decision are one batch, ended
     # by the reload in `daemon.activate` (or, on any way out that raises, by the
     # narrowing in `_locked_pass`, which attempts one; reaching Reload is not
@@ -934,15 +813,25 @@ def _run_once(
 
     check_budget(deadline, clock)
     inputs = None
+    producers_refused = False
     try:
-        from .activation_pass import (
-            collect_pass_inputs, production_producers, staged_inputs,
-        )
+        from .activation_pass import production_producers
         if producers is None and root == Path("/"):
             # The manager's own D-Bus session, for the loaded-unit check.
             producers = production_producers(commissioning_evidence=load_commissioning_evidence,
                                              systemd=getattr(manager, "call", None))
-        if producers is None:
+    except Exception:  # noqa: BLE001 - no producers is absent evidence
+        producers, producers_refused = None, True
+    if producers is not None:
+        # Before the inputs are read, so that a floor raised here already
+        # refuses the retired approval in this same pass.
+        _retire_revoked_approval(daemon, producers, root=root, now=now, actor=actor)
+    check_budget(deadline, clock)
+    try:
+        from .activation_pass import collect_pass_inputs, staged_inputs
+        if producers_refused:
+            inputs = None
+        elif producers is None:
             inputs = staged_inputs()
         else:
             inputs = collect_pass_inputs(producers=producers, generations=daemon.generations,
@@ -957,7 +846,7 @@ def _run_once(
     if lease is not None:
         # An approval retirement (operator revoked) that is unfinished, or an
         # accepted-grant record that is not exactly what a grant writes,
-        # withholds everything: nothing is granted until the recheck has
+        # withholds everything: nothing is granted until a later pass has
         # finished the retirement, or the record has been looked at. The
         # record is never overwritten here.
         try:
@@ -1041,20 +930,6 @@ def _run_once(
             except Exception:  # noqa: BLE001 - narrowing below is unconditional
                 pass
             _narrow_now(manager, root, "the accepted approval could not be recorded")
-    if stop_authority is not None and CONTEXTD_UNIT not in granted:
-        # A broker the pass does not grant must not start: a start job the
-        # manager queued for it before this pass is replaced, not left to be
-        # skipped by a condition.
-        release_job()  # a no-op once the job was replaced before the verdict's mask
-        try:
-            clear_contextd_job(
-                authority=stop_authority, ledger=daemon.ledger, now=now, actor=actor,
-                reason="withheld", invocation_id=invocation_id, deadline=deadline,
-                clock=clock, sleep=sleep)
-        except WithdrawalUnconfirmed:
-            _narrow_now(
-                manager, root,
-                "a start job queued for the Knowledge Context broker could not be replaced")
     rolled_back = any(_is_failure(verdict) for verdict in outcome.verdicts)
     high_water = "not_attempted"
     if lease is not None and inputs.approval is not None:
@@ -1095,15 +970,7 @@ def _run_once(
     try:
         if granted and not rolled_back:
             try:
-                clock_binding = None
-                if inputs is not None and getattr(inputs, "evidence", None) is not None:
-                    from .activation_pass import clock_binding_from_evidence
-                    clock_binding = clock_binding_from_evidence(
-                        inputs.evidence, boot_id=read_boot_id())
-                if clock_binding is None:
-                    markers = write_grant_markers(sorted(granted), root)
-                else:
-                    markers = write_grant_markers(sorted(granted), root, context_clock_binding=clock_binding)
+                markers = write_grant_markers(sorted(granted), root)
             except Exception:  # noqa: BLE001 - a unit without a marker never starts
                 # The record must never stand between this failure and the remask.
                 try:
@@ -1244,79 +1111,35 @@ def _narrow_bootstrap_core_units():
     def left() -> float:
         return end - time.monotonic()
 
-    terminal = []
-
-    def say(withdrew: bool) -> None:
-        # Journal only (option b): this stage holds no pass.lock and documents no
-        # ledger writer, so no activation-ledger record is appended here. The two
-        # strings are fixed, one terminal message per invocation, and nothing from
-        # an event is interpolated.
-        if terminal:
-            return
-        terminal.append(withdrew)
-        print("az-activated bootstrap narrowing withdrew the Knowledge Context broker"
-              if withdrew else
-              "az-activated bootstrap narrowing could not confirm the withdrawal of "
-              "the Knowledge Context broker", file=sys.stderr)
-
-    def journal(event: dict) -> None:
-        # Only the outcome is kept here; the terminal message is printed once, when the
-        # withdrawal ends (a job-stage "unconfirmed" followed by a withdrawn broker is
-        # a withdrawn broker). The queued-job records are not outcomes.
-        pass
-
     @contextlib.contextmanager
     def fresh_session():
         with SystemdBusSession.connect(left) as other:
             replacement = DbusUnitManager(call=other)
             # Bound to the governing end at once (never a fresh allowance per exchange).
             bind_remaining(replacement, end, time.monotonic)
-            yield replacement, ContextdStopAuthority.from_session(other)
+            yield replacement
 
     if left() <= 0:
-        say(False)  # the shared time is gone: a message exists before anything is killed
         raise UnitOperationFailed("bootstrap initial/emergency narrowing unconfirmed")
     try:
         connection = SystemdBusSession.connect(left)
         session_context = connection.__enter__()
-    except Exception:  # noqa: BLE001 - setup failed: say so at once, then fail closed
-        say(False)
+    except Exception:  # noqa: BLE001 - setup failed: fail closed
         raise UnitOperationFailed("bootstrap initial/emergency narrowing unconfirmed") from None
     with contextlib.ExitStack() as stack:
         session = stack.enter_context(contextlib.nullcontext(session_context))
         stack.callback(connection.__exit__, None, None, None)
         manager = DbusUnitManager(call=session)
-        # The broker first, through the one withdrawal (marker, held-job settlement,
-        # mask, reload, stop, exact masked-and-quiet confirmation, a fresh session per
-        # step when one finishes), with the contextd-only stop authority.
-        try:
-            withdraw_contextd(
-                reason="bootstrap_narrowing", manager=manager,
-                authority=ContextdStopAuthority.from_session(session), root=Path("/"),
-                ledger=_activation_ledger(Path("/")),
-                now=datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
-                actor="azazel-activated", invocation_id="",
-                deadline=max(began, end - 10.0), final_deadline=end,
-                bind_deadline=lambda d: bind_remaining(manager, d, time.monotonic),
-                sink=journal, fresh=fresh_session)
-        except Exception:  # noqa: BLE001 - the other units are still narrowed
-            failures.append(CONTEXTD_UNIT)
-            say(False)
-        else:
-            say(True)
-        # The other units: the session is bound to the final deadline again (the
-        # withdrawal may have left it on its own, shorter one), and a session that
-        # finished is replaced, unit by unit, inside the same deadline.
+        # A session that finishes is replaced, unit by unit, inside the same
+        # deadline.
         current = {"manager": manager, "session": session}
         sub = contextlib.ExitStack()
         stack.callback(sub.close)
         bind_remaining(manager, end, time.monotonic)
         for definition in CORE_UNITS:
-            if definition.name == CONTEXTD_UNIT:
-                continue
             if getattr(current["session"], "broken", False) and left() > 0:
                 try:
-                    other_manager, _authority = sub.enter_context(fresh_session())
+                    other_manager = sub.enter_context(fresh_session())
                     current["manager"], current["session"] = other_manager, other_manager.call
                 except Exception:  # noqa: BLE001
                     pass
@@ -1352,13 +1175,8 @@ _STATIC_FAILURE_MESSAGES = frozenset({
     'protected bootstrap selection refused: selection or source changed during read',
     'protected bootstrap selection refused: required bootstrap input missing',
     'additional controller command refused',
-    'a stop authority needs its four verbs',
-    'systemd returned an invalid unit-file state result',
     'manager reload failed',
-    'systemd returned an invalid job result',
-    'systemd returned an invalid stop result',
     'the service manager adapter cannot reload',
-    'the stop authority was asked about a unit outside its scope',
     'admitted resource thresholds required',
     'audit binding admission unconfirmed',
     'audit chain evidence unavailable',
@@ -1732,8 +1550,7 @@ def _failure_label(exc: BaseException) -> str:
 
 
 def _locked_pass(
-    *, manager: UnitManager, root: Path, now: str, actor: str,
-    stop_authority: Optional[ContextdStopAuthority], invocation_id: str,
+    *, manager: UnitManager, root: Path, now: str, actor: str, invocation_id: str,
     clock=time.monotonic, sleep=time.sleep, producers=None,
     budget_seconds: float = MAIN_PASS_BUDGET_SECONDS,
     reserve_seconds: float = MAIN_PASS_RESERVE_SECONDS,
@@ -1745,8 +1562,7 @@ def _locked_pass(
     The lock is taken with a bounded wait; if it cannot be, the pass changes
     nothing (no marker, mask, reload, stop, ledger record or READY), prints a
     stable journal line and fails: the holder owns the state. Nothing before
-    the acquisition mutates. The recheck holds the same lock while it
-    evaluates, so the two never change markers and unit state at once.
+    the acquisition mutates.
 
     One budget covers everything from `started` (taken by `main` before the
     bus connects) to the end of any narrowing. It is kept cooperatively: the
@@ -1758,23 +1574,16 @@ def _locked_pass(
     bus session) does so under the lock and under the end of the whole budget, so the
     reserve is really available to it. A bus session whose call timed out is
     finished and never reused: the narrowing runs on `fresh_manager()` (a new
-    session, connected inside the same deadline) with that session's manager
-    and stop authority.
+    session, connected inside the same deadline).
     """
     begin = clock() if started is None else started
     final = begin + budget_seconds
     work = final - reserve_seconds - ready_seconds
 
-    hold_state = QueuedJobState()
-
     def narrow(message: str) -> None:
         # Only ever called while pass.lock is held: the holder owns the state.
-        aids = _contextd_aids(
-            root, now=now, actor=actor, invocation_id=invocation_id,
-            until=final, clock=clock, sleep=sleep, record=True, hold_state=hold_state,
-            fresh=fresh_manager)
         _narrow_final(manager, root, message, until=final, clock=clock,
-                      fresh_manager=fresh_manager, authority=stop_authority, aids=aids)
+                      fresh_manager=fresh_manager)
 
     def not_the_holder(why: str) -> None:
         # A pass that does not own pass.lock changes NOTHING: no marker removal,
@@ -1782,8 +1591,7 @@ def _locked_pass(
         # recheck, or another pass) owns the state and the ledger head, and
         # touching either could race its transaction. The journal line and the
         # non-zero exit are the whole report. This pass never sent READY, so a
-        # start job that pulled it in fails through Requires= (fail-closed); a
-        # running broker is the holder's or the recheck's to handle.
+        # start job that pulled it in fails through Requires= (fail-closed).
         print(NO_LOCK_NO_RECORD_MESSAGE, file=sys.stderr)
         error = RuntimeError(f"{why}; nothing was changed")
         error.narrowed = True  # nothing to narrow again
@@ -1801,9 +1609,8 @@ def _locked_pass(
             try:
                 outcome = _run_once(
                     manager=manager, root=root, now=now, actor=actor, producers=producers,
-                    stop_authority=stop_authority, deadline=work, clock=clock,
-                    sleep=sleep, invocation_id=invocation_id,
-                    fresh_manager=fresh_manager, hold_state=hold_state)
+                    deadline=work, clock=clock, sleep=sleep, invocation_id=invocation_id,
+                    fresh_manager=fresh_manager)
                 check_budget(work, clock)
                 # Type=notify: without READY the controller's start fails and
                 # every unit with Requires=/After= on it fails as a dependency.
@@ -1813,19 +1620,15 @@ def _locked_pass(
                 _notify_ready_or_withdraw(manager, root, now=now, actor=actor,
                                           until=final, clock=clock,
                                           fresh_manager=fresh_manager,
-                                          stop_authority=stop_authority,
-                                          invocation_id=invocation_id, sleep=sleep,
-                                          hold_state=hold_state)
+                                          invocation_id=invocation_id, sleep=sleep)
             except PassBudgetExpired:
                 expired = True
             except Exception as error:
                 # Any error that did not already come out of a narrowing is narrowed
                 # here, still under the lock, whatever it is (a ledger that is
                 # unavailable or whose chain is broken, a state file, a finished
-                # bus session, a spent time budget) and whether or not a start job
-                # is being held: the held job is replaced before the broker is
-                # masked, then the units are masked, the manager reloaded and the
-                # broker withdrawn. The original error is then raised again; a
+                # bus session, a spent time budget): the units are masked and the
+                # manager reloaded. The original error is then raised again; a
                 # failure of the narrowing is chained to it, never replacing it.
                 # (SIGTERM ends the process by Python's default and raises
                 # nothing, so no exception is involved there.)
@@ -1940,7 +1743,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             # is bounded by what is left of the whole budget.
             with SystemdBusSession.connect(
                     lambda: started + MAIN_PASS_BUDGET_SECONDS - time.monotonic()) as other:
-                yield DbusUnitManager(call=other), ContextdStopAuthority.from_session(other)
+                yield DbusUnitManager(call=other)
 
         with SystemdBusSession.connect(work_left) as session:
             manager = DbusUnitManager(call=session)
@@ -1952,7 +1755,6 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                 root=Path("/"),
                 now=now,
                 actor="azazel-activated",
-                stop_authority=ContextdStopAuthority.from_session(session),
                 invocation_id=invocation_id,
                 started=started,
                 fresh_manager=fresh_manager,
@@ -1979,8 +1781,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
 def _notify_ready_or_withdraw(manager: UnitManager, root: Path, *, now: str,
                               actor: str, until: Optional[float] = None,
                               clock=time.monotonic, fresh_manager=None,
-                              stop_authority=None, invocation_id: str = "",
-                              sleep=time.sleep, hold_state=None) -> None:
+                              invocation_id: str = "", sleep=time.sleep) -> None:
     """Send READY and wait for its barrier; on any failure withdraw, then raise.
 
     A refused READY, or a barrier that fails or times out, leaves it unknown
@@ -1991,8 +1792,8 @@ def _notify_ready_or_withdraw(manager: UnitManager, root: Path, *, now: str,
     Best effort, not a guarantee: if systemd had already processed READY, the
     dependents' ``ConditionPathExists=`` may be evaluated concurrently with
     this withdrawal. A start job evaluated after the marker is gone is
-    skipped; a unit that started inside that window is not stopped (the stop
-    authority covers the Knowledge Context broker alone), and its remask fails
+    skipped; a unit that started inside that window is not stopped (the
+    controller has no stop authority), and its remask fails
     with "masked unit has no confirmed inactive state", which still exits
     non-zero.
 
@@ -2016,13 +1817,8 @@ def _notify_ready_or_withdraw(manager: UnitManager, root: Path, *, now: str,
         except Exception:  # noqa: BLE001 - narrowing below is unconditional
             pass
         if until is not None:
-            aids = _contextd_aids(
-                root, now=now, actor=actor, invocation_id=invocation_id,
-                until=until, clock=clock, sleep=sleep, record=True, hold_state=hold_state,
-                fresh=fresh_manager)
             _narrow_final(manager, root, "activation readiness notification unavailable",
-                          until=until, clock=clock, fresh_manager=fresh_manager,
-                          authority=stop_authority, aids=aids)
+                          until=until, clock=clock, fresh_manager=fresh_manager)
         _emergency_narrow(manager, root, "activation readiness notification unavailable")
 
 

@@ -60,7 +60,6 @@ __all__ = [
     "ARTIFACT_TRANSPORT",
     "LOCAL_MODEL_PROVIDER",
     "REMOTE_INFERENCE_TRANSPORT",
-    "KNOWLEDGE_CONTEXT_TRANSPORT",
     "ActivationLease",
     "EdgeBaselineState",
     "CORE_UNITS",
@@ -202,12 +201,6 @@ LOCAL_MODEL_PROVIDER = "local_model_provider"
 #: gained another.
 REMOTE_INFERENCE_TRANSPORT = "remote_inference_transport"
 
-#: Optional Nexus-to-Knowledge P0 context transport. It is absent from wired
-#: capabilities and no unit definition requires it any more: the contextd unit
-#: is granted through the ordinary lease/health/policy path and its broker
-#: stays closed until a commissioned bundle exists. The constant is kept for
-#: callers and tests.
-KNOWLEDGE_CONTEXT_TRANSPORT = "knowledge_context_transport"
 
 
 
@@ -340,12 +333,6 @@ CORE_UNITS = (
         wiring=REMOTE_INFERENCE_TRANSPORT,
     ),
     UnitDefinition(
-        "azazel-knowledge-contextd.service",
-        UnitTier.SUPPORTING,
-        "azknowledgeegress",
-        "optional P0-only Knowledge context egress broker",
-    ),
-    UnitDefinition(
         "azazel-mio-entryd.service",
         UnitTier.SUPPORTING,
         "azmioentry",
@@ -362,17 +349,6 @@ CORE_UNITS = (
         UnitTier.SUPPORTING,
         "azmioref",
         "model-free playbook reference for the deterministic handoff; "
-        "runs no model and decides nothing",
-    ),
-    UnitDefinition(
-        "azazel-mio-contextobsd.service",
-        # SUPPORTING with no wiring, like the reference service: it runs no
-        # model. It is the Knowledge Context broker's one SERVICE principal
-        # and asks it only for observed technique ids (ADR 0010). The model
-        # host stays outside the grantable set.
-        UnitTier.SUPPORTING,
-        "azmioctx",
-        "model-free observation-origin Knowledge Context query; "
         "runs no model and decides nothing",
     ),
     UnitDefinition(
@@ -791,9 +767,7 @@ def common_withholding_reason(
 
     Wiring first, then health, then the lease (present, valid now, for this
     generation) and its unit scope. `ActivationController._withholding_reason`
-    applies exactly this before its per-tier conditions, and the periodic
-    recheck of the Knowledge Context broker reads its verdict from it, so the
-    two cannot disagree about a SUPPORTING unit.
+    applies exactly this before its per-tier conditions.
 
     Wiring comes first, ahead of even health. Every other reason here is
     something an operator can go and fix on this node; an unwired

@@ -48,7 +48,6 @@ still decide every grant; Edge evidence can only narrow it.
 
 from __future__ import annotations
 
-import json
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from typing import Callable, Optional
@@ -103,8 +102,7 @@ __all__ = [
 UNIT_SCOPE = GRANTABLE_UNITS
 
 #: Units whose vendor file and loaded systemd definition must be verified
-#: before the pass can READY. Knowledge Context remains checked for its
-#: marker guard without becoming grantable or entering the policy scope.
+#: before the pass can READY.
 UNIT_CHECK_SCOPE = MARKER_GUARDED_UNITS
 
 #: The units a policy may name: the pass's own second check of a decoded
@@ -151,7 +149,7 @@ class PassProducers:
     #: measured now and refused on any override or drop-in.
     unit_files: Callable[[list], dict]
     #: `activation_loaded_units.verify_grantable_units` over every marker-
-    #: guarded unit (grantable or not; contextd is grantable since A1) and the
+    #: guarded unit (grantable or not) and the
     #: controller's D-Bus session; raises on any unit or manager drift.
     loaded_units: Callable[[list], None]
     #: `load_observe_baseline_approval` (keyword arguments).
@@ -179,6 +177,10 @@ class PassProducers:
     #: is in scope. Recorded and handed to the floor raise; it decides
     #: nothing here. None: not collected.
     edge_issuer: Optional[Callable[[], object]] = None
+    #: `operator_store.load_operator_trust`: read fresh by the pass for the
+    #: approval retirement (ADR-0013), apart from the approval's own check.
+    #: None: no trust is read, so nothing proves a revocation.
+    operator_trust: Optional[Callable[[], object]] = None
 
 
 @dataclass
@@ -241,19 +243,6 @@ class _Refused(Exception):
 
 def _utc(instant: datetime) -> str:
     return instant.astimezone(timezone.utc).strftime(_TIME)
-
-
-def clock_binding_from_evidence(evidence: CommissioningEvidence, *, boot_id: str) -> Optional[dict]:
-    """The grant-marker clock binding a verified v4 proposal asks for, else None.
-
-    `activated` must not name the readers (`observe_baseline` among them); the
-    pass module is its one door to them, so the digest is derived here.
-    """
-    proposal = json.loads(evidence.payload)
-    if "clock_policy" not in proposal:
-        return None
-    return {"boot_id": boot_id, "contract_id": proposal["clock_policy"]["contract_id"],
-            "commissioning_digest": evidence_commissioning_digest(evidence)}
 
 
 def raised_high_water(inputs: PassInputs, *, now: str) -> HighWater:
@@ -396,8 +385,6 @@ def collect_pass_inputs(*, producers: PassProducers, generations, ledger, now: s
             verify_observe_baseline(generation=verified, files=tree, units=scope,
                                     unit_files=measured, package_digest=package_digest,
                                     package_components=components)
-            from .knowledge_context_config import assert_clock_commissioning_binding
-            assert_clock_commissioning_binding(result.evidence)
             if (verified.commissioning_evidence_binding != result.evidence.binding
                     or verified.commissioning_digest
                     != evidence_commissioning_digest(result.evidence)):
@@ -513,6 +500,7 @@ def production_producers(*, commissioning_evidence: Callable[[], CommissioningEv
     """
     from azazel_nexus.activation_policy import load_activation_policy
     from azazel_nexus.activation_store import load_observe_baseline_approval
+    from azazel_nexus.operator_store import load_operator_trust
     from azazel_nexus.bootstrap_deployment_store import load_bootstrap_deployment
     from azazel_nexus.edge_package import (
         installed_baseline_state,
@@ -539,6 +527,7 @@ def production_producers(*, commissioning_evidence: Callable[[], CommissioningEv
         approval=load_observe_baseline_approval,
         health=lambda policy, ledger: collect_node_health(policy=policy, ledger=ledger),
         raise_high_water=raise_high_water,
+        operator_trust=load_operator_trust,
         # The fixed installed paths. The boot preflight wrote the probe result
         # before this pass (`Before=`); the pass only reads it.
         edge_package_digest=installed_package_digest,

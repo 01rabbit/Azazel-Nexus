@@ -3,8 +3,10 @@
 A grant records the approval it was made under. Only a freshly loaded trust
 snapshot that lists that approval's operator in `revoked` retires it: the
 approval-sequence floor goes to approval_seq + 1, so the same approval is
-refused for every unit it names. Expiry, health and evidence loss retire
-nothing, and a retirement interrupted half way is resumed.
+refused for every unit it names, and a retirement interrupted half way is
+resumed. The periodic recheck that called the retirement was removed with the
+Knowledge Context broker (ADR-0013); the main pass still records the accepted
+grant and grants nothing while a retirement is pending.
 """
 
 from __future__ import annotations
@@ -16,17 +18,14 @@ from types import SimpleNamespace
 import pytest
 
 from azazel_nexus.activation import CORE_UNITS, UnitState
-from azazel_nexus.audit import AuditLedger
 from azazel_nexus.operator_trust import OperatorTrust
-from azazel_nexus_runtime import activated, activation_recheck, activation_retire
+from azazel_nexus_runtime import activated
 from azazel_nexus_runtime.activation_retire import (
     ACCEPTED, PENDING, RetireRefused, read_accepted_grant, retire_if_revoked,
     retirement_pending, write_accepted_grant,
 )
 
-from stop_helpers import CTX, ContextdModel, FakeClock, ModelManager, authority
-from test_runtime_activation_contextd import CTX_SCOPE, ctx_world  # noqa: F401 - fixture
-from test_runtime_activation_pass import NOW
+from test_runtime_activation_pass import NOW, SCOPE, world  # noqa: F401,F811 - fixture
 
 
 def leaf(world):
@@ -34,19 +33,11 @@ def leaf(world):
 
 
 @pytest.fixture
-def stage(ctx_world):
-    clock = FakeClock()
-    model = ContextdModel(clock)
-    manager = ModelManager(model, enabled=[d.name for d in CORE_UNITS])
-    ctx_world.manager = manager
-    outcome = activated._run_once(
-        manager=manager, root=ctx_world.root, now=NOW, actor="test",
-        producers=ctx_world.producers(), stop_authority=authority(model),
-        clock=clock, sleep=clock.sleep)
-    assert CTX in outcome.granted
-    model.running = True
-    manager.timeline.clear()
-    return SimpleNamespace(world=ctx_world, clock=clock, model=model, manager=manager)
+def stage(world):
+    outcome = world.run()
+    assert outcome.granted
+    world.manager.calls.clear()
+    return SimpleNamespace(world=world, manager=world.manager)
 
 
 def revoked_trust(world, who="operator-a"):
@@ -68,7 +59,7 @@ def tools(world, trust, *, fail_raise=False):
 # -- the record of an accepted grant -------------------------------------------------------
 
 
-def test_a_grant_records_the_approval_it_was_made_under_before_the_markers(ctx_world, monkeypatch):
+def test_a_grant_records_the_approval_it_was_made_under_before_the_markers(world, monkeypatch):
     seen = []
     original = activated.write_grant_markers
 
@@ -77,48 +68,48 @@ def test_a_grant_records_the_approval_it_was_made_under_before_the_markers(ctx_w
         return original(units, root)
 
     monkeypatch.setattr(activated, "write_grant_markers", watching)
-    outcome = ctx_world.run()
+    outcome = world.run()
     [record] = seen
     assert record["operator"] == "operator-a" and record["approval_seq"] == 5
     assert record["approval_id"] == "approval-1"
     assert len(record["payload_sha256"]) == 64
     import hashlib
-    assert record["payload_sha256"] == hashlib.sha256(ctx_world.payload).hexdigest()
+    assert record["payload_sha256"] == hashlib.sha256(world.payload).hexdigest()
     assert record["units"] == sorted(outcome.granted)
-    info = (leaf(ctx_world) / ACCEPTED).stat()
+    info = (leaf(world) / ACCEPTED).stat()
     assert info.st_mode & 0o777 == 0o600 and info.st_nlink == 1
 
 
-def test_a_grant_whose_record_cannot_be_written_is_withdrawn(ctx_world, monkeypatch):
+def test_a_grant_whose_record_cannot_be_written_is_withdrawn(world, monkeypatch):
     def refuse(*_a, **_k):
         raise RetireRefused("synthetic")
 
     monkeypatch.setattr(activated, "write_accepted_grant", refuse)
     with pytest.raises(RuntimeError, match="accepted approval could not be recorded"):
-        ctx_world.run()
-    assert ctx_world.markers() is None
-    assert all(ctx_world.manager.state(d.name) is UnitState.MASKED for d in CORE_UNITS)
+        world.run()
+    assert world.markers() is None
+    assert all(world.manager.state(d.name) is UnitState.MASKED for d in CORE_UNITS)
 
 
-def test_records_that_are_loose_or_inconsistent_are_refused(ctx_world):
-    ctx_world.run()
-    path = leaf(ctx_world) / ACCEPTED
+def test_records_that_are_loose_or_inconsistent_are_refused(world):
+    world.run()
+    path = leaf(world) / ACCEPTED
     path.chmod(0o644)
     with pytest.raises(RetireRefused):
-        read_accepted_grant(ctx_world.root)
+        read_accepted_grant(world.root)
     path.chmod(0o600)
     path.write_text('{"schema":"x"}')
     with pytest.raises(RetireRefused):
-        read_accepted_grant(ctx_world.root)
+        read_accepted_grant(world.root)
     path.write_text("not json")
     with pytest.raises(RetireRefused):
-        read_accepted_grant(ctx_world.root)
+        read_accepted_grant(world.root)
 
 
-def test_an_approval_sequence_that_cannot_be_advanced_is_refused(ctx_world):
+def test_an_approval_sequence_that_cannot_be_advanced_is_refused(world):
     with pytest.raises(RetireRefused):
-        write_accepted_grant(ctx_world.root, operator="operator-a", approval_seq=2**63 - 1,
-                             approval_id="a", payload_sha256="0" * 64, units=[CTX])
+        write_accepted_grant(world.root, operator="operator-a", approval_seq=2**63 - 1,
+                             approval_id="a", payload_sha256="0" * 64, units=[SCOPE[0]])
 
 
 # -- retirement ------------------------------------------------------------------------------
@@ -131,7 +122,6 @@ def test_an_explicitly_revoked_operator_retires_the_approval(stage):
     assert world.high_water.security_epoch == 2 and world.high_water.generation == 1
     assert not (leaf(world) / ACCEPTED).exists() and not retirement_pending(world.root)
     # The same approval is refused afterwards for every unit it names.
-    stage.model.running = False  # the next boot: nothing is running
     for unit in CORE_UNITS:
         stage.manager.mask(unit.name)
     outcome = world.run()
@@ -148,32 +138,22 @@ def test_nothing_proves_a_revocation_but_an_explicit_entry(stage):
     assert world.high_water.approval_seq == 5 and (leaf(world) / ACCEPTED).exists()
 
 
-def test_the_production_wiring_retires_nothing_when_the_trust_store_fails(stage, monkeypatch):
-    from azazel_nexus import operator_store
-
-    def broken():
-        raise RuntimeError("synthetic")
-
-    monkeypatch.setattr(operator_store, "load_operator_trust", broken)
-    assert activation_recheck.production_retirement()(root=stage.world.root, now=NOW) == "none"
-    assert stage.world.high_water.approval_seq == 5
-
-
 def test_an_interrupted_retirement_is_resumed_and_blocks_grants_meanwhile(stage):
     world = stage.world
     with pytest.raises(RetireRefused):
         retire_if_revoked(**tools(world, revoked_trust(world), fail_raise=True))
     assert retirement_pending(world.root) and world.high_water.approval_seq == 5
     assert (leaf(world) / PENDING).stat().st_mode & 0o777 == 0o600
-    # the main pass grants nothing while a retirement is pending
-    stage.model.running = False
+    # the next main pass finishes it first, even when the trust no longer names
+    # the operator, and grants nothing: the floor now refuses approval 5
     for unit in CORE_UNITS:
         stage.manager.mask(unit.name)
+    world.trust = OperatorTrust(dict(world.trust.public_keys))
     assert world.run().granted == ()
-    # the recheck resumes it, even when the trust no longer names the operator
-    assert retire_if_revoked(**tools(world, OperatorTrust({}, frozenset()))) == "resumed"
     assert world.high_water.approval_seq == 6 and not retirement_pending(world.root)
     assert not (leaf(world) / ACCEPTED).exists()
+    [retired] = [e for e in world.events() if e["event_type"] == "activation.approval_retired"]
+    assert retired["outcome"] == "resumed" and retired["high_water"]["approval_seq"] == 6
 
 
 def test_a_floor_that_is_not_confirmed_is_not_a_retirement(stage):
@@ -192,67 +172,88 @@ def test_a_floor_already_above_the_target_is_kept(stage):
     assert world.high_water.approval_seq == 9
 
 
-def test_without_a_record_there_is_nothing_to_retire(ctx_world):
-    assert retire_if_revoked(**tools(ctx_world, revoked_trust(ctx_world))) == "none"
+def test_without_a_record_there_is_nothing_to_retire(world):
+    assert retire_if_revoked(**tools(world, revoked_trust(world))) == "none"
 
 
-# -- what does not retire ----------------------------------------------------------------------
+# -- the main pass retires (ADR-0013: the recheck that did this was removed) --------------
 
 
-def test_expiry_or_lost_health_withdraws_but_retires_nothing(stage):
-    world = stage.world
-    world.healthy = False
-    code = activation_recheck.run_recheck(
-        manager=stage.manager, authority=authority(stage.model), root=world.root, now=NOW,
-        producers=world.producers(), invocation_id="c" * 32,
-        retirement=lambda **kw: retire_if_revoked(**tools(world, world.trust), **{}),
-        clock=stage.clock, sleep=stage.clock.sleep)
-    assert code == 0 and stage.manager.state(CTX) is UnitState.MASKED
-    assert world.high_water.approval_seq == 5 and (leaf(world) / ACCEPTED).exists()
-    # the condition returns: the same approval grants again
-    world.healthy = True
+def _mask_all(world):
     for unit in CORE_UNITS:
-        stage.manager.mask(unit.name)
-    assert CTX in world.run().granted
+        world.manager.mask(unit.name)
 
 
-# -- inside the recheck -------------------------------------------------------------------------
+def _retired_events(world):
+    return [e for e in world.events() if e["event_type"] == "activation.approval_retired"]
 
 
-def _recheck(stage, retirement):
-    return activation_recheck.run_recheck(
-        manager=stage.manager, authority=authority(stage.model), root=stage.world.root,
-        now=NOW, producers=stage.world.producers(), invocation_id="c" * 32,
-        retirement=retirement, clock=stage.clock, sleep=stage.clock.sleep)
+def test_revoke_retire_reenrol_the_old_approval_stays_refused_and_a_new_one_grants(
+        world, monkeypatch):
+    """Approval N grants; its operator is revoked; the next pass refuses, retires N
+    and records the raised floor; the operator is enrolled again with the same key;
+    N is still refused; a new approval above the floor grants."""
+    from azazel_nexus_runtime import activation_cli as cli
 
+    assert world.run().granted  # approval 5 (N)
+    assert read_accepted_grant(world.root)["approval_seq"] == 5
 
-def test_a_revoked_operator_is_withdrawn_and_retired_by_the_recheck(stage):
-    world = stage.world
-    trust = revoked_trust(world)
-    world.trust = trust  # the verifier now refuses the operator too
-    code = _recheck(stage, lambda **kw: retire_if_revoked(**tools(world, trust)))
-    assert code == 0
-    assert stage.manager.state(CTX) is UnitState.MASKED and stage.model.running is False
+    # revoked: refused, and retired persistently
+    world.trust = revoked_trust(world)
+    _mask_all(world)
+    assert world.run().granted == ()
     assert world.high_water.approval_seq == 6
+    [retired] = _retired_events(world)
+    assert retired["outcome"] == "retired" and retired["high_water"]["approval_seq"] == 6
+    assert read_accepted_grant(world.root) is None and not retirement_pending(world.root)
+    # the ledger alone carries the floor: a recovery never goes below it
+    assert "activation.approval_retired" in cli.FLOOR_EVENTS
+    monkeypatch.setattr(cli, "_ROOT", world.root)
+    monkeypatch.setattr(cli, "_OWNER", os.getuid())
+    assert cli._ledger_history()[1][1] >= 6
+
+    # enrolled again, same key, not revoked: N is still refused
+    world.trust = OperatorTrust(dict(world.trust.public_keys))
+    _mask_all(world)
+    assert world.run().granted == ()
+    assert len(_retired_events(world)) == 1  # nothing more to retire
+    assert world.high_water.approval_seq == 6
+
+    # a new approval N+1 (at the floor, which the pass admits) grants again
+    world.sign(approval_seq=6, approval_id="approval-2")
+    _mask_all(world)
+    assert world.run().granted
+    assert read_accepted_grant(world.root)["approval_seq"] == 6
+
+
+def test_a_trust_that_cannot_be_read_retires_nothing(world):
+    assert world.run().granted
+    world.trust = revoked_trust(world)
+    _mask_all(world)
+
+    def unreadable():
+        raise RuntimeError("synthetic")
+
+    assert world.run(operator_trust=unreadable).granted == ()  # the approval check refuses
+    assert _retired_events(world) == [] and world.high_water.approval_seq == 5
+    assert read_accepted_grant(world.root)["approval_seq"] == 5
+
+
+def test_a_retirement_that_fails_is_recorded_and_withholds_until_finished(world):
+    assert world.run().granted
+    world.trust = revoked_trust(world)
+    _mask_all(world)
+
+    def refuse(value, *, now, skew_seconds):
+        raise RuntimeError("synthetic")
+
+    assert world.run(raise_high_water=refuse).granted == ()
     kinds = [e["event_type"] for e in world.events()]
-    assert "activation.grant_withdrawn" in kinds and "activation.approval_retired" in kinds
-
-
-def test_a_retirement_that_fails_is_reported_and_the_withdrawal_still_happens(stage):
-    world = stage.world
-    world.healthy = False
-    trust = revoked_trust(world)
-    code = _recheck(stage, lambda **kw: retire_if_revoked(
-        **tools(world, trust, fail_raise=True)))
-    assert code == 1
-    assert stage.manager.state(CTX) is UnitState.MASKED
-
-
-def test_a_recheck_without_the_retirement_is_caught(stage):
-    world = stage.world
-    trust = revoked_trust(world)
-    world.trust = trust
-    _recheck(stage, lambda **kw: "none")  # the mutation: retirement dropped
-    # The scenario above requires the floor to have moved to 6; it did not.
-    assert world.high_water.approval_seq == 5
-    assert (leaf(world) / ACCEPTED).exists()
+    assert "activation.approval_retirement_failed" in kinds
+    assert retirement_pending(world.root)
+    # re-enrolled before the retirement finished: still nothing is granted, and
+    # the next pass that can raise the floor finishes it
+    world.trust = OperatorTrust(dict(world.trust.public_keys))
+    _mask_all(world)
+    assert world.run().granted == ()
+    assert not retirement_pending(world.root) and world.high_water.approval_seq == 6

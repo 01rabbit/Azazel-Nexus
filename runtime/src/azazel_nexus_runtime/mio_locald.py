@@ -47,7 +47,7 @@ from azazel_nexus.reasoning_playbook import Library, technique_ids
 
 from .chain_guard import ChainGuard, settle_single
 from .knowledge_client import KnowledgeUnavailable, lookup_context
-from .knowledge_context_socket import FullNodeContextStatus
+from .mio_fast_degraded import FullNodeContextStatus
 from .mio_playbooks import PlaybookSelectionHolder
 from .principal import PrincipalClass, PrincipalPolicy
 from .protocol import Argument, ArgumentKind, Refusal, RequestRefused, Verb, VerbRegistry
@@ -127,11 +127,8 @@ ADMISSION_VERB = Verb(
 #: No reference verb: verified playbook references are served by the
 #: model-free `azazel-mio-referenced.service` (`mio_referenced`), which runs
 #: on a node with no admitted model. This host serves only model verbs.
-#: No observation verb: the explainer's observation-origin Knowledge Context
-#: request is served by the model-free `azazel-mio-contextobsd.service`
-#: (`mio_contextobsd`), whose account is the Knowledge Context broker's only
-#: SERVICE principal. This host holds no client group of the broker and asks
-#: it nothing (#439, docs/adr/0010-context-observation-unit.md).
+#: No observation verb: the Knowledge Context broker and its observation
+#: service were removed on 2026-12-02; this host asks no Context broker.
 REGISTRY = VerbRegistry([ACTIVATE_VERB, ADMISSION_VERB, INFER_VERB, FAST_ASSESS_VERB,
                          GENERATION_RESULT_VERB])
 
@@ -260,8 +257,7 @@ class LocalRuntimeService:
                 situation, slow_selection = _frame(frame, with_selection=True)
                 assessment_deadline = (time.monotonic()
                                        + request.arguments["deadline_ms"] / 1000)
-                # Full Node Context is never queried from here: this host is
-                # not a client of the broker (#439). The status says so.
+                # Full Node Context is never queried: there is no broker.
                 fabric_context_response = None
                 context_status = FullNodeContextStatus.NOT_QUERIED
                 result = fast_assistance(

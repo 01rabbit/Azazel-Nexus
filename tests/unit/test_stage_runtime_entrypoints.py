@@ -374,7 +374,7 @@ def test_copied_installer_clears_python_environment_and_retains_destdir_for_stag
     )
     shutil.copy(ROOT / "tools/provision_mission_read.py", tools)
     shutil.copy(ROOT / "tools/purge_mio_profile_copies.py", tools)
-    shutil.copy(ROOT / "tools/retired_deception_live.py", tools)
+    shutil.copy(ROOT / "tools/retired_residue_live.py", tools)
     shutil.copytree(ROOT / "runtime", root / "runtime",
                     ignore=shutil.ignore_patterns("__pycache__", "*.egg-info", "build"))
     shutil.copytree(ROOT / "src", root / "src")
@@ -487,8 +487,6 @@ def test_new_daemon_entrypoints_import_in_isolated_staging_check():
     targets = {
         "az-mio-entryd": "azazel_nexus_runtime.mio_entryd:main",
         "az-mio-referenced": "azazel_nexus_runtime.mio_referenced:main",
-        "az-mio-contextobsd": "azazel_nexus_runtime.mio_contextobsd:main",
-        "az-knowledge-contextd": "azazel_nexus_runtime.knowledge_contextd:main",
         "az-edge-intaked": "azazel_nexus_runtime.edge_intaked:main",
         "az-incident-explaind": "azazel_nexus_runtime.incident_explaind:main",
         "az-knowledge-lited": "azazel_nexus_runtime.knowledge_lited:main",

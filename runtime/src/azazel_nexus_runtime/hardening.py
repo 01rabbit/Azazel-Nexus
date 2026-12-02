@@ -48,8 +48,6 @@ actually blocks a socket, whether an unprivileged account is refused
 
 from __future__ import annotations
 
-import ipaddress
-import re
 from dataclasses import dataclass, field, replace
 from typing import Mapping, Sequence
 
@@ -82,13 +80,7 @@ __all__ = [
     "OBSERVER_PROFILES",
     "OBSERVER_SERVICE_UNITS",
     "OBSERVER_UNIT_FILES",
-    "RECHECK_PERIOD",
-    "RECHECK_PROFILES",
-    "RECHECK_TIMER",
-    "RECHECK_UNIT",
-    "RECHECK_UNIT_FILES",
     "render_observer_timer",
-    "render_recheck_timer",
 ]
 
 #: The operator observers (U2): oneshot units that only read and write one
@@ -100,15 +92,6 @@ UNITS_OBSERVE_TIMER = "azazel-units-observe.timer"
 NOC_OBSERVE_UNIT = "azazel-noc-observe.service"
 NOC_OBSERVE_TIMER = "azazel-noc-observe.timer"
 OBSERVER_SERVICE_UNITS = (UNITS_OBSERVE_UNIT, NOC_OBSERVE_UNIT)
-
-#: The periodic recheck of the Knowledge Context broker's grant (stop
-#: contract): a oneshot run by its own timer. It is not governed (outside
-#: `CORE_UNITS`, `GRANTABLE_UNITS` and every approval scope), is required by
-#: nothing, and requires neither the controller nor the broker. The one
-#: thing it can do is withdraw and stop that one broker.
-RECHECK_UNIT = "azazel-activation-recheck.service"
-RECHECK_TIMER = "azazel-activation-recheck.timer"
-RECHECK_PERIOD = "30s"
 
 #: Applied to every unit, with no per-daemon exceptions.
 #:
@@ -160,7 +143,7 @@ _RESERVED_EXTRA_KEYS = frozenset({key for key, _ in SHARED_HARDENING}) | {
     "CapabilityBoundingSet", "AmbientCapabilities", "SystemCallFilter",
     "RestrictAddressFamilies", "ReadWritePaths",
     "InaccessiblePaths", "BindPaths", "BindReadOnlyPaths",
-    # The contextd allowance has one source (`render_unit(egress_allow=)`).
+    # No unit carries an allowance; IPAddressDeny=any stands alone.
     "IPAddressAllow",
     # A second program in a unit is a declaration too: no unit names one.
     "ExecStop", "ExecStopPost", "ExecStartPost", "ExecReload",
@@ -242,10 +225,6 @@ class ServiceProfile:
     #: reach arrive as a commissioning drop-in built from the signed Provider
     #: Registry, so shipping this unit ships a service that can reach nothing.
     is_inference_transport: bool = False
-    #: Dedicated Knowledge context client. This is a distinct authority from
-    #: artifact acquisition and remote inference; its shipped unit keeps
-    #: IPAddressDeny=any and has no static IPAddressAllow entry.
-    is_knowledge_context_transport: bool = False
     #: Extra systemd unit conditions, rendered in declaration order.
     conditions: tuple[tuple[str, str], ...] = ()
     default_dependencies: bool = True
@@ -267,19 +246,18 @@ class ServiceProfile:
         # to (an operator enables the socket, never the service): none of
         # them has an [Install] section; nothing else may lack one.
         no_install = (self.unit in OBSERVER_SERVICE_UNITS
-                      or self.unit in (UI_UNIT, RECHECK_UNIT))
+                      or self.unit == UI_UNIT)
         if self.wanted_by != (() if no_install else ("multi-user.target",)):
             raise ValueError(
-                f"{self.unit}: only the operator observers, {RECHECK_UNIT} "
-                f"and {UI_UNIT} have no [Install] section")
+                f"{self.unit}: only the operator observers and {UI_UNIT} "
+                "have no [Install] section")
         if not self.address_families:
             raise ValueError(
                 f"{self.unit} declares no address family. `AF_UNIX` at least "
                 "is required to be reachable at all, and a unit whose families "
                 "are unstated inherits whatever systemd's default is"
             )
-        reaches_network = (self.is_artifact_fetcher or self.is_inference_transport
-                           or self.is_knowledge_context_transport)
+        reaches_network = self.is_artifact_fetcher or self.is_inference_transport
         forbidden = {"AF_PACKET"} | (
             set() if reaches_network else {"AF_INET", "AF_INET6"}
         )
@@ -305,7 +283,6 @@ class ServiceProfile:
                 ("artifact fetcher", self.is_artifact_fetcher),
                 ("model host", self.is_model_host),
                 ("inference transport", self.is_inference_transport),
-                ("Knowledge Context transport", self.is_knowledge_context_transport),
             )
             if held
         ]
@@ -387,10 +364,9 @@ class ServiceProfile:
             raise ValueError("bootstrap overlay is writable only by the activation controller")
         if (("/run/azazel-activation" in self.read_write_paths
                 or "/run/azazel-activation" in self.optional_read_write_paths)
-                and self.unit not in (ACTIVATION_CONTROLLER_UNIT, RECHECK_UNIT)):
+                and self.unit != ACTIVATION_CONTROLLER_UNIT):
             raise ValueError(
-                "grant markers are writable only by the activation controller "
-                "and its recheck")
+                "grant markers are writable only by the activation controller")
         outside = sorted((set(self.read_write_paths)
                           | set(self.optional_read_write_paths)) - declared)
         if outside:
@@ -399,7 +375,7 @@ class ServiceProfile:
                 "layout does not declare. A writable path nobody declared is a "
                 "path nobody set the mode or the owner of"
             )
-        # root is the controller's and its recheck's, and no other unit's:
+        # root is the controller's, and no other unit's:
         # another root unit is a diff a reviewer sees, not a profile that
         # quietly chose an account.
         if self.account == "root" and self.unit not in ROOT_UNITS:
@@ -435,8 +411,7 @@ class ServiceProfile:
             raise ValueError(
                 f"{self.unit} is after and requires {UI_SOCKET} only, has no "
                 "grant marker and no [Install] section")
-        if (self.is_artifact_fetcher or self.is_model_host
-                or self.is_inference_transport or self.is_knowledge_context_transport):
+        if self.is_artifact_fetcher or self.is_model_host or self.is_inference_transport:
             raise ValueError(f"{self.unit} holds no network role")
 
 
@@ -454,12 +429,10 @@ GRANT_MARKER_UNITS = (
     "azazel-edge-probed.service",
     "azazel-incident-explaind.service",
     "azazel-knowledge-lited.service",
-    "azazel-mio-contextobsd.service",
     "azazel-mio-entryd.service",
     "azazel-mio-locald.service",
     "azazel-mio-referenced.service",
     "azazel-mio-remoted.service",
-    "azazel-knowledge-contextd.service",
     "azazel-model-fetchd.service",
     "azazel-watchdog.service",
 )
@@ -548,9 +521,7 @@ SYSTEM_ACCOUNTS = (
     "azmio",
     "azmioentry",
     "azmioref",
-    "azmioctx",
     "azremote",
-    "azknowledgeegress",
     "azknowledge",
     # The passive NOC observer (U3). Not a specification service account:
     # no daemon classifies it as a service principal, and it is in no
@@ -560,9 +531,8 @@ SYSTEM_ACCOUNTS = (
 )
 
 
-#: The units that run as root: the activation controller and its periodic
-#: recheck (the same executable family and account, with a narrower sandbox).
-ROOT_UNITS = (ACTIVATION_CONTROLLER_UNIT, RECHECK_UNIT)
+#: The one unit that runs as root: the activation controller.
+ROOT_UNITS = (ACTIVATION_CONTROLLER_UNIT,)
 
 
 PROFILES: tuple[ServiceProfile, ...] = (
@@ -610,8 +580,8 @@ PROFILES: tuple[ServiceProfile, ...] = (
                ("NotifyAccess", "main"), ("WatchdogSec", "30s"),
                ("WatchdogSignal", "SIGKILL"),
                # 60 s: the main pass has one 45 s monotonic budget (a wait of
-               # up to 5 s for the pass lock, up to 20 s for the Knowledge Context
-               # broker to stop), leaving 15 s for READY and its barrier.
+               # up to 5 s for the pass lock included), leaving 15 s for READY
+               # and its barrier.
                ("TimeoutStartSec", "60s"), ("TimeoutStopSec", "10s"),
                ("TimeoutStartFailureMode", "kill"),
                ("TimeoutStopFailureMode", "kill"),
@@ -729,9 +699,6 @@ PROFILES: tuple[ServiceProfile, ...] = (
         requires=(ACTIVATION_CONTROLLER_UNIT,),
         conditions=_grant_condition("azazel-mio-locald.service"),
         is_model_host=True,
-        # Not `azknowledge-context-client`: the Knowledge Context broker is
-        # asked by the model-free context observation unit, never by the one
-        # unit that could start a model process (#439).
         supplementary_groups=("azknowledge-read", "azmission-read"),
         # Its own runtime directory. The socket that could start a process is
         # not the socket everything else answers on.
@@ -774,45 +741,6 @@ PROFILES: tuple[ServiceProfile, ...] = (
             "reviewed change to this package, never commissioned data: an "
             "endpoint is a fact about a deployment, and a binary is a thing "
             "that executes."
-        ),
-    ),
-    ServiceProfile(
-        unit="azazel-knowledge-contextd.service",
-        executable="/usr/libexec/azazel/az-knowledge-contextd",
-        account="azknowledgeegress",
-        description="Azazel-Nexus optional Knowledge Context egress broker",
-        documentation="https://github.com/01rabbit/Azazel-Nexus/blob/main/docs/knowledge-context-consumer.md",
-        address_families=("AF_UNIX", "AF_INET", "AF_INET6"),
-        read_write_paths=("/var/lib/azazel/state/knowledge-context",
-                          "/var/lib/azazel/run/knowledge-context"),
-        after=(ACTIVATION_CONTROLLER_UNIT,),
-        requires=(ACTIVATION_CONTROLLER_UNIT,),
-        conditions=_grant_condition("azazel-knowledge-contextd.service"),
-        is_knowledge_context_transport=True,
-        # The stop profile: when the controller withdraws the grant it sends
-        # StopUnit, and the broker must be gone soon after. SIGTERM to the
-        # whole control group, ten seconds, then SIGKILL (also for a stop
-        # that times out). The broker also refuses a request or an answer
-        # once its grant marker is gone (knowledge_contextd), so the
-        # seconds between the withdrawal and the exit adopt nothing new.
-        extra=(("KillMode", "control-group"),
-               ("TimeoutStopSec", "10s"),
-               ("KillSignal", "SIGTERM"),
-               ("FinalKillSignal", "SIGKILL"),
-               ("SendSIGKILL", "yes"),
-               ("LogRateLimitIntervalSec", "30"),
-               ("LogRateLimitBurst", "30"),
-               ("LogExtraFields", "AZ_SERVICE=knowledge-context")),
-        rationale=(
-            "The dedicated optional Knowledge Context broker is separate from "
-            "the M.I.O. local runtime, remote inference, and artifact fetcher. "
-            "It may use network address families only after commissioning; "
-            "IPAddressDeny=any remains in force and this package supplies no "
-            "IPAddressAllow entry; a deployment may add exactly one, derived "
-            "from the signed registry peer by az-knowledge-context-egress. The local socket is restricted to the "
-            "model-free context observation unit by its dedicated group and its one "
-            "service account. It has no model, enforcement, or "
-            "Knowledge store write access."
         ),
     ),
     ServiceProfile(
@@ -1092,9 +1020,7 @@ PROFILES: tuple[ServiceProfile, ...] = (
         unit="azazel-mio-entryd.service",
         executable="/usr/libexec/azazel/az-mio-entryd",
         account="azmioentry",
-        # `azmio-contextobs`: the context observation socket's own group,
-        # which no other unit carries (#439).
-        supplementary_groups=("azazel-operator", "azmio-contextobs"),
+        supplementary_groups=("azazel-operator",),
         # Private read-only snapshot: no commissioning key or permission change.
         # The two proposal files carry raw identity and are read from the
         # encrypted commissioning volume itself, never copied out (#244); only
@@ -1168,44 +1094,6 @@ PROFILES: tuple[ServiceProfile, ...] = (
             "no network namespace. Model execution stays with the model host "
             "and its own wiring and admission, which this unit neither needs "
             "nor satisfies."
-        ),
-    ),
-    ServiceProfile(
-        unit="azazel-mio-contextobsd.service",
-        executable="/usr/libexec/azazel/az-mio-contextobsd",
-        account="azmioctx",
-        description="Azazel-Nexus M.I.O. observation-origin Knowledge Context service",
-        documentation="https://github.com/01rabbit/Azazel-Nexus/blob/main/docs/knowledge-context-consumer.md",
-        address_families=("AF_UNIX",),
-        # Its own refusal ledger leaf and socket leaf. No model store, model
-        # admission, operator trust or Mission Pack path: what it asks is
-        # built from the relayed frame alone (#439).
-        read_write_paths=(
-            "/var/lib/azazel/state/mio-contextobs", "/var/lib/azazel/run/mio-contextobs",
-        ),
-        after=(ACTIVATION_CONTROLLER_UNIT,),
-        requires=(ACTIVATION_CONTROLLER_UNIT,),
-        conditions=_grant_condition("azazel-mio-contextobsd.service"),
-        # The broker's client group and nothing else.
-        supplementary_groups=("azknowledge-context-client",),
-        extra=(
-            ("PrivateNetwork", "yes"),
-            ("TimeoutStartSec", "30s"),
-            ("MemoryMax", "256M"),
-            ("MemorySwapMax", "0"),
-            ("TasksMax", "16"),
-            ("LimitNOFILE", "256"),
-            ("LimitFSIZE", "16777216"),
-            ("LogRateLimitIntervalSec", "30"),
-            ("LogRateLimitBurst", "50"),
-            ("LogExtraFields", "AZ_SERVICE=mio-contextobs"),
-        ),
-        rationale=(
-            "The one account the Knowledge Context broker serves. It answers the "
-            "entry service alone, asks the broker only for the observed ATT&CK "
-            "technique ids and re-runs the model-free core. It runs no model, holds "
-            "no model, admission or mission path, starts no process and has no "
-            "network namespace."
         ),
     ),
     ServiceProfile(
@@ -1349,53 +1237,6 @@ OBSERVER_PROFILES: tuple[ServiceProfile, ...] = (
     ),
 )
 
-#: The periodic recheck of the Knowledge Context broker's grant. Root like the
-#: controller, with the controller's sandbox minus its two writable paths
-#: under /etc and /run/systemd (it never publishes a unit file; mask and
-#: reload are manager calls), and with the writes narrowed to the state
-#: directory and the markers' directory.
-RECHECK_PROFILES: tuple[ServiceProfile, ...] = (
-    ServiceProfile(
-        unit=RECHECK_UNIT,
-        executable="/usr/libexec/azazel/az-activation-recheck",
-        account="root",
-        description="Azazel-Nexus activation recheck",
-        documentation="https://github.com/01rabbit/Azazel-Nexus/blob/main/docs/activation-observe-baseline.md",
-        address_families=("AF_UNIX", "AF_NETLINK"),
-        read_write_paths=("/var/lib/azazel/state",),
-        optional_read_write_paths=("/run/azazel-activation",),
-        # Ordering only: it does not wait for, require or pull in the
-        # controller or the broker. It also takes the controller's pass lock
-        # and does nothing when the controller holds it.
-        after=(ACTIVATION_CONTROLLER_UNIT,),
-        unit_type="oneshot",
-        supplementary_groups=("azazel-operator",),
-        capability_bounding_set=("CAP_DAC_READ_SEARCH",),
-        extra=(("TimeoutStartSec", "40s"), ("TimeoutStopSec", "10s"),
-               ("KillMode", "control-group"),
-               ("KillSignal", "SIGTERM"), ("FinalKillSignal", "SIGKILL"),
-               ("SendSIGKILL", "yes"),
-               ("SetLoginEnvironment", "no"),
-               ("MemoryPressureWatch", "off"),
-               ("UnsetEnvironment", " ".join(BOOTSTRAP_UNSET_ENVIRONMENT))),
-        wanted_by=(),
-        rationale=(
-            "Runs once per period of azazel-activation-recheck.timer and "
-            "withdraws the Knowledge Context broker's grant when the pass "
-            "would no longer grant it: an expired or revoked approval, lost "
-            "health or evidence. It evaluates the same inputs as the "
-            "controller without deciding for any other unit, and only "
-            "narrows: it removes the broker's marker, masks it, reloads the "
-            "manager and stops that one unit. It is root with the "
-            "controller's single capability and group, writes only the "
-            "state directory and the markers' directory, and does not "
-            "publish unit files. It is not governed, has no [Install] "
-            "section, and requires neither the controller nor the broker"
-        ),
-    ),
-)
-
-
 #: The read-only operator UI (U5). Not governed: no grant marker, never masked
 #: or unmasked by a pass, in no lease, and no other unit requires it, so
 #: stopping it stops nothing else. `disable` in the preset: an operator who
@@ -1481,7 +1322,7 @@ def render_observer_timer(timer: str, service: str, period: str, description: st
 #: Every packaged service, governed or not, for the renderer and the installer.
 ALL_PROFILES: tuple[ServiceProfile, ...] = (
     PROFILES + UNGOVERNED_PROFILES + OBSERVER_PROFILES
-    + RECHECK_PROFILES + UI_PROFILES)
+    + UI_PROFILES)
 
 _GENERATED_HEADER = (
     "# Generated from azazel_nexus_runtime.hardening. Do not edit by hand:",
@@ -1489,45 +1330,6 @@ _GENERATED_HEADER = (
     "# the declaration renders, and a hand edit is a difference.",
     "#",
 )
-
-def render_recheck_timer() -> str:
-    """`azazel-activation-recheck.timer`, byte for byte.
-
-    Runs the recheck `RECHECK_PERIOD` after boot and then every period after
-    it last started. Unlike the observers' timers this one is enabled by the
-    installer (and by the preset): a stop that depends on an operator
-    remembering to enable the timer is not a stop. `AccuracySec=1s` keeps the
-    period from stretching to systemd's default minute. The period is a
-    configured value, not a bound on how soon a loss is acted on.
-    """
-
-    return "\n".join((
-        *_GENERATED_HEADER,
-        f"# Runs {RECHECK_UNIT} every {RECHECK_PERIOD}. The recheck withdraws the Knowledge",
-        "# Context broker's grant when the activation pass would no longer grant it.",
-        "# Enabled by the installer and the preset; nothing requires or binds to it.",
-        "",
-        "[Unit]",
-        "Description=Azazel-Nexus activation recheck period",
-        "Documentation=https://github.com/01rabbit/Azazel-Nexus/blob/main/docs/activation-observe-baseline.md",
-        "",
-        "[Timer]",
-        f"OnBootSec={RECHECK_PERIOD}",
-        f"OnUnitActiveSec={RECHECK_PERIOD}",
-        "AccuracySec=1s",
-        f"Unit={RECHECK_UNIT}",
-        "",
-        "[Install]",
-        "WantedBy=timers.target",
-        "",
-    ))
-
-
-#: The recheck's timer, with its rendering.
-RECHECK_UNIT_FILES: tuple[tuple[str, str], ...] = (
-    (RECHECK_TIMER, render_recheck_timer()),
-)
-
 
 #: The observers' timers (U2), with their rendering.
 OBSERVER_UNIT_FILES: tuple[tuple[str, str], ...] = (
@@ -1584,66 +1386,16 @@ def packaged_unit_files() -> tuple[tuple[str, str], ...]:
     """`(name, text)` of every file in `packaging/systemd/`, in order."""
 
     return tuple((profile.unit, render_unit(profile)) for profile in ALL_PROFILES) + (
-        OBSERVER_UNIT_FILES + RECHECK_UNIT_FILES
-        + UI_UNIT_FILES)
+        OBSERVER_UNIT_FILES + UI_UNIT_FILES)
 
 
-#: The one place a contextd egress allowance is validated (U49). The line is
-#: a fixed format, `IPAddressAllow=<canonical ip>/<32|128>`: no CIDR input, no
-#: free text, no second line.
-EGRESS_ALLOW_KEY = "IPAddressAllow"
-EGRESS_DIGEST_COMMENT = "# Egress allowance digest: "
-_EGRESS_DIGEST = re.compile(r"sha256:[0-9a-f]{64}")
-
-
-def contextd_egress_line(address: str) -> str:
-    """`IPAddressAllow=<ip>/<32|128>` for one registry address, or `ValueError`.
-
-    The address must already be canonical (what the signed registry loader
-    and the client use). Refused: unspecified, loopback, multicast,
-    link-local, reserved and IPv4-mapped IPv6 addresses, any CIDR, any
-    non-canonical spelling. Private and documentation ranges are allowed.
-    """
-    if type(address) is not str or not address or len(address) > 45:
-        raise ValueError("egress address refused")
-    if "/" in address or any(c.isspace() or c == "=" for c in address):
-        raise ValueError("egress address refused")
-    try:
-        ip = ipaddress.ip_address(address)
-    except ValueError:
-        raise ValueError("egress address refused") from None
-    if str(ip) != address:
-        raise ValueError("egress address refused")
-    if (ip.is_unspecified or ip.is_loopback or ip.is_multicast or ip.is_link_local
-            or ip.is_reserved or (ip.version == 6 and ip.ipv4_mapped is not None)):
-        raise ValueError("egress address refused")
-    return f"{EGRESS_ALLOW_KEY}={address}/{32 if ip.version == 4 else 128}"
-
-
-def render_unit(profile: ServiceProfile, *, egress_allow: str | None = None,
-                egress_digest: str | None = None) -> str:
+def render_unit(profile: ServiceProfile) -> str:
     """The unit file for one profile, byte for byte.
 
     Deterministic: every sequence is ordered by the declaration rather than by
     a set, so two runs produce the same file and the committed one can be
     compared against it.
-
-    `egress_allow` (an address, never a directive) and `egress_digest` are
-    accepted for the Knowledge Context broker only, and only together: the
-    rendering then adds one `IPAddressAllow=` line after `IPAddressDeny=any`
-    and a header comment carrying the allowance digest, so that the digest is
-    part of the generation-hashed bytes.
     """
-
-    if (egress_allow is None) != (egress_digest is None):
-        raise ValueError("an egress allowance needs its address and digest together")
-    allow_line = None
-    if egress_allow is not None:
-        if not profile.is_knowledge_context_transport:
-            raise ValueError("only the Knowledge Context broker takes an egress allowance")
-        allow_line = contextd_egress_line(egress_allow)
-        if type(egress_digest) is not str or not _EGRESS_DIGEST.fullmatch(egress_digest):
-            raise ValueError("egress allowance digest refused")
 
     lines = [
         "# Generated from azazel_nexus_runtime.hardening. Do not edit by hand:",
@@ -1654,8 +1406,6 @@ def render_unit(profile: ServiceProfile, *, egress_allow: str | None = None,
     for line in profile.rationale.split(". "):
         if line.strip():
             lines.append("# " + line.strip().rstrip(".") + ".")
-    if allow_line is not None:
-        lines += ["#", EGRESS_DIGEST_COMMENT + egress_digest]
     lines += [
         "",
         "[Unit]",
@@ -1707,8 +1457,6 @@ def render_unit(profile: ServiceProfile, *, egress_allow: str | None = None,
         if key == "CapabilityBoundingSet" and profile.capability_bounding_set:
             value = " ".join(profile.capability_bounding_set)
         lines.append(f"{key}={value}")
-        if key == "IPAddressDeny" and allow_line is not None:
-            lines.append(allow_line)
     if profile.wanted_by:
         lines += ["", "[Install]", *(f"WantedBy={unit}" for unit in profile.wanted_by)]
     lines.append("")

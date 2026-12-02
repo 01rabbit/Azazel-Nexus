@@ -142,8 +142,8 @@ Nexus のローカルか）を決める文書で、この表はそれと重な�
 | 形式 | `azazel-nexus/knowledge-peer/1`。`POST /knowledge/v1/capabilities` のあと `POST /knowledge/v1/query`。署名 domain は registry・capability・response の 3 つに分ける。要求 64 KiB・応答 256 KiB・全体 10 秒・待ち行列 0・再試行 0 |
 | 認証と署名 | mTLS 必須（commissioning した CA、署名済みの hostname、SPKI pin、クライアント証明書）。名前解決はしない。応答は peer 鍵の Ed25519 で検証する |
 | 失敗時 | ローカル優先。拒否されれば embedded cache、それも無ければ `no-context` を明示する。P2・P3 は外へ出さない |
-| 実装 | `src/azazel_nexus/knowledge_peer.py`、`runtime/src/azazel_nexus_runtime/knowledge_egress.py`。本番のコードで peer のクライアントを作るものは無い |
-| 試験 | `tests/unit/test_knowledge_peer.py`（loopback のサーバと試験用 TLS fixture）、`tests/unit/test_runtime_boundary.py` |
+| 実装 | `src/azazel_nexus/knowledge_peer.py`（署名の判定だけ）。送信側のクライアント `knowledge_egress.py` は 2026-12-02 に削除した（[ADR-0013](adr/0013-remove-knowledge-context.md)）。このビルドに peer へ送る経路は無い |
+| 試験 | `tests/unit/test_knowledge_peer.py`（署名の判定。loopback の送受信試験はクライアントとともに削除）、`tests/unit/test_runtime_boundary.py` |
 | CPU 間 | 無し |
 
 ### U1 操作 UI
