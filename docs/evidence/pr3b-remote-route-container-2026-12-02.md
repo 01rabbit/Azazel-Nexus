@@ -100,3 +100,48 @@ opt-in operation.
   entries after them.
 - Handoff pins and `docs/examples/handoff/`: only the `remote_route` note
   left `handoff.json`; the pinned digests and the manifest follow it.
+
+## 5. After the review of #487 (commit `53ae673`)
+
+The review asked for two changes (both P2): the schema versions that
+ADR-0007 D6 requires, and a degradation model that does not report local
+cognition as continuing when `mio.advise` is down. Both are in `53ae673`
+([ADR-0014, Versions and SO-06](../adr/0014-remove-remote-inference.md#versions)).
+
+- **Versions.** `status-view/2`, `operator-view/2`, `mio-status/v2`.
+  `tests/unit/test_pr3b_versions.py` runs the readers of `fbd6d87`, kept
+  verbatim in `tests/fixtures/pre-pr3b-readers/` (sha256 pinned) and run with
+  that build's own constants: its `ui_model.project` refuses this build's
+  read model (`read_model_refused`), its `_operator_view` refuses this
+  build's section (inside a `/1` frame it is `pending` with
+  `section_version_unsupported`), and its `read_mio_status` refuses a `v2`
+  snapshot, recorded or not, while still reading its own `v1`. This build's
+  reader reads `v2` in this build's shape only and `v1` in the old shape
+  only; a `v1` file in the new shape, a `v2` file in the old one and any
+  other version are refused. The status golden text is unchanged; the
+  `status.read_model` vector differs from the previous pin only in the two
+  schema strings (`--show`, compared in the pinned M.I.O. image), with a
+  history entry.
+- **`mio.advise`.** `local_cognition` depends on the local model and on the
+  new component `mio_entry`; `remote_path_unreachable` faults `mio_entry`
+  and loses local cognition in every failure mode, with a detail that says
+  the model may still be running. `so06_replay.EXPECTED_LOST` is a
+  written-out oracle; a degradation patched to keep local cognition makes
+  every `remote_path_unreachable` run `expected_behaviour: false` and the
+  record `FAIL`. Renaming the key and R6 are
+  [#488](https://github.com/01rabbit/Azazel-Nexus/issues/488).
+
+Results at `53ae673`:
+
+- Pinned real-process harness, unchanged: exit 0, 537 + 4 passed, log
+  sha256 `fd2dcd8723cdf0158e2afe8681c00f09895daea81317b7f98a9c9b53317ab0cd`.
+- Full `tests/unit` against `main` `fbd6d87` (the table in section 2):
+  plain container 39 failed, 16278 passed, 49 skipped; M.I.O. image
+  32 failed, 16372 passed, 63 skipped. The failures not in `main`'s list are
+  load-dependent and pass alone on both trees:
+  `test_device_inventory_bound[512-True]` and
+  `test_mio_stop_faults.py::test_f09_setsid_escape_retaining_owned_pipe_fences`
+  (plain container), and
+  `test_lifecycle_protocol.py::test_a_storm_of_malformed_frames_leaves_no_process_behind`
+  (M.I.O. image, `-n 6`). None of their modules is changed here.
+- The CI core gate, extracted and run without site packages: passes.
