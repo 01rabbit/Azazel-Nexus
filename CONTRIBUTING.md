@@ -148,6 +148,10 @@ owns, including the service objectives in program plan §8.
   hardware compatibility list in [support matrix](docs/support-matrix.md) is
   empty on purpose, and a reader who sees a machine named will treat it as
   tested. An entry requires owner ratification and a linked evidence record.
+  The one exception is the table in
+  [deployment candidates](docs/deployment-candidates.md) §1, which holds the
+  owner-ratified pilot machine under its state word and nothing more; a
+  machine's name does not appear anywhere else in the documents.
 
 ## Branch naming
 

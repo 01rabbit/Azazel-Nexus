@@ -10,6 +10,13 @@ Status: **preparation only; no hardware exercise has run**. HG-05 remains
 `unmeasured`; HG-01/02/03/04/06/07 remain `hardware-unverified`. This plan
 creates no measurement, admission, activation approval or supported entry.
 
+**Scope narrowed on 2026-12-02 (owner decision).** The first campaign serves
+[first light](first-light.md) ([#478](https://github.com/01rabbit/Azazel-Nexus/issues/478)):
+#115 (preflight, HG-01/02/04/05, SO-01), the HG-07 child #171 and SO-10/HG-03
+under #17. #100, #68, the HG-06 child #170 and #172 are closed with the
+`deferred-after-first-light` label; the rows below that name them are kept as
+the plan to return to, not as current work.
+
 ## Ownership and scope
 
 [#4](https://github.com/01rabbit/Azazel-Nexus/issues/4) owns the campaign and
