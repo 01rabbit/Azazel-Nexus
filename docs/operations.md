@@ -1415,14 +1415,29 @@ is auditd's answer from an existing line (below). What each case allows:
 
 Deception Lite was removed on 2026-12-02
 ([ADR-0012](adr/0012-remove-deception.md)). A host that ran an older build may
-still carry what that build installed for it. This build does not manage any
-of it, so `packaging/install.sh` refuses to install over it and the
-activation pass reports the node unhealthy (`retired_deception`) and grants
-nothing. Both name what they found, by fixed labels; to list it yourself:
+still carry what that build installed for it, and a unit can stay loaded or
+running, and a firewall table can stay in the kernel, after its files are
+gone. This build does not manage any of it, so `packaging/install.sh` refuses
+to install over it and the activation pass reports the node unhealthy
+(`retired_deception`) and grants nothing. Both name what they found, by fixed
+labels; to list it yourself, as the installer does:
 
 ```
-sudo python3 -IS runtime/src/azazel_nexus_runtime/retired_deception.py /
+sudo python3 -IS tools/retired_deception_live.py --live /
 ```
+
+`--live` also asks the running systemd (`systemctl show`) and the kernel's
+ruleset (`nft list tables`). The activation pass, at boot, checks the files,
+the running units' cgroups, the kernel's interfaces and AppArmor profiles,
+and the firewall configurations a loader would read; it does not run tools.
+
+**Reusing such a host is supported only through this procedure: retire, reboot,
+and a clean `--live` check.** A location that cannot be examined counts as a
+finding (`...:unverifiable`). On a host that has ever had an Azazel install
+(`/var/lib/azazel` exists), `--live` also refuses when systemd or `nft` cannot
+answer, so `nftables` must be installed there. Where that cannot be done, or
+the result cannot be trusted, reinstall the operating system instead: a
+clean OS install has nothing to retire.
 
 Nothing is removed automatically. Retire it by hand, as root, in this order,
 and do **not** delete the decoy's evidence: `/var/lib/azazel/edge-intake/decoy-evidence/`
@@ -1461,11 +1476,14 @@ block an install or a pass.
    remains). Files it still owns are the ones moved in step 4.
 7. Reboot. That clears any grant marker under `/run/azazel-activation/granted/`
    and anything still loaded in the kernel.
-8. Run the detection above again. It must print nothing. Then run
-   `packaging/install.sh`.
+8. Run the detection above, with `--live`, again. It must print nothing. Then
+   run `packaging/install.sh`, which runs the same check before it writes.
 
 If you had added `/etc/sysctl.d/60-azazel-decoy.conf` yourself for the decoy
-network, remove it as well; the product never installed it.
+network, remove it as well; the product never installed it. The same goes for
+any `inet azazel_decoy` table written into `/etc/nftables.conf`,
+`/etc/nftables.d/` or an iptables rules file: the product never persisted the
+table, and the check refuses a configuration that would load it again.
 
 ### Observe-baseline activation tooling (#206, P3)
 

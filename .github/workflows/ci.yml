@@ -1116,6 +1116,74 @@ jobs:
             exit 1
           fi
 
+  # The residue check's live half (ADR-0012) against a real systemd and a
+  # real kernel ruleset. The Debian 13 jobs run in containers without
+  # systemd; the runner host has both. Nothing here installs Nexus: an
+  # older build's unit is imitated by a unit of the same name running
+  # /bin/sleep, then its file is deleted while it is still loaded and
+  # running, and the old table is created in the kernel.
+  retired-deception-live:
+    name: Retired Deception Lite residue on a real systemd and kernel
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Install nftables
+        run: sudo apt-get update && sudo DEBIAN_FRONTEND=noninteractive apt-get install -y nftables
+
+      - name: A clean host passes
+        run: |
+          sudo test ! -e /var/lib/azazel
+          sudo python3 -IS tools/retired_deception_live.py --live /
+
+      - name: A unit still loaded and running after its file is gone, and the old table, are found
+        run: |
+          set -eu
+          unit=/etc/systemd/system/azazel-decoyd.service
+          printf '[Service]\nExecStart=/bin/sleep infinity\n' | sudo tee "$unit" >/dev/null
+          sudo systemctl daemon-reload
+          sudo systemctl start azazel-decoyd.service
+          sudo rm "$unit"
+          sudo nft add table inet azazel_decoy
+          set +e
+          sudo python3 -IS tools/retired_deception_live.py --live / > /tmp/found.txt
+          status=$?
+          set -e
+          cat /tmp/found.txt
+          test "$status" -eq 1
+          grep -qx 'loaded:azazel-decoyd.service' /tmp/found.txt
+          grep -qx 'active:azazel-decoyd.service' /tmp/found.txt
+          grep -qx 'running:azazel-decoyd.service' /tmp/found.txt
+          grep -qx 'nft:table inet azazel_decoy' /tmp/found.txt
+          if grep -q 'etc/systemd/system/azazel-decoyd.service' /tmp/found.txt; then
+            echo "the deleted file was reported; the finding must come from systemd" >&2
+            exit 1
+          fi
+
+      - name: After the retirement procedure the host is clean again
+        run: |
+          set -eu
+          sudo systemctl stop azazel-decoyd.service
+          sudo systemctl daemon-reload
+          sudo systemctl reset-failed azazel-decoyd.service 2>/dev/null || true
+          sudo nft delete table inet azazel_decoy
+          sudo python3 -IS tools/retired_deception_live.py --live /
+
+      - name: A host with prior Azazel state that cannot answer is refused
+        run: |
+          set -eu
+          sudo mkdir -p /var/lib/azazel
+          sudo mv /usr/sbin/nft /usr/sbin/nft.hidden
+          set +e
+          sudo python3 -IS tools/retired_deception_live.py --live / > /tmp/found.txt
+          status=$?
+          set -e
+          sudo mv /usr/sbin/nft.hidden /usr/sbin/nft
+          cat /tmp/found.txt
+          test "$status" -eq 1
+          grep -qx 'nft:unverifiable' /tmp/found.txt
+
   knowledge-context-candidate:
     name: Knowledge Context against the reviewed Fabric candidate
     runs-on: ubuntu-latest
@@ -1184,5 +1252,17 @@ jobs:
           echo "pytest summary: $summary"
           if [[ ! $summary =~ ^=+\ 5\ passed(,\ [0-9]+\ warnings?)?\ in\ [0-9.]+s ]]; then
             echo "C2 must report exactly 5 passed with no skip, failure or error" >&2
+            exit 1
+          fi
+
+      # ADR-0012: a v4 proposal (the clock-lab candidate) that an older build
+      # signed with a Deception scope. Only this job has the candidate, so
+      # this is where the v4 cases run, and they may not skip here.
+      - name: Retired v4 commissioning with a Deception scope (candidate Fabric, no skips)
+        run: |
+          set -o pipefail
+          python -m pytest tests/unit/test_deception_removal_migration.py -q -rs | tee "$RUNNER_TEMP/migration.txt"
+          if grep -qE '[0-9]+ skipped' "$RUNNER_TEMP/migration.txt"; then
+            echo "the v4 migration cases skipped with the candidate Fabric installed" >&2
             exit 1
           fi

@@ -185,8 +185,17 @@ EOF
 # stopped, removed or moved here, and the decoy's evidence and refusal logs
 # are not residue (they are kept). The procedure is docs/operations.md,
 # "Retiring a pre-first-light Deception Lite install".
+# Installing onto this host with its service manager also asks the running
+# systemd and the kernel's nftables ruleset (--live): a unit can stay loaded
+# or running, and a table can stay in the kernel, after its files are gone.
+# A host that had an Azazel install and cannot answer is refused too; a clean
+# OS install is the way past that.
 RETIRED_ROOT=${DESTDIR:-/}
-if ! RETIRED=$(python_fixed -IS "$REPO_ROOT/runtime/src/azazel_nexus_runtime/retired_deception.py" "$RETIRED_ROOT"); then
+RETIRED_LIVE=
+if [ -z "${DESTDIR:-}" ] && [ "$WITH_SERVICE_MANAGER" = yes ]; then
+    RETIRED_LIVE=--live
+fi
+if ! RETIRED=$(python_fixed -IS "$REPO_ROOT/tools/retired_deception_live.py" $RETIRED_LIVE "$RETIRED_ROOT"); then
     echo "refusing to install: this host still has a retired Deception Lite install:" >&2
     printf '  %s\n' $RETIRED >&2
     echo "Retire it first (docs/operations.md, \"Retiring a pre-first-light" >&2

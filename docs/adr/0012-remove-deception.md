@@ -61,10 +61,18 @@ revert would also bring back the documents this decision retired.
 ## What a host that ran an older build needs
 
 A host may still carry units, wrappers, profiles, an account, a network
-namespace or grant markers from an older build. This build does not manage
+namespace, a firewall table or grant markers from an older build, and a unit
+may stay loaded or running after its file is gone. This build does not manage
 them, so it refuses such a host instead of leaving them outside its control:
-`packaging/install.sh` refuses to install, and the activation pass reports
-the node unhealthy (`retired_deception`) and grants nothing.
+`packaging/install.sh` refuses to install (asking the running systemd and the
+kernel's ruleset as well as the files), and the activation pass reports the
+node unhealthy (`retired_deception`) and grants nothing. A location that
+cannot be examined refuses like a finding.
+
+Reusing such a host is supported only by retiring the residue, rebooting and
+passing the check again. A host that once had an Azazel install and cannot
+answer the live check is refused; for it, and wherever that premise cannot be
+ensured, the supported path is a clean OS install.
 The operator retires them by
 [operations: Retiring a pre-first-light Deception Lite install](../operations.md#retiring-a-pre-first-light-deception-lite-install).
 The decoy's evidence and refusal logs are audit evidence and are kept.
@@ -73,4 +81,6 @@ A node commissioned by an older build with a `deception_scope` is refused at
 the commissioning evidence, so the pass grants nothing; the operator
 commissions it again with this build. Both are tested in
 `tests/unit/test_retired_deception.py` and
-`tests/unit/test_deception_removal_migration.py`.
+`tests/unit/test_deception_removal_migration.py`; the live half runs against a
+real systemd and kernel in CI (`retired-deception-live`), and the v4 cases run
+where the clock-lab candidate Fabric is installed.
