@@ -8,6 +8,7 @@ CLI baseline capability state: CORE (fixed CORE component set; no live provider 
 
 enforcement ready: no
 edge-baseline-ready: no
+observation: unavailable (observation_watch_unavailable)
     no commissioning record exists on this node
 
 interfaces:

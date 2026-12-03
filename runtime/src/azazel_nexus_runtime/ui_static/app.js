@@ -606,7 +606,7 @@
       reason: edgeStatus.reason, time: edge.probe && edge.probe.observed_at
         ? when("probe 観測時刻", edge.probe.observed_at) : evaluatedAt(),
       children: [kv([
-        ["Edge 準備完了", edge.ready],
+        ["Edge パッケージ・probe 検証", edge.ready],
         ["執行の準備（enforcement ready）", enf.enforcement_ready],
         ["Edge 基準の準備（edge-baseline-ready）", enf.edge_baseline_ready],
         ["commissioning 記録", enf.commissioning_record],
@@ -614,6 +614,13 @@
         ["セキュリティ上の指摘", (edge.findings || []).filter(function (f) { return f.security; }).length + " 件"]
       ])]
     }));
+    var observation = section("observation");
+    if (observation && state.fail && observation.status === "ready") {
+      observation = { status: "unavailable", reason_code: "observation_status_stale" };
+    }
+    add(grid, observation ? card("観測インターフェース（評価時点）", observation.status, {
+      reason: observation.reason_code, time: evaluatedAt()
+    }) : pendingCard("観測インターフェース（評価時点）", "observation"));
     add(grid, card("実行モード", "observe-only-fixed", { tone: "info",
       reason: state.model.authority ? state.model.authority.reason_code : null, time: evaluatedAt(),
       children: [el("p", null, "observe-only：Nexus は Edge の実行結果を受理しない構成です。「実行中」の表示枠はありません。Edge の判断は常に would（未実行）として表示します。")] }));

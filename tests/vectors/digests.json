@@ -197,7 +197,7 @@
       ]
     },
     "status.read_model": {
-      "sha256": "b2b5155a5b79dfcd7b9d73c4cb7d1dccd2b96caec9d4d5e86aecd35373b1e75e",
+      "sha256": "d1105d80e9f6b0fb9bf43392eb763df0a7ad7c9b236018b6c5896fb9c1f43eb1",
       "covers": "status --json の read model（status-view/3）（test_status_view の golden 10 場面）。float の時刻は除外し、その path を記録",
       "history": [
         {
@@ -253,6 +253,12 @@
           "sha256": "b2b5155a5b79dfcd7b9d73c4cb7d1dccd2b96caec9d4d5e86aecd35373b1e75e",
           "commit_note": "PR4 review: an older build's local-route answer is accepted and not shown (ADR-0016)",
           "reason": "#490 のレビュー（P2-1）を受けて製品の意味を意図して変えた。このビルドの recent 読み手は、古いビルドの local 経路の回答を表示しない（unavailable の行に retired_local_route を付ける）。ベクトルの元になる test_status_view の場面は、このビルドが書かない local 経路の explained 行を持っていたため、このビルドが書く決定的 playbook 参照（reference_shown、固定の banner と handoff の notice）の行に置き換えた。--show で変更前と比べ、差が loop と stale の 2 場面のこの 1 行の explanation だけであることを確認した"
+        },
+        {
+          "date": "2026-12-03",
+          "sha256": "d1105d80e9f6b0fb9bf43392eb763df0a7ad7c9b236018b6c5896fb9c1f43eb1",
+          "commit_note": "#478 add boot-bound observation readiness to status",
+          "reason": "Add the observation status, availability flag and fixed reason. Removing the new section from each scene reproduces the previous digest."
         }
       ]
     }

@@ -24,6 +24,8 @@
     }
   },
   "words": {
+    "ready": ["準備完了", "ok"],
+    "commissioning_required": ["コミッショニングが必要", "warn"],
     "absent": [
       "なし（未構成）",
       "unknown"
@@ -458,6 +460,12 @@
     ]
   },
   "reasons": {
+    "unique_signed_observation_match": "署名済みコミッショニングに一致する観測インターフェースが 1 つある",
+    "observation_identity_changed": "観測インターフェースの識別情報が変わった",
+    "observation_not_commissioned": "観測インターフェースがコミッショニングされていない",
+    "observation_watch_unavailable": "観測インターフェースの現在の状態を確認できない",
+    "observation_status_stale": "観測インターフェースの状態の有効期間が過ぎた",
+    "observation_grant_changed": "観測状態に対応する起動許可を確認できない",
     "access_permission_denied": "UI のアカウント（azui）にはこの情報源を読む権限がない",
     "access_absent": "ファイルが無い（daemon が書いていない、または停止中）",
     "audit_chain_failed": "監査チェーンの検証に失敗",

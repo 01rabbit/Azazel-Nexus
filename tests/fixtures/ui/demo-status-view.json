@@ -14,6 +14,11 @@
   "lab_host": false,
   "schema": "azazel-nexus/status-view/3",
   "sections": {
+    "observation": {
+      "available": false,
+      "status": "unavailable",
+      "reason_code": "observation_watch_unavailable"
+    },
     "capability": {
       "lost": [
         "extended_knowledge",

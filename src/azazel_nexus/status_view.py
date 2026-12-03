@@ -55,6 +55,8 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import Optional, TextIO
 
+from .observation_status import REASON_CODES as OBSERVATION_REASONS
+
 __all__ = ["SCHEMA", "StatusView", "build", "dumps", "render_text"]
 
 #: `/2` since PR3b (ADR-0014): the remote route's fields left the read model
@@ -116,7 +118,7 @@ REASON_CODES = frozenset({
     "collection_failed", "active_check_not_performed", "role_evidence_not_provided",
     # The operator_view section (S-04, `operator_view_source`).
     "inputs_not_all_read", "not_read",
-})
+}) | OBSERVATION_REASONS
 #: Knowledge Lite's closed status shape (`lite_import.status_summary`).
 KNOWLEDGE_STATES = frozenset({"available", "stale", "unavailable", "quarantined"})
 KNOWLEDGE_REASONS = KNOWLEDGE_STATES | frozenset({
@@ -1175,6 +1177,7 @@ def build(
 
     from .lab_host import is_lab_host
     from .mio_status import status_summary as mio_summary
+    from .observation_status import observation_state, public_section
 
     terminal: dict = {"preamble": preamble, "text": {}}
     now = _epoch(as_of)
@@ -1198,6 +1201,7 @@ def build(
         "external_modules": _modules(report, terminal),
         "knowledge_lite": _knowledge(knowledge, terminal),
         "edge_core": _edge(edge, probe, boot_id, terminal),
+        "observation": public_section(observation_state()),
         "integration": _integration(integration, broker, terminal),
         "fabric": _fabric(report),
         "edge_loop": _edge_loop(now, reader),
@@ -1253,6 +1257,9 @@ def render_text(status: StatusView, out: TextIO) -> None:
     print("enforcement ready: " + ("yes" if enforcement["enforcement_ready"] else "no"), file=out)
     print("edge-baseline-ready: " + ("yes" if enforcement["edge_baseline_ready"] else "no"),
           file=out)
+    observation = s.get("observation")
+    if observation is not None:
+        print(f"observation: {observation['status']} ({observation['reason_code']})", file=out)
     if not enforcement["enforcement_ready"]:
         if enforcement["commissioning_record"] == "absent":
             print("    no commissioning record exists on this node", file=out)
