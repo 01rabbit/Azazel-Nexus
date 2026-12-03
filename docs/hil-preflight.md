@@ -32,7 +32,10 @@ azazel-nexus hil-preflight --gateway
 ```
 
 The gateway workflow asks for separate WAN, protected wired and protected AP
-assignments. A dedicated passive observation adapter is optional. Before
+assignments. Confirm transit capture on `br0`, management over the protected
+LAN, and recovery from the local console. The gateway commissioning draft
+and full proposal include these three scope choices for the operator to sign.
+A dedicated passive observation adapter is optional. Before
 writing the encrypted gateway preflight record, the runtime verifies the
 running `br0` has exactly the selected wired and AP ports, the WAN has no
 bridge master, and the wireless device is up in AP mode. An unavailable

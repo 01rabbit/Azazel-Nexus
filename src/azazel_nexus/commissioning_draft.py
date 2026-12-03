@@ -12,8 +12,8 @@ import stat
 import uuid
 
 from .commissioning import (
-    CommissioningRecord, CommissioningRefused, ConfirmedRole, GatewayDraft, GATEWAY_ROLES, Proposal,
-    REQUIRED_PROFILES, confirm_roles,
+    CommissioningRecord, CommissioningRefused, ConfirmedRole, GatewayDraft, GatewayScope,
+    GATEWAY_ROLES, GATEWAY_SCOPE_FIELDS, Proposal, REQUIRED_PROFILES, confirm_roles,
 )
 from .activation import ActivationRefused, _utc_lease_time
 from .hil_preflight import (
@@ -104,8 +104,9 @@ def _decode_draft(payload: bytes) -> CommissioningRecord:
         gateway = None
         if document["schema"] == "azazel-nexus/commissioning-draft/v2":
             topology = body["gateway_topology"]
+            scope = GatewayScope(**{field: topology[field] for field in GATEWAY_SCOPE_FIELDS})
             gateway = GatewayDraft(**{role: _composite(topology[role]) for role in GATEWAY_ROLES},
-                                   bridge=topology["bridge"])
+                                   bridge=topology["bridge"], scope=scope)
         record = CommissioningRecord(tuple(roles), tuple(profiles), body["created_at"], gateway)
         # Also rejects duplicate JSON fields, extra fields, altered digest,
         # wrong schema/status, and alternate serialization.

@@ -87,6 +87,9 @@ from dataclasses import dataclass
 from typing import Any, Sequence
 
 from azazel_nexus.capability import CapabilityState
+from azazel_nexus.commissioning import (
+    CommissioningRefused, GatewayScope, GATEWAY_ROLES, GATEWAY_SCOPE_FIELDS,
+)
 from azazel_nexus.inventory import InterfaceReadout
 
 __all__ = [
@@ -818,6 +821,7 @@ class GatewayTopology:
     protected_wired: Any
     protected_ap: Any
     bridge: str = "br0"
+    scope: GatewayScope = GatewayScope()
 
     def paths(self) -> dict[str, Any]:
         return dict(wan=self.wan, protected_wired=self.protected_wired, protected_ap=self.protected_ap)
@@ -825,7 +829,8 @@ class GatewayTopology:
 
 def _validate_gateway_topology(gateway, inventory, topology_profile):
     from azazel_fabric.provisioning_contracts import InterfaceIdentitySelector
-    if type(gateway) is not GatewayTopology or gateway.bridge != "br0":
+    if (type(gateway) is not GatewayTopology or gateway.bridge != "br0"
+            or type(gateway.scope) is not GatewayScope):
         raise ValueError
     occupied = {identify_interface(inventory.interfaces, assignment.selector).interface_key
                 for assignment in topology_profile.commissioned_assignments}
@@ -859,7 +864,7 @@ def project_gateway_topology(draft, *, inventory, topology_profile) -> GatewayTo
         gateway = GatewayTopology(**{
             role: InterfaceIdentitySelector.model_validate(dict(composite))
             for role, composite in draft.paths().items()
-        }, bridge=draft.bridge)
+        }, bridge=draft.bridge, scope=draft.scope)
         _validate_gateway_topology(gateway, inventory, topology_profile)
         return gateway
     except (ImportError, ValueError, TypeError, AttributeError, IdentityUnavailable):
@@ -869,7 +874,7 @@ def project_gateway_topology(draft, *, inventory, topology_profile) -> GatewayTo
 def gateway_topology_document(gateway, *, inventory, topology_profile) -> dict:
     try:
         _validate_gateway_topology(gateway, inventory, topology_profile)
-        return {"bridge": gateway.bridge, **{
+        return {"bridge": gateway.bridge, **gateway.scope.document(), **{
             role: selector.model_dump(mode="json") for role, selector in gateway.paths().items()
         }}
     except (ImportError, ValueError, TypeError, AttributeError, IdentityUnavailable):
@@ -933,7 +938,6 @@ def restore_commissioning_inputs(document: dict) -> dict:
         from azazel_fabric.provisioning_contracts import (  # noqa: PLC0415
             HardwareInventory, InterfaceIdentitySelector, ResourceProfile, TopologyProfile,
         )
-        from .commissioning import GATEWAY_ROLES
         schema = document["schema"]
         # v3 (a Deception scope) and v4 (the clock lab) were removed on
         # 2026-12-02 (ADR-0012, ADR-0013): neither is restored.
@@ -955,11 +959,12 @@ def restore_commissioning_inputs(document: dict) -> dict:
                        confirmed_at=document["record"]["created_at"], **selection)
         if schema == "azazel-nexus/commissioning-proposal/v5":
             gateway = document["gateway_topology"]
-            if type(gateway) is not dict or set(gateway) != {"bridge", *GATEWAY_ROLES}:
+            if type(gateway) is not dict or set(gateway) != {"bridge", *GATEWAY_ROLES, *GATEWAY_SCOPE_FIELDS}:
                 raise ValueError
+            scope = GatewayScope(**{field: gateway[field] for field in GATEWAY_SCOPE_FIELDS})
             topology = GatewayTopology(**{
                 role: InterfaceIdentitySelector.model_validate(gateway[role]) for role in GATEWAY_ROLES
-            }, bridge=gateway["bridge"])
+            }, bridge=gateway["bridge"], scope=scope)
             _validate_gateway_topology(topology, context["inventory"], context["topology_profile"])
             context["gateway_topology"] = topology
         elif "gateway_topology" in document:
@@ -969,7 +974,8 @@ def restore_commissioning_inputs(document: dict) -> dict:
             # proposal carrying either section is not one this build restores.
             raise ValueError
         return context
-    except (ImportError, ValueError, TypeError, KeyError, AttributeError, IdentityUnavailable):
+    except (ImportError, ValueError, TypeError, KeyError, AttributeError, IdentityUnavailable,
+            CommissioningRefused):
         raise CommissioningRecordUnavailable("retained commissioning inputs unavailable") from None
 
 

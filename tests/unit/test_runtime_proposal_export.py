@@ -201,13 +201,26 @@ def test_gateway_wizard_and_proposal_export_produce_verified_evidence(export_sco
     proposal = hardware.commissioning_proposal()
     roles = {port.kernel_name: role for port, role in ports}
     answers = iter(roles[port.kernel_name] for port in proposal.commissionable)
+
+    def confirm_scope(summary):
+        assert "limited to transit on br0" in summary
+        assert "Management uses the protected LAN" in summary
+        assert "Recovery uses the local console" in summary
+        return True
+
     record = wizard.commission(
-        proposal, ask=lambda _prompt, choices: next(answers), confirm=lambda _summary: True,
+        proposal, ask=lambda _prompt, choices: next(answers), confirm=confirm_scope,
         operator="operator-a", at=hardware.collected_at, profiles_present=(), gateway=True,
     )
     assert not record.enforcement_ready
     draft = draft_bytes(record)
     assert json.loads(draft)["schema"] == "azazel-nexus/commissioning-draft/v2"
+    scope = {
+        "capture_scope": "br0_transit", "management_path": "protected_lan",
+        "recovery_path": "local_console",
+    }
+    draft_topology = json.loads(draft)["record"]["gateway_topology"]
+    assert {field: draft_topology[field] for field in scope} == scope
     draft_signature = export_scope.key.sign(
         approval_message(ApprovalPurpose.COMMISSIONING, draft)
     ).signature
@@ -224,6 +237,7 @@ def test_gateway_wizard_and_proposal_export_produce_verified_evidence(export_sco
     [payload] = export_scope.writes
     document = json.loads(payload)
     assert document["schema"] == "azazel-nexus/commissioning-proposal/v5"
+    assert {field: document["gateway_topology"][field] for field in scope} == scope
     context = restore_commissioning_inputs(document)
     signature = export_scope.key.sign(
         approval_message(ApprovalPurpose.COMMISSIONING_PROPOSAL, payload)
@@ -234,12 +248,32 @@ def test_gateway_wizard_and_proposal_export_produce_verified_evidence(export_sco
         protection_key=b"p" * 32,
     )
     assert evidence.gateway_topology.bridge == "br0"
+    assert evidence.gateway_topology.scope.document() == scope
     assert evidence.gateway_topology.wan.bus_path == "pci/wire1"
     assert evidence.gateway_topology.protected_wired.bus_path == "pci/wire2"
     assert evidence.gateway_topology.protected_ap.bus_path == "pci/radio"
     assert [entry["role"] for entry in document["topology"]["commissioned_assignments"]] == [
         "observation",
     ]
+
+    for field, substitute in {
+        "capture_scope": "wan_transit", "management_path": "wan", "recovery_path": "remote_console",
+    }.items():
+        changed_draft = json.loads(draft)
+        changed_draft["record"]["gateway_topology"][field] = substitute
+        with pytest.raises(DraftRefused):
+            commissioning_draft.draft_gateway_topology(
+                json.dumps(changed_draft, sort_keys=True, separators=(",", ":")).encode()
+            )
+        changed_proposal = json.loads(payload)
+        changed_proposal["gateway_topology"][field] = substitute
+        with pytest.raises(CommissioningRecordUnavailable):
+            restore_commissioning_inputs(changed_proposal)
+
+    changed_proposal = json.loads(payload)
+    del changed_proposal["gateway_topology"]["recovery_path"]
+    with pytest.raises(CommissioningRecordUnavailable):
+        restore_commissioning_inputs(changed_proposal)
 
     document["gateway_topology"]["protected_wired"] = document["gateway_topology"]["wan"]
     with pytest.raises(CommissioningRecordUnavailable):

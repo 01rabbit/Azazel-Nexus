@@ -995,8 +995,15 @@ def test_gateway_preflight_requires_current_topology_before_persisting(tmp_path,
         assert "management=1, protected_ap=1, protected_wired=1, wan=1" in output
         document = json.loads(path.read_text())
         assert document["schema"] == "azazel-nexus/hil-preflight-record/v2"
-        assert set(document["gateway_topology"]) == {"bridge", "wan", "protected_wired", "protected_ap"}
-        assert document["gateway_topology"]["bridge"] == "br0"
+        topology = document["gateway_topology"]
+        assert set(topology) == {
+            "bridge", "wan", "protected_wired", "protected_ap",
+            "capture_scope", "management_path", "recovery_path",
+        }
+        assert topology["bridge"] == "br0"
+        assert topology["capture_scope"] == "br0_transit"
+        assert topology["management_path"] == "protected_lan"
+        assert topology["recovery_path"] == "local_console"
     else:
         assert code == 1 and "missing: GATEWAY_TOPOLOGY_UNAVAILABLE" in output
         assert not path.exists()

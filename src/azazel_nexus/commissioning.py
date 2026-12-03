@@ -209,7 +209,27 @@ class CommissioningRefused(Exception):
     """The record was not built, and nothing was assumed in its place."""
 
 GATEWAY_ROLES = ("wan", "protected_wired", "protected_ap")
+GATEWAY_SCOPE_FIELDS = ("capture_scope", "management_path", "recovery_path")
 Composite = tuple[tuple[str, str | None], ...]
+
+
+@dataclass(frozen=True)
+class GatewayScope:
+    """The closed operating scope that the gateway operator confirms."""
+
+    capture_scope: str = "br0_transit"
+    management_path: str = "protected_lan"
+    recovery_path: str = "local_console"
+
+    def __post_init__(self):
+        if (self.capture_scope, self.management_path, self.recovery_path) != (
+                "br0_transit", "protected_lan", "local_console",
+        ):
+            raise CommissioningRefused("gateway operating scope is invalid")
+
+    def document(self) -> dict[str, str]:
+        return dict(capture_scope=self.capture_scope, management_path=self.management_path,
+                    recovery_path=self.recovery_path)
 
 
 @dataclass(frozen=True, repr=False)
@@ -220,6 +240,7 @@ class GatewayDraft:
     protected_wired: Composite
     protected_ap: Composite
     bridge: str = "br0"
+    scope: GatewayScope = GatewayScope()
 
     @staticmethod
     def composite(readout: InterfaceReadout) -> Composite:
@@ -230,7 +251,8 @@ class GatewayDraft:
 
     def __post_init__(self):
         composites = tuple(self.paths().values())
-        if self.bridge != "br0" or len(set(composites)) != len(GATEWAY_ROLES):
+        if (self.bridge != "br0" or type(self.scope) is not GatewayScope
+                or len(set(composites)) != len(GATEWAY_ROLES)):
             raise CommissioningRefused("distinct gateway paths and the protected bridge are required")
         for composite in composites:
             fields = dict(composite)
@@ -242,7 +264,7 @@ class GatewayDraft:
             raise CommissioningRefused("gateway protected paths require wired and wireless identities")
 
     def document(self):
-        return {"bridge": self.bridge, **{
+        return {"bridge": self.bridge, **self.scope.document(), **{
             role: [list(pair) for pair in composite] for role, composite in self.paths().items()
         }}
 

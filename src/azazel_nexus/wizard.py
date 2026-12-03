@@ -148,6 +148,9 @@ def commission(
     if gateway and not gateway_paths:
         raise CommissioningRefused("gateway roles require explicit confirmation")
     summary = _summarise(answers)
+    if gateway:
+        summary += ("\nGateway capture is limited to transit on br0. "
+                    "Management uses the protected LAN. Recovery uses the local console.")
     if not confirm(summary):
         raise WizardAbandoned(
             "the operator did not confirm the set; nothing was written. The "
