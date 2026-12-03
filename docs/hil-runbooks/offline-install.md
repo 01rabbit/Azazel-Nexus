@@ -133,10 +133,11 @@ apt_gateway -s --no-install-recommends install dnsmasq-base hostapd iproute2 iw 
 apt_gateway --no-install-recommends install dnsmasq-base hostapd iproute2 iw nftables suricata
 ```
 
-For a wireless WAN, use the gateway media revision that includes
-`wpasupplicant` with its dependencies. Inspect and mask the distribution's
-`wpa_supplicant.service` and applicable `wpa_supplicant@.service` instances
-before installing it from the same signed source. Configure the reviewed
+For a wireless WAN, use the `gateway-prereqs-debian13-amd64-wifi.tar` media
+revision. It also includes `wpasupplicant` and its dependencies. Mask the
+distribution's `wpa_supplicant.service`, `wpa_supplicant@.service`,
+`wpa_supplicant-nl80211@.service`, and `wpa_supplicant-wired@.service` before
+installing `wpasupplicant` from the same signed source. Configure the reviewed
 station only as part of the isolated gateway topology. The live topology
 check requires station mode for a wireless WAN and AP mode for the protected
 wireless interface.
