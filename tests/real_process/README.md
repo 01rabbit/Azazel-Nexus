@@ -47,6 +47,28 @@ DOCKER_CONTEXT=colima-rosetta SUITE_CONTEXT=rosetta \
   bash "$NEXUS_SRC/tests/real_process/run-docker.sh"
 ```
 
+The repository includes a maintained `suite-lock.sh` for Linux with
+util-linux `flock`. Set `SUITE_LOCK` to that file and give all jobs sharing a
+Docker host the same `SUITE_CONTEXT` and `NEXUS_SUITE_LOCK_DIR`. If omitted,
+the directory is under `XDG_RUNTIME_DIR` or `HOME/.cache`; that default
+serializes invocations by the same account. When multiple accounts share the
+suite, use a pre-provisioned directory on a filesystem that supports `flock`
+and give every account write access to the same lock files. Keep the files
+in place while jobs may be using them.
+
+The **ARM64 real-process evidence** workflow is the native GitHub-hosted
+path. Run it from Actions for the branch under test. It checks out the
+event's exact commit and uses the
+`ubuntu-24.04-arm` runner and creates the `nexus-arm64` Docker context, with
+`arm64-real-process` as the suite key. It caches the pinned Linux arm64
+Python 3.12 image before calling `run-docker.sh`. The input preparation
+verifies the test wheelhouse hashes and builds M.I.O. and Fabric from the
+pinned sources and build backend. The workflow runs the entire harness and
+uploads `run.log` and `metadata.txt` as `arm64-real-process-evidence`. The
+metadata includes the exact checkout commit, harness and wheel hashes,
+image identity, exit code and raw log hash. Download the artifact with
+`gh run download <run-id> --name arm64-real-process-evidence`.
+
 Before starting Docker, the wrapper requires a clean Nexus source tree and
 compares the checkout's full HEAD to the supplied commit. The
 container runner checks the SHA-256 of the runtime MIO wheel
