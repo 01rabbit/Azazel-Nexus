@@ -39,10 +39,10 @@ class OptionalComponent(str, Enum):
 
     EXTERNAL_KNOWLEDGE_NODE = "external_knowledge_node"
     KNOWLEDGE_LITE = "knowledge_lite"
-    LOCAL_MODEL = "local_model"
     #: The M.I.O. entry service's advice boundary (`mio.advise`): the only way
-    #: the integrated loop reaches cognition. The local model can be running
-    #: while this is down, and then its advice reaches nothing.
+    #: the integrated loop reaches M.I.O. Its loss subtracts no capability:
+    #: this build has no AI provider (ADR-0016), and the deterministic
+    #: explanation is a core capability that continues without it.
     MIO_ENTRY = "mio_entry"
     #: The local Edge Core. Optional to *this* node's capability set and not
     #: to the product: without it Nexus keeps inventory, commissioning, audit
@@ -71,17 +71,13 @@ CORE_CAPABILITIES = frozenset(
 #: them removes it. A capability absent from this map is a core capability
 #: and cannot be subtracted here.
 #:
-#: `local_cognition` needs both the local model and the entry service's
-#: advice boundary: a model that is running and that the loop cannot reach is
-#: no cognition the node has, and is not reported as one.
-#:
-#: `remote_cognition` is not among them: the remote route was removed
-#: (ADR-0014, PR3b), so it is no capability this node could have, and `FULL`
+#: Neither `remote_cognition` nor `local_cognition` is among them: the
+#: remote route was removed (ADR-0014, PR3b) and the local model path
+#: (ADR-0016), so neither is a capability this node could have, and `FULL`
 #: is every capability listed here.
 _CAPABILITY_SOURCE = {
     "extended_knowledge": frozenset({OptionalComponent.EXTERNAL_KNOWLEDGE_NODE}),
     "knowledge_lite": frozenset({OptionalComponent.KNOWLEDGE_LITE}),
-    "local_cognition": frozenset({OptionalComponent.LOCAL_MODEL, OptionalComponent.MIO_ENTRY}),
     "edge_baseline": frozenset({OptionalComponent.EDGE_CORE}),
 }
 

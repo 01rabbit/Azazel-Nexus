@@ -8,7 +8,8 @@ What remains here is the M.I.O. process suite.
 `test_mio_process_integration.py` is intentionally outside `tests/unit`: it
 needs Linux `SO_PEERCRED`, a root orchestrator only inside a disposable
 container, and temporary service accounts. The 500 ms case launches the
-production `knowledge_lited`, `mio_locald`, and `mio_entryd` mains; an
+production `knowledge_lited` and `mio_entryd` mains (`mio_locald` left with
+the local model path, [ADR-0016](../../docs/adr/0016-remove-local-model-path.md)); an
 `azexplain` peer sends the public `mio.advise` request through entryd. The
 normal-entry case additionally starts production `edge_intaked` and
 `incident_explaind`: it sends one bounded producer-shaped alert as `azedge`
@@ -61,8 +62,8 @@ that run. All source and dependency mounts are read-only; the test container
 is removed after the run. Suite phases, including the no-wheel phase, are in
 `run-container.sh`.
 
-The fallback case starts only `mio_entryd` (no `mio_locald`, so its socket is
-absent) and sends one ordinary `mio.advise` request as `azexplain`. The reply
+The entry-alone case starts only `mio_entryd` and sends one ordinary
+`mio.advise` request as `azexplain`. The reply
 must either carry the shared core's result (which queries no Knowledge) or the
 explicit `dependency_unavailable` degradation when the MIO package is absent.
 It is not model admission, and it does not change the route.

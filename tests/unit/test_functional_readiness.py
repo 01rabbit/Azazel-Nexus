@@ -18,13 +18,6 @@ import re
 
 import pytest
 
-from azazel_nexus.cognition import AdmissionGate, LocalModelProvider, admit_local_model
-from azazel_nexus.compatibility import (
-    ADMITTED_ARCHITECTURE,
-    HostFacts,
-    TestedTuple,
-    TestedTupleSet,
-)
 from azazel_nexus.functional_readiness import (
     CONTROL_PLANE_ONLY,
     READINESS,
@@ -118,71 +111,16 @@ def test_knowledge_lite_is_functional_because_a_real_bundle_is_admitted_and_serv
         "otherwise, one of the two is wrong"
     )
 
-def test_mio_is_not_functional_without_minted_admission_evidence() -> None:
-    """A fully evidenced provider, in the largest envelope, is still refused.
+def test_mio_is_not_functional_because_this_build_has_no_provider() -> None:
+    """There is no AI provider to admit (ADR-0016), so M.I.O. is not functional
+    as advice and the declaration says why."""
 
-    `HG-05` is the reason and the gate names it. While that holds, no local
-    model provider is ever admitted on any node.
-    """
+    from azazel_nexus.cognition import CognitionState, read_cognition
 
-    digest = "sha256:" + "1" * 64
-    host = HostFacts(
-        os_abi="debian-13/linux-6.12",
-        architecture=ADMITTED_ARCHITECTURE,
-        cpu_features=frozenset(),
-        fabric_version="v0.10.0",
-        fabric_features=frozenset(),
-        schema_features=frozenset(),
-        profile=ResourceProfile.STANDARD,
-        overlay_schema="3",
-        security_epoch=4,
-    )
-    tested = TestedTupleSet.of(
-        [
-            TestedTuple(
-                component_digest=digest,
-                model_role="embedding",
-                adapter_digest=digest,
-                renderer_digest=digest,
-                toolchain_digest=digest,
-                os_abi="debian-13/linux-6.12",
-                architecture=ADMITTED_ARCHITECTURE,
-                fabric_version="v0.10.0",
-                profile=ResourceProfile.STANDARD,
-                overlay_schema="3",
-                security_epoch=4,
-                max_rollback_version="0.9.0",
-            )
-        ]
-    )
-    from admission_helpers import evidence
-
-    from azazel_nexus.cognition import ResourceEvidence
-    from azazel_nexus.core_reserve import CoreReserve
-    from azazel_nexus.model_admission import canonical
-    from azazel_nexus.model_admission import digest as hash_bytes
-
-    matched, _ = tested.admits(digest, host, model_role="embedding")
-    proof = evidence(component=digest, model_id="fully-evidenced", need=1,
-                     tuple_digest=hash_bytes(canonical(matched.as_record())))
-    provider = LocalModelProvider(
-        "fully-evidenced", digest, "gguf", "sentencepiece", "1.4.0", "q4_k_m",
-        2048, 1, evidence=proof, role="embedding")
-    outcome = admit_local_model(provider, host=host, tested=tested)
-    assert outcome.failed_gate is AdmissionGate.RESOURCE_TOPOLOGY
-    assert "unmeasured" in outcome.reason
-    reserve = CoreReserve(host.profile, 2000, "test-host", "test-only", 60, 600)
-    outcome = admit_local_model(provider, host=host, tested=tested,
-                               resources=ResourceEvidence(reserve, 64000))
-    assert outcome.failed_gate is AdmissionGate.APPROVAL
-    outcome = admit_local_model(provider, host=host, tested=tested,
-                               resources=ResourceEvidence(reserve, 2000))
-    assert outcome.failed_gate is AdmissionGate.RESOURCE_TOPOLOGY
-
-    assert readiness_for("mio").functional is False, (
-        "the resource gate still refuses every provider; if HG-05 has closed, "
-        "update the declaration"
-    )
+    reading = read_cognition(profile=ResourceProfile.STANDARD)
+    assert reading.state is CognitionState.CORE_ONLY
+    assert readiness_for("mio").functional is False
+    assert "ADR-0016" in readiness_for("mio").missing
 
 
 def test_the_one_module_that_reaches_the_network_cannot_be_reached_through() -> None:

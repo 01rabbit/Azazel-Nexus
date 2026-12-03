@@ -11,6 +11,14 @@ This specification turns the architecture documents into implementation units fo
 > accounts or capabilities it describes. The current goal is first light
 > ([first light](first-light.md)); see `AGENTS.md` at the repository root.
 
+> **Remote and local model inference removed (2026-12-02, 2026-12-03).** The
+> remote inference transport ([ADR-0014](adr/0014-remove-remote-inference.md))
+> and the local model path -- fetching, import, admission, the model host and
+> the local route ([ADR-0016](adr/0016-remove-local-model-path.md)) -- were
+> removed the same way. Requirements below for a remote or local AI provider
+> are retired, not pending work. M.I.O. advice is to be designed anew after
+> first light.
+
 Status: **target contract**. It carries a package (`pyproject.toml`,
 `src/azazel_nexus/`) with a deliberately empty required-dependency list, a unit
 suite, and an exact **Azazel-Fabric pin as an optional extra** (`v0.10.0`,

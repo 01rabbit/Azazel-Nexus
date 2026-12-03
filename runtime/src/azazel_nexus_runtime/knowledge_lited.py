@@ -275,7 +275,7 @@ def main(
         path=socket_path(SOCKET_NAME), registry=REGISTRY,
         additional_sockets=((socket_path("knowledge-read"),
                              grp.getgrnam("azknowledge-read").gr_gid, READ_REGISTRY),),
-        policy=PrincipalPolicy.resolve(service_accounts=("azmioentry", "azarbiter", "azmio", "azexplain")),
+        policy=PrincipalPolicy.resolve(service_accounts=("azmioentry", "azarbiter", "azexplain")),
         audit=audit, handler=service.handle, stop=lambda: (snapshot.tick(), stop())[1],
         ready=ready_then_write,
     )

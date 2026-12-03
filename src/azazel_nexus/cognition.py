@@ -1,8 +1,6 @@
-"""Local-first M.I.O. routing, and the provider gates before it (#5, E2).
+"""What the M.I.O. cognition plane can say, with a reason per dimension (#5, E2).
 
-`docs/mio-runtime.md` is the contract. This module implements the parts of it
-that can be implemented from evidence this repository holds, and **refuses the
-parts that would need a measurement it does not have**.
+`docs/mio-runtime.md` is the contract.
 
 ## The one sentence that does not move
 
@@ -10,54 +8,40 @@ M.I.O. is advisory. Nothing here authorizes or executes an Edge action, in any
 state, under any resource profile. `CognitionState` names what the node can
 currently *say*, never what it may decide.
 
-## Local only
+## Core only
 
-    deterministic no-model handoff   always available, never removed
-            -> local M.I.O.          when a local provider is admitted and healthy
+There is no AI provider in this build. The remote route left with ADR-0014
+(PR3b), and local model inference with its admission gates -- the provider
+declaration, `admit_local_model`, the gate order and the `LOCAL` state --
+left with ADR-0016 (PR4). The node is `CORE ONLY`, deterministic
+explanations continue unchanged, and nothing here sends, loads or runs a
+model. `tests/unit/test_cognition.py` scans for a client, a socket, a URL
+and an egress function and finds none.
 
-There is no remote assistance. There is no client, no socket, no URL and no
-egress function in this module, and `tests/unit/test_cognition.py` scans for
-their absence. The send path that existed elsewhere (the runtime's remote
-inference transport) was removed on 2026-12-02 (ADR-0014), and the remote
-route with its reading -- the `remote` field, the `HYBRID` state and the
-topology reason -- went after it (PR3b). This build cannot send at all, and
-there is no setting that turns it on.
+The on-premises advice that comes after first light is designed anew
+(ADR-0015); it is not this module's old gate chain restored.
 
-## The Core reserve is unmeasured, so the resource gate refuses
+## The Core reserve is still reported
 
-`docs/capability-model.md` §2 and `docs/IMPLEMENTATION_SPEC.md` §2.1 both say
-it plainly: whether a hardware class can carry a given workload is *"subject to
-the measured Core reserve, which for Nexus is still **unmeasured**"*, and an
-implementation *"MUST NOT treat the selected profile as evidence that a
-capability fits"*.
-
-A headroom check needs that number. Choosing one here would be inventing a
-measurement, so the resource gate refuses every local model provider and names
-why. The consequence is honest and is the required behaviour rather than a
-defect: the node sits at `CORE ONLY` for a *resource* reason, the other
-dimensions report independently, and the deterministic path continues
-untouched. `docs/hardware-gates.md` `HG-05` tracks the measurement.
+`docs/capability-model.md` §2: whether a hardware class can carry a workload
+is subject to the measured Core reserve, which for Nexus is still
+**unmeasured** (`docs/hardware-gates.md` HG-05). The resource reason keeps
+saying so, because it is true of the node whatever runs on it.
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass
 from enum import Enum
-from typing import Optional, Sequence
+from typing import Optional
 
-from .compatibility import HostFacts, TestedTupleSet
 from .core_reserve import CoreReserve
-from .model_admission import VerifiedModelAdmission, canonical, digest, is_verified
 from .resource_profile import ResourceProfile
 
 __all__ = [
-    "AdmissionGate",
     "CognitionReading",
     "CognitionState",
-    "LocalModelProvider",
-    "ProviderAdmission",
     "ResourceEvidence",
-    "admit_local_model",
     "read_cognition",
 ]
 
@@ -67,32 +51,6 @@ class CognitionState(str, Enum):
 
     #: Deterministic explanations only. Always available, never removed.
     CORE_ONLY = "CORE ONLY"
-    #: A local model is admitted and healthy.
-    LOCAL = "LOCAL"
-
-
-class AdmissionGate(str, Enum):
-    """`docs/contract-ownership.md` §4, in order. Every gate can reject."""
-
-    AUTHENTICITY = "authenticity"
-    COMPATIBILITY = "tested compatibility tuple"
-    CONTENT_POLICY = "semantic content policy"
-    RESOURCE_TOPOLOGY = "resource/topology admission"
-    APPROVAL = "operator or policy-authority approval"
-    STAGED_ACTIVATION = "staged activation"
-
-
-#: Gates run in order; the first refusal is the answer. Production remains
-#: closed at the evidence loader's code kill switch. Tests can exercise signed
-#: approval and held-descriptor checks without supplying hardware evidence.
-GATE_ORDER = (
-    AdmissionGate.AUTHENTICITY,
-    AdmissionGate.COMPATIBILITY,
-    AdmissionGate.CONTENT_POLICY,
-    AdmissionGate.RESOURCE_TOPOLOGY,
-    AdmissionGate.APPROVAL,
-    AdmissionGate.STAGED_ACTIVATION,
-)
 
 
 @dataclass(frozen=True)
@@ -129,177 +87,6 @@ class ResourceEvidence:
 
 
 @dataclass(frozen=True)
-class LocalModelProvider:
-    """A declared local model runtime. Declaring is not being admitted."""
-
-    name: str
-    component_digest: str
-    #: Declared, never discovered. `docs/mio-runtime.md` §3 requires the
-    #: format, tokenizer format, runtime version, quantization, context size
-    #: and memory need to be declared before admission can consider them.
-    declared_format: str
-    tokenizer_format: str
-    runtime_version: str
-    quantization: str
-    context_size: int
-    memory_need_mib: int
-    evidence: VerifiedModelAdmission | None = None
-
-    role: str = "generative"
-
-    # Evidence is minted by the verifier; callers cannot substitute booleans.
-
-
-
-@dataclass(frozen=True)
-class ProviderAdmission:
-    """The outcome, and the first gate that rejected."""
-
-    provider: str
-    admitted: bool
-    failed_gate: Optional[AdmissionGate]
-    reason: str
-
-    def as_event(self) -> dict:
-        return {
-            "event_type": "cognition.provider.admission",
-            "provider": self.provider,
-            "admitted": self.admitted,
-            "failed_gate": self.failed_gate.value if self.failed_gate else None,
-            "reason": self.reason,
-        }
-
-
-def admit_local_model(
-    provider: LocalModelProvider,
-    *,
-    host: Optional[HostFacts],
-    tested: TestedTupleSet,
-    resources: Optional[ResourceEvidence] = None,
-    approval: VerifiedModelAdmission | None = None,
-) -> ProviderAdmission:
-    """Run §4's gates in order. The first rejection is the answer.
-
-    Admission is never inferred from availability: a present file is not an
-    admitted provider, so every gate's evidence must be supplied explicitly
-    and `None` -- nobody checked -- rejects exactly as `False` does, with a
-    different reason.
-    """
-
-    def refuse(gate: AdmissionGate, reason: str) -> ProviderAdmission:
-        return ProviderAdmission(
-            provider=provider.name, admitted=False, failed_gate=gate, reason=reason
-        )
-
-    evidence = provider.evidence if approval is None else approval
-    if not is_verified(evidence):
-        return refuse(AdmissionGate.AUTHENTICITY,
-                      "no minted asset verification evidence was supplied; unchecked is not a pass")
-    context = evidence.context.bindings
-    if (context["model"]["digest"] != provider.component_digest
-            or context["model"]["model_id"] != provider.name
-            or context["model"]["role"] != provider.role):
-        return refuse(AdmissionGate.AUTHENTICITY, "asset evidence binding mismatch")
-
-    if host is None:
-        return refuse(
-            AdmissionGate.COMPATIBILITY,
-            "no host facts have been established, so no tested tuple can be "
-            "matched against this node; admission needs what the node is, and "
-            "inventing it would make the tuple match something nobody tested",
-        )
-    matched, reason = tested.admits(provider.component_digest, host, model_role=provider.role)
-    if matched is None:
-        return refuse(AdmissionGate.COMPATIBILITY, reason)
-
-    for label, value in (
-        ("declared_format", provider.declared_format),
-        ("tokenizer_format", provider.tokenizer_format),
-        ("runtime_version", provider.runtime_version),
-        ("quantization", provider.quantization),
-    ):
-        if not str(value).strip():
-            return refuse(
-                AdmissionGate.CONTENT_POLICY,
-                f"{label} is not declared; admission considers what a provider "
-                "declares, and an undeclared field is not a permissive one",
-            )
-    if provider.context_size < 1 or provider.memory_need_mib < 1:
-        return refuse(
-            AdmissionGate.CONTENT_POLICY,
-            "context size and memory need are declared as positive quantities",
-        )
-    if (provider.declared_format != context["model"]["format"]
-            or provider.runtime_version != context["runtime"]["version"]
-            or provider.context_size != 2048
-            or provider.memory_need_mib != context["resources"]["memory_need_mib"]):
-        return refuse(AdmissionGate.CONTENT_POLICY, "content evidence binding mismatch")
-
-    # The resource gate. With no measured reserve it refuses, which is the
-    # answer on every node this build runs on.
-    if resources is None:
-        return refuse(
-            AdmissionGate.RESOURCE_TOPOLOGY,
-            "the Core reserve is unmeasured for Nexus, so whether "
-            f"{provider.memory_need_mib} MiB fits in the {host.profile.value!r} "
-            "envelope cannot be decided here. docs/capability-model.md §2: an "
-            "implementation must not treat the selected profile as evidence that a "
-            "capability fits. Choosing a reserve would be inventing a measurement; "
-            "docs/hardware-gates.md HG-05 tracks taking it",
-        )
-    # A reserve is per memory class. `HG-05` is explicit that it does not
-    # scale as one number, so one class's reserve is not another's -- and a
-    # reserve carried across classes is an invented measurement again, this
-    # time wearing a real one's clothes.
-    if resources.reserve.profile is not host.profile:
-        return refuse(
-            AdmissionGate.RESOURCE_TOPOLOGY,
-            f"the reserve was measured on the {resources.reserve.profile.value!r} "
-            f"class and this node is {host.profile.value!r}; the Core reserve "
-            "scales with retention and concurrency (IMPLEMENTATION_SPEC.md "
-            "§2.1), so it is not one number across classes",
-        )
-    if not resources.reserve.fits(
-        memory_need_mib=provider.memory_need_mib, envelope_mib=resources.envelope_mib
-    ):
-        return refuse(
-            AdmissionGate.RESOURCE_TOPOLOGY,
-            f"{provider.memory_need_mib} MiB does not fit the measured envelope "
-            f"of {resources.envelope_mib} MiB after a Core reserve of "
-            f"{resources.reserve.reserve_mib} MiB",
-        )
-
-    if approval is None:
-        return refuse(
-            AdmissionGate.APPROVAL,
-            "operator or policy-authority approval is not implemented; the gate "
-            "became reachable with a measured Core reserve and has no evidence to "
-            "consider, and absence of a check is not a pass "
-            "(docs/mio-runtime.md §3, Nexus#68)",
-        )
-    if (not is_verified(approval) or approval is not evidence
-            or context["compatibility"]["tuple_digest"] != digest(canonical(matched.as_record()))
-            or context["reserve"]["campaign_record_digest"] != resources.reserve_record_digest
-            or context["reserve"]["reserve_mib"] != resources.reserve.reserve_mib
-            or context["node"]["dut_fingerprint"] != resources.reserve.host_digest
-            or resources.envelope_mib < context["resources"]["envelope_floor_mib"]):
-        return refuse(AdmissionGate.APPROVAL, "approval binding mismatch")
-    # Runtime owns the held descriptor checks; this pure gate cannot spawn or
-    # manufacture them. Locald calls readiness for these same inodes before start.
-    import os
-    import stat
-
-    try:
-        held = approval.descriptors
-        if held is None or any(not stat.S_ISREG(os.fstat(fd).st_mode)
-                               for fd in (held.binary_fd, held.model_fd)):
-            raise ValueError("held descriptors required")
-    except (AttributeError, OSError, TypeError, ValueError):
-        return refuse(AdmissionGate.STAGED_ACTIVATION, "held verified descriptors required")
-    return ProviderAdmission(provider.name, True, None, "")
-
-
-@dataclass(frozen=True)
 class CognitionReading:
     """The published state, with an independent reason per dimension.
 
@@ -312,16 +99,11 @@ class CognitionReading:
     resource_reason: str
     asset_reason: str
     trust_health_reason: str
-    admissions: tuple[ProviderAdmission, ...] = ()
 
     def blocks_deterministic_path(self) -> bool:
         """Always False, in every state, and asserted as such by the tests."""
 
         return False
-
-    @property
-    def sources_local_cognition(self) -> bool:
-        return self.state is not CognitionState.CORE_ONLY
 
     def as_event(self) -> dict:
         return {
@@ -330,76 +112,32 @@ class CognitionReading:
             "resource_reason": self.resource_reason,
             "asset_reason": self.asset_reason,
             "trust_health_reason": self.trust_health_reason,
-            "providers": [admission.as_event() for admission in self.admissions],
+            "providers": [],
         }
 
 
 def read_cognition(
-    providers: Sequence[LocalModelProvider],
     *,
     profile: ResourceProfile,
-    tested: TestedTupleSet,
-    host: Optional[HostFacts] = None,
     resources: Optional[ResourceEvidence] = None,
 ) -> CognitionReading:
-    """What the cognition plane is right now.
+    """What the cognition plane is right now: `CORE ONLY`, with its reasons.
 
-    A fresh call with no admitted provider is `CORE ONLY`, which is also what
-    a restart produces: this function holds no state between calls, so there
-    is no way for a provider to be carried across one. `docs/mio-runtime.md`
-    §7: restart of any cognition service resumes at `CORE ONLY` and re-admits
-    before rising.
-
-    **`profile` and `host` are separate arguments on purpose.** The resource
-    reason needs only the measured envelope, which a node always has; matching
-    a tested tuple needs the full `HostFacts`, which a node that has not been
-    commissioned does not. Taking one argument would force a caller with the
-    first and not the second to invent the rest -- and an invented `os_abi`
-    makes a tuple match something nobody tested. So `host=None` is a fact
-    ("nothing has established what this node is") and it refuses admission at
-    the compatibility gate rather than being filled in.
+    The function holds no state between calls, so a restart produces the
+    same reading (`docs/mio-runtime.md` §7).
     """
 
-    admissions = tuple(
-        admit_local_model(provider, host=host, tested=tested, resources=resources)
-        for provider in providers
-    )
-    admitted = [outcome for outcome in admissions if outcome.admitted]
-
-    if admitted:
-        state = CognitionState.LOCAL
-        asset_reason = (
-            f"{len(admitted)} local provider(s) admitted: "
-            + ", ".join(outcome.provider for outcome in admitted)
-        )
-    else:
-        state = CognitionState.CORE_ONLY
-        asset_reason = _no_provider_reason(admissions)
-
     return CognitionReading(
-        state=state,
+        state=CognitionState.CORE_ONLY,
         resource_reason=_resource_reason(profile, resources),
-        asset_reason=asset_reason,
+        asset_reason=(
+            "no local model provider is declared; deterministic explanations "
+            "continue unchanged"
+        ),
         trust_health_reason=(
             "no provider is running, so there is no health window to report; an "
             "absent provider is not an unhealthy one"
         ),
-        admissions=admissions,
-    )
-
-
-def _no_provider_reason(admissions: Sequence[ProviderAdmission]) -> str:
-    if not admissions:
-        return (
-            "no local model provider is declared; deterministic explanations "
-            "continue unchanged"
-        )
-    gates = sorted(
-        {outcome.failed_gate.value for outcome in admissions if outcome.failed_gate}
-    )
-    return (
-        f"{len(admissions)} declared provider(s), none admitted; first gate to "
-        f"reject, per provider: {', '.join(gates)}"
     )
 
 

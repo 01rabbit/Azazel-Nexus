@@ -18,7 +18,6 @@ from types import SimpleNamespace
 
 import pytest
 from azazel_nexus_runtime import mio_entryd as entry
-from azazel_nexus_runtime import mio_locald as local
 from azazel_nexus_runtime import mio_referenced as referenced
 from azazel_nexus_runtime import mio_socket_client as client
 from azazel_nexus_runtime import runtime_paths
@@ -70,7 +69,6 @@ class FakeReference:
 def entry_service(tmp_path, monkeypatch, reference=None):
     monkeypatch.setattr(runtime_paths, "ROOT", tmp_path)
     target = entry.MioEntryService()
-    monkeypatch.setattr(target.local, "observe", lambda **_: "fixture")
     if reference is not None:
         target.reference = reference
     return target
@@ -137,13 +135,8 @@ def test_absent_or_slow_reference_service_preserves_handoff(frame, tmp_path, mon
 
 
 def test_reference_does_not_change_route_outcome_or_authority(service, frame, tmp_path, monkeypatch):
-    from azazel_nexus import model_admission
-
     def authority_snapshot():
-        return canonical_event_bytes({
-            "units": [repr(unit) for unit in CORE_UNITS],
-            "local_enabled": model_admission.LOCAL_MODEL_ADMISSION_ENABLED,
-        })
+        return canonical_event_bytes({"units": [repr(unit) for unit in CORE_UNITS]})
 
     before = authority_snapshot()
     results = []
@@ -156,7 +149,6 @@ def test_reference_does_not_change_route_outcome_or_authority(service, frame, tm
         assert "advice" not in reply
         results.append(canonical_event_bytes({k: reply[k] for k in ("route", "outcome", "reason")}))
         assert authority_snapshot() == before
-        assert model_admission.LOCAL_MODEL_ADMISSION_ENABLED is False
     assert results[0] == results[1]
 
 
@@ -230,9 +222,12 @@ def test_reference_principal_policy_is_entry_service_only():
     assert ast.literal_eval(resolves[0].keywords[0].value) == ("azmioentry",)
 
 
-def test_the_model_host_no_longer_serves_references():
-    assert "mio.reference" not in local.REGISTRY.names()
-    assert "mio.local.reference" not in local.REGISTRY.names()
+def test_there_is_no_model_host_to_serve_references():
+    """locald left with ADR-0016; the reference service is the only server."""
+    import importlib.util
+
+    assert importlib.util.find_spec("azazel_nexus_runtime.mio_locald") is None
+    assert "mio.reference" in referenced.REGISTRY.names()
 
 
 def test_reference_call_graph_has_no_inference_or_model_start():
@@ -366,44 +361,11 @@ def test_reference_budget_is_what_is_left_of_the_one_deadline(frame, tmp_path, m
     assert seen.calls == [pytest.approx(15.0 - entry.ENTRY_DELIVERY_RESERVE_MS / 1000)]
 
 
-@pytest.mark.parametrize("failed", [
-    {"outcome": "failed", "refusal": "local_unavailable"},
-    {"outcome": "timed_out", "refusal": "deadline"},
-    {"outcome": "not_advice", "refusal": "not_advice"},
-])
-def test_a_failed_ai_attempt_ends_in_the_handoff_with_reference(
-    service, frame, tmp_path, monkeypatch, failed,
-):
-    from azazel_nexus.route_evidence import Prediction
-
-    target = entry_service(tmp_path, monkeypatch, FakeReference(service))
-    target._local_admitted = lambda: True
-    target._predictions_reader = lambda: {Route.LOCAL: Prediction(
-        "local", True, 100, 10, 10, False, "fixture observations")}
-    calls = []
-    monkeypatch.setattr(target.local, "handle",
-                        lambda request, audit=None: calls.append(request) or dict(failed))
-    reply = advise(target, frame, 2000)
-    assert len(calls) == 1  # no retry to the provider that failed
-    assert reply["route"] == Route.DETERMINISTIC_HANDOFF.value
-    assert reply["reference_status"] == "attached"
-    assert reply["handoff"]["ai_attempts"] == 1
-    assert reply["handoff"]["failures"][0]["route"] == "local"
-    assert reply["handoff"]["failures"][0]["refusal"] == failed["refusal"]
-    assert "advice" not in reply
-    from azazel_nexus.incident_explain import read_mio_reply
-
-    assert read_mio_reply(reply)["reason"] == "mio_handoff"
-
-
 def test_the_handoff_reaches_the_explainer_before_it_gives_up(frame, tmp_path, monkeypatch):
-    """A slow probe, a failed AI attempt that blocks to its timeout and a slow
-    reference service, all on an injected clock: the handoff is still
+    """A slow reference service on an injected clock: the handoff is still
     delivered inside entry's deadline, and the explainer waits strictly longer
-    than that. (One AI attempt at most: there is no remote route, ADR-0014.)"""
+    than that. There is no AI attempt to wait for (ADR-0014, ADR-0016)."""
     from azazel_nexus_runtime import incident_explaind as explaind
-
-    from azazel_nexus.route_evidence import Prediction
 
     now = [100.0]
 
@@ -412,25 +374,11 @@ def test_the_handoff_reaches_the_explainer_before_it_gives_up(frame, tmp_path, m
 
     monkeypatch.setattr(runtime_paths, "ROOT", tmp_path)
     target = entry.MioEntryService(clock=lambda: now[0])
-    # Each readiness probe blocks for the whole bound it was given.
-    monkeypatch.setattr(target.local, "observe",
-                        lambda deadline_s: block(deadline_s) or "local_unavailable")
-    target._local_admitted = lambda: True
-    target._predictions_reader = lambda: {
-        route: Prediction(route.value, True, ms, 10, 10, False, "fixture observations")
-        for route, ms in [(Route.LOCAL, 20)]}
-    attempts = []
-
-    def local(request, audit=None):
-        attempts.append(("local", request.arguments["deadline_ms"]))
-        block(request.arguments["deadline_ms"] / 1000)  # blocks to its timeout
-        return {"outcome": "timed_out", "refusal": "deadline"}
 
     def slow_reference(*args, **kwargs):
         block(kwargs["deadline_s"])  # the reference service never answers
         raise TimeoutError
 
-    monkeypatch.setattr(target.local, "handle", local)
     monkeypatch.setattr(client, "_exchange", slow_reference)
 
     caller_started = now[0]
@@ -440,9 +388,8 @@ def test_the_handoff_reaches_the_explainer_before_it_gives_up(frame, tmp_path, m
     entry_deadline = now[0] + explaind.ADVISE_DEADLINE_MS / 1000
     reply = advise(target, frame, explaind.ADVISE_DEADLINE_MS)
 
-    assert [route for route, _ in attempts] == ["local"]
     assert reply["route"] == Route.DETERMINISTIC_HANDOFF.value
-    assert reply["handoff"]["ai_attempts"] == 1
+    assert reply["handoff"]["ai_attempts"] == 0
     assert reply["reference_reason"] == "reference_service_unavailable"
     # Done with the delivery reserve still left, well before the caller quits.
     assert now[0] <= entry_deadline - entry.ENTRY_DELIVERY_RESERVE_MS / 1000 + 1e-9
@@ -502,64 +449,3 @@ def test_the_notice_and_the_content_kind_are_kept_in_the_record(frame, tmp_path,
     assert attached["notice"] == HANDOFF_NOTICE["en"]
 
 
-@pytest.mark.parametrize("write_ms", [0, 10, 25, 40, 80])
-def test_the_documented_first_attempt_guarantee_holds_with_slow_ledger_writes(
-    frame, tmp_path, monkeypatch, write_ms,
-):
-    """Worst-case probes (each blocks its whole bound) and a ledger whose
-    every write takes `write_ms`, at the explainer's 500 ms deadline."""
-    from azazel_nexus_runtime import incident_explaind as explaind
-    from azazel_nexus_runtime import mio_router
-
-    from azazel_nexus.route_evidence import Prediction
-
-    now = [100.0]
-    monkeypatch.setattr(runtime_paths, "ROOT", tmp_path)
-    target = entry.MioEntryService(clock=lambda: now[0])
-    probes = []
-
-    def probe(name):
-        def observe(deadline_s):
-            probes.append(deadline_s)
-            now[0] += deadline_s
-            return name + "_unavailable"
-        return observe
-
-    monkeypatch.setattr(target.local, "observe", probe("local"))
-    target._local_admitted = lambda: True
-    target._predictions_reader = lambda: {Route.LOCAL: Prediction(
-        "local", True, 20, 10, 10, False, "fixture observations")}
-    writes = {"before_attempt": 0.0, "attempted": False}
-    append = target.router.ledger.append
-
-    def slow_append(*args, **kwargs):
-        now[0] += write_ms / 1000
-        if not writes["attempted"]:
-            writes["before_attempt"] += write_ms
-        return append(*args, **kwargs)
-
-    monkeypatch.setattr(target.router.ledger, "append", slow_append)
-    budgets = []
-
-    def local(request, audit=None):
-        writes["attempted"] = True
-        budgets.append(request.arguments["deadline_ms"])
-        return {"outcome": "failed", "refusal": "local_unavailable"}
-
-    monkeypatch.setattr(target.local, "handle", local)
-    deadline = explaind.ADVISE_DEADLINE_MS
-    reply = advise(target, frame, deadline)
-    left = (deadline - mio_router.HANDOFF_RESERVE_MS - mio_router.MIN_AI_ATTEMPT_MS
-            - entry.LEDGER_ALLOWANCE_MS)
-    # The one probe (locald; there is no remote transport to probe) ran within
-    # its share of a quarter of `left`, or none when slow writes already ate
-    # the room for it.
-    assert len(probes) in (0, 1) and sum(probes) * 1000 <= left / 4 + 1e-6
-    guaranteed = writes["before_attempt"] <= entry.LEDGER_ALLOWANCE_MS + 3 * left / 4
-    if guaranteed:
-        assert budgets and budgets[0] >= mio_router.MIN_AI_ATTEMPT_MS
-        if writes["before_attempt"] <= entry.LEDGER_ALLOWANCE_MS:
-            assert budgets[0] >= 212
-    # Whatever happened, the request ended in the handoff, not an error.
-    assert reply["route"] == Route.DETERMINISTIC_HANDOFF.value
-    assert reply["handoff"]["ai_attempts"] == len(budgets)

@@ -305,7 +305,7 @@ def test_an_unreadable_operator_leaf_does_not_stop_the_ui_reader(tmp_path, monke
 
 
 def _model(sections=None, access=None, observers=None, setup=None, schema=True):
-    view = {"schema": "azazel-nexus/status-view/2", "sections": sections or {},
+    view = {"schema": "azazel-nexus/status-view/3", "sections": sections or {},
             "as_of": "2026-09-21T04:01:00Z"} if schema else None
     return ui_model.project(view, origin={"kind": "live"}, served_at="t", access=access or {},
                             observers=observers or {}, setup=setup)
@@ -485,42 +485,25 @@ def _tree(root):
                   for p in root.rglob("*"))
 
 
-def test_the_adapter_writes_nothing_and_says_absent_only_for_a_node_without_models(tmp_path):
+def test_the_adapter_writes_nothing_and_says_this_build_has_no_provider(tmp_path):
     from azazel_nexus.operator_view_source import read_section
 
+    # An older node's model store is not an input any more (ADR-0016): it is
+    # neither read nor reported, whatever its permissions.
+    models = tmp_path / "var/lib/azazel/models"
+    models.mkdir(parents=True)
     before = _tree(tmp_path)
     section = read_section(usable_mib=8000, root=tmp_path)
     assert _tree(tmp_path) == before
-    assert section["schema"] == "azazel-nexus/status-view/operator-view/2"
-    assert section["inputs"]["model_store"] == "readable"
-    catalog = section["sections"][2]["rows"][0]
-    assert catalog == {"axis": "catalog_state", "value": "absent",
-                       "reason": "no catalog has been presented; the node was told nothing"}
-    assert section["provider"]["state"] == "not admitted"
-    assert "admission_switched_off_in_build" in section["provider"]["reason_codes"]
+    assert section["schema"] == "azazel-nexus/status-view/operator-view/3"
+    assert set(section["inputs"]) == {"core_reserve", "mio_entry_record"}
+    assert [sec["key"] for sec in section["sections"]] == ["cognition", "resources"]
+    assert section["provider"] == {"state": "unavailable",
+                                   "reason_codes": ["no_provider_in_build"]}
     assert section["source"]["writes"] == "none"
 
 
-@pytest.mark.skipif(os.geteuid() == 0, reason="root reads every file; the uid-1001 run checks it")
-def test_a_model_store_this_account_cannot_open_is_not_read_never_absent(tmp_path):
-    from azazel_nexus.operator_view_source import read_section
-
-    models = tmp_path / "var/lib/azazel/models"
-    models.mkdir(parents=True)
-    models.chmod(0o000)
-    try:
-        section = read_section(usable_mib=8000, root=tmp_path)
-    finally:
-        models.chmod(0o755)
-    assert section["status"] == "partial" and "model_store" in section["unread_inputs"]
-    assert section["inputs"]["model_store"] == "permission_denied"
-    rows = {sec["key"]: sec["rows"] for sec in section["sections"]}
-    assert rows["catalog"][0]["reason_code"] == "catalog_permission_denied"
-    assert rows["catalog"][0]["value"] is None
-    assert all(row["value"] is None for row in rows["import"])
-
-
-def test_the_adapter_reads_the_admission_record_from_entryds_snapshot():
+def test_the_adapter_reads_the_profile_from_entryds_snapshot():
     from azazel_nexus.operator_view_source import read_section
 
     section = {"freshness": "fresh", "snapshot": {
@@ -528,21 +511,19 @@ def test_the_adapter_reads_the_admission_record_from_entryds_snapshot():
         "reasons": {"health": {"local": "not_admitted", "remote": "unavailable"}}}}
     view = read_section(usable_mib=8000, mio_status_section=section, root="/nonexistent")
     assert view["inputs"]["mio_entry_record"] == "readable"
-    assert "local_not_admitted" in view["provider"]["reason_codes"]
     cognition = {r["axis"]: r for r in view["sections"][0]["rows"]}
     assert cognition["mio_profile"]["value"] == "local-only"
     stale = read_section(usable_mib=8000, root="/nonexistent",
                          mio_status_section={**section, "freshness": "stale"})
     assert stale["inputs"]["mio_entry_record"] == "stale"
-    assert "admission_record_unread" in stale["provider"]["reason_codes"]
-    # The words entryd records (mio_status.HEALTH_REASONS), each read as written.
+    # Whatever health word an older entryd recorded, the provider is the
+    # build's: there is none to admit (ADR-0016).
     from azazel_nexus.mio_status import HEALTH_REASONS
     for word in HEALTH_REASONS:
         reasons = {"health": {"local": word, "remote": "unavailable"}}
         view = read_section(usable_mib=8000, root="/nonexistent", mio_status_section={
             **section, "snapshot": {**section["snapshot"], "reasons": reasons}})
-        expected = "local_observation_invalid" if word == "invalid_observation" else "local_" + word
-        assert expected in view["provider"]["reason_codes"], word
+        assert view["provider"]["reason_codes"] == ["no_provider_in_build"], word
 
 
 # -- Codex review R389 ------------------------------------------------------------
@@ -682,19 +663,23 @@ def test_r389_05_only_the_operator_view_version_this_page_knows_is_shown():
     from azazel_nexus.operator_view_source import SCHEMA
 
     good = {"schema": SCHEMA, "status": "read", "reason_code": None, "inputs": {
-        "model_store": "readable", "smuggled": "x"}, "unread_inputs": [], "provider": {
-        "state": "not admitted", "reason_codes": ["core_reserve_unmeasured"], "extra": 1},
-        "sections": [{"key": "catalog", "title": "Catalog", "rows": [
-            {"axis": "catalog_state", "value": "absent", "reason": "r", "secret": "SECRET"}]}],
+        "core_reserve": "readable", "smuggled": "x"}, "unread_inputs": [], "provider": {
+        "state": "unavailable", "reason_codes": ["no_provider_in_build"], "extra": 1},
+        "sections": [{"key": "cognition", "title": "M.I.O.", "rows": [
+            {"axis": "provider_state", "value": "unavailable", "reason": "r",
+             "secret": "SECRET"}]}],
         "operations": [{"confirmation": "profile", "available": True, "reason": "r",
                         "transition": "t", "secret": "SECRET"}], "unknown_field": "SECRET"}
     model = _model({"operator_view": good})
     shown = model["sections"]["operator_view"]
     assert "SECRET" not in json.dumps(shown) and "smuggled" not in json.dumps(shown)
-    assert shown["sections"][0]["rows"][0] == {"axis": "catalog_state", "value": "absent",
+    assert shown["sections"][0]["rows"][0] == {"axis": "provider_state", "value": "unavailable",
                                                "reason": "r"}
+    # Version 2 carried the catalog, import and acquisition sections that left
+    # with ADR-0016; this page shows only the version it knows.
     for other in ({**good, "schema": "azazel-nexus/status-view/operator-view/1"},
-                  {**good, "schema": "azazel-nexus/status-view/operator-view/3"},
+                  {**good, "schema": "azazel-nexus/status-view/operator-view/2"},
+                  {**good, "schema": "azazel-nexus/status-view/operator-view/4"},
                   {k: v for k, v in good.items() if k != "schema"}, "not a section"):
         model = _model({"operator_view": other})
         assert "operator_view" not in model["sections"]
@@ -716,110 +701,8 @@ def test_r389_section_3_a_failed_ui_copy_is_removed_not_left_fresh(tmp_path, mon
     assert not path.exists()
 
 
-# -- R389-04, R389-06: the operator view's model store ------------------------------
-
-
-def _store(tmp_path, *, catalog="valid", entries=None, installed=None, mode=None):
-    """A model store at `<root>/var/lib/azazel/models` in one of the states."""
-    import test_operator_view as tov
-    from azazel_nexus.model_catalog import CATALOG_DOMAIN, CATALOG_FILENAME, catalog_payload
-
-    models = tmp_path / "var/lib/azazel/models"
-    (models / "inbox").mkdir(parents=True)
-    if catalog == "unset":
-        return models
-    (models / "trust").mkdir()
-    (models / "trust/trust.json").write_text(json.dumps({
-        "commissioning_digest": tov.COMMISSIONING,
-        "catalog_keys": {"catalog-key": bytes(tov._key().verify_key).hex()}}), "utf-8")
-    entries = [tov.an_entry()] if entries is None else entries
-    body = catalog_payload(version=1, commissioning_digest=tov.COMMISSIONING, entries=entries)
-    if catalog == "corrupt":
-        body = b"{not json"
-    signature = bytes(tov._key().sign(CATALOG_DOMAIN + body).signature)
-    if catalog == "unsigned":
-        signature = bytes(64)
-    (models / "trust" / CATALOG_FILENAME).write_bytes(signature + body)
-    if installed is not None:
-        from azazel_nexus.model_import import MANIFEST_SCHEMA
-        (models / "state/generations").mkdir(parents=True)
-        (models / "state/generations/1.json").write_text(json.dumps(
-            {"schema": MANIFEST_SCHEMA, "generation_id": "g1", "installed": installed}), "utf-8")
-        (models / "state/current").write_text("1", "utf-8")
-        (models / "store").mkdir()
-        artifact = models / "store" / "small-advisor.gguf"
-        artifact.write_bytes(tov.WEIGHTS)
-        artifact.chmod(0o000)
-    if mode is not None:
-        models.chmod(mode)
-    return models
-
-
-def _catalog_row(section):
-    rows = {sec["key"]: sec["rows"] for sec in section["sections"]}
-    return rows["catalog"][0]
-
-
-@pytest.mark.skipif(os.geteuid() == 0, reason="root reads every file; the uid-1001 run checks it")
-@pytest.mark.parametrize("state, value, code", [
-    ("unset", "absent", None),
-    ("unsigned", None, "catalog_unsigned"),
-    ("corrupt", None, "catalog_invalid"),
-    ("denied", None, "catalog_permission_denied"),
-    ("empty", "empty", None),
-])
-def test_r389_06_five_catalog_states_stay_five(tmp_path, state, value, code):
-    from azazel_nexus.operator_view_source import read_section
-
-    models = _store(tmp_path, catalog={"denied": "valid", "empty": "valid"}.get(state, state),
-                    entries=[] if state == "empty" else None,
-                    mode=0o000 if state == "denied" else None)
-    try:
-        section = read_section(usable_mib=8000, root=tmp_path)
-    finally:
-        models.chmod(0o755)
-    row = _catalog_row(section)
-    assert row["value"] == value, state
-    assert row.get("reason_code") == code, state
-    if code is not None:
-        assert "model_store" in section["unread_inputs"]
-        assert "not presented" not in row["reason"] and "told nothing" not in row["reason"]
-
-
-@pytest.mark.skipif(os.geteuid() == 0, reason="root reads every file; the uid-1001 run checks it")
-def test_r389_04_status_never_opens_or_hashes_an_installed_artifact(tmp_path, monkeypatch):
-    """The artifact is unreadable (0000) and `ModelImport.reading_for` (which
-    re-hashes) raises: the screen still describes the installed model -- as
-    recorded at promotion, not re-verified, never `present`."""
-    import test_operator_view as tov
-    from azazel_nexus import model_catalog
-    from azazel_nexus.model_import import ModelImport
-    from azazel_nexus.operator_view_source import read_section
-
-    def forbidden(*args, **kwargs):
-        raise AssertionError("an artifact was opened or hashed")
-    monkeypatch.setattr(ModelImport, "reading_for", forbidden)
-    monkeypatch.setattr(model_catalog, "verify_artifact", forbidden)
-    models = _store(tmp_path, installed={"small-advisor": tov.an_entry().digest})
-    try:
-        section = read_section(usable_mib=8000, root=tmp_path)
-    finally:
-        (models / "store/small-advisor.gguf").chmod(0o644)
-    rows = {sec["key"]: sec["rows"] for sec in section["sections"]}
-    model = [r for r in rows["catalog"] if r["axis"] == "model"][0]
-    assert model["value"] == "declared" and model["refused_by"] is None
-    assert "not re-verified" in model["reason"]
-    assert "present" not in json.dumps(rows["catalog"]).replace("presented", "")
-    # A generation record that names another digest is not passed off either.
-    other = tmp_path / "other"
-    _store(other, installed={"small-advisor": "sha256:" + "0" * 64})
-    try:
-        mismatch = read_section(usable_mib=8000, root=other)
-    finally:
-        (other / "var/lib/azazel/models/store/small-advisor.gguf").chmod(0o644)
-    row = [r for r in {s["key"]: s["rows"] for s in mismatch["sections"]}["catalog"]
-           if r["axis"] == "model"][0]
-    assert row["refused_by"] == model_catalog.Refusal.DIGEST_MISMATCH.value
+# -- R389-04, R389-06 (the model store's catalog rows) left with the model store,
+#    ADR-0016. The operator view reads no model store any more.
 
 
 def test_r389b_concurrent_ui_copy_writes_and_removals_never_interleave(tmp_path, monkeypatch):

@@ -11,7 +11,6 @@ from types import SimpleNamespace
 import pytest
 from test_knowledge_lited import DIGEST, admit
 from test_knowledge_lited import node as commissioned_node  # noqa: F401 - shared pytest fixture
-from test_model_import import COMMISSIONING, _write_catalog, an_entry, trusted
 
 from azazel_nexus import operator_flow_cli as flow
 from azazel_nexus.cli import KNOWLEDGE_LITE_ROOT, main
@@ -47,16 +46,16 @@ def fixture_host(monkeypatch):
     return inventory
 
 
+
+
 def test_fresh_fixture_reports_install_and_no_claims(tmp_path, fixture_host):
     facts = flow.collect(args(), now=NOW, root=tmp_path)
     steps = evaluate(facts)
     assert next_step(steps).name == "installed-files"
     assert "install.sh" in steps[0].next_command
     assert facts["commissioning"].state is State.MISSING
-    assert facts["fetch-commissioning"].state is State.MISSING
+    assert "fetch-commissioning" not in facts and "model-import-fetched" not in facts
     assert "live unit state unobserved" in facts["activation-units"].reason
-    assert "missing unit files" in facts["activation-units"].reason
-
 
 def test_progressive_fixture_delegates_installed_review_and_bootstrap(tmp_path, fixture_host, monkeypatch):
     options = args()
@@ -110,39 +109,6 @@ def test_inventory_uses_existing_missing_codes(tmp_path, fixture_host, monkeypat
     assert "A-1" in observed.reason
 
 
-def test_fetch_presence_is_explicitly_not_verification(tmp_path, fixture_host):
-    for name in ("trust.json", "sources.signed", "catalog.signed", "ca.pem", "addresses.json", "consent.json"):
-        put(tmp_path, "/var/lib/azazel/fetch/commission/" + name, b"invalid but present")
-    facts = flow.collect(args(), now=NOW, root=tmp_path)
-    assert facts["fetch-commissioning"].state is State.COMPLETE
-    assert "not verified" in facts["fetch-commissioning"].reason
-    assert next(step for step in evaluate(facts) if step.name == "provider-admission").status == "blocked"
-
-
-@pytest.mark.parametrize("license_required", [False, True])
-def test_real_signed_catalog_candidate_gets_exact_import_command(tmp_path, fixture_host, license_required):
-    root = tmp_path / "var/lib/azazel/models"
-    (root / "trust").mkdir(parents=True)
-    (root / "trust/trust.json").write_text(json.dumps({
-        "catalog_keys": {k: v.hex() for k, v in trusted().items()},
-        "commissioning_digest": COMMISSIONING,
-    }))
-    entry = an_entry(license_acknowledgement_required=license_required)
-    _write_catalog(root, [entry])
-    from azazel_nexus.model_catalog import artifact_filename
-    ready = put(tmp_path, "/var/lib/azazel/fetch/ready/" + artifact_filename(entry))
-    facts = flow.collect(args(), now=NOW, root=tmp_path)
-    expected = "sudo azazel-nexus model-import-fetched small-advisor"
-    if license_required:
-        expected += " --acknowledge-license"
-        assert "review license" in facts["model-import-fetched"].reason
-    assert facts["model-import-fetched"].command == expected
-    assert "unverified bytes" in facts["model-import-fetched"].reason
-    ready.unlink()
-    facts = flow.collect(args(), now=NOW, root=tmp_path)
-    assert facts["model-import-fetched"].state is State.OPTIONAL
-
-
 def snapshot(root):
     return {str(p.relative_to(root)): (p.lstat().st_mode, p.lstat().st_size,
                                        p.lstat().st_mtime_ns, p.read_bytes() if p.is_file() else None)
@@ -175,7 +141,7 @@ def test_json_and_next_registration(tmp_path, fixture_host, monkeypatch):
         assert doc["hg05"] == "unmeasured"
         assert doc["provider_admission"] == "blocked"
         assert doc["enforcement_readiness"] == "not-established"
-        assert len(doc["steps"]) == (1 if next_only else 16)
+        assert len(doc["steps"]) == (1 if next_only else 14)
         assert doc["steps"][0]["name"] == "installed-files"
     out = StringIO()
     assert main(["setup", "--next"], out=out) == 0
@@ -394,13 +360,14 @@ def test_vm_lab_stale_boot_hg05_json_is_read_only(tmp_path, fixture_host, monkey
     assert all(s["next_command"] != "azazel-nexus setup" for s in steps.values())
     assert steps["host-preflight"]["status"] == "done"
     assert steps["host-preflight"]["next_command"] == "azazel-nexus hil-preflight"
-    for name in ("commissioning", "commission-review", "model-import-fetched", "provider-admission"):
+    for name in ("commissioning", "commission-review", "provider-admission"):
         assert steps[name]["next_command"].startswith("none available")
         assert "LAB_HOST_MARKER" in steps[name]["reason"]
     assert doc["mio"]["ceiling"] is None
     assert "route ledger not readable by this user" in doc["mio"]["availability"]
     assert steps["provider-admission"]["status"] == "blocked"
     assert snapshot(tmp_path) == before
+
 
 
 def test_setup_reports_recorded_mio_in_text_and_json(tmp_path, fixture_host, monkeypatch):

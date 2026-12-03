@@ -25,8 +25,9 @@ from azazel_nexus.activation import CORE_UNITS, UnitState
 from azazel_nexus_runtime import activation_health, retired_residue
 from azazel_nexus_runtime.activation_health import collect_node_health
 from azazel_nexus_runtime.retired_residue import (
-    COMPONENTS, DECEPTION, KNOWLEDGE_CONTEXT, LEGACY_UNITS, REMOTE_INFERENCE, main,
-    require_no_deception, require_no_knowledge_context, require_no_remote_inference,
+    COMPONENTS, DECEPTION, KNOWLEDGE_CONTEXT, LEGACY_UNITS, MODEL_PATH, REMOTE_INFERENCE, main,
+    require_no_deception, require_no_knowledge_context, require_no_model_path,
+    require_no_remote_inference,
     require_none, residue,
 )
 from tools import retired_residue_live
@@ -434,6 +435,7 @@ def test_the_production_probes_are_the_residue_checks():
     assert probes.retired_deception is require_no_deception
     assert probes.retired_knowledge_context is require_no_knowledge_context
     assert probes.retired_remote_inference is require_no_remote_inference
+    assert probes.retired_model_path is require_no_model_path
 
 
 def test_a_pass_on_a_host_with_residue_grants_nothing(tmp_path, monkeypatch):
@@ -793,5 +795,116 @@ def test_install_refuses_remote_inference_residue_and_keeps_the_opt_in_records(t
     assert "var/lib/azazel/remote" in result.stderr
     assert "remote-consent" not in result.stderr
     assert "remote inference" in result.stderr and "Nothing was changed." in result.stderr
+    assert sorted(p.relative_to(destdir) for p in destdir.rglob("*")) == before
+    assert not (destdir / "STAGER-RAN").exists()
+
+
+# -- the local model path (ADR-0016) -----------------------------------------
+
+
+@pytest.mark.parametrize("relative", [
+    *(f"{directory}/{name}" for directory in ("usr/lib/systemd/system", "etc/systemd/system",
+                                              "run/systemd/system", "lib/systemd/system")
+      for unit in MODEL_PATH.units for name in (unit, unit + ".d")),
+    "usr/libexec/azazel/az-model-fetchd",
+    "usr/libexec/azazel/az-mio-locald",
+    "usr/libexec/azazel/az-mio-identity",
+    "usr/libexec/azazel/llama-server",
+    "run/azazel-activation/granted/azazel-model-fetchd.service",
+    "run/azazel-activation/granted/azazel-mio-locald.service",
+])
+def test_each_model_path_file_an_older_build_left_is_found(tmp_path, relative):
+    _touch(tmp_path, relative)
+    assert residue(tmp_path) == (relative,)
+    with pytest.raises(RuntimeError):
+        require_no_model_path(tmp_path)
+    require_no_deception(tmp_path)  # each check refuses only its own component
+    require_no_knowledge_context(tmp_path)
+    require_no_remote_inference(tmp_path)
+
+
+@pytest.mark.parametrize("relative", [
+    "var/lib/azazel/fetch/commission", "var/lib/azazel/fetch/ready", "var/lib/azazel/models",
+    "etc/azazel/model-admission", "var/lib/azazel/run/fetch", "var/lib/azazel/run/mio",
+])
+def test_each_model_path_directory_an_older_build_left_is_found(tmp_path, relative):
+    _touch(tmp_path, relative, directory=True)
+    assert residue(tmp_path) == (relative,)
+
+
+def test_the_fetcher_and_locald_accounts_and_groups_are_found(tmp_path):
+    _touch(tmp_path, "etc/passwd")
+    (tmp_path / "etc/passwd").write_text(
+        "root:x:0:0::/root:/bin/sh\nazfetch:x:994:994::/nonexistent:/usr/sbin/nologin\n"
+        "azmio:x:993:993::/nonexistent:/usr/sbin/nologin\n")
+    _touch(tmp_path, "etc/group")
+    (tmp_path / "etc/group").write_text(
+        "root:x:0:\nazfetch:x:994:\nazmio:x:993:\nazmio-advise:x:992:\n")
+    assert residue(tmp_path) == ("account:azfetch", "account:azmio",
+                                 "group:azfetch", "group:azmio")
+
+
+@pytest.mark.parametrize("unit", ["azazel-model-fetchd.service", "azazel-mio-locald.service"])
+def test_a_running_model_path_service_is_found_by_its_cgroup(tmp_path, unit):
+    (tmp_path / f"sys/fs/cgroup/system.slice/{unit}").mkdir(parents=True)
+    assert residue(tmp_path) == (f"running:{unit}",)
+
+
+def test_the_model_path_records_are_kept_and_never_residue(tmp_path):
+    """The fetcher's refusal records, locald's ledger and the explainer's
+    generation results are audit evidence."""
+    _touch(tmp_path, "var/lib/azazel/fetch/partial/refusals.jsonl")
+    _touch(tmp_path, "var/lib/azazel/mio/local.jsonl")
+    _touch(tmp_path, "var/lib/azazel/state/explain/mio-generation-results/2026-12-02.jsonl")
+    before = sorted(p.relative_to(tmp_path) for p in tmp_path.rglob("*"))
+    assert residue(tmp_path) == ()
+    require_none(tmp_path)
+    assert sorted(p.relative_to(tmp_path) for p in tmp_path.rglob("*")) == before
+
+
+def test_a_model_path_unit_systemd_still_holds_is_found(tmp_path):
+    host = tmp_path / "host"
+    host.mkdir()
+    found = retired_residue_live.residue(host, live=_live_tools(
+        tmp_path, show=_show(**{"azazel-model-fetchd.service": ("not-found", "active")})))
+    assert "active:azazel-model-fetchd.service" in found
+
+
+def test_model_path_residue_makes_only_its_check_fail(tmp_path, monkeypatch):
+    from azazel_nexus.audit import AuditLedger
+    from test_runtime_activation_health import POLICY, _probes
+
+    monkeypatch.setattr(activation_health, "_OWNER", os.getuid())
+    ledger = AuditLedger(tmp_path / "activation.jsonl", private=True)
+    host = tmp_path / "host"
+    host.mkdir()
+    probes, _ = _probes(retired_deception=lambda: require_no_deception(host),
+                        retired_knowledge_context=lambda: require_no_knowledge_context(host),
+                        retired_remote_inference=lambda: require_no_remote_inference(host),
+                        retired_model_path=lambda: require_no_model_path(host))
+    _touch(host, "usr/lib/systemd/system/azazel-mio-locald.service")
+    healthy, findings = collect_node_health(policy=POLICY, ledger=ledger, probes=probes)
+    findings = dict(findings)
+    assert healthy is False
+    assert (findings["retired_model_path"], findings["retired_remote_inference"],
+            findings["retired_knowledge_context"], findings["retired_deception"]) == (
+        "failed", "ok", "ok", "ok")
+
+
+def test_install_refuses_model_path_residue_and_keeps_its_records(tmp_path):
+    root = _copied_installer(tmp_path)
+    destdir = tmp_path / "image"
+    _touch(destdir, "usr/lib/systemd/system/azazel-model-fetchd.service")
+    _touch(destdir, "var/lib/azazel/models/trust/trust.json")
+    _touch(destdir, "var/lib/azazel/fetch/partial/refusals.jsonl")
+    _touch(destdir, "var/lib/azazel/mio/local.jsonl")
+    before = sorted(p.relative_to(destdir) for p in destdir.rglob("*"))
+    result = _install(root, destdir)
+    assert result.returncode == 1, result.stdout + result.stderr
+    assert "retired component" in result.stderr
+    assert "usr/lib/systemd/system/azazel-model-fetchd.service" in result.stderr
+    assert "var/lib/azazel/models" in result.stderr
+    assert "fetch/partial" not in result.stderr and "var/lib/azazel/mio\n" not in result.stderr
+    assert "local model path" in result.stderr and "Nothing was changed." in result.stderr
     assert sorted(p.relative_to(destdir) for p in destdir.rglob("*")) == before
     assert not (destdir / "STAGER-RAN").exists()

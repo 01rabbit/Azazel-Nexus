@@ -199,7 +199,7 @@ def test_activation_refuses_anything_but_canonical_v2(tmp_path, key, payload_byt
 
 
 @pytest.mark.parametrize("unit", ["azazel-watchdog.service", "azazel-auditd.service",
-                                  "azazel-commissiond.service", "azazel-model-fetchd.service"])
+                                  "azazel-commissiond.service"])
 def test_activation_refuses_a_unit_outside_the_node_allowlist(tmp_path, key, unit, capsys):
     """#251 L-4: a canonical v2 payload naming a unit no node can grant is not signed."""
     from azazel_nexus.activation_policy import ACTIVATION_UNIT_ALLOWLIST

@@ -101,10 +101,11 @@ def test_the_versions_moved(old):
     from azazel_nexus import operator_snapshots, operator_view_source, status_view, ui_model
 
     assert old.view_schema == "azazel-nexus/status-view/1"
-    assert status_view.SCHEMA == "azazel-nexus/status-view/2"
+    # PR3b moved these to /2; PR4 (ADR-0016) to /3 (`test_pr4_versions.py`).
+    assert status_view.SCHEMA == "azazel-nexus/status-view/3"
     assert old.ui_model.OPERATOR_VIEW_SCHEMA == "azazel-nexus/status-view/operator-view/1"
     assert operator_view_source.SCHEMA == ui_model.OPERATOR_VIEW_SCHEMA \
-        == "azazel-nexus/status-view/operator-view/2"
+        == "azazel-nexus/status-view/operator-view/3"
     assert old.operator_snapshots.MIO_SCHEMA == "azazel-nexus/mio-status/v1"
     assert operator_snapshots.MIO_SCHEMA == "azazel-nexus/mio-status/v2"
     assert operator_snapshots.MIO_SCHEMAS == ("azazel-nexus/mio-status/v1",
@@ -126,7 +127,7 @@ def new_view(tmp_path, monkeypatch):
 def test_the_old_ui_refuses_this_builds_read_model(old, new_view):
     from azazel_nexus import ui_model
 
-    assert new_view["schema"] == "azazel-nexus/status-view/2"
+    assert new_view["schema"] == "azazel-nexus/status-view/3"
     refused = old.ui_model.project(new_view, origin=ORIGIN, served_at="t")
     assert refused["read_model"] == {"status": "unavailable",
                                      "reason_code": "read_model_refused"}
@@ -139,7 +140,7 @@ def test_the_old_ui_refuses_this_builds_read_model(old, new_view):
 
 def test_the_old_ui_does_not_show_this_builds_operator_view(old, new_view):
     section = new_view["sections"]["operator_view"]
-    assert section["schema"] == "azazel-nexus/status-view/operator-view/2"
+    assert section["schema"] == "azazel-nexus/status-view/operator-view/3"
     assert "remote_consent" not in section["inputs"]
     assert old.ui_model._operator_view(section) is None
     # Inside a read model the old UI could read, the section is pending.

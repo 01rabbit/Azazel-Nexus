@@ -180,7 +180,10 @@ def _explainer(root: Path, clock, replies):
     from azazel_nexus_runtime.incident_explaind import Explainer
 
     def mio(frame):
-        reply = _reply(frame, _degraded_fast())
+        # What this build's entry answers: the deterministic handoff (ADR-0016).
+        reply = {"route": "deterministic handoff", "outcome": "refused", "reason": "no provider",
+                 "ledger_seq": 1, "reference_status": "unavailable",
+                 "fast_assistance": _degraded_fast()}
         replies.append(reply)
         return reply
     return Explainer(

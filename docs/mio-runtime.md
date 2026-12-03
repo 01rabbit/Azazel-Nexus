@@ -6,29 +6,36 @@ the Nexus-owned runtime control plane for M.I.O.
 | Section | State |
 | --- | --- |
 | §2 capacity envelopes | implemented (`resource_profile.py`, since #26) |
-| §3 provider admission | implemented for local model providers (`cognition.py`, `compatibility.py`). What may be *offered* as a model, and what offering one does not mean, is fixed by [the model catalog contract](model-catalog.md) (Nexus#94) — it reaches `present` and stops there. The resource gate **refuses for lack of a measured Core reserve** — [`HG-05`](hardware-gates.md) — and since Nexus#68 the path a measurement would travel is built and driven: [the measurement procedure](core-reserve-measurement.md). Approval and staged activation are reached only with a reserve, where they refuse for having no implementation |
-| §4 confinement | not implemented; needs a running provider, which §3 does not yet admit — and will not until approval and staged activation are implemented, one gate past the reserve |
-| §5 route selection | implemented (`routing.py`) as the local-first ladder, with the envelope and budgets declared rather than discovered. Remote is `disabled`: the remote inference transport (#98) was removed on 2026-12-02 ([ADR-0014](adr/0014-remove-remote-inference.md)), so nothing can be sent. **Being replaced by policy-first / fastest-permitted** — [the route policy](mio-route-policy.md), Nexus#81 |
+| §3 provider admission | removed ([ADR-0016](adr/0016-remove-local-model-path.md)): the model catalog, import, acquisition and admission left with the local model path, and no provider can be admitted. The resource gate still reads the Core reserve, [`HG-05`](hardware-gates.md), through [the measurement procedure](core-reserve-measurement.md) |
+| §4 confinement | not implemented; there is no provider to confine (ADR-0016) |
+| §5 route selection | implemented (`routing.py`) as one route, the deterministic handoff. The remote route left with ADR-0014 and the local route with [ADR-0016](adr/0016-remove-local-model-path.md); [the route policy](mio-route-policy.md) (Nexus#81) describes a design for AI routes that no longer exist here |
 | §6 deterministic sanitizer | implemented (`sanitizer.py`) — see [the sanitizer](mio-sanitizer.md), which records three points the contract leaves open |
-| §7 fallback | implemented (`routing.py`): all eight triggers, each with what it must never do. The invariant that a fallback never widens is checked over all 8 × 2 pairings |
-| §8 publishing state and reasons | implemented (`CognitionReading`, three independent reasons: resource, asset, trust/health; the topology reason left with the remote route) |
+| §7 fallback | retired with the AI routes (ADR-0016): with one route there is nothing to fall back to, and nothing can widen |
+| §8 publishing state and reasons | implemented (`CognitionReading`: one state, `CORE ONLY`, with its resource, asset and trust/health reasons; the topology reason left with the remote route) |
 | §9 audit visibility | route selection and terminal outcomes are written to the entry daemon’s own verified chain; the broader audit producers below remain incomplete |
 
 **Remote assistance is removed.** The library has no network client; the
 runtime entry uses only local Unix socket clients. The remote inference
 transport, its opt-in and its consent store were removed on 2026-12-02
 ([ADR-0014](adr/0014-remove-remote-inference.md)), and the remote candidate
-after them (PR3b, same ADR): the route model has the deterministic handoff and
-the local model, and nothing else. Passages below that describe a remote
+after them (PR3b, same ADR). Passages below that describe a remote
 provider, its egress or its trust are the original contract and are retired,
 not pending work.
 
+**Local model inference is removed.** Model fetching, the model catalog,
+offline import, local model admission, the model host `azazel-mio-locald` and
+the generative slow lane were removed on 2026-12-03
+([ADR-0016](adr/0016-remove-local-model-path.md)). The route model has one
+route, the deterministic handoff; the entry service runs the model-free fast
+assessment in its own process. Passages below that describe a local provider,
+its admission, AI attempts, fallback or the slow lane are the original
+contract and are retired, not pending work. M.I.O. advice is to be designed
+anew after first light ([ADR-0015](https://github.com/01rabbit/Azazel-Nexus/pull/489),
+under review).
+
 Related: [M.I.O. dual cognition doctrine](mio-dual-cognition.md) (Edge-owned
 semantics) · [the deterministic sanitizer](mio-sanitizer.md) ·
-[the model catalog contract](model-catalog.md) ·
-[offline model import](model-import.md) ·
 [the operator screen](operator-view.md) ·
-[online acquisition](model-acquisition.md) ·
 [Capability model](capability-model.md) ·
 [Contract ownership](contract-ownership.md) ·
 [Inheritance ledger](inheritance-ledger.md) ·
@@ -220,9 +227,8 @@ escalates to a broader route:
 A remote deadline expiry never queues data for later submission. Restricted
 frames and sanitizer failures produce **zero** remote egress.
 
-Loss of remote assistance returns the state to `LOCAL`. Loss of the local model
-returns it to `CORE ONLY`, where deterministic explanations and the
-deterministic voice alert continue unchanged.
+This build is always `CORE ONLY` (ADR-0016), where deterministic explanations
+and the deterministic voice alert continue unchanged.
 
 ## 8. Publishing capability state and its reasons
 
@@ -233,7 +239,7 @@ is not sufficient: it hides which dimension failed.
 | Published field | Content |
 | --- | --- |
 | summary state | `FULL`, `LITE`, or `CORE` |
-| cognition state | `CORE ONLY`, `LOCAL`, or `HYBRID` |
+| cognition state | `CORE ONLY` (the only state since ADR-0016) |
 | resource reason | envelope, headroom, active shedding step |
 | topology reason | commissioned egress present or absent |
 | asset reason | which provider assets are verified, rejected, or missing |
@@ -276,8 +282,7 @@ text; audit failures propagate. A socket refusal is availability evidence, never
 provider admission, a passing health window, or verified topology. Installed RAM
 is never used as a substitute for commissioning or measured headroom. No new
 approval flag, privilege, unit-operation API, or environment bypass is added.
-`LOCAL_MODEL_ADMISSION_ENABLED` stays false, the existing route admission gates
-remain in force, and Edge authority is unchanged.
+There is no provider to admit (ADR-0016), and Edge authority is unchanged.
 
 Reconciliation runs at startup and in the accept-loop stop predicate (including
 idle loops), with a request-boundary check as well. Sampling and transition
@@ -464,15 +469,12 @@ explainer's and intake's `DailySegments` rotation, ageing and clock guards.
   well under an hour and then waits for the next day; the disk does not
   grow.
 
-Before selecting, the entry records a bounded availability observation from
-locald (`mio`); there is no remote observation (ADR-0014). The fixed probe uses uncommissioned
-identifiers, carry no payload and never confer admission. They authenticate
-socket ownership/group and server peer UID, use the existing length-prefixed
-framing and EOF rule, and each have a 500 ms I/O budget. These probe budgets
-are separate from the route’s `deadline_ms`, which bounds selection inputs;
-this verb performs no inference. Absent accounts or sockets, refused
-connections, explicit refusals, invalid responses and deadlines become fixed
-unavailable/refusal reason codes. Provider reply text is discarded.
+Before selecting, the entry records an availability observation. No provider
+is contacted: locald was removed (ADR-0016) and there is no remote
+observation (ADR-0014). The observation is the fixed word `local_unavailable`,
+which is what the absent locald socket read on every node, so the capability
+record keeps its shape and meaning; `not_observed_deadline` when the request
+has no time left for it.
 
 Selection reads the existing operator-signed full commissioning proposal through
 `mio_commissioning.commissioned_profile`. The Nexus v2 wrapper includes the
@@ -597,45 +599,27 @@ CORE. Proposal, node and public-trust snapshots refresh on every entryd restart;
 snapshot's lifetime. Restart entryd through the existing operational procedure
 after any trust change. This historical ceiling supplies no activation,
 current-hardware or provider-admission evidence.
-There is no remote admission (ADR-0014, PR3b). Local admission is
-always false with the explicit HG-05 unmeasured Core reserve reason, and
-predictions are empty. Even reachable provider sockets cannot lift these
-gates. The router consequently records deterministic handoff and refusal,
-with each candidate’s reason, and replies with `route`, `outcome`, `reason`
-and `ledger_seq`. No handoff claims an advisory answer or changes Edge
-authority.
+There is no remote admission (ADR-0014, PR3b) and no local admission
+(ADR-0016). The router records the deterministic handoff with its one
+candidate's reason, and replies with `route`, `outcome`, `reason` and
+`ledger_seq`. No handoff claims an advisory answer or changes Edge authority.
 
-The shared `runtime_paths` declares socket leaves `mio-entry` and `mio`;
-unit/account/layout/script declarations use the same contract.
+The shared `runtime_paths` declares the socket leaves `mio-entry` and
+`mio-advise`; unit/account/layout/script declarations use the same contract.
 Entry tests exercise those shared helpers under `AZAZEL_ROOT`. Entry routing
 does not consult `knowledge.status`; Knowledge availability is independent.
-Linux-only tests exercise a real entry socket exchange and a fake locald
-returning “not admitted”, then verify and read back the route chain. On macOS
-those SO_PEERCRED tests are skipped; they do not establish Linux runtime
-execution on that runner.
+Linux-only tests exercise a real entry socket exchange, then verify and read
+back the route chain. On macOS those SO_PEERCRED tests are skipped; they do
+not establish Linux runtime execution on that runner.
 
-The chain records candidate dispositions and reasons, verified envelope
-provenance/fingerprint, structured refusal reasons (including content, provider
-and policy revision mismatch), transport counts/reasons, response digest and
-terminal outcomes. The optional `audit` callback on remote `handle` defaults to
-`None`, preserving direct callers' behavior. The router supplies its ledger
-callback; audit exceptions propagate and stop further dispatch. In particular,
-a selection append failure dispatches nothing, and an envelope audit failure
-prevents transport. Transport outcomes are appended before reply classification.
-No prompt, request body, response text or credential is copied into these events.
-
-Timeout maps to `TIMED_OUT`, rejected advice to `NOT_ADVICE`, and validated
-advisory to `ANSWERED`. Other failures map to `FAILED` (the remote-only words
-`TLS_FAILED` and `SANITIZER_FAILED` left with the remote route, PR3b). Exact
-mismatch/refusal reasons remain separate records. Only a `FELL_BACK` outcome
-records a `fallback_once` decision, once, before dispatching its target from
-the original permitted set.
-A local readiness reply that is not a refusal (`ready`, unassessed) records
-`local_ready_no_answer` (or the unassessed reason) as `NO_ANSWER` / `REFUSED` with
-`fallback_available=False` and no remote call. Only a real local readiness
-refusal permits one fallback within the original permitted set; its audit reason
-includes the local refusal that caused it. Malformed remote payloads record only
-the fixed `malformed_payload` reason, never parser exception text.
+The chain records the selection, the availability observation and terminal
+outcomes. The terminal mapping is unchanged: timeout maps to `TIMED_OUT`,
+rejected advice to `NOT_ADVICE`, validated advisory to `ANSWERED`, and other
+failures to `FAILED`; with no AI route, every request ends in the handoff. No
+prompt, request body, response text or credential is copied into these events.
+The transport, envelope, readiness and fallback records the AI routes wrote
+left with them (ADR-0014, ADR-0016); an older build's rows that carry them are
+verified with the chain and never read.
 
 **Remote permission recheck** (removed with the remote opt-in, ADR-0014). The
 remote admission and the `remote_removed` not-started path that PR3 kept went
@@ -644,58 +628,38 @@ verified with the chain and never read.
 
 **One deadline per request** (implemented; software evidence only). Entry
 measures the request's deadline once, on the monotonic clock, when the request
-arrives, and passes it to the router (`deadline_at`). Selection compares
-predictions with what is left of it, not with the caller's original budget. Each
-AI attempt receives the remaining time minus `HANDOFF_RESERVE_MS` (200 ms, kept for
-the terminal step, the playbook-reference fetch and the reply's delivery); the
-fallback never receives a fresh copy of the original `deadline_ms`. An AI attempt is not started when less than `MIN_AI_ATTEMPT_MS`
-(100 ms) would be left for it; that records `mio.route.not_started` with
-`deadline_budget_insufficient`. A reply that arrives at or after the deadline is
-discarded (`mio.route.late_reply`) and classified `TIMED_OUT`, never `ANSWERED`.
-All of these constants are software budgets, not measured hardware latency.
+arrives, and passes it to the router (`deadline_at`). Everything a request
+does comes out of what is left of it: the model-free fast assessment, run in
+the entry process first and capped at `FAST_ASSESS_MAX_S` (250 ms); the ledger
+writes before the handoff, for which `LEDGER_ALLOWANCE_MS` (50 ms) is set aside
+(request marker, request record, capability record, availability and
+selection); the availability observation, which is skipped below `MIN_PROBE_S`
+per read (the availability record then reads `not_observed_deadline`, and the
+periodic tick keeps the capability record); and `HANDOFF_RESERVE_MS` (200 ms)
+for the terminal step, the playbook-reference fetch and the reply's delivery.
+After the routing decision, entry keeps `ENTRY_DELIVERY_RESERVE_MS` (30 ms)
+for validating, recording and delivering the reply: the playbook-reference
+fetch ends that much before the deadline, and is not started with less than
+`MIN_REFERENCE_FETCH_MS` (50 ms) for it, in which case the handoff is delivered
+at once with `reference_reason: deadline`. All of these constants are software
+budgets, not measured hardware latency. The incident explainer asks with a
+500 ms deadline and waits 750 ms (`ADVISE_CALLER_MARGIN_MS`), so it does not
+give up before entry has answered. The margin covers connect, framing and
+delivery only: it does **not** cover time spent queued behind another
+`mio.advise` or `mio.route` that entry is still serving (entry serves one
+request at a time); such a wait can still make the explainer record
+`mio_unavailable`.
 
-Readiness probes and ledger writes taken for a request come out of the same
-deadline. With deadline D, let left = D − `HANDOFF_RESERVE_MS` −
-`MIN_AI_ATTEMPT_MS` − `LEDGER_ALLOWANCE_MS` (50 ms, set aside for the ledger
-writes before the first attempt: request marker, request record, capability
-record, availability and selection). Only locald is probed (the remote probe
-left with the transport, ADR-0014, and the remote health is the fixed
-`remote_unavailable`); the probe keeps its share of two, at most left/8 (never
-more than `PROBE_MAX_S`), so probes take no more than left/4 as before; below
-`MIN_PROBE_S` nothing is probed and the availability record reads
-`not_observed_deadline` (the periodic tick keeps the capability record). The
-guarantee: the first AI attempt starts, with at least `MIN_AI_ATTEMPT_MS`, whenever
-the ledger writes before it take no more than `LEDGER_ALLOWANCE_MS` + 3·left/4. At
-the explainer's 500 ms that is: probes at most 37.5 ms; the first attempt starts
-while those writes take at most 162.5 ms, and has at least 212.5 ms when they take
-at most 50 ms. A second attempt is not guaranteed: it starts only if the first
-returns while its minimum plus the reserve is still left
-(`tests/unit/test_mio_reference.py`, slow-ledger cases). After the routing decision, entry
-keeps `ENTRY_DELIVERY_RESERVE_MS` (30 ms) for validating, recording and delivering
-the reply: the playbook-reference fetch ends that much before the deadline, and
-is not started with less than `MIN_REFERENCE_FETCH_MS` (50 ms) for it, in which
-case the handoff is delivered at once with `reference_reason: deadline`. The
-incident explainer asks with a 500 ms deadline and waits 750 ms
-(`ADVISE_CALLER_MARGIN_MS`), so it does not give up before entry has answered. The
-margin covers connect, framing and delivery only: it does **not** cover time spent
-queued behind another `mio.advise` or `mio.route` that entry is still serving
-(entry serves one request at a time); such a wait can still make the explainer
-record `mio_unavailable`.
-
-**A deterministic terminal step** (implemented). At most two AI attempts are made
-(`MAX_AI_ATTEMPTS`): the selected route and the one fallback from the original
-permitted set, never the provider that failed and never a route the selection did
-not permit. Every request that no AI answered — a second failure, a sanitiser
-refusal, a no-answer readiness, an insufficient budget, or a selection that chose
-the handoff — ends in the deterministic handoff. The router records
-`mio.route.handoff` with the cause (`selected`, `fallback`,
-`no_permitted_fallback`, `ai_attempts_ended`, `ai_attempts_exhausted`,
-`deadline_budget_insufficient`), the number of AI attempts and one bounded entry
-per failed attempt (route, terminal event, fixed refusal word), then the handoff's
-own terminal record (`FAILED` / `REFUSED`: no advisory answer). The terminal step
-calls no AI and needs nothing from Edge: Edge detection, decisions and evidence are
-not inputs of this path. Entry then fetches the playbook reference described below.
-Edge continues.
+**A deterministic terminal step** (implemented). Every request ends in the
+deterministic handoff: no AI is called. The router records `mio.route.handoff`
+with the cause `selected`, `ai_attempts` 0 and no failures, then the handoff's
+own terminal record (`FAILED` / `REFUSED`: no advisory answer). The terminal
+step needs nothing from Edge: Edge detection, decisions and evidence are not
+inputs of this path. Entry then fetches the playbook reference described
+below. Edge continues. (The AI attempts, their limit `MAX_AI_ATTEMPTS` and the
+causes `fallback`, `no_permitted_fallback`, `ai_attempts_ended`,
+`ai_attempts_exhausted` and `deadline_budget_insufficient` left with the AI
+routes, ADR-0016.)
 
 This is software evidence for route audit production, not evidence of deployed
 M.I.O. inference or the whole audit list above. Per-claim response provenance,
@@ -735,23 +699,21 @@ to be measured against. It is not evidence that the control plane exists.
 
 ### What an operator receives today
 
-While local model admission is closed (`LOCAL_MODEL_ADMISSION_ENABLED = False`,
-and no admitted evidence), entryd's routing never selects LOCAL. A `mio.advise`
-frame that passes the entry checks still returns `route: deterministic handoff`
-and `outcome: refused`. After that decision, entryd asks the model-free reference
-service (`azazel-mio-referenced.service`, verb `mio.reference`) for a deterministic
-playbook reference. That service is separate from the model host
-`azazel-mio-locald.service`: it runs no model, holds no model path, imports no
-runtime, admission, embedding or Knowledge code, and needs no
-`local_model_provider` wiring, so a CORE node with no admitted model can still
-serve verified playbook text. The model host's wiring gate and admission are
-unchanged; the reference service neither needs nor satisfies them.
+This build has no AI provider ([ADR-0016](adr/0016-remove-local-model-path.md)).
+A `mio.advise` frame that passes the entry checks returns
+`route: deterministic handoff` and `outcome: refused`, with the model-free fast
+assessment the entry service ran in its own process. After that decision,
+entryd asks the model-free reference service (`azazel-mio-referenced.service`,
+verb `mio.reference`) for a deterministic playbook reference. That service runs
+no model, holds no model path, imports no runtime, admission, embedding or
+Knowledge code, and needs no wiring, so a CORE node can serve verified
+playbook text.
 
 Every handoff reply to `mio.advise` carries a `handoff` object with a fixed
 `kind`, a fixed `notice` (English or Japanese, by the question's language) that
 states that no AI answered and that Edge's deterministic control plane keeps
-decision and enforcement authority, `ai_attempts` (0–2) and the bounded
-`failures` of those attempts. Then exactly one of:
+decision and enforcement authority, `ai_attempts` (always 0 in this build)
+and `failures` (always empty). Then exactly one of:
 
 - `reference_status: attached` and `reference` (`kind:
   deterministic_reference`): `banner`, trusted `fields` and machine metadata from
@@ -778,10 +740,11 @@ depend on reference availability. The insufficient-information gate retains its
 fixed response. No reference grants Edge authority or provider admission.
 
 The explainer's incident record keeps what kind of content it holds:
-`mio.content_kind` is `ai_advice` (a local model's validated advice),
-`deterministic_reference` (verified playbook text), `deterministic_notice` (the
-fixed notice only) or `none`, and a handoff record keeps the fixed `notice` in
-its language. On read, one consistency rule applies to records and to the
+`mio.content_kind` is `deterministic_reference` (verified playbook text),
+`deterministic_notice` (the fixed notice only) or `none`, and a handoff record
+keeps the fixed `notice` in its language. `ai_advice` (a local model's
+validated advice) appears only in an older build's records; this build's entry
+never sends a local-route reply, and its reader refuses one. On read, one consistency rule applies to records and to the
 recent-incident snapshot alike: a notice exactly for the two deterministic kinds,
 those kinds only on the handoff route, AI advice only on the local route with a
 text, no text for a notice, and a reference text that is one of the fixed keyword
@@ -791,7 +754,10 @@ read: an unlabeled handoff record is derived as `legacy_handoff` and shown as
 "legacy unlabeled deterministic handoff (not AI)", never as an explanation, and
 its text, if any, must also be a reference banner. The display state is
 `explained` only for AI advice; a reference is `reference_shown` and a notice
-`notice_shown`. `azazel-nexus status` prints the label and the notice. A reply in
+`notice_shown`. An older build's local-route answer is read and kept as written
+but never shown: the recent reader and the handoff package turn it into an
+`unavailable` row with no text and the failure code `retired_local_route`
+(ADR-0016). `azazel-nexus status` prints the label and the notice. A reply in
 the pre-handoff shape that carries a reference is refused (it has no notice to
 record it with), and a reply that cannot make a valid record is recorded as
 `mio_reply_refused` instead of raising.
@@ -799,8 +765,8 @@ record it with), and a reply that cannot make a valid record is recorded as
 Evidence: `tests/unit/test_mio_reference.py` (in-process, mocks),
 `tests/unit/test_mio_reference_socket.py` (real daemons over real `SO_PEERCRED`
 sockets with a test-signed, activated Mission Pack, plus the activation library's
-grant decision with nothing wired), `tests/unit/test_mio_router_deadline.py`
-(injected monotonic clock). None of it is systemd, hardware or HG-05 evidence.
+grant decision with nothing wired), `tests/unit/test_mio_router.py` and
+`tests/unit/test_mio_entryd.py` (injected monotonic clock). None of it is systemd, hardware or HG-05 evidence.
 
 No operator-facing client for `mio.advise` ships yet: the verb is reachable over
 the entry socket with the runtime's length-prefixed protocol. An operator Unix
@@ -821,81 +787,22 @@ UTF-8 JSON, with at most 16 context items and 4 KiB per text value. Request
 IDs use the existing identifier grammar; context kinds use bounded lower-case
 identifiers. Unknown keys and malformed values are refused.
 
-Whether LOCAL is permitted at all is read from locald, not assumed. For each
-`mio.advise` request, `az-mio-entryd` asks locald's read-only
-`mio.local.admission` verb (no arguments, no payload, SERVICE only — the same
-`azmioentry` principal as the inference verb) whether its own
-`AdmissionHolder` result still names an admitted model with a provider held.
-The read is bounded by a third of the request's probe quarter (see
-`LEDGER_ALLOWANCE_MS` in `mio_entryd.py`) and never more than `PROBE_MAX_S`.
-Anything but exactly `{"admitted": true}` from the authenticated `azmio` peer —
-no socket, a refusal, a malformed reply, a timeout — reads as not admitted,
-and the request goes to the deterministic handoff. While
-`LOCAL_MODEL_ADMISSION_ENABLED` is `False` (the shipped value) entry does not
-read the socket and LOCAL is never permitted. A True reading only permits
-*selecting* LOCAL; the selection still needs a prediction, and every locald
-gate runs again on the request that follows. If locald withdrew in between, it
-answers with model-free keyword matching (`provenance.source: keyword`); entry
-does not deliver that as AI advice: the attempt ends as `not_advice` with
-refusal `not_model_output`, and the deterministic handoff serves the verified
-reference under its own label (`deterministic_reference` /
-`deterministic_notice`), never "AI advice (local model)".
+The rest of this path -- the entry's read of locald's admission, the local
+inference verb `mio.local.infer`, the local advisory reader and locald's own
+ledger -- left with locald
+([ADR-0016](adr/0016-remove-local-model-path.md)). Every request ends in the
+deterministic handoff.
 
-On a permitted, predicted LOCAL selection, the router sends the frame to
-`mio.local.infer`, authenticating the `azmio` socket owner and peer. Locald's
-service policy resolves only `azmioentry`; its inference verb admits SERVICE
-only. The transport uses the existing length prefix and `event` payload slot,
-with a bounded I/O deadline supplied from `deadline_ms`. Local model and
-runtime IDs are supplied by trusted composition, never by this payload.
+### Optional local Knowledge context (retired)
 
-The prompt requests JSON `{advice, fields}` and advice only. Output passes
-through `read_local_advisory`, reusing the remote advisory reader's bounds
-and instruction refusals. The reply carries advice and fields for display;
-`mio.local.request`, `mio.local.advisory.read` and `mio.local.refused` events
-contain only digests, counts, lengths and fixed refusal codes. Locald keeps
-its own `local.jsonl` ledger, separate from entry's route segments. Neither stores
-situation or response text. Terminal route events distinguish ANSWERED,
-NOT_ADVICE, TIMED_OUT and FAILED, using the existing one-fallback rule and
-privacy restrictions.
-
-Production still has CORE as its default profile, no local admission, no
-prediction evidence, an unmeasured HG-05 reserve and a pinned runtime with closed admission
-allowlist. Trusted harnesses can inject admission, predictions and a fake
-server to exercise the path. Availability probes never change these gates;
-the new verbs do not commission a model or alter Edge authority.
-
-
-### Optional local Knowledge context
-
-After admitted local retrieval, locald passes `deadline_s` to the Knowledge
-client: the remaining request budget minus `DELIVERY_RESERVE_S` (20 ms for
-bounded validation, audit and delivery) and `PIPELINE_RESERVE_S` (50 ms for the
-deterministic selection that follows), capped at `KNOWLEDGE_MAX_S` (250 ms). A
-nonpositive budget skips lookup with `skipped_budget_exhausted`. The client uses
-one monotonic transport deadline across connect, send and receive, without
-retries. A silent, unavailable or defective Knowledge service contributes no
-context (`unavailable`) and costs at most the cap: playbook advice is still
-delivered, though a tight budget may lose the optional model explanation.
-
-Usable references are returned separately under `knowledge`, with
-`source_kind: knowledge_lite`, verified bundle `generation`, `freshness`
-(`current` or `static`), `trust_check: verified`, the lookup instant `as_of`,
-the dataset `citation`, and the existing citation fields. Both socket client and delivery reader validate this bounded schema; entryd
-relays the optional `knowledge` key, and the deterministic handoff reference
-(`read_reference`) still rejects it. References are dropped from the end
-rather than letting them push a valid advisory over the 48 KiB delivered
-bound, and the prompt's reference message is capped separately, so the list
-may name references the model did not see. Provenance rests on the
-`KnowledgeRef` type produced after verification and the peer-authenticated
-socket; offline evaluation fixtures are never delivered.
-Trust results describe the lookup's existing signature/revocation checks, not
-an approval. Expired indicators remain withheld by the existing serving filter;
-static reference material remains available. Verified Knowledge enters the
-explanation prompt only through the trusted reference message, as before; it
-never selects the candidate or reaches an authority decision, and model output
-is still validated field by field. Situation quotes remain in
-`fields.cited_facts`, separate from model explanation fields.
-These are software contracts and unit-test results, not hardware evidence.
+Knowledge Lite references reached the fast assessment through locald's
+authenticated lookup. That consumer left with locald (ADR-0016). The shared
+model-free core still accepts an injected lookup
+(`mio_fast_assistance.fast_assistance(..., knowledge_lookup=...)`, bounded by
+`knowledge_max_s`, 250 ms), and its lifecycle is tested
+(`tests/unit/test_knowledge_lookup.py`); the entry service passes none, as it
+never did on a node without locald. The explainer reads Knowledge Lite
+references for its own record (`KNOWLEDGE_MAX_S` in `incident_explaind.py`).
 
 ### Full-node Knowledge Context (removed)
 

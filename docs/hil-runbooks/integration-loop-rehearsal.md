@@ -22,7 +22,7 @@ x86_64 Edge Core package built by Edge's packager, started by systemd as
 `azazel-knowledge-lited.service`. It is the "same run on the rehearsal VM"
 that [I5](../integration-loop.md#i5--end-to-end) names as the next step.
 
-Like [§17 of the admission runbook](mio-admission.md#17-vm-rehearsal-never-evidence)
+Like [the VM rehearsal rules](vm-rehearsal.md)
 and the [commissioning rehearsal](commissioning-rehearsal.md), a VM rehearses
 **mechanics only**. Nothing here is HIL evidence, nothing is attested for a
 campaign, it is not an [HG-07](hg-07.md) record, and every artefact is
@@ -349,18 +349,18 @@ The supporting-only bootstrap covers only `azazel-auditd.service` and
 `azazel-commissiond.service` (`BOOTSTRAP_UNITS`). If this boot ran one,
 auditd may already be active; it never admits the loop's units. A selection
 left from an earlier boot makes every pass fail closed
-([§17](mio-admission.md#17-vm-rehearsal-never-evidence)).
+([the VM rehearsal rules](vm-rehearsal.md)).
 
 ## 6. Rehearsal-only start (alternative to activation)
 
 This section is the fallback for a VM where no approval is installed, so the
 §5 pass grants nothing.
 It is **only** for a disposable VM, and the run record must say it was used.
-§17 of the admission runbook governs it:
+The [VM rehearsal rules](vm-rehearsal.md) govern it:
 
 > Units started by hand for a rehearsal (`systemctl unmask`, `--job-mode=ignore-requirements`)
 > must be stopped and cleared before the next activation pass:
-> `systemctl stop azazel-mio-locald azazel-mio-entryd azazel-knowledge-lited`,
+> `systemctl stop azazel-mio-entryd azazel-knowledge-lited`,
 > `systemctl reset-failed`, then re-mask. Otherwise azazel-activated's normal pass
 > cannot confirm them stopped and ends with `RollbackFailed` (masking does not stop
 > a running process; a `failed` unit also counts as unconfirmed).
@@ -402,7 +402,7 @@ systemctl is-active azazel-auditd.service
 The controller must be `inactive` (its boot pass finished); otherwise stop
 and find out why. If auditd is `active` (a bootstrap ran this boot), use it.
 Otherwise it cannot be started by hand: it has
-`BindsTo=azazel-activated.service`. As §17 says, run a copy with the same
+`BindsTo=azazel-activated.service`. As the [VM rehearsal rules](vm-rehearsal.md) say, run a copy with the same
 `ExecStart` and properties. Make it a unit **file** under `/run` (gone at
 reboot), without the controller dependencies and the `[Install]` section:
 

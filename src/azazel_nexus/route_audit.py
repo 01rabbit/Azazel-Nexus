@@ -8,24 +8,21 @@ ledger cannot append, the decision is not returned for execution.
 
 from __future__ import annotations
 
-from typing import Mapping, Sequence
+from typing import Mapping
 
 from .audit import AuditLedger
 from .mio_profile import MioProfile
-from .route_evidence import Prediction
 from .route_selection import (
-    FallbackDecision,
     RequestOutcome,
     Selection,
     TerminalEvent,
-    fallback_once,
     outcome_for,
     select,
 )
 from .routing import Route
 from .sanitizer import PrivacyClass
 
-__all__ = ["fallback_and_record", "outcome_and_record", "select_and_record"]
+__all__ = ["outcome_and_record", "select_and_record"]
 
 
 def _dated(event: Mapping[str, object], occurred_at: str) -> dict[str, object]:
@@ -40,9 +37,6 @@ def select_and_record(
     occurred_at: str,
     profile: MioProfile,
     privacy_class: PrivacyClass,
-    local_admitted: bool,
-    local_refusal: str,
-    predictions: Mapping[Route, Prediction],
     deadline_ms: int,
 ) -> Selection:
     """Select a route and record the complete decision before returning it."""
@@ -50,31 +44,7 @@ def select_and_record(
     decision = select(
         profile=profile,
         privacy_class=privacy_class,
-        local_admitted=local_admitted,
-        local_refusal=local_refusal,
-        predictions=predictions,
         deadline_ms=deadline_ms,
-    )
-    ledger.append(_dated(decision.as_event(), occurred_at))
-    return decision
-
-
-def fallback_and_record(
-    *,
-    ledger: AuditLedger,
-    occurred_at: str,
-    selection: Selection,
-    failed: Route,
-    already_spent: bool,
-    still_permitted: Sequence[Route] = (),
-) -> FallbackDecision:
-    """Choose the sole fallback and record its origin and destination."""
-
-    decision = fallback_once(
-        selection=selection,
-        failed=failed,
-        already_spent=already_spent,
-        still_permitted=still_permitted,
     )
     ledger.append(_dated(decision.as_event(), occurred_at))
     return decision

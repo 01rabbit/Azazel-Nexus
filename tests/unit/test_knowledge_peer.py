@@ -7,11 +7,10 @@ from dataclasses import replace
 
 import pytest
 from nacl.signing import SigningKey
-import pathlib
-import sys
 
-sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / "fixtures"))
-from tls.pins import PINS  # noqa: E402
+#: A well-formed SPKI pin. The committed TLS fixtures it once named left with
+#: the artifact egress client (ADR-0016); only the shape matters here.
+SERVER_PIN = "sha256:" + "1e" * 32
 
 from azazel_nexus.knowledge_peer import (
     CAPABILITY_DOMAIN,
@@ -71,7 +70,7 @@ def registry_doc(port=443):
                     "port": port,
                     "path_template": "/knowledge/v1",
                     "model_id": "knowledge-v1",
-                    "certificate_pin": PINS["server-fetch"],
+                    "certificate_pin": SERVER_PIN,
                     "client_identity": "knowledge-test",
                     "max_request_bytes": 4096,
                     "max_response_bytes": 8192,

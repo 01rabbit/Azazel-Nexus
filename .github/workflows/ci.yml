@@ -67,45 +67,6 @@ jobs:
             --deselect tests/unit/test_bootstrap_tmpfiles_packaging.py::test_staged_install_copies_rule_without_running_tmpfiles \
             --deselect tests/unit/test_e2e_harness.py::test_the_installer_runs_and_creates_the_declared_layout
 
-      # The benchmark harnesses carry their own tests (fixtures, scoring and the
-      # contract with the advisory reader). They are not under tests/unit, so
-      # without this step a reader change could break them unnoticed, which
-      # happened once (bench/mio_local after the 1a guardrails).
-      - name: Run benchmark harness tests
-        run: python -m pytest bench -q -p no:cacheprovider
-
-      # The TLS, mTLS and pinning tests are the ones most worth running and
-      # the ones that used to be most likely not to: an earlier version
-      # generated a certificate with the `openssl` CLI and skipped when the
-      # binary was absent, so the binary's presence was a precondition of the
-      # checks it was hiding behind. The fixtures are committed now and
-      # nothing here needs a CLI -- and this step is what says so, rather
-      # than a reader counting dots.
-      #
-      # A skip fails the job. So does a run that collected fewer cases than
-      # the floor, because deleting the file's contents would otherwise be a
-      # green run.
-      - name: Refuse a silent skip of the TLS tests
-        run: |
-          python -m pytest tests/unit/test_artifact_egress.py \
-            tests/unit/test_tls_fixture_hygiene.py -q \
-            | tee /tmp/tls.txt
-          python - <<'PY'
-          import pathlib, re, sys
-          text = pathlib.Path("/tmp/tls.txt").read_text()
-          if "skipped" in text or "no tests ran" in text:
-              sys.exit(
-                  "a TLS test skipped or did not run. These are the checks "
-                  "that must not depend on what happens to be installed"
-              )
-          match = re.search(r"(\d+) passed", text)
-          if not match:
-              sys.exit("the TLS tests reported no passes")
-          if int(match.group(1)) < 60:
-              sys.exit(f"only {match.group(1)} TLS cases ran")
-          print(f"{match.group(1)} TLS cases ran, none skipped")
-          PY
-
       # The differential test against libsodium is the one thing that can say
       # the hand-written Ed25519 verifier agrees with an established
       # implementation (Nexus#70). It skips when PyNaCl is absent, so that a
@@ -274,6 +235,34 @@ jobs:
           rm "$unit"
           rm -r /var/lib/azazel/state/mio/remote-consent
 
+      # ADR-0016: the same refusal for the local model path. The fetcher's
+      # refusal records and locald's ledger are audit evidence: kept, never
+      # named.
+      - name: Installer refuses retired local model path residue and keeps its records
+        run: |
+          unit=/usr/lib/systemd/system/azazel-model-fetchd.service
+          printf '[Unit]\nDescription=left by an older build\n' > "$unit"
+          mkdir -p /var/lib/azazel/fetch/partial /var/lib/azazel/mio
+          echo '{}' > /var/lib/azazel/fetch/partial/refusals.jsonl
+          echo '{}' > /var/lib/azazel/mio/local.jsonl
+          before="$(find /usr/libexec/azazel /etc/azazel /var/lib/azazel -printf '%p %m %u %s\n' 2>/dev/null | sort | sha256sum)"
+          set +e
+          PYTHON=/opt/venv/bin/python sh packaging/install.sh --without-service-manager > /tmp/retired.out 2>&1
+          status=$?
+          set -e
+          cat /tmp/retired.out
+          after="$(find /usr/libexec/azazel /etc/azazel /var/lib/azazel -printf '%p %m %u %s\n' 2>/dev/null | sort | sha256sum)"
+          test "$status" -eq 1
+          grep -q 'retired component' /tmp/retired.out
+          grep -q 'usr/lib/systemd/system/azazel-model-fetchd.service' /tmp/retired.out
+          if grep -q 'fetch/partial' /tmp/retired.out; then exit 1; fi
+          if grep -q 'var/lib/azazel/mio$' /tmp/retired.out; then exit 1; fi
+          test -f "$unit" && test -f /var/lib/azazel/fetch/partial/refusals.jsonl
+          test -f /var/lib/azazel/mio/local.jsonl
+          test "$before" = "$after"
+          rm "$unit"
+          rm -r /var/lib/azazel/fetch /var/lib/azazel/mio
+
   core-has-no-optional-dependency:
     name: CORE imports with nothing installed
     runs-on: ubuntu-latest
@@ -328,11 +317,9 @@ jobs:
               )
           if empty.blocks_core():
               raise SystemExit("an absent Knowledge Lite cache blocks CORE")
-          # The Core reserve (#68). It gates whether a local model provider is
-          # admitted, so the node that has nothing is the node that has to be
-          # able to read -- and to not find -- its own reserve. `None` here is
-          # the answer on every node this build runs on, and the resource gate
-          # refuses because of it.
+          # The Core reserve (#68). The node that has nothing is the node that
+          # has to be able to read -- and to not find -- its own reserve.
+          # `None` here is the answer on every node this build runs on.
           import azazel_nexus.core_reserve as core_reserve  # noqa: F401
           if core_reserve.load_reserve() is not None:
               raise SystemExit(
@@ -357,53 +344,29 @@ jobs:
                   "with the Core reserve unmeasured the recommendation was "
                   f"{unmeasured.profile.value!r}, not core"
               )
-          # There is no remote route (ADR-0014; the candidate went in PR3b):
-          # the route vocabulary, the profiles and the package say so.
+          # There is no AI route: remote left with ADR-0014 (the candidate
+          # in PR3b) and local with ADR-0016 (PR4). The route vocabulary, the
+          # profiles and the package say so.
           from azazel_nexus.routing import Route as _Route
           import importlib.util as _ilu
-          if {r.value for r in _Route} != {"deterministic handoff", "local"}:
+          if {r.value for r in _Route} != {"deterministic handoff"}:
               raise SystemExit(f"the route vocabulary is {[r.value for r in _Route]}")
           if "remote-disabled" in {p.value for p in mio_profile.MioProfile}:
               raise SystemExit("the retired profile remote-disabled came back")
-          if _ilu.find_spec("azazel_nexus.remote_trust") is not None:
-              raise SystemExit("the remote permit layer remote_trust came back")
+          for _retired in ("azazel_nexus.remote_trust", "azazel_nexus.route_evidence",
+                           "azazel_nexus.model_catalog", "azazel_nexus.model_import",
+                           "azazel_nexus.model_admission", "azazel_nexus.model_acquisition",
+                           "azazel_nexus.source_registry", "azazel_nexus.model_runtime"):
+              if _ilu.find_spec(_retired) is not None:
+                  raise SystemExit(f"the retired module {_retired} came back")
           from azazel_nexus.sanitizer import PrivacyClass as _PC
-          # Route evidence (#83). The node with nothing installed has observed
-          # nothing, so nothing is predictable and no candidate can be called
-          # fastest. That is the state this job exists to check, and it is the
-          # state every node in this build is in.
-          import azazel_nexus.route_evidence as route_evidence  # noqa: F401
-          _nothing = route_evidence.predict([], candidate="local", as_of="1970-01-01T00:00:00Z")
-          if _nothing.predictable:
-              raise SystemExit("a candidate with no observations was called predictable")
-          if _nothing.meets(deadline_ms=10 ** 9):
-              raise SystemExit(
-                  "a candidate nobody measured met a deadline; an unmeasured "
-                  "route must not be offered as fast"
-              )
-          if _nothing.p95_ms is not None:
-              raise SystemExit(f"an unmeasured candidate reported a p95 of {_nothing.p95_ms}")
-          # And the record carries no request. A field added here later has to
-          # be argued for rather than appearing.
-          if set(route_evidence.OBSERVATION_FIELDS) & {
-              "correlation_id", "body", "prompt", "evidence", "source", "identifier"
-          }:
-              raise SystemExit(
-                  "an observation records something about the request; a timing "
-                  "record that grew a request field is a request log"
-              )
-          # Route selection (#81). On a node with nothing installed nothing is
-          # permitted but the deterministic handoff, nothing is predictable,
-          # and no candidate is called fastest. Every candidate still appears
-          # with a reason, because an operator who cannot see why a route was
-          # not used cannot act on it.
+          # Route selection (#81). The deterministic handoff is the only
+          # route, and it is still recorded with a reason, because an operator
+          # who cannot see why a request was answered as it was cannot act on it.
           import azazel_nexus.route_selection as route_selection  # noqa: F401
           _decision = route_selection.select(
-              profile=mio_profile.MioProfile.CORE,
+              profile=mio_profile.MioProfile.FASTEST_PERMITTED,
               privacy_class=_PC.P0_PUBLIC,
-              local_admitted=False,
-              local_refusal="the Core reserve is unmeasured (HG-05)",
-              predictions={},
               deadline_ms=1000,
           )
           if _decision.route is not _Route.DETERMINISTIC_HANDOFF:
@@ -425,26 +388,20 @@ jobs:
                       _event, fallback_available=_available
                   ) is route_selection.RequestOutcome.ANSWERED:
                       raise SystemExit(f"{_event.value} reported the route as answering")
-          if route_selection.MAX_FALLBACKS != 1:
-              raise SystemExit("more than one fallback is permitted per request")
           # The cognition plane (#5). A node with nothing installed and no
           # provider is the configuration M.I.O. has to be answerable in, and
           # it is the one where `CORE ONLY` is the correct answer rather than
           # a fault.
-          import azazel_nexus.compatibility as compatibility  # noqa: F401
           import azazel_nexus.cognition as cognition  # noqa: F401
-          # `host=None` rather than invented host facts: a runner has not been
-          # commissioned, and that is the state the reading has to handle.
           nothing = cognition.read_cognition(
-              [],
               profile=azazel_nexus.resource_profile.ResourceProfile.CORE,
-              tested=compatibility.TestedTupleSet(),
-              host=None,
           )
           if nothing.state is not cognition.CognitionState.CORE_ONLY:
               raise SystemExit(f"a node with no provider must be CORE ONLY, got {nothing.state!r}")
           if hasattr(nothing, "remote") or hasattr(cognition, "RemoteState"):
               raise SystemExit("the cognition reading names a remote route again")
+          if {s.value for s in cognition.CognitionState} != {"CORE ONLY"}:
+              raise SystemExit("the cognition plane names a state other than CORE ONLY")
           if nothing.blocks_deterministic_path():
               raise SystemExit("the cognition plane blocks the deterministic path")
           # The sanitizer (#5). It is the egress boundary, so the one thing to
@@ -469,34 +426,6 @@ jobs:
           )
           if denied.allowed or denied.frame is not None:
               raise SystemExit("a restricted frame must produce zero remote egress")
-          # Route selection (#5). On a node with nothing installed and no
-          # provider, the deterministic handoff is the answer -- and a
-          # fallback from it cannot widen, which is the invariant that has to
-          # hold in the configuration with the least to fall back to.
-          import azazel_nexus.routing as routing  # noqa: F401
-          decision = routing.select_route(
-              envelope=routing.RequestEnvelope(
-                  correlation_id="ci",
-                  privacy_class=sanitizer.PrivacyClass.P1_SANITIZED,
-                  deadline="2099-01-01T00:00:00Z",
-                  expiry="2099-01-01T00:00:00Z",
-              ),
-              admissions=[],
-              now="2026-01-01T00:00:00Z",
-              budgets=routing.Budgets(
-                  max_request_bytes=1,
-                  max_response_bytes=1,
-                  requests_per_hour=1,
-                  deadline_seconds=1,
-                  max_concurrency=1,
-              ),
-          )
-          if decision.route is not routing.Route.DETERMINISTIC_HANDOFF:
-              raise SystemExit(f"a node with no provider must answer deterministically, got {decision.route!r}")
-          for trigger in routing.FallbackTrigger:
-              landed = routing.fallback_for(trigger, from_route=routing.Route.DETERMINISTIC_HANDOFF)
-              if landed.ceiling is not routing.Route.DETERMINISTIC_HANDOFF:
-                  raise SystemExit(f"{trigger.value} widened the route on a node with nothing")
           # The integration view (#55). The claim that has to hold on a node
           # with nothing installed is the one about what it does *not* claim.
           import azazel_nexus.integration as integration  # noqa: F401
@@ -713,260 +642,47 @@ jobs:
                   "with no Fabric installed, no claim reported it unavailable; "
                   f"got {[c.verification_state.value for c in claims]}"
               )
-          # The model catalog (#94). It has to answer on a node with nothing
-          # installed, because the distinction it carries -- "nothing is
-          # offered" against "we were told nothing" -- is what an operator
-          # reads before any provider exists. Its Ed25519 verification is the
-          # standard-library one in `signature.py`, so a PyNaCl import
-          # creeping into it would be caught by the scan below.
-          import tempfile
-          import azazel_nexus.model_catalog as model_catalog
-          states = {s.value for s in model_catalog.CatalogState}
-          if states != {"absent", "empty", "declared", "present"}:
-              raise SystemExit(f"the four catalog states are not four: {sorted(states)}")
-          if "AVAILABLE" in {s.name for s in model_catalog.CatalogState}:
-              raise SystemExit(
-                  "CatalogState gained an AVAILABLE member; the four states "
-                  "exist so that no single word stands for all of them"
-              )
-          if model_catalog.absent_reading().state is not model_catalog.CatalogState.ABSENT:
-              raise SystemExit("a node with no catalog does not report absent")
-          # Declared and present are two states, not one, on a bare node.
-          with tempfile.TemporaryDirectory() as room:
-              root = pathlib.Path(room)
-              body = b"weights, not a program"
-              entry = model_catalog.ModelEntry(
-                  model_id="ci-probe",
-                  format="gguf",
-                  digest="sha256:" + hashlib.sha256(body).hexdigest(),
-                  size_bytes=len(body),
-                  provenance="ci probe",
-                  license_acknowledgement_required=False,
-                  runtime_abi="llama.cpp/1",
-                  purpose="prove declared and present stay apart",
-                  context_limit=4096,
-                  declared_min_ram_mib=4096,
-                  declared_min_disk_mib=2048,
-                  declared_profile=azazel_nexus.resource_profile.ResourceProfile.LITE,
-                  rollback_lineage=(),
-              )
-              declared = model_catalog.verify_artifact(entry, artifact_root=root)
-              if declared.state is not model_catalog.CatalogState.DECLARED:
-                  raise SystemExit(
-                      f"a declared entry with no artifact reports {declared.state.value!r}"
-                  )
-              if declared.refused_by is not model_catalog.Refusal.ARTIFACT_ABSENT:
-                  raise SystemExit("a missing artifact was not refused as absent")
-              (root / model_catalog.artifact_filename(entry)).write_bytes(body)
-              present = model_catalog.verify_artifact(entry, artifact_root=root)
-              if present.state is not model_catalog.CatalogState.PRESENT:
-                  raise SystemExit(
-                      f"a verified artifact reports {present.state.value!r}, not present"
-                  )
-              if present.admitted:
-                  raise SystemExit(
-                      "a verified artifact reported itself admitted; admission is "
-                      "decided against a measured Core reserve (HG-05), not here"
-                  )
-          # The import path (#95). It runs on a node with no network by
-          # definition, so the job that installs nothing is the job that has
-          # to import it -- and the scan below is what proves the module
-          # brought in no unpacker on the way.
-          import azazel_nexus.model_import as model_import
-          if model_import.MAX_ARTIFACT_BYTES <= 0 or model_import.MIN_FREE_HEADROOM_BYTES <= 0:
-              raise SystemExit("the import ceilings are not ceilings")
-          with tempfile.TemporaryDirectory() as room:
-              node_root = pathlib.Path(room) / "node"
-              (node_root / "inbox").mkdir(parents=True)
-              commissioned = model_import.CommissionedModels(
-                  root=node_root, trusted_keys={}, commissioning_digest="sha256:" + "0" * 64
-              )
-              service = model_import.ModelImport(commissioned)
-              # No catalog at all: absent, and distinct from every other answer.
-              if service.reading_for("anything").state is not model_catalog.CatalogState.ABSENT:
-                  raise SystemExit("a node with no catalog does not read as absent")
-              if service.current_generation() is not None:
-                  raise SystemExit("a node that has imported nothing reports a generation")
-              if service.list_inbox() != ():
-                  raise SystemExit("an empty inbox listed something")
-              # An id no listing produced is a refusal, not a path to try.
-              refused = service.import_entry(
-                  "f" * 64, "anything", now="1970-01-01T00:00:00Z", actor="ci"
-              )
-              if refused.refused_by is not model_import.ImportRefusal.NOT_IN_INBOX:
-                  raise SystemExit(
-                      f"an unlisted id was refused as {refused.refused_by!r}"
-                  )
-              if refused.transition is not None or refused.reading.admitted:
-                  raise SystemExit("a refused import reported a transition or an admission")
-              # A rollback with no predecessor is refused, never invented.
-              try:
-                  service.rollback(reason="ci", actor="ci", now="1970-01-01T00:00:00Z")
-              except model_import.ImportRefused:
-                  pass
-              else:
-                  raise SystemExit("a rollback invented a predecessor")
           # The operator screen (#99). It is the screen consulted on a node
           # with nothing installed and no connectivity, so the job that
           # installs nothing is the job that has to build it -- and the scan
-          # below is what proves it brought in no way to read or write.
+          # below is what proves it brought in no way to read or write. The
+          # model catalog, import, acquisition and source registry left with
+          # the local model path (ADR-0016); the retired-module check above
+          # keeps them gone.
           import azazel_nexus.operator_view as operator_view
           transitions = {
               operator_view.TRANSITION_FOR[c] for c in operator_view.Confirmation
           }
           if len(transitions) != len(operator_view.Confirmation):
               raise SystemExit("two confirmations write one audit event")
-          catalog_words = {s.value for s in model_catalog.CatalogState}
-          provider_words = {s.value for s in operator_view.ProviderState}
-          if catalog_words & provider_words:
-              raise SystemExit(
-                  f"catalog and provider vocabularies share {catalog_words & provider_words}"
-              )
+          if {c.value for c in operator_view.Confirmation} != {"profile"}:
+              raise SystemExit("a confirmation other than the profile came back")
+          if {s.value for s in operator_view.ProviderState} != {"unavailable"}:
+              raise SystemExit("the provider vocabulary names more than unavailable")
           bare_facts = operator_view.ViewFacts(
               profile=mio_profile.MioProfile.FASTEST_PERMITTED,
-              reserve_measured=False,
+              reserve_measured=True,
               resources=operator_view.NodeResources(16384, 512000, 400000),
-              catalog_state=model_catalog.CatalogState.PRESENT,
-              readings=(),
-              inbox=(),
-              quarantined=0,
-              installed={},
-              rollback_target=None,
           )
           screen = operator_view.build_view(bare_facts)
-          admission = screen.operation(operator_view.Confirmation.PROVIDER_ADMISSION)
-          if admission.available:
-              raise SystemExit(
-                  "fastest-permitted offered a provider admission with no "
-                  "measured Core reserve"
-              )
-          if "HG-05" not in admission.reason:
-              raise SystemExit("the admission refusal does not name HG-05")
           if screen.status_sentence != operator_view.STATUS_SENTENCE:
               raise SystemExit("the M.I.O. sentence moved")
           if "functional" in screen.status_sentence:
               raise SystemExit("the M.I.O. sentence reads functional")
-          if len(screen.operations) != len(operator_view.Confirmation):
-              raise SystemExit("an operation was dropped rather than shown unavailable")
+          provider = next(row for row in screen.section("cognition").rows
+                          if row["axis"] == "provider_state")
+          if provider["value"] != "unavailable" or provider["reason_codes"] != ["no_provider_in_build"]:
+              raise SystemExit(
+                  "fastest-permitted with a measured reserve showed a provider; "
+                  "this build has none"
+              )
+          if {section.key for section in screen.sections} != {"cognition", "resources"}:
+              raise SystemExit("the operator screen grew a model section back")
           for operation in screen.operations:
               if not operation.reason.strip():
                   raise SystemExit(
                       f"{operation.confirmation.value} is shown without a reason"
                   )
-          # Online acquisition (#96). The path a node without connectivity
-          # must not have, checked on the job that has no connectivity.
-          import azazel_nexus.model_acquisition as model_acquisition
-          # Five since the remote opt-in left with the remote route (PR3b).
-          if len(operator_view.Confirmation) != 5:
-              raise SystemExit(
-                  "the confirmations changed count; a consent was added or "
-                  "folded rather than given its own member"
-              )
-          if operator_view.Confirmation.MODEL_ACQUISITION is (
-              operator_view.Confirmation.MODEL_IMPORT
-          ):
-              raise SystemExit("acquisition is the import confirmation renamed")
-          for symbol in model_acquisition.KNOWN_SOURCES:
-              for character in "./:@?#":
-                  if character in symbol:
-                      raise SystemExit(
-                          f"{symbol!r} is spelled like a location, not a symbol"
-                      )
-          # A catalog cannot introduce a source this build does not know.
-          try:
-              model_catalog.ModelEntry(
-                  model_id="ci-probe", format="gguf",
-                  digest="sha256:" + "0" * 64, size_bytes=1,
-                  provenance="ci", license_acknowledgement_required=False,
-                  runtime_abi="llama.cpp/1", purpose="probe", context_limit=1,
-                  declared_min_ram_mib=1, declared_min_disk_mib=1,
-                  declared_profile=azazel_nexus.resource_profile.ResourceProfile.LITE,
-                  rollback_lineage=(), source_id="https://elsewhere.invalid/x",
-              )
-          except model_catalog.CatalogRefused:
-              pass
-          else:
-              raise SystemExit("a catalog spelled a location into a source")
-          # And an unconfirmed node gets no plan at all.
-          offline_only = model_catalog.ModelEntry(
-              model_id="ci-probe", format="gguf",
-              digest="sha256:" + "0" * 64, size_bytes=1,
-              provenance="ci", license_acknowledgement_required=False,
-              runtime_abi="llama.cpp/1", purpose="probe", context_limit=1,
-              declared_min_ram_mib=1, declared_min_disk_mib=1,
-              declared_profile=azazel_nexus.resource_profile.ResourceProfile.LITE,
-              rollback_lineage=(), source_id=None,
-          )
-          try:
-              model_acquisition.plan_acquisition(
-                  offline_only,
-                  consent=model_acquisition.NO_CONSENT,
-                  free_bytes=1 << 62,
-              )
-          except model_acquisition.AcquisitionRefused as refused:
-              if refused.cause is not model_acquisition.Refusal.SOURCE_UNAVAILABLE:
-                  raise SystemExit(
-                      f"an entry with no source was refused as {refused.cause!r}"
-                  )
-          else:
-              raise SystemExit("an entry declaring no source produced a plan")
-          # The source registry (#105). The half that resolves a symbol, on
-          # the node with nothing installed -- and the two trust policies
-          # that must stay two.
-          import azazel_nexus.source_registry as source_registry
-          if source_registry.REGISTRY_DOMAIN == model_catalog.CATALOG_DOMAIN:
-              raise SystemExit(
-                  "the registry and the catalog share a signing domain; one "
-                  "signature could be read as either"
-              )
-          shared = b"\x01" * 32
-          try:
-              source_registry.CommissionedSources(
-                  catalog_keys={"one-role": shared},
-                  registry_keys={"one-role": shared},
-                  commissioning_digest="sha256:" + "0" * 64,
-              )
-          except source_registry.RegistryRefused:
-              pass
-          else:
-              raise SystemExit(
-                  "one key held both the catalog and the registry role; the "
-                  "separation those two documents rest on is gone"
-              )
-          try:
-              source_registry.CommissionedSources(
-                  catalog_keys={"catalog-role": shared},
-                  registry_keys={"registry-role": shared},
-                  commissioning_digest="sha256:" + "0" * 64,
-              )
-          except source_registry.RegistryRefused:
-              pass
-          else:
-              raise SystemExit("two ids for one key were accepted as two keys")
-          # A registry record names a source; it names no model.
-          record_fields = set(source_registry.SourceRecord.__dataclass_fields__)
-          for forbidden in ("model_id", "digest", "size_bytes"):
-              if forbidden in record_fields:
-                  raise SystemExit(
-                      f"a registry record carries {forbidden!r}; its "
-                      "administrator could introduce a model"
-                  )
-          # And a catalog entry names a symbol; it names no location.
-          entry_fields = set(model_catalog.ModelEntry.__dataclass_fields__)
-          for forbidden in ("host", "port", "url", "endpoint", "path"):
-              if forbidden in entry_fields:
-                  raise SystemExit(
-                      f"a catalog entry carries {forbidden!r}; its signer "
-                      "could point this node anywhere"
-                  )
-          # And no catalog is shipped with the source. A catalog is signed
-          # under a commissioning trust policy that only exists on the node;
-          # one committed here would be one nobody chose to trust.
-          committed = sorted(
-              str(p) for p in pathlib.Path(".").rglob(model_catalog.CATALOG_FILENAME)
-          )
-          if committed:
-              raise SystemExit(f"a signed catalog is committed to the repository: {committed}")
           third_party = sorted(
               name.split(".")[0]
               for name in set(sys.modules) - before
@@ -1086,13 +802,6 @@ jobs:
           python -m pytest tests/unit -q \
             --deselect tests/unit/test_bootstrap_tmpfiles_packaging.py::test_staged_install_copies_rule_without_running_tmpfiles \
             --deselect tests/unit/test_e2e_harness.py::test_the_installer_runs_and_creates_the_declared_layout
-
-      # The benchmark harnesses carry their own tests (fixtures, scoring and the
-      # contract with the advisory reader). They are not under tests/unit, so
-      # without this step a reader change could break them unnoticed, which
-      # happened once (bench/mio_local after the 1a guardrails).
-      - name: Run benchmark harness tests
-        run: python -m pytest bench -q -p no:cacheprovider
 
       # test_status_claims.py is listed alongside it for the same reason:
       # its check that no document calls a pinned Fabric module unreleased

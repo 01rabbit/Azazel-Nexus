@@ -52,7 +52,8 @@ def test_absent_services_record_handoff_and_reasons(service):
     assert availability["local"] == "local_unavailable"
     # No remote observation or trust word: the remote route left in PR3b.
     assert "remote" not in availability and "remote_trust" not in availability
-    assert "HG-05" in availability["local_refusal"]
+    # locald left with ADR-0016: no refusal text names a hardware gate for it.
+    assert set(availability) == {"event_type", "local", "occurred_at"}
     decision = next(event for event in events if event["event_type"] == "mio.route.selected")
     assert decision["profile"] == MioProfile.CORE.value
     assert all(candidate["reason"] for candidate in decision["candidates"])
@@ -61,37 +62,21 @@ def test_absent_services_record_handoff_and_reasons(service):
 @pytest.mark.parametrize("profile", [MioProfile.LOCAL_ONLY, MioProfile.FASTEST_PERMITTED])
 def test_confirmed_profile_reader_is_used_without_admitting_a_provider(service, profile):
     service._profile_reader = lambda: profile
-    assert service._local_admitted() is False
+    assert not hasattr(service, "_local_admitted")  # no admission read (ADR-0016)
     service.handle(request())
     decision = next(e for e in recorded(service) if e["event_type"] == "mio.route.selected")
     assert decision["profile"] == profile.value
     assert decision["route"] == Route.DETERMINISTIC_HANDOFF.value
 
 
-@pytest.mark.parametrize("failure", [FileNotFoundError(), ConnectionRefusedError(),
-                                       TimeoutError(), ValueError("refused")])
-def test_client_failures_are_unavailable(monkeypatch, failure):
-    def fail(*args, **kwargs):
-        raise failure
-
-    monkeypatch.setattr(client, "_exchange", fail)
-    assert client.LocalSocketClient().handle(None)["reason"] == "local_unavailable"
+def test_no_locald_client_is_left_and_the_seam_never_exchanges(monkeypatch):
+    monkeypatch.setattr(client, "_exchange",
+                        lambda *a, **k: pytest.fail("locald was contacted"))
+    assert not hasattr(client, "LocalSocketClient")  # ADR-0016
     assert not hasattr(client, "RemoteSocketClient")  # ADR-0014
-
-
-def test_fixed_probe_never_supplies_payload_or_accepts_response_text(monkeypatch):
-    calls = []
-
-    def exchange(*args, **kwargs):
-        calls.append((args, kwargs))
-        return {"readiness": "refused", "reason": "PROMPT_SENTINEL"}
-
-    monkeypatch.setattr(client, "_exchange", exchange)
-    assert client.LocalSocketClient().observe() == "local_not_admitted"
-    # A bounded probe: never longer than PROBE_MAX_S, and no payload.
-    assert calls == [(("mio", "azmio", "model.activate", {
-        "model_id": "uncommissioned", "runtime_id": "uncommissioned",
-    }), {"deadline_s": client.PROBE_MAX_S})]
+    retired = entry.RetiredLocald()
+    assert retired.observe() == entry.LOCALD_RETIRED_OBSERVATION == "local_unavailable"
+    assert not hasattr(retired, "assess") and not hasattr(retired, "handle")
 
 
 def test_metadata_vocabulary_and_principals():
@@ -200,32 +185,15 @@ def test_main_uses_shared_socket_and_only_contracted_service_principal(service, 
     assert resolved == [{"service_accounts": ("azarbiter", "azexplain")}]
 
 
-def test_generation_result_poll_is_explainer_service_only(service, monkeypatch):
-    service._explainer_uid = 4242
-    receipt = {"result_handle": "a" * 64, "generation_id": "generation-1",
-               "frame_id": "mio-0123456789abcdef-1:frame",
-               "trace_id": "mio-0123456789abcdef-1"}
-    calls = []
-    monkeypatch.setattr(service.local, "generation_result",
-                        lambda value, **kw: calls.append((value, kw)) or {"state": "stale", "usage": "unknown"})
-    principal = Principal(4242, 7, 1, frozenset({PrincipalClass.SERVICE}))
-    req = SimpleNamespace(verb=entry.POLL_GENERATION_RESULT_VERB,
-                          arguments={"deadline_ms": 25, **receipt}, principal=principal)
-    assert service.handle(req) == {"outcome": "generation_result",
-                                   "slow_analysis": {"state": "stale", "usage": "unknown"}}
-    assert calls == [({"state": "queued", "usage": "unknown", **receipt}, {"deadline_s": .025})]
-
-    other = SimpleNamespace(verb=entry.POLL_GENERATION_RESULT_VERB,
-                            arguments={"deadline_ms": 25, **receipt},
-                            principal=Principal(4243, 7, 1, frozenset({PrincipalClass.SERVICE})))
-    with pytest.raises(RequestRefused, match="generation_result_explainer"):
-        service.handle(other)
-    assert len(calls) == 1
+def test_the_generation_poll_verb_is_gone():
+    # The slow lane left with locald (ADR-0016): advice is the only verb on
+    # the explainer's listener, and nothing polls a generation result.
+    assert not hasattr(entry, "POLL_GENERATION_RESULT_VERB")
+    assert entry.ADVISE_REGISTRY.names() == ("mio.advise",)
 
 
 @pytest.mark.parametrize("profile", list(MioProfile))
-@pytest.mark.parametrize("local_admitted", [False, True])
-def test_explainer_p3_through_handler_never_dispatches_remote(service, monkeypatch, profile, local_admitted):
+def test_explainer_p3_through_handler_never_dispatches_remote(service, monkeypatch, profile):
     from test_incident_explain import transition
 
     from azazel_nexus.incident_explain import build_frame
@@ -233,15 +201,12 @@ def test_explainer_p3_through_handler_never_dispatches_remote(service, monkeypat
     service._explainer_uid = 4242
     principal = Principal(4242, 7, 1, frozenset({PrincipalClass.SERVICE}))
     service._profile_reader = lambda: profile
-    service._local_admitted = lambda: local_admitted
-    monkeypatch.setattr(service.local, "observe", lambda **_: "local_not_admitted")
     monkeypatch.setattr(service.reference, "reference", lambda *a, **kw: (None, "no_pack"))
-    monkeypatch.setattr(service.local, "handle", lambda *a, **kw: {"outcome": "not_advice", "refusal": "not_advice"})
     frame = build_frame(transition(), 1)
     req = SimpleNamespace(verb=entry.ADVISE_VERB, arguments={"deadline_ms": 500},
                           payload=frame, principal=principal)
     reply = service.handle(req)
-    assert reply["route"] in {"local", "deterministic handoff"}
+    assert reply["route"] == Route.DETERMINISTIC_HANDOFF.value
     selected = [event for event in recorded(service) if event["event_type"] == "mio.route.selected"]
     assert selected and all(event["privacy_class"] == "P3-restricted" for event in selected)
     for privacy in PrivacyClass:
@@ -280,13 +245,9 @@ def test_edge_sequence_outside_mio_trace_grammar_skips_only_fast_assistance(
     from test_incident_explain import transition
 
     service._explainer_uid = os.getuid()
-    service._local_admitted = lambda *args, **kwargs: False
-    monkeypatch.setattr(service.local, "assess",
-                        lambda *args, **kwargs: pytest.fail("unsupported fast frame was sent"))
-    monkeypatch.setattr(service.local, "observe", lambda **_: "local_not_admitted")
+    monkeypatch.setattr(service, "_shared_fast_assistance",
+                        lambda *args, **kwargs: pytest.fail("unsupported fast frame was run"))
     monkeypatch.setattr(service.reference, "reference", lambda *args, **kwargs: (None, "no_pack"))
-    monkeypatch.setattr(service.local, "handle",
-                        lambda *args, **kwargs: {"outcome": "not_advice", "refusal": "not_advice"})
     frame = build_frame(pending_entry(transition()), MIO_TRACE_SEQUENCE_MAX + 1)
     request = SimpleNamespace(
         verb=entry.ADVISE_VERB, arguments={"deadline_ms": 2000}, payload=frame,
@@ -337,15 +298,11 @@ def _fast_frame():
             "context": [{"kind": "auth_log", "text": "redacted test fixture"}]}
 
 
-def _advise_fast(service, monkeypatch, *, assess_result, absent, core):
-    """One ordinary advice request; locald's assess and the core are injected."""
+def _advise_fast(service, monkeypatch, *, core):
+    """One ordinary advice request; the shared core is injected."""
     from azazel_nexus.local_advisory import read_fast_assistance
 
-    calls = {"assess": 0, "core": []}
-
-    def assess(frame, *, deadline_s):
-        calls["assess"] += 1
-        return assess_result
+    calls = {"core": []}
 
     def run_core(frame, *, deadline_s):
         calls["core"].append((frame, deadline_s))
@@ -353,16 +310,10 @@ def _advise_fast(service, monkeypatch, *, assess_result, absent, core):
             raise core
         return core
 
-    monkeypatch.setattr(service.local, "assess", assess)
-    monkeypatch.setattr(entry, "locald_absent", lambda: absent)
     # The package may be absent; the core is replaced at the module boundary.
     monkeypatch.setitem(sys.modules, "azazel_nexus_runtime.mio_fast_assistance",
                         SimpleNamespace(fast_assistance=run_core))
-    monkeypatch.setattr(service, "_local_admitted", lambda *a, **k: False)
-    monkeypatch.setattr(service.local, "observe", lambda **_: "local_unavailable")
     monkeypatch.setattr(service.reference, "reference", lambda *a, **k: (None, "no_pack"))
-    monkeypatch.setattr(service.local, "handle",
-                        lambda *a, **k: {"outcome": "not_advice", "refusal": "not_advice"})
     frame = _fast_frame()
     request = SimpleNamespace(verb=entry.ADVISE_VERB, arguments={"deadline_ms": 2000},
                               payload=frame, principal=None)
@@ -370,61 +321,20 @@ def _advise_fast(service, monkeypatch, *, assess_result, absent, core):
     return reply, calls, frame, read_fast_assistance
 
 
-def test_locald_absent_entry_runs_the_shared_core_in_process(service, monkeypatch):
+def test_entry_runs_the_shared_core_in_process(service, monkeypatch):
     from azazel_nexus.local_advisory import read_fast_assistance
 
-    degraded = client.fast_assessment_degraded("unavailable")
     core = client.fast_assessment_degraded("rejected")  # a valid, distinct core result
-    reply, calls, frame, _ = _advise_fast(
-        service, monkeypatch, assess_result=degraded, absent=True, core=core)
+    reply, calls, frame, _ = _advise_fast(service, monkeypatch, core=core)
 
-    assert calls["assess"] == 1
     assert [item[0] for item in calls["core"]] == [frame]
     assert 0 < calls["core"][0][1] <= entry.FAST_ASSESS_MAX_S
     assert reply["fast_assistance"] == read_fast_assistance(core)
     assert reply["route"] == Route.DETERMINISTIC_HANDOFF.value
 
 
-def test_locald_present_entry_keeps_locald_result_and_never_falls_back(service, monkeypatch):
-    from azazel_nexus.local_advisory import read_fast_assistance
-
-    # Normal entry: locald answers with the shared core's assessment.
-    assessed = client.fast_assessment_degraded("absent")
-    reply, calls, _, _ = _advise_fast(service, monkeypatch, assess_result=assessed,
-                                      absent=False, core=assessed)
-    assert calls["core"] == []
-    assert reply["fast_assistance"] == read_fast_assistance(assessed)
-
-
-@pytest.mark.parametrize("status", ["timeout", "rejected"])
-def test_locald_timeout_or_refusal_is_not_replaced_by_local_fallback(
-        service, monkeypatch, status):
-    from azazel_nexus.local_advisory import read_fast_assistance
-
-    locald = client.fast_assessment_degraded(status)
-    reply, calls, _, _ = _advise_fast(service, monkeypatch, assess_result=locald,
-                                      absent=True, core=client.fast_assessment_degraded("absent"))
-    assert calls["core"] == []
-    assert reply["fast_assistance"] == read_fast_assistance(locald)
-
-
-def test_locald_present_but_unavailable_does_not_fall_back(service, monkeypatch):
-    from azazel_nexus.local_advisory import read_fast_assistance
-
-    # A socket that exists but fails (locald running, its core failing) keeps
-    # locald's explicit degraded status: only absence selects the fallback.
-    locald = client.fast_assessment_degraded("unavailable")
-    reply, calls, _, _ = _advise_fast(service, monkeypatch, assess_result=locald,
-                                      absent=False, core=client.fast_assessment_degraded("absent"))
-    assert calls["core"] == []
-    assert reply["fast_assistance"] == read_fast_assistance(locald)
-
-
-def test_locald_absent_with_missing_or_failing_core_is_explicitly_degraded(
-        service, monkeypatch):
-    degraded = client.fast_assessment_degraded("unavailable")
-    reply, calls, _, _ = _advise_fast(service, monkeypatch, assess_result=degraded,
-                                      absent=True, core=ImportError("no package"))
+def test_missing_or_failing_core_is_explicitly_degraded(service, monkeypatch):
+    reply, calls, _, _ = _advise_fast(service, monkeypatch, core=ImportError("no package"))
     assert len(calls["core"]) == 1
     assert reply["fast_assistance"]["dependency_outcome"]["knowledge"] == "unavailable"
     assert reply["fast_assistance"]["state"] == "dependency_unavailable"
@@ -476,10 +386,8 @@ def test_shared_core_past_budget_is_timeout_busy_is_immediate_and_slot_recovers(
     service._fast_slot.release()
 
 
-def test_locald_absent_without_budget_runs_no_core(service, monkeypatch):
+def test_without_budget_the_shared_core_does_not_run(service, monkeypatch):
     calls = []
-    monkeypatch.setattr(service.local, "assess",
-                        lambda *a, **k: pytest.fail("locald asked without budget"))
     monkeypatch.setitem(sys.modules, "azazel_nexus_runtime.mio_fast_assistance",
                         SimpleNamespace(fast_assistance=lambda *a, **k: calls.append(a)))
     assert service._shared_fast_assistance(_fast_frame(), 0.0)["dependency_outcome"][

@@ -31,23 +31,17 @@ __all__ = [
     "edge_intake_state_dir",
     "edge_intake_status_path",
     "commission_ledger_path",
-    "fetch_commission_dir",
-    "fetch_dir",
-    "fetch_partial_dir",
-    "fetch_ready_dir",
     "knowledge_state_dir",
     "knowledge_status_path",
     "knowledge_store_root",
     "ledger_dir",
     "lite_trust_root",
-    "mio_local_state_dir",
     "mio_reference_state_dir",
     "mio_state_dir",
     "mio_status_path",
     "mission_pack_config",
     "mission_pack_root",
     "noc_status_path",
-    "models_root",
     "socket_group",
     "socket_path",
     "state_dir",
@@ -63,12 +57,10 @@ _SOCKET_LEAVES = {
     "audit-submit": "audit-submit",
     "commission": "commission",
     "watchdog": "watchdog",
-    "fetch": "fetch",
     "mio-entry": "mio-entry",
     "mio-advise": "mio-advise",
-    "mio": "mio",
-    # The model-free playbook reference service: its own leaf, never the
-    # model host's, so reaching references never reaches a model verb.
+    # The model-free playbook reference service: its own leaf. No `fetch` or
+    # `mio` leaf: the fetcher and locald left with ADR-0016.
     "mio-reference": "mio-reference",
     "knowledge": "knowledge",
     "knowledge-read": "knowledge-read",
@@ -87,12 +79,10 @@ _SOCKET_GROUPS = {
 _STATE_LEAVES = {
     "mio-entry": "mio",
     "knowledge": "knowledge",
-    "mio": "mio",
     "mio-reference": "mio-reference",
     "audit": "auditd",
     "commission": "commission",
     "watchdog": "watchdog",
-    "fetch": "fetch",
 }
 
 
@@ -172,12 +162,7 @@ def watchdog_state_dir() -> Path:
 
 def mio_state_dir() -> Path:
     """Return the M.I.O. entry service's separate chain directory."""
-    return state_dir() / _STATE_LEAVES["mio"]
-
-
-def mio_local_state_dir() -> Path:
-    """The locald-owned cache/socket/ledger leaf, separate from entryd."""
-    return _under("/var/lib/azazel/mio")
+    return state_dir() / _STATE_LEAVES["mio-entry"]
 
 
 def mio_reference_state_dir() -> Path:
@@ -219,29 +204,7 @@ def audit_sink(service: str) -> Callable[[dict], None]:
         leaf = _STATE_LEAVES[service]
     except (KeyError, TypeError):
         raise ValueError("service state name is not declared by this runtime") from None
-    # Fetch has no writable state tree; keep its refusals alongside partials.
-    directory = fetch_partial_dir() if service == "fetch" else state_dir() / leaf
-    return BoundedRefusalLog(directory / "refusals.jsonl")
-
-
-def fetch_dir() -> Path:
-    return _under("/var/lib/azazel/fetch")
-
-
-def fetch_commission_dir() -> Path:
-    return fetch_dir() / "commission"
-
-
-def fetch_partial_dir() -> Path:
-    return fetch_dir() / "partial"
-
-
-def fetch_ready_dir() -> Path:
-    return fetch_dir() / "ready"
-
-
-def models_root() -> Path:
-    return _under("/var/lib/azazel/models")
+    return BoundedRefusalLog(state_dir() / leaf / "refusals.jsonl")
 
 
 def lite_trust_root() -> Path:

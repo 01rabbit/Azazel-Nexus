@@ -6,8 +6,8 @@
 
 The fixture is a throw-away `AZAZEL_ROOT` tree: incident transitions written
 with `AuditLedger` exactly as the intake chains them, explained by the real
-`az-incident-explaind` `Explainer` (with a fixed local-advice reply and a
-fixed Knowledge citation instead of sockets), an audit chain, and the
+`az-incident-explaind` `Explainer` (with a fixed deterministic-handoff reply
+and a fixed Knowledge citation instead of sockets), an audit chain, and the
 operator snapshots. Addresses in it are documentation ranges (RFC 5737) and
 are there to show that they do not reach the package. The package is
 generated with `provenance: fixture`, which the Markdown states on its first
@@ -50,7 +50,7 @@ def build_fixture(root: Path) -> None:
     """Write the fixture tree under `root` (an empty directory)."""
     from azazel_nexus.audit import AuditLedger
     from azazel_nexus.lite_import import KnowledgeRef
-    from azazel_nexus.local_advisory import build_options, delivered_document
+    from azazel_nexus.local_advisory import HANDOFF_NOTICE
     from azazel_nexus.operator_snapshots import knowledge_snapshot
     from azazel_nexus_runtime.incident_explaind import Explainer
 
@@ -65,12 +65,15 @@ def build_fixture(root: Path) -> None:
     status_dir = directory("var/lib/azazel/run/incident-explain-status")
 
     def mio(frame):
-        options = build_options(frame)
-        body = delivered_document(frame, (), options,
-                                  {"option_id": "other_suspicious", "kind": "other_suspicious"},
-                                  list(options), None, "deterministic")
-        return {"route": "local", "outcome": "answered", "reason": "local",
-                "ledger_seq": 1, **body}
+        # The reply this build's entry gives: the deterministic handoff with
+        # its fixed notice (no reference service in the fixture). There is
+        # no local route any more (ADR-0016).
+        return {"route": "deterministic handoff", "outcome": "refused",
+                "reason": "the deterministic handoff answers: no AI route exists in this build",
+                "ledger_seq": 1, "reference_status": "unavailable",
+                "reference_reason": "reference_service_unavailable",
+                "handoff": {"kind": "deterministic_notice", "notice": HANDOFF_NOTICE["en"],
+                            "ai_attempts": 0, "failures": []}}
 
     def knowledge(ids):
         return [KnowledgeRef(

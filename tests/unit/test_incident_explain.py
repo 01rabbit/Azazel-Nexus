@@ -165,8 +165,10 @@ def test_reference_and_delivered_are_revalidated():
                                    "notice": HANDOFF_NOTICE["en"],
                                    "ai_attempts": 0, "failures": []}}
     assert read_mio_reply(reply)["text"] == reference["banner"]
-    assert read_mio_reply({"route": "local", "outcome": "answered", "reason": "local",
-                           "ledger_seq": 2, **body})["text"] == body["advice"]
+    # No local route in this build (ADR-0016): a reply naming one is refused.
+    with pytest.raises(ValueError):
+        read_mio_reply({"route": "local", "outcome": "answered", "reason": "local",
+                        "ledger_seq": 2, **body})
     reference["banner"] = "unvalidated advice"
     with pytest.raises(ValueError):
         read_mio_reply(reply)
@@ -224,8 +226,6 @@ def test_category_and_protocol_are_closed_and_p3_is_invariant():
       "refusal": None, "fields": {}}, "mio_gated"),
     ({"route": "deterministic handoff", "outcome": "refused", "reason": "no provider",
       "ledger_seq": 1, "reference_status": "unavailable"}, "mio_handoff"),
-    ({"route": "local", "outcome": "abandoned", "reason": "no advice", "ledger_seq": 1},
-     "mio_local_non_advisory"),
 ])
 def test_normal_non_advisory_reply_codes(reply, code):
     from azazel_nexus.incident_explain import read_mio_reply
@@ -422,13 +422,19 @@ def test_a_labelled_reference_must_be_a_reference_banner():
             read_record(_record({**mio, "text": forged}))
 
 
-def test_local_ai_advice_is_the_only_explained_state():
+def test_an_older_local_answer_is_read_and_not_shown():
+    """ADR-0016: an older build's local-route answer stays readable in the
+    ledger, and its summary is the retired form: nothing of it is shown."""
     from azazel_nexus.incident_explain import explanation_summary, read_record
 
     local = {"route": "local", "outcome": "answered", "reason": "local", "text": "Inspect."}
-    assert explanation_summary(read_record(_record(local)))["state"] == "explained"
-    labelled = explanation_summary(read_record(_record({**local, "content_kind": "ai_advice"})))
-    assert (labelled["state"], labelled["content_kind"]) == ("explained", "ai_advice")
+    for mio in (local, {**local, "content_kind": "ai_advice"}):
+        record = read_record(_record(mio))
+        assert record["mio"]["text"] == "Inspect."  # the ledger keeps it as written
+        summary = explanation_summary(record)
+        assert (summary["state"], summary["route"], summary["summary"],
+                summary["content_kind"]) == ("unavailable", "unavailable", "", "none")
+        assert summary["failure_codes"][-1] == "retired_local_route"
 
 
 # -- citations carried to the display (P2) -----------------------------------
@@ -470,39 +476,6 @@ def test_explanation_summary_carries_digest_generation_freshness_as_of_and_citat
     value = build_recent_incidents([row], 1)
     assert value["incidents"][0]["explanation"]["knowledge_refs"] == [DISPLAY_REF]
     assert read_recent_incidents(json.dumps(value).encode()) == value
-
-
-def test_slow_result_projection_is_unverified_bounded_and_identifier_free():
-    from azazel_nexus.incident_explain import (
-        build_recent_incident, build_recent_incidents, read_recent_incidents,
-        slow_analysis_projection,
-    )
-
-    trace = "mio-0000000000000000-1"
-    result = {"state": "complete", "usage": "known", "generation_id": "generation-secret",
-              "frame_id": trace + ":frame", "trace_id": trace,
-              "result_handle": "c" * 64, "assistance": {
-                  "schema_version": "mio.assistance.v1", "generation_method": "model",
-                  "frame_id": trace + ":frame", "trace_id": trace,
-                  "hypotheses": [{"verification": "model_proposed_unverified",
-                                  "statement": "A change may explain the observations."}],
-                  "unknowns": ["https://example.invalid/path/10.0.0.1"],
-                  "next_checks": ["Check the approved change record."]}}
-    projection = slow_analysis_projection(result)
-    assert projection['state'] == 'degraded'
-    assert projection['budget']['outcome'] == 'legacy_unverified'
-    assert 'hypotheses' not in projection and 'unknowns' not in projection
-    assert not any(secret in json.dumps(projection) for secret in
-                   ("generation-secret", "c" * 64, trace, ":frame"))
-
-    row = build_recent_incident(_t1110(), record={
-        **_cited(), "incident_id": _t1110()["incident_id"]})
-    row["explanation"]["slow_analysis"] = projection
-    value = build_recent_incidents([row], 1)
-    assert read_recent_incidents(json.dumps(value).encode()) == value
-    forged = json.loads(json.dumps(value))
-    forged["incidents"][0]["explanation"]["slow_analysis"]["result_handle"] = "c" * 64
-    assert read_recent_incidents(json.dumps(forged).encode()) is None
 
 
 def test_recent_reader_accepts_not_queried_and_rejects_malformed_fast_assistance():
@@ -605,8 +578,9 @@ def test_fast_assistance_is_bound_to_incident_and_edge_sequence():
     # Use the bound result class here so incident/sequence mismatch assertions
     # exercise the strict branch; degradation has its own random-trace case.
     fast["state"] = "complete"
-    normalized = read_mio_reply({"route": "local", "outcome": "abandoned",
+    normalized = read_mio_reply({"route": "deterministic handoff", "outcome": "refused",
                                  "reason": "no advice", "ledger_seq": mio_sequence,
+                                 "reference_status": "unavailable",
                                  "fast_assistance": fast})
     assert normalized["ledger_seq"] == mio_sequence
     valid = _record(normalized)
@@ -645,8 +619,9 @@ def test_fast_assistance_without_new_sequence_field_remains_legacy_readable():
 
     edge = transition()
     fast = mio_fast_assistance.fast_assistance(build_frame(edge, 23), deadline_s=0.2)
-    normalized = read_mio_reply({"route": "local", "outcome": "abandoned",
+    normalized = read_mio_reply({"route": "deterministic handoff", "outcome": "refused",
                                  "reason": "no advice", "ledger_seq": 23,
+                                 "reference_status": "unavailable",
                                  "fast_assistance": fast})
     legacy_mio = {key: value for key, value in normalized.items() if key != "ledger_seq"}
     legacy = _record(legacy_mio)
@@ -847,7 +822,7 @@ def test_citation_display_table(citation, shown):
 
 
 @pytest.mark.parametrize("shape", ["reference", "notice", "gated"])
-def test_optional_slow_analysis_is_validated_separately(shape):
+def test_a_reply_with_a_slow_analysis_is_refused(shape):
     from azazel_nexus.incident_explain import read_mio_reply
     from azazel_nexus.local_advisory import HANDOFF_NOTICE, build_options, delivered_document
     base = {"route": "deterministic handoff", "outcome": "answered",
@@ -876,9 +851,8 @@ def test_optional_slow_analysis_is_validated_separately(shape):
               "assistance": {"schema_version": "mio.assistance.v1", "frame_id": "trace:frame",
                              "trace_id": "trace", "generation_method": "model"},
               "calls": [{"usage": {"tokens_in": 1, "tokens_out": 2}, "timings": {"total": .1}}]}]
-    for slow in valid:
-        assert read_mio_reply({**reply, "slow_analysis": slow}) == expected
-    invalid = [None, {}, {"state": "injected", "usage": "unknown"},
+    # No slow lane in this build (ADR-0016): any slow analysis refuses the reply.
+    invalid = [*valid, None, {}, {"state": "injected", "usage": "unknown"},
                {"state": "closed", "usage": "unknown", "extra": True},
                {"state": "complete", "usage": "known"},
                {**valid[1], "frame_id": "wrong"},

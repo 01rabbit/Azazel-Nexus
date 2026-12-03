@@ -5,8 +5,6 @@ import json
 import time
 from pathlib import Path
 
-from azazel_nexus_runtime.mio_supervisor import SupervisorRefused
-
 from azazel_nexus.local_advisory import (
     MAX_FRAME_BYTES,
     build_options,
@@ -16,8 +14,7 @@ from azazel_nexus.local_advisory import (
     read_frame,
     retrieval_decision,
 )
-from azazel_nexus.model_paths import bounded_read
-from azazel_nexus.model_runtime import RuntimeRefused
+from azazel_nexus.bounded_file import bounded_read
 from azazel_nexus.reasoning_playbook import match, read_library
 
 HEADER = ("LAB-INPROCESS — 受け入れ外・サービス経路外\n"
@@ -41,7 +38,7 @@ def reference(frame, *, retriever=None):
         try:
             books, scores = retriever.retrieve(frame, library, end=time.monotonic() + 120)
             method = "embedding"
-        except (OSError, ValueError, RuntimeError, TimeoutError, RuntimeRefused, SupervisorRefused) as error:
+        except (OSError, ValueError, RuntimeError, TimeoutError) as error:
             fallback = type(error).__name__
     gated = gate_frame(frame, scores[0] if scores else -1)
     if gated:

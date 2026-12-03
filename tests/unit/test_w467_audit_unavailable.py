@@ -57,8 +57,6 @@ SPECS = {
                        # The opt-in status verb, its one diagnostic verb, was
                        # removed with the remote opt-in (ADR-0014).
                        status=None),
-    "mio-locald": dict(dirs=[f"{APP}/mio", f"{APP}/run/mio"], socket=("mio", "mio"),
-                       ledger=f"{APP}/mio", status="mio.local.admission"),
     "mio-referenced": dict(dirs=[f"{STATE}/mio-reference", f"{APP}/run/mio-reference"],
                            socket=("mio-reference", "mio-reference"),
                            ledger=f"{STATE}/mio-reference", status=None),
@@ -91,9 +89,6 @@ def request_for(daemon: str, entry: str, variant: int = 0, expected: int | None 
                           "occurred_at": _now_z(), "actor": "w467"}}
     if daemon == "mio-entryd":
         return {"verb": "mio.advise", "arguments": {"deadline_ms": 3000}, "event": advice_frame(variant)}
-    if daemon == "mio-locald":
-        return {"verb": "mio.local.infer", "arguments": {"deadline_ms": 3000},
-                "event": advice_frame(variant)}
     if daemon == "mio-referenced":
         return {"verb": "mio.reference", "arguments": {"deadline_ms": 300}, "event": advice_frame(variant)}
     raise ValueError(f"no request for {daemon}:{entry}")
@@ -102,7 +97,6 @@ def request_for(daemon: str, entry: str, variant: int = 0, expected: int | None 
 ENTRIES = {
     "auditd": ["append", "verify"],
     "mio-entryd": ["advise", "refusal", "tick"],
-    "mio-locald": ["infer", "refusal"],
     "mio-referenced": ["reference", "refusal"],
 }
 
@@ -374,12 +368,10 @@ CASES = [(d, e) for d, entries in ENTRIES.items() for e in entries]
 
 #: Records that are not a request's own line: the guard's, the transport's, startup's.
 SYSTEM = frozenset({"audit.outcome_settled", "audit.late_record", "runtime.request_refused",
-                    "mio.entry.started", "mio.capability.transition", "mio.capability.carried",
-                    "mio.local.playbook_selection", "mio.local.admission", "mio.local.refused",
-                    "mio.local.readiness"})
+                    "mio.entry.started", "mio.capability.transition", "mio.capability.carried"})
 
 #: Entries whose success needs a record: a success reply there is an unaudited result.
-NEEDS_RECORD = {("auditd", "append"), ("mio-entryd", "advise"), ("mio-locald", "infer"),
+NEEDS_RECORD = {("auditd", "append"), ("mio-entryd", "advise"),
                 ("mio-referenced", "reference")}
 
 
@@ -391,8 +383,6 @@ def served(daemon: str, entry: str, reply: dict) -> bool:
     if body.get("ok") is not True:
         return False
     result = body.get("result", {})
-    if (daemon, entry) == ("mio-locald", "infer"):
-        return result.get("outcome") == "failed" and result.get("refusal") == "not_admitted"
     if (daemon, entry) == ("mio-referenced", "reference"):
         return result.get("outcome") == "unavailable"
     return True
@@ -531,18 +521,18 @@ def check(result: dict, *, clean: dict) -> None:
                 assert records[i - 1]["event_type"] == "mio.entry.request", (where, variant)
     if daemon == "mio-entryd" and entry == "advise":
         markers = kinds.count("mio.entry.request")
-        assess = ops.get("peer-call:locald.assess", 0)
+        assess = ops.get("peer-call:core.assess", 0)
         reference = ops.get("peer-call:referenced.reference", 0)
         # Each peer call follows its request's own marker line, once.
         assert assess <= markers and reference <= assess, (where, ops, markers)
         # Each peer call is made after its own request's record (found by that request's frame
         # digest on the ledger at the call), and no two calls belong to one request.
-        for name in ("peer-call:locald.assess", "peer-call:referenced.reference"):
+        for name in ("peer-call:core.assess", "peer-call:referenced.reference"):
             calls = [c for c in result["peer_calls"] if c["op"] == name]
             assert all(c["recorded"] for c in calls), (where, name, calls)
             ids = [c["request_id"] for c in calls]
             assert len(ids) == len(set(ids)), (where, name, ids)
-        assert assess == 2 + (1 if during.get("peer-call:locald.assess") else 0), (where, ops, during)
+        assert assess == 2 + (1 if during.get("peer-call:core.assess") else 0), (where, ops, during)
         if case == "persist" or n == 1:
             assert not during, (where, during)
     if daemon == "mio-entryd" and entry == "tick":

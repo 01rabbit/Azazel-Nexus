@@ -92,6 +92,11 @@ def binding():
 
 
 def write_slow_recent(root, *, state="complete", written_at=None):
+    """An older build's recent row with a slow analysis (ADR-0016).
+
+    Written as that build wrote it; this build's reader accepts it and drops
+    the slow analysis, so nothing downstream sees it.
+    """
     from azazel_nexus.incident_explain import read_recent_incidents
 
     path = root / "var/lib/azazel/run/incident-explain-status/recent.json"
@@ -105,9 +110,41 @@ def write_slow_recent(root, *, state="complete", written_at=None):
                 "unknowns": ["The cause is not confirmed"],
                 "next_checks": ["Check the approved change record"],
                 "binding": binding()}
-    recent["incidents"][0]["explanation"]["slow_analysis"] = slow
-    assert read_recent_incidents(json.dumps(recent).encode()) == recent
-    path.write_text(json.dumps(recent))
+    written = json.loads(json.dumps(recent))
+    written["incidents"][0]["explanation"]["slow_analysis"] = slow
+    assert read_recent_incidents(json.dumps(written).encode()) == recent
+    path.write_text(json.dumps(written))
+
+
+@pytest.mark.parametrize("state", ["complete", "queued", "stale", "superseded", "timeout"])
+def test_an_older_slow_analysis_is_accepted_and_not_shown(root, state):
+    """The slow generation lane left with local inference (ADR-0016). An older
+    build's recent row that carries one still reads, and nothing shows it:
+    the handoff's slow advisory stays unavailable and the status copy has none."""
+    from azazel_nexus.status_view import _recent_extra
+
+    write_slow_recent(root, state=state)
+    p = package(root)
+    slow = p["ai_assessment"]["slow_advisory"]
+    assert slow["status"] == "unavailable"
+    assert slow["reason_code"] == "no_current_slow_result"
+    assert slow["hypotheses"] == slow["unknowns"] == slow["next_checks"] == []
+    rendered = handoff.render_markdown(p)
+    assert "A change may explain observed behavior" not in rendered
+    assert "Check the approved change record" not in json.dumps(p)
+    path = root / "var/lib/azazel/run/incident-explain-status/recent.json"
+    from azazel_nexus.incident_explain import read_recent_incidents
+    recent = read_recent_incidents(path.read_bytes())
+    snapshot = {}
+    _recent_extra(recent, snapshot, NOW)
+    assert "slow_analysis" not in snapshot["incidents"][0]["explanation"]
+
+
+def test_a_stale_snapshot_still_says_so(root):
+    write_slow_recent(root, written_at=NOW - 31)
+    slow = package(root)["ai_assessment"]["slow_advisory"]
+    assert slow["status"] == "unavailable"
+    assert slow["reason_code"] == "recent_snapshot_stale"
 
 
 # -- the documented example ------------------------------------------------------
@@ -189,71 +226,6 @@ def test_no_ai_and_no_explanation_is_unavailable_not_a_default(root):
     assert ai["explanations"] == []
     assert "no_ai_answer" in [u["code"] for u in p["unconfirmed"]]
     assert p["knowledge"]["status"] == "unavailable"
-
-
-def test_slow_advisory_is_separate_in_handoff_with_and_without_ledgers(root):
-    write_slow_recent(root)
-    full = package(root)
-    slow = full["ai_assessment"]["slow_advisory"]
-    assert slow["status"] == "available"
-    assert slow["authority"] == "advisory_only_not_fact"
-    assert slow["verification"] == "model_proposed_unverified"
-    assert slow["hypotheses"] == ["A change may explain observed behavior"]
-    assert "A change may explain observed behavior" not in json.dumps(full["ai_assessment"]["explanations"])
-    rendered = handoff.render_markdown(full)
-    assert "非同期のモデル提案（未検証・助言のみ）" in rendered
-    assert "事実・判断・実行指示として扱わない" in rendered
-
-    for segment in explanations_dir(root).glob("*.jsonl"):
-        segment.unlink()
-    for segment in (root / "var/lib/azazel/edge-incidents").glob("*.jsonl"):
-        segment.unlink()
-    snapshot_only = package(root)
-    assert snapshot_only["ai_assessment"]["source"] == "recent_snapshot"
-    assert snapshot_only["ai_assessment"]["slow_advisory"] == slow
-    assert "ai_advice_unverified" in [item["code"] for item in snapshot_only["unconfirmed"]]
-
-
-def test_model_instruction_does_not_become_an_operator_action(root):
-    write_slow_recent(root)
-    baseline = package(root)["operator_actions"]
-    path = root / "var/lib/azazel/run/incident-explain-status/recent.json"
-    recent = json.loads(path.read_text())
-    recent["incidents"][0]["explanation"]["slow_analysis"]["next_checks"] = ["Execute an unauthorized change"]
-    path.write_text(json.dumps(recent))
-    result = package(root)
-    assert result["operator_actions"] == baseline
-    assert result["ai_assessment"]["slow_advisory"]["authority"] == "advisory_only_not_fact"
-    assert "事実・判断・実行指示として扱わない" in handoff.render_markdown(result)
-
-
-def test_member_ids_are_accepted_in_handoff_and_status(root):
-    from azazel_nexus.status_view import _recent_extra
-    write_slow_recent(root)
-    path = root / "var/lib/azazel/run/incident-explain-status/recent.json"
-    recent = json.loads(path.read_text())
-    slow = recent["incidents"][0]["explanation"]["slow_analysis"]
-    path.write_text(json.dumps(recent))
-    assert package(root)["ai_assessment"]["slow_advisory"]["status"] == "available"
-    snapshot = {}
-    _recent_extra(recent, snapshot, NOW)
-    assert snapshot["incidents"][0]["explanation"]["slow_analysis"]["state"] == "complete"
-
-
-@pytest.mark.parametrize("state", ["queued", "stale", "superseded", "timeout"])
-def test_noncomplete_or_stale_slow_advisory_is_never_exported(root, state):
-    write_slow_recent(root, state=state)
-    p = package(root)
-    slow = p["ai_assessment"]["slow_advisory"]
-    assert slow["status"] == "unavailable"
-    assert slow["hypotheses"] == slow["unknowns"] == slow["next_checks"] == []
-    assert "A change may explain observed behavior" not in handoff.render_markdown(p)
-
-    write_slow_recent(root, state="complete", written_at=NOW - 31)
-    stale = package(root)["ai_assessment"]["slow_advisory"]
-    assert stale["status"] == "unavailable"
-    assert stale["reason_code"] == "recent_snapshot_stale"
-    assert stale["hypotheses"] == []
 
 
 def test_an_unreachable_mio_is_recorded_as_not_ai(root):
@@ -483,22 +455,31 @@ def test_unrecognised_free_text_is_withheld_and_counted(root, category):
     assert token not in text_of(files), category
     p = json.loads(files["handoff.json"])
     item = p["ai_assessment"]["explanations"][0]
-    assert (item["text"], item["text_state"]) == (None, "withheld")
+    # An older build's local-route answer is accepted and not shown
+    # (ADR-0016): its text never reaches the withholding step at all.
+    assert (item["route"], item["text"], item["text_state"]) == ("unavailable", None, "none")
+    assert "retired_local_route" in item["failure_codes"]
     suppressed = p["confidentiality"]["suppressed"]
-    assert suppressed["ai_free_text"] == 1
+    assert suppressed["ai_free_text"] == 0
     if refs:
         citation = p["knowledge"]["citations"][0]
         for field in ("name", "summary", "citation"):
             assert citation[field] is None and citation[field + "_state"] == "withheld"
         assert suppressed["knowledge_free_text"] == 3
-    assert "free_text_withheld" in [u["code"] for u in p["unconfirmed"]]
+        assert "free_text_withheld" in [u["code"] for u in p["unconfirmed"]]
 
 
-def test_fixed_banners_are_shown_and_knowledge_text_is_withheld(root):
+def test_the_handoff_notice_is_shown_and_knowledge_text_is_withheld(root):
+    """The example's explanations are this build's: the deterministic handoff
+    with its fixed notice, not an AI answer (ADR-0016)."""
+    from azazel_nexus.local_advisory import HANDOFF_NOTICE
+
     p = package(root)
     item = p["ai_assessment"]["explanations"][0]
-    assert item["text_state"] == "shown"
-    assert item["generation_method"] == "deterministic_keyword_matching"
+    assert item["route"] == "deterministic handoff"
+    assert item["content_kind"] == "deterministic_notice"
+    assert item["labelled_ai_output"] is False and item["text_state"] == "none"
+    assert item["notice"] == HANDOFF_NOTICE["en"]
     assert p["confidentiality"]["suppressed"]["ai_free_text"] == 0
     citation = p["knowledge"]["citations"][0]
     # What an expert can look up stays; Knowledge's own words do not.
@@ -559,11 +540,25 @@ DETECTED = {
 @pytest.mark.parametrize("category", sorted(DETECTED))
 def test_the_final_scan_refuses_each_form_when_suppression_is_disabled(root, monkeypatch,
                                                                          category):
-    """The allowlist switched off: the scan alone must still refuse to write."""
+    """The allowlist switched off: the scan alone must still refuse to write.
+
+    An older build's local-route answer no longer reaches the allowlist
+    (ADR-0016), so the form is carried by Knowledge text instead; and the
+    local answer, with the allowlist off, still never reaches the package."""
     text = DETECTED[category]
     write_record(root, {"route": "local", "outcome": "answered", "reason": "local",
                         "content_kind": "ai_advice", "text": text})
     monkeypatch.setattr(handoff, "_text_of", lambda value, fixed, hide: (value, "disabled")
+                        if value else (None, "none"))
+    assert text not in text_of(encode_files(package(root)))
+    ref = {"technique_id": "T1046", "name": "Network Service Discovery", "summary": text,
+           "claim_id": "T1046", "bundle_digest": example.BUNDLE, "freshness": "current",
+           "source_kind": "knowledge_lite", "generation": 7, "trust_check": "verified",
+           "as_of": "2026-10-29T03:14:30Z", "citation": ""}
+    write_record(root, {"route": "unavailable", "outcome": "unavailable",
+                        "reason": "mio_unavailable", "text": None}, refs=[ref],
+                 state="available", codes=("mio_unavailable",))
+    monkeypatch.setattr(handoff, "_knowledge_text", lambda value: (value, "shown")
                         if value else (None, "none"))
     with pytest.raises(HandoffRefused) as refused:
         encode_files(package(root))
@@ -1327,15 +1322,18 @@ def test_a_japanese_banner_summary_does_not_claim_a_method(root, provenance):
     p = build_package(INCIDENT, now=NOW, principal="operator", root=root)
     item = p["ai_assessment"]["explanations"][0]
     assert p["ai_assessment"]["source"] == "recent_snapshot"
+    # An older build's local-route answer is accepted and not shown
+    # (ADR-0016): no banner, no method, on either path.
     assert item["generation_method"] == "not_recorded"
-    assert (item["text"], item["text_state"]) == (None, "ambiguous_summary")
-    # With the full text, the same banner does name its producer.
+    assert (item["route"], item["text"], item["text_state"]) == ("unavailable", None, "none")
+    assert item["labelled_ai_output"] is False
+    assert "retired_local_route" in item["failure_codes"]
     write_record(root, {"route": "local", "outcome": "answered", "reason": "local",
                         "content_kind": "ai_advice", "text": banner})
     full = build_package(INCIDENT, now=NOW, principal="root", root=root)
-    assert full["ai_assessment"]["explanations"][0]["generation_method"] == {
-        "model": "local_model_inference", "embedding": "embedding_matching",
-        "keyword": "deterministic_keyword_matching"}[provenance]
+    item = full["ai_assessment"]["explanations"][0]
+    assert (item["generation_method"], item["generation_method_basis"]) == ("not_recorded", "none")
+    assert (item["route"], item["text"], item["labelled_ai_output"]) == ("unavailable", None, False)
 
 
 def test_an_english_banner_summary_still_names_its_method():
@@ -1457,174 +1455,24 @@ def test_the_command_reports_a_close_failure_with_the_path(root, out, monkeypatc
     ("model", "local_model_inference"), ("embedding", "embedding_matching"),
     ("keyword", "deterministic_keyword_matching")])
 def test_the_recorded_generation_method_is_used_not_inferred(root, source, method):
-    """The explainer records how an answer was made (mio.provenance, #392)."""
-    from test_evidence_refs import _local
+    """An older build recorded how a local answer was made (mio.provenance,
+    #392). The record is accepted and not shown (ADR-0016): neither the
+    recorded method nor the banner's reaches the package, nor the model id."""
+    from test_evidence_refs import _old_mio
 
-    from azazel_nexus.incident_explain import read_mio_reply
-
-    mio = read_mio_reply(_local(source))
+    mio = _old_mio(source)
     write_record(root, mio)
     p = package(root)
     item = p["ai_assessment"]["explanations"][0]
-    assert (item["generation_method"], item["generation_method_basis"]) == (method, "recorded")
-    # The model's id is in the ledger, not in the package.
+    assert (item["generation_method"], item["generation_method_basis"]) == ("not_recorded", "none")
+    assert "retired_local_route" in item["failure_codes"]
     assert p["ai_assessment"]["model_identity"]["reason_code"] == "model_identity_not_included_in_package"
-    assert "model-a1" not in text_of(encode_files(p))
-    # A record from before it: the banner still names the method.
+    files = text_of(encode_files(p))
+    assert "model-a1" not in files and method not in files
+    # A record from before the provenance field: nor the banner's method.
     write_record(root, {k: v for k, v in mio.items() if k != "provenance"})
     item = package(root)["ai_assessment"]["explanations"][0]
-    assert (item["generation_method"], item["generation_method_basis"]) == (method, "fixed_banner")
-
-
-def test_degraded_slow_advisory_preserves_bounded_reason_and_dispatch(root):
-    write_slow_recent(root, state='degraded')
-    path = root / 'var/lib/azazel/run/incident-explain-status/recent.json'
-    recent = json.loads(path.read_text())
-    budget = dict(version=1, outcome='stop_unconfirmed', coverage='unknown',
-                  cleanup_state='unconfirmed', superseded=False, omitted_units=0,
-                  reasons=['timeout', 'stop_unconfirmed'], coordinator_disposition=None,
-                  fence_state='unknown', dispatch=[
-                      dict(task='generate_hypotheses', dispatched=True),
-                      dict(task='identify_evidence_gaps', dispatched=False),
-                      dict(task='recommend', dispatched=False)])
-    recent['incidents'][0]['explanation']['slow_analysis']['budget'] = budget
-    path.write_text(json.dumps(recent))
-    p = package(root)
-    slow = p['ai_assessment']['slow_advisory']
-    assert slow['state'] == 'degraded' and slow['budget'] == budget
-    assert slow['hypotheses'] == slow['unknowns'] == slow['next_checks'] == []
-    rendered = handoff.render_markdown(p)
-    assert 'stop_unconfirmed' in rendered and 'timeout' in rendered
-    assert '送信数: 1 / 3' in rendered and '未送信' in rendered and 'fence 状態: `unknown`' in rendered
-
-
-@pytest.mark.parametrize('sent', [0, 1, 2, 3])
-def test_complete_dispatch_consistency_at_public_boundaries(root, sent):
-    from azazel_nexus.generation_budget import validate_public_budget
-    from azazel_nexus.incident_explain import read_recent_incidents, slow_analysis_projection
-    from azazel_nexus.status_view import _recent_extra
-    from test_generation_budget_receipts import live
-
-    write_slow_recent(root, state='complete')
-    path = root / 'var/lib/azazel/run/incident-explain-status/recent.json'
-    recent = json.loads(path.read_text())
-    slow = slow_analysis_projection(live())
-    slow['binding'] = binding()
-    for i, task in enumerate(slow['budget']['dispatch']):
-        task['dispatched'] = i < sent
-    recent['incidents'][0]['explanation']['slow_analysis'] = slow
-    raw = json.dumps(recent).encode()
-    if sent < 3:
-        with pytest.raises(ValueError):
-            validate_public_budget(slow['budget'], state='complete')
-        with pytest.raises(ValueError):
-            validate_public_budget(slow['budget'])
-        assert read_recent_incidents(raw) is None
-        with pytest.raises(ValueError):
-            _recent_extra(recent, {}, NOW)
-    else:
-        validate_public_budget(slow['budget'], state='complete')
-        assert read_recent_incidents(raw) == recent
-        snapshot = {}
-        _recent_extra(recent, snapshot, NOW)
-        shown = snapshot['incidents'][0]['explanation']['slow_analysis']
-        assert shown['budget'] == slow['budget']
-        assert shown['provenance_summary']['verified_current_sources'] == 1
-    path.write_bytes(raw)
-    files = encode_files(package(root))
-    exported = json.loads(files['handoff.json'])['ai_assessment']['slow_advisory']
-    assert exported['status'] == ('available' if sent == 3 else 'unavailable')
-    if sent < 3:
-        assert 'A change may explain observed behavior' not in text_of(files)
-
-
-@pytest.mark.parametrize("mutation", ["missing", "incident", "expired", "frame", "untrusted", "revoked", "version", "unknown_id", "id_only", "secret", "unlisted_unknown", "unlisted_hypothesis", "unlisted_gap", "unlisted_evidence", "manifest_unknown", "wrong_kind", "empty_manifest"])
-def test_slow_binding_fails_closed(root, mutation):
-    write_slow_recent(root)
-    path = root / "var/lib/azazel/run/incident-explain-status/recent.json"
-    recent = json.loads(path.read_text())
-    slow = recent["incidents"][0]["explanation"]["slow_analysis"]
-    b = slow["binding"]
-    if mutation == "missing": del b["request_id"]
-    elif mutation == "incident": b["incident_id"] = "inc-0000000000000000"
-    elif mutation == "expired": b["expires_at"] = NOW - 1
-    elif mutation == "frame": b["frame_id"] = "mio-other:frame"
-    elif mutation == "untrusted": b["evidence_refs"][0]["trust"] = "unverified"
-    elif mutation == "revoked": b["evidence_refs"][0]["freshness"] = "revoked"
-    elif mutation == "version": b["provenance_version"] = 2
-    elif mutation == "unknown_id": b["unknowns"][0]["id"] = "u:invalid"
-    elif mutation == "id_only": b["evidence_refs"] = []
-    elif mutation == "secret": b["evidence_refs"][0]["source"] = "passwordsyntheticvalue"
-    elif mutation == "unlisted_unknown": b["advisory_refs"].append("u999")
-    elif mutation == "unlisted_hypothesis": b["advisory_refs"].append("h999")
-    elif mutation == "unlisted_gap": b["advisory_refs"].append("g999")
-    elif mutation == "unlisted_evidence": b["advisory_refs"].append("ev:999")
-    elif mutation == "manifest_unknown": b["advisory_refs"].append("u999")
-    elif mutation == "wrong_kind":
-        b["evidence_refs"][0]["id"] = "u999"
-        b["advisory_refs"].append("u999")
-    elif mutation == "empty_manifest": b["advisory_refs"] = []
-    path.write_text(json.dumps(recent))
-    result = package(root)
-    assert result["ai_assessment"]["slow_advisory"]["status"] == "unavailable"
-    assert "ai_advice_unverified" in [item["code"] for item in result["unconfirmed"]]
-    assert "A change may explain observed behavior" not in text_of(encode_files(result))
-    from azazel_nexus.status_view import _recent_extra
-    snapshot = {}
-    _recent_extra(recent, snapshot, NOW)
-    assert snapshot["incidents"][0]["explanation"]["slow_analysis"]["state"] == "degraded"
-
-
-def test_status_projection_withholds_legacy_and_expired_binding(root):
-    from azazel_nexus.incident_explain import SLOW_WITHHOLD_REASONS
-    from azazel_nexus.status_view import _recent_extra
-    write_slow_recent(root)
-    path = root / "var/lib/azazel/run/incident-explain-status/recent.json"
-    recent = json.loads(path.read_text())
-    slow = recent["incidents"][0]["explanation"]["slow_analysis"]
-    snapshot = {}
-    _recent_extra(recent, snapshot, NOW)
-    shown = snapshot["incidents"][0]["explanation"]["slow_analysis"]
-    assert shown["state"] == "complete" and shown["binding"] == slow["binding"]
-    assert shown["provenance_summary"]["unknowns"][0]["status"] == "unresolved"
-    for change in ("expired", "absent"):
-        if change == "expired": slow["binding"]["expires_at"] = NOW - 1
-        else: del slow["binding"]
-        snapshot = {}
-        _recent_extra(recent, snapshot, NOW)
-        shown = snapshot["incidents"][0]["explanation"]["slow_analysis"]
-        code = "binding_expired" if change == "expired" else "binding_unverified"
-        assert shown == {"state": "degraded", "usage": "unknown",
-                         "reason_code": code, "reason_ja": SLOW_WITHHOLD_REASONS[code]}
-
-
-@pytest.mark.parametrize('field,value', [
-    ('category', 'auth_password'), ('category', 'clientsecret'),
-    ('source', 'credential'), ('source', 'host.example'), ('source', 'host:443'),
-    ('id', 'ev:password:1'), ('id', 'ev:clientsecret:1'), ('id', '192.0.2.1'),
-    ('id', 'AbCdEfGhIjKlMnOpQrStUvWxYz0123456789'),
-])
-def test_public_binding_metadata_cannot_bypass_secret_guard(root, field, value):
-    from azazel_nexus.status_view import _recent_extra
-    write_slow_recent(root)
-    path = root / 'var/lib/azazel/run/incident-explain-status/recent.json'
-    recent = json.loads(path.read_text())
-    b = recent['incidents'][0]['explanation']['slow_analysis']['binding']
-    if field == 'category':
-        b['unknowns'][0][field] = value
-    else:
-        old = b['evidence_refs'][0][field]
-        b['evidence_refs'][0][field] = value
-        if field == 'id':
-            b['advisory_refs'] = [value if x == old else x for x in b['advisory_refs']]
-    path.write_text(json.dumps(recent))
-    snapshot = {}
-    _recent_extra(recent, snapshot, NOW)
-    shown = snapshot['incidents'][0]['explanation']['slow_analysis']
-    result = package(root)
-    assert shown['state'] == 'degraded' and 'binding' not in shown
-    assert result['ai_assessment']['slow_advisory']['status'] == 'unavailable'
-    assert value not in json.dumps(shown) + text_of(encode_files(result))
+    assert (item["generation_method"], item["generation_method_basis"]) == ("not_recorded", "none")
 
 
 @pytest.mark.parametrize('value', ['host:443', 'ev:password:1', 'ev:clientsecret:1',
@@ -1642,44 +1490,6 @@ def test_fixed_binding_id_scan_is_limited_to_metadata_fields(value):
     assert handoff.scan_package({'advisory_refs': [value]}) == []
     assert handoff.scan_package({'note': value}) == handoff.detect(value)
     assert handoff.scan_markdown('`' + value + '`') == []
-
-
-@pytest.mark.parametrize('mutation', ['body', 'bad_origin', 'secret_category', 'unresolved', 'complete'])
-def test_recovery_metadata_is_closed_and_cannot_authorize_advice(root, mutation):
-    from azazel_nexus.incident_explain import read_recent_incidents
-    write_slow_recent(root, state='degraded')
-    path = root / 'var/lib/azazel/run/incident-explain-status/recent.json'
-    recent = json.loads(path.read_text())
-    slow = recent['incidents'][0]['explanation']['slow_analysis']
-    slow['recovery'] = {'status': 'unavailable_after_restart', 'unknowns': [
-        dict(id='u1', origin='frame', category='frame_unknown', status='unavailable_after_restart')]}
-    assert read_recent_incidents(json.dumps(recent).encode()) == recent
-    unknown = slow['recovery']['unknowns'][0]
-    if mutation == 'body': unknown['body'] = 'must-not-egress'
-    elif mutation == 'bad_origin': unknown['origin'] = 'model_asserted'
-    elif mutation == 'secret_category': unknown['category'] = 'clientsecret'
-    elif mutation == 'unresolved': unknown['status'] = 'unresolved'
-    else: slow['state'] = 'complete'
-    assert read_recent_incidents(json.dumps(recent).encode()) is None
-
-
-@pytest.mark.parametrize('mutation', ['huge_expiry', 'huge_observation', 'invalid_freshness'])
-def test_malformed_binding_still_has_a_safe_withhold_reason(root, mutation):
-    from azazel_nexus.status_view import _recent_extra
-    write_slow_recent(root)
-    path = root / 'var/lib/azazel/run/incident-explain-status/recent.json'
-    recent = json.loads(path.read_text())
-    b = recent['incidents'][0]['explanation']['slow_analysis']['binding']
-    if mutation == 'huge_expiry': b['expires_at'] = 10 ** 400
-    elif mutation == 'huge_observation': b['evidence_refs'][0]['observed_at'] = 10 ** 400
-    else: b['evidence_refs'][0]['freshness'] = []
-    path.write_text(json.dumps(recent))
-    snapshot = {}
-    _recent_extra(recent, snapshot, NOW)
-    shown = snapshot['incidents'][0]['explanation']['slow_analysis']
-    assert shown['state'] == 'degraded' and shown['reason_code'] == 'binding_unverified'
-    advisory = package(root)['ai_assessment']['slow_advisory']
-    assert advisory['status'] == 'unavailable' and advisory['reason_code'] == shown['reason_code']
 
 
 @pytest.mark.parametrize("text", ["sha256:1f7e1545ee81", "bundle sha256:2a3b4c5d6e7f 参照",

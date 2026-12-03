@@ -491,7 +491,7 @@ def test_revocation_between_consumer_lookups_preserves_model_free_core(node, mon
     from types import SimpleNamespace
 
     from azazel_nexus.local_advisory import read_fast_assistance, read_frame
-    from azazel_nexus_runtime import knowledge_client, knowledge_lited, mio_fast_assistance, mio_locald
+    from azazel_nexus_runtime import knowledge_client, knowledge_lited, mio_fast_assistance
 
     service, _, trust, revoker = node
     admit_rows(node, [{"technique_id": "T1110", "name": "Synthetic reference",
@@ -503,7 +503,7 @@ def test_revocation_between_consumer_lookups_preserves_model_free_core(node, mon
     def exchange(socket_name, account, verb, arguments, *, deadline_s):
         assert (socket_name, account, verb) == ("knowledge-read", "azknowledge", "knowledge.lookup")
         assert arguments == {"technique_ids": ["T1110"]}
-        assert 0 < deadline_s <= mio_locald.KNOWLEDGE_MAX_S
+        assert 0 < deadline_s <= 0.25  # the core's knowledge_max_s
         # Exercise the commissioned store and lookup handler on each consumer
         # request, rather than replaying a constructed KnowledgeRef response.
         reply = service.handle(SimpleNamespace(verb=knowledge_lited.LOOKUP_VERB,
@@ -523,15 +523,16 @@ def test_revocation_between_consumer_lookups_preserves_model_free_core(node, mon
     monkeypatch.setattr(mio_fast_assistance.AssistantCore, "explain", explain)
     # This is a lifecycle regression, not a filesystem/crypto latency test.
     monkeypatch.setattr(mio_fast_assistance.time, "monotonic", lambda: 100.0)
-    consumer = mio_locald.LocalRuntimeService(knowledge_lookup=knowledge_client.lookup_context)
+    # The shared core with the authenticated lookup injected, as a consumer
+    # would run it (locald, the old consumer, left with ADR-0016).
     source = read_frame({"request_id": "synthetic-revocation", "privacy_class": "P2-mission",
                          "question": "Assess synthetic T1110", "context": []})
-    request = SimpleNamespace(verb=mio_locald.FAST_ASSESS_VERB,
-                              arguments={"deadline_ms": 1000}, payload=source)
 
-    before = consumer.handle(request)
-    first = read_fast_assistance(before["fast_assistance"])
-    assert before["outcome"] == "assessed"
+    def consume():
+        return mio_fast_assistance.fast_assistance(
+            source, deadline_s=1.0, knowledge_lookup=knowledge_client.lookup_context)
+
+    first = read_fast_assistance(consume())
     assert replies[0]["reason_code"] == "available"
     claim, = first["knowledge"]
     assert claim["claim_id"] == "T1110"
@@ -543,9 +544,7 @@ def test_revocation_between_consumer_lookups_preserves_model_free_core(node, mon
     (trust / "revocations.signed").write_bytes(
         revoker.sign(statement.signature_target()).signature + statement.as_payload())
 
-    after = consumer.handle(request)
-    second = read_fast_assistance(after["fast_assistance"])
-    assert after["outcome"] == "assessed"
+    second = read_fast_assistance(consume())
     assert replies[1] == {"refs": [], "reason_code": "revoked"}
     assert len(replies) == 2
     assert second["knowledge"] == []
@@ -568,7 +567,7 @@ def test_expiry_between_consumer_lookups_preserves_model_free_core(node, monkeyp
     from types import SimpleNamespace
 
     from azazel_nexus.local_advisory import read_fast_assistance, read_frame
-    from azazel_nexus_runtime import knowledge_client, knowledge_lited, mio_fast_assistance, mio_locald
+    from azazel_nexus_runtime import knowledge_client, knowledge_lited, mio_fast_assistance
 
     service, _, _, _ = node
     expiry = "2026-10-18T00:00:01Z"
@@ -592,7 +591,7 @@ def test_expiry_between_consumer_lookups_preserves_model_free_core(node, monkeyp
     def exchange(socket_name, account, verb, arguments, *, deadline_s):
         assert (socket_name, account, verb) == ("knowledge-read", "azknowledge", "knowledge.lookup")
         assert arguments == {"technique_ids": ["T1110"]}
-        assert 0 < deadline_s <= mio_locald.KNOWLEDGE_MAX_S
+        assert 0 < deadline_s <= 0.25  # the core's knowledge_max_s
         reply = service.handle(SimpleNamespace(verb=knowledge_lited.LOOKUP_VERB,
                                                arguments=arguments, payload={}))
         replies.append(reply)
@@ -609,15 +608,16 @@ def test_expiry_between_consumer_lookups_preserves_model_free_core(node, monkeyp
     # Bridge transport only; both requests read the admitted signed bundle.
     monkeypatch.setattr(knowledge_client, "_exchange", exchange)
     monkeypatch.setattr(mio_fast_assistance.AssistantCore, "explain", explain)
-    consumer = mio_locald.LocalRuntimeService(knowledge_lookup=knowledge_client.lookup_context)
+    # The shared core with the authenticated lookup injected, as a consumer
+    # would run it (locald, the old consumer, left with ADR-0016).
     source = read_frame({"request_id": "synthetic-expiry", "privacy_class": "P2-mission",
                          "question": "Assess synthetic T1110", "context": []})
-    request = SimpleNamespace(verb=mio_locald.FAST_ASSESS_VERB,
-                              arguments={"deadline_ms": 1000}, payload=source)
 
-    before = consumer.handle(request)
-    first = read_fast_assistance(before["fast_assistance"])
-    assert before["outcome"] == "assessed"
+    def consume():
+        return mio_fast_assistance.fast_assistance(
+            source, deadline_s=1.0, knowledge_lookup=knowledge_client.lookup_context)
+
+    first = read_fast_assistance(consume())
     assert replies[0]["reason_code"] == "available"
     ref, = replies[0]["refs"]
     assert (ref["freshness"], ref["as_of"]) == ("current", NOW)
@@ -627,9 +627,7 @@ def test_expiry_between_consumer_lookups_preserves_model_free_core(node, monkeyp
     assert claim["trust"] == "unverified_advisory_only"
 
     clock[0] = expiry
-    after = consumer.handle(request)
-    second = read_fast_assistance(after["fast_assistance"])
-    assert after["outcome"] == "assessed"
+    second = read_fast_assistance(consume())
     assert replies[1] == {"refs": [], "reason_code": "no_context"}
     assert len(replies) == 2
     assert second["knowledge"] == []

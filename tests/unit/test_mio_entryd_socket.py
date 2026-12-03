@@ -32,7 +32,7 @@ def root(monkeypatch):
 
         path = runtime_paths.socket_path
 
-        for leaf in ("mio-entry", "mio-advise", "mio"):
+        for leaf in ("mio-entry", "mio-advise"):
             path(leaf).parent.mkdir(parents=True)
         runtime_paths.mio_state_dir().mkdir(parents=True)
         monkeypatch.setattr(client.pwd, "getpwnam", lambda _: SimpleNamespace(pw_uid=os.getuid()))
@@ -143,45 +143,18 @@ def test_per_uid_rate_limit_spans_both_listeners(root):
     assert not thread.is_alive()
 
 
-def test_fake_locald_not_admitted_is_recorded(root):
-    listener = bind_socket(root("mio"), expected_gid=os.getgid())
-    listener.settimeout(2)
-    errors = []
-    requests = []
-
-    def serve():
-        # One probe: the request reuses the capability sample it triggered.
-        try:
-            connection, _ = listener.accept()
-            with connection:
-                connection.settimeout(2)
-                requests.append(json.loads(read_frame(connection)))
-                send_frame(connection, {"ok": True, "result": {
-                    "readiness": "refused", "reason": "not admitted",
-                }})
-        except (OSError, ValueError, RuntimeError) as error:
-            errors.append(error)
-
-    thread = threading.Thread(target=serve)
-    thread.start()
-    try:
-        service = entry.MioEntryService()
-        reply = service.handle(SimpleNamespace(arguments={
-            "privacy_class": PrivacyClass.P0_PUBLIC.value, "deadline_ms": 1000,
-        }))
-        assert reply["route"] == Route.DETERMINISTIC_HANDOFF.value
-        ledger = RouteChain(service.router.ledger.directory)
-        ledger.verify()
-        events = [item.event for item in ledger]
-        transition = next(e for e in events if e["event_type"] == "mio.capability.transition")
-        assert transition["reasons"]["health"]["local"] == "not_admitted"
-        availability = next(e for e in events if e["event_type"] == "mio.entry.availability")
-        assert availability["local"] == "local_not_admitted"
-    finally:
-        thread.join(5)
-        listener.close()
-    assert not errors
-    assert not thread.is_alive()
-    assert requests == [{"verb": "model.activate", "arguments": {
-        "model_id": "uncommissioned", "runtime_id": "uncommissioned",
-    }}]
+def test_no_locald_is_contacted_and_the_fixed_word_is_recorded(root, monkeypatch):
+    # locald left with ADR-0016: no socket is probed, and availability records
+    # the fixed word the absent socket always read as.
+    monkeypatch.setattr(client, "_exchange",
+                        lambda *a, **k: pytest.fail("a provider socket was contacted"))
+    service = entry.MioEntryService()
+    reply = service.handle(SimpleNamespace(arguments={
+        "privacy_class": PrivacyClass.P0_PUBLIC.value, "deadline_ms": 1000,
+    }))
+    assert reply["route"] == Route.DETERMINISTIC_HANDOFF.value
+    ledger = RouteChain(service.router.ledger.directory)
+    ledger.verify()
+    events = [item.event for item in ledger]
+    availability = next(e for e in events if e["event_type"] == "mio.entry.availability")
+    assert availability["local"] == "local_unavailable"

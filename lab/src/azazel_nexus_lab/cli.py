@@ -199,7 +199,7 @@ def audit(root):
             chains["route-legacy"] = {"state": "verified", "head": archive}
     for name, relative in {
         "route": "var/lib/azazel/state/mio/route.jsonl",
-        "local": "var/lib/azazel/mio/local.jsonl", "lite-import": "lite-import.jsonl",
+        "lite-import": "lite-import.jsonl",
     }.items():
         if name in chains:
             continue
@@ -231,8 +231,6 @@ def break_target(root, target):
             with lab_file(root, "knowledge-trust", write=True) as stream:
                 stream.write(b"{}\n")
                 stream.truncate()
-        elif target == "locald":
-            services.run(["systemctl", "stop", services.prefix(root) + "azazel-mio-locald.service"])
         elif target == "pack-expire":
             # No active pack was admitted. Never manufacture a native signed
             # admission record to make this break appear successful.
@@ -260,7 +258,7 @@ def down(root):
     return output(state="down", marker_retained=True)
 
 
-def lab_reference(root, scenario, embedding=False, model=None, *, frame=None):
+def lab_reference(root, scenario, embedding=False, *, frame=None):
     from .inprocess import load_frame, read_frame, reference
 
     if embedding:
@@ -282,15 +280,13 @@ def main(argv=None):
     ask = commands.add_parser("ask")
     ask.add_argument("scenario", type=Path)
     ask.add_argument("--embedding", action="store_true")
-    ask.add_argument("--model", type=Path)
     bench = commands.add_parser("bench")
     bench.add_argument("--requests", type=int, default=20)
     bench.add_argument("--duration", type=float, default=300)
     bench.add_argument("--interval", type=float, default=5)
     bench.add_argument("--embedding", action="store_true")
-    bench.add_argument("--model", type=Path)
     commands.add_parser("break").add_argument("target", choices=(
-        "knowledge-trust", "locald", "pack-expire", "audit-tamper"))
+        "knowledge-trust", "pack-expire", "audit-tamper"))
     args = parser.parse_args(argv)
     if args.command == "bench":
         from .bench import LABEL, SCHEMA
@@ -325,7 +321,7 @@ def main(argv=None):
             service = worker(root, "ask-frame", payload=frame)
             print("SERVICE PATH — 実 entryd 応答 / real entryd reply")
             print(json.dumps(service, ensure_ascii=False, sort_keys=True))
-            local = lab_reference(root, args.scenario.resolve(), args.embedding, args.model, frame=frame)
+            local = lab_reference(root, args.scenario.resolve(), args.embedding, frame=frame)
             print(render(local))
             result = output(service_path=service, lab_inprocess=local)
         elif args.command == "break":

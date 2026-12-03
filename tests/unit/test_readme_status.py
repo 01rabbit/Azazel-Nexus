@@ -32,8 +32,7 @@ def _flat() -> str:
         "software implementation complete; hardware-unverified",
         "a correct bundle is imported offline by an operator and its claims served read-only",
         "The model-free `FAST_ASSESS` and deterministic reference path are available in the "
-        "current mainline; local or remote model execution remains separately gated by "
-        "commissioning, admission and hardware evidence.",
+        "current mainline. This build has no AI provider",
         "target-local preflight implemented",
         "**8 GiB target evidence pending**",
         "**does not increase the baseline node's authority**",

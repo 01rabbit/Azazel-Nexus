@@ -20,8 +20,9 @@ A *profile* is a reviewed combination of OS, CPU and Python ABI, and every
 profile carries a **purpose**:
 
 * ``deployment-baseline`` -- the ADR-0002 baseline (Debian 13 / amd64). Only
-  this purpose may back a production use: model admission, the HIL preflight,
-  a hardware-gate (HG) record, a core-reserve record, product admission.
+  this purpose may back a production use: the HIL preflight, a hardware-gate
+  (HG) record, a core-reserve record, product admission. (Model admission was
+  one too, and left with the local model path, ADR-0016.)
 * ``lab-software-verification`` -- an Arm VM on which the *software* is
   exercised. Its results are VM software-integration evidence and nothing
   more; `DeploymentBaseline` cannot be constructed from it.

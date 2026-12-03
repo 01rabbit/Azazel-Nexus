@@ -78,17 +78,19 @@ The integrated tools are:
   `azazel-nexus/hil-gate/v1` (`gate_id`), `azazel-nexus/hil-on-host/v1`
   (`behaviour`), `azazel-nexus/hil-degraded-drill/v1` (`drill`),
   `azazel-nexus/core-reserve-campaign/v1` (`runs`), and
-  `azazel-nexus/hil-mio-campaign/v1` (`runs` plus `embedding_runtime`; the only admission input, see
-  [M.I.O. admission](hil-runbooks/mio-admission.md)). The admission loader calls
-  it with `bundle_files=` and `public_key=` (enrolled key bytes) instead of a
-  directory and key path. Only verification of a signed bundle with an out-of-band public key can yield
-  an admissible result; status constants and callbacks are not accepted. These are Python APIs.
-  The six behaviour values are `local_inference`, `remote_fallback`,
-  `network_loss`, `model_crash`, `resource_pressure` (shed order), and `revocation`.
+  `azazel-nexus/hil-mio-campaign/v1` (`runs` plus `embedding_runtime`). The
+  last one was the local embedding admission's input; the admission left with
+  [ADR-0016](adr/0016-remove-local-model-path.md), so a record of it is still
+  validated and consumed by nothing. A caller may pass `bundle_files=` and
+  `public_key=` (enrolled key bytes) instead of a directory and key path. Only
+  verification of a signed bundle with an out-of-band public key can yield an
+  admissible result; status constants and callbacks are not accepted. These
+  are Python APIs. The six behaviour values are `local_inference`,
+  `remote_fallback`, `network_loss`, `model_crash`, `resource_pressure` (shed
+  order), and `revocation`; they describe provider exercises that no build
+  can run now (ADR-0014, ADR-0016).
 - The runtime console scripts are `az-core-reserve-probe`, `az-hil-readiness`,
-  and `az-hil-capture hg-01` / `az-hil-capture hg-04`; admission adds the
-  read-only `az-nexus-model-admission request` / `verify` and the root
-  pre-start `az-mio-identity`. Readiness is read-only
+  and `az-hil-capture hg-01` / `az-hil-capture hg-04`. Readiness is read-only
   and reports required subsystem units, `azazel.slice`, commissioning key and
   pilot class. Use the [on-device key initialization procedure](core-reserve-measurement.md#commissioning-key-initialization-root-only).
   Probe and preflight arguments remain unchanged.
@@ -245,12 +247,10 @@ prove the workload, the boot, isolation, silence, privilege refusal or Core
 continuation happened. Neither validators nor a bundle grant operational
 activation, provider approval, model quality or support certification.
 
-No run record is promoted to the legacy `core-reserve.json`; the admission
-loader never reads it. Admission consumes only the attested
-`azazel-nexus/hil-mio-campaign/v1` bundle placed under
-`/etc/azazel/model-admission/evidence/`, in which the aggregate and every run
-are canonical artifacts of one manifest signed by an enrolled operator who is
-not the approver. Runs of both `azazel-nexus/core-reserve-campaign/v1` and
+No run record is promoted to the legacy `core-reserve.json`. (The removed
+admission loader consumed only an attested `azazel-nexus/hil-mio-campaign/v1`
+bundle, in which the aggregate and every run were canonical artifacts of one
+manifest signed by an enrolled operator who was not the approver.) Runs of both `azazel-nexus/core-reserve-campaign/v1` and
 `azazel-nexus/hil-mio-campaign/v1` require `azazel-nexus/core-reserve/4`
 (previously `/2` and `/3`; those records still parse but carry no
 architecture and are refused, ADR-0003 R2), whose observed profile must be the

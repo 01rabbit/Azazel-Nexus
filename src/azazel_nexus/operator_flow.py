@@ -32,7 +32,9 @@ class Step:
 ORDER = (
     "installed-files", "host-preflight", "commissioning", "commission-review",
     "bootstrap-deployment", "bootstrap-selection", "knowledge-store", "knowledge-trust",
-    "mission-pack", "fetch-commissioning", "model-import-fetched",
+    # No `fetch-commissioning` or `model-import-fetched`: the local model
+    # path left with ADR-0016.
+    "mission-pack",
     # M24: the NOC and unit-state observers. Not enabled by the installer
     # (SPEC 2.3); this step is where an operator enables them.
     "operator-observers", "provider-admission",
@@ -58,15 +60,16 @@ def evaluate(observations: Mapping[str, Observation], *, lab_host: bool = False)
     steps = []
     for name in ORDER:
         if name == "provider-admission":
-            steps.append(Step(name, "blocked", "HG-05: unmeasured; provider admission blocked"
+            steps.append(Step(name, "blocked", "no AI provider in this build (ADR-0016); "
+                              "provider admission blocked"
                               + ("; unavailable on a lab host (LAB_HOST_MARKER)" if lab_host else ""),
                               "none available; unavailable on a lab host (LAB_HOST_MARKER)" if lab_host
-                              else "azazel-nexus hil-preflight"))
+                              else "none available; the deterministic handoff answers"))
             continue
         observation = observations.get(name, Observation(
             State.UNKNOWN, "observation unavailable; inspect local state", "none available; requires readable local evidence"))
         if (lab_host and observation.state is not State.COMPLETE
-                and name in {"host-preflight", "commissioning", "commission-review", "model-import-fetched"}):
+                and name in {"host-preflight", "commissioning", "commission-review"}):
             observation = Observation(
                 observation.state, observation.reason + "; unavailable on a lab host (LAB_HOST_MARKER); "
                 + ("ordered flow stops here until this evidence is complete; later steps remain visible in setup"

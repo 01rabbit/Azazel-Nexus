@@ -245,7 +245,7 @@ the same module, `runtime/pyproject.toml`); `az-nexus-commission` is
 4. **Every governed unit masked and inactive, no override.** Assistant:
 
    ```sh
-   systemctl is-enabled azazel-auditd.service azazel-commissiond.service azazel-watchdog.service azazel-model-fetchd.service azazel-mio-locald.service azazel-mio-entryd.service azazel-knowledge-lited.service azazel-edge-intaked.service azazel-incident-explaind.service azazel-edge-probed.service azazel-edge-core.service
+   systemctl is-enabled azazel-auditd.service azazel-commissiond.service azazel-watchdog.service azazel-mio-entryd.service azazel-knowledge-lited.service azazel-edge-intaked.service azazel-incident-explaind.service azazel-edge-probed.service azazel-edge-core.service
    systemctl is-active  azazel-mio-entryd.service azazel-knowledge-lited.service azazel-edge-intaked.service azazel-incident-explaind.service azazel-edge-probed.service azazel-edge-core.service
    systemd-delta --no-pager | grep -i azazel
    ```
@@ -267,7 +267,7 @@ the same module, `runtime/pyproject.toml`); `az-nexus-commission` is
    `selection.pending` exists, it is bound to another boot and every pass
    fails closed before the ordinary pass. With the operator's agreement move
    it aside, keeping it for restore (VM only; on a real node this is never
-   done, see [§17 of the admission runbook](mio-admission.md#17-vm-rehearsal-never-evidence)):
+   done, see [the VM rehearsal rules](vm-rehearsal.md)):
 
    ```sh
    sudo mv /etc/azazel/bootstrap/selection.json /root/azn-quarantine/
@@ -694,9 +694,8 @@ sudo tail -n 1 /var/lib/azazel/state/activation.jsonl
 
 Common expectation, unless the case says otherwise: `granted=0`; `reasons`
 `health_not_established` (no lease and no health; or the generation reason
-named in the case), possibly with `wiring_absent` as well, which the library
-checks first for `azazel-model-fetchd` and `azazel-mio-locald`
-(`_withholding_reason` in `src/azazel_nexus/activation.py`);
+named in the case) (`_withholding_reason` in `src/azazel_nexus/activation.py`;
+`wiring_absent` no longer occurs, since no unit needs wiring, ADR-0016);
 no `granted/` directory; every unit `masked` and `inactive`;
 `observed_inputs.high_water` `not_attempted` (the floors are not raised).
 

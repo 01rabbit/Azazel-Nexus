@@ -114,7 +114,7 @@ def test_each_fault_is_consumed_where_it_is_injected(captured):
         assert loop["intake"]["accepted"] == 2 and not loop["intake"]["storage_failed"]
 
 
-def test_a_faulted_mio_advise_reports_local_cognition_lost(captured):
+def test_a_faulted_mio_advise_reports_what_the_oracle_writes_out(captured):
     """Independent of `degradation`: `so06_replay.EXPECTED_LOST` is written out."""
     runs = captured["scenarios"][0]["runs"]
     assert runs["healthy"]["observed"]["lost"] == []
@@ -123,18 +123,19 @@ def test_a_faulted_mio_advise_reports_local_cognition_lost(captured):
         observed = runs[case]["observed"]
         assert set(observed["lost"]) == so06_replay.EXPECTED_LOST[dependency]
         if dependency == "remote_path_unreachable":
-            assert "local cognition" not in " ".join(observed["continues"])
-            assert "local_cognition" in observed["lost"]
+            # No AI provider in this build (ADR-0016): nothing is lost.
+            assert observed["lost"] == []
         assert observed["expected_behaviour"]
 
 
-def test_reporting_local_cognition_as_continuing_fails_the_oracle(monkeypatch):
-    """A `degradation` that kept local cognition when mio.advise is down is
-    caught by the oracle rather than recorded as a pass."""
+def test_reporting_a_capability_lost_with_mio_advise_fails_the_oracle(monkeypatch):
+    """A `degradation` that charged a capability to mio.advise is caught by
+    the oracle rather than recorded as a pass."""
     from azazel_nexus import capability
 
-    monkeypatch.setitem(capability._CAPABILITY_SOURCE, "local_cognition",
-                        frozenset({capability.OptionalComponent.LOCAL_MODEL}))
+    monkeypatch.setitem(capability._CAPABILITY_SOURCE, "extended_knowledge",
+                        frozenset({capability.OptionalComponent.EXTERNAL_KNOWLEDGE_NODE,
+                                   capability.OptionalComponent.MIO_ENTRY}))
     record = emit(so06_replay.capture_replays(scenarios()))
     runs = record["configuration"]["replay_inputs"]["scenarios"][0]["runs"]
     for case, run in runs.items():

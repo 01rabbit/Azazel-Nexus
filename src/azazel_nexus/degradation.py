@@ -134,22 +134,17 @@ class Condition:
 #: looked like a node serving none. The Deception rows of issue #30 left with
 #: Deception itself (2026-12-02).
 CONDITIONS = (
-    Condition(
-        "local_model_absent",
-        OptionalComponent.LOCAL_MODEL,
-        "the depth of explanation and advice",
-    ),
     # The key is kept from the remote route's time because SO-06 names its
-    # case by it (`tools/service_objectives.py`; renaming it is #488). What it faults is the one boundary through which the loop
-    # reaches cognition at all, `mio.advise`. The local model may still be
-    # running; its advice reaches nothing, so `local_cognition` is lost here
-    # and is not reported as continuing. `local_model_absent` is the model
-    # itself, a different condition.
+    # case by it (`tools/service_objectives.py`; renaming it is #488). What
+    # it faults is the one boundary through which the loop reaches M.I.O.,
+    # `mio.advise`. No capability is lost with it: this build has no AI
+    # provider (ADR-0016), and the deterministic explanation is core. The
+    # row `local_model_absent` left with the local model path.
     Condition(
         "remote_path_unreachable",
         OptionalComponent.MIO_ENTRY,
-        "M.I.O. advice over mio.advise (the local model may still be running, "
-        "and its advice reaches nothing)",
+        "M.I.O. advice over mio.advise (the fast assessment and the "
+        "deterministic handoff notice)",
     ),
     Condition(
         "knowledge_node_absent",
@@ -310,7 +305,7 @@ def matrix() -> tuple[tuple[str, FailureMode, Disposition, bool], ...]:
     for condition in CONDITIONS:
         for mode in FailureMode:
             outcome = assess(
-                frozenset(CORE_CAPABILITIES) | {"knowledge_lite", "local_cognition"},
+                frozenset(CORE_CAPABILITIES) | {"knowledge_lite"},
                 {condition.key: mode},
             )
             rows.append(
@@ -324,7 +319,7 @@ def matrix() -> tuple[tuple[str, FailureMode, Disposition, bool], ...]:
     return tuple(rows)
 
 
-#: The table, evaluated once. 7 conditions x 5 modes.
+#: The table, evaluated once. 6 conditions x 5 modes.
 MATRIX = matrix()
 
 

@@ -28,6 +28,9 @@ policy, in this order:
 9. ``retired_remote_inference``: nothing the removed remote inference
    transport left behind is present (`retired_residue.REMOTE_INFERENCE`,
    ADR-0014), for the same reason.
+10. ``retired_model_path``: nothing the removed local model path (the
+    fetcher and locald) left behind is present (`retired_residue.MODEL_PATH`,
+    ADR-0016), for the same reason.
 
 It never asks a service how it is: no socket, status file or self-report is
 consulted, so a daemon cannot vouch for itself. Any exception, absence or
@@ -58,6 +61,7 @@ from .bootstrap_state_capacity import BootstrapStateFloors, require_bootstrap_st
 from .retired_residue import (
     require_no_deception,
     require_no_knowledge_context,
+    require_no_model_path,
     require_no_remote_inference,
 )
 
@@ -72,7 +76,7 @@ __all__ = [
 HEALTH_CHECKS = (
     "state_capacity", "resources", "activation_ledger",
     "operator_trust", "lab_marker", "watchdog_fences", "retired_deception",
-    "retired_knowledge_context", "retired_remote_inference",
+    "retired_knowledge_context", "retired_remote_inference", "retired_model_path",
 )
 _FENCE_LIMIT = 65536
 _FENCES = "fences.json"
@@ -152,6 +156,8 @@ class NodeHealthProbes:
     retired_knowledge_context: Callable[[], None]
     #: Raises when retired remote inference residue is present (ADR-0014).
     retired_remote_inference: Callable[[], None]
+    #: Raises when retired local model path residue is present (ADR-0016).
+    retired_model_path: Callable[[], None]
 
 
 PRODUCTION_PROBES = NodeHealthProbes(
@@ -163,6 +169,7 @@ PRODUCTION_PROBES = NodeHealthProbes(
     retired_deception=require_no_deception,
     retired_knowledge_context=require_no_knowledge_context,
     retired_remote_inference=require_no_remote_inference,
+    retired_model_path=require_no_model_path,
 )
 
 
@@ -245,6 +252,7 @@ def collect_node_health(
         "retired_deception": lambda: probes.retired_deception(),
         "retired_knowledge_context": lambda: probes.retired_knowledge_context(),
         "retired_remote_inference": lambda: probes.retired_remote_inference(),
+        "retired_model_path": lambda: probes.retired_model_path(),
     }
     findings = []
     for name in HEALTH_CHECKS:

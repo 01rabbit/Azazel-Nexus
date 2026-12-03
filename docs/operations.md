@@ -24,9 +24,10 @@ incomplete paired manifest arguments return 2. JSON uses schema
 
 The order is installed files → host preflight → commissioning presence →
 signed draft review → bootstrap deployment and current-boot selection →
-Knowledge Lite store and trust → Mission Pack selection → fetch commissioning
-presence → fetched model candidates → provider admission → activation/unit
-state → integration broker → M.I.O. configuration. `done` applies only to the fact named in that row. It does not grant
+Knowledge Lite store and trust → Mission Pack selection → operator observers
+→ provider admission → activation/unit state → integration broker → M.I.O.
+configuration. (Fetch commissioning and fetched model candidates left with the
+local model path, [ADR-0016](adr/0016-remove-local-model-path.md).) `done` applies only to the fact named in that row. It does not grant
 capabilities or certify later steps.
 On a LAB HOST, next steps that would be refused by LAB_HOST_MARKER are
 reported as unavailable; successful reads remain `done`. The ordered `--next`
@@ -45,7 +46,7 @@ profile is selected or its reader fails. Status does not
 query systemd, and audit-chain health is unknown without an explicit `--ledger`.
 
 `azazel-nexus status --json` prints the read model the text screen is rendered
-from, schema `azazel-nexus/status-view/2` (`src/azazel_nexus/status_view.py`),
+from, schema `azazel-nexus/status-view/3` (`src/azazel_nexus/status_view.py`),
 instead of the text. It reads exactly what `status` reads, through the same
 strict snapshot readers, and is built by allowlist: each section carries a
 `status` word, a `reason_code` for anything unknown, unmeasured, refused or
@@ -180,16 +181,11 @@ and freshness from this shared reader. Setup marks only `available` as done,
 without a commissioning record also remains needed.
 The separate daemon trust pin at `/var/lib/azazel/lite-trust` is read through
 `TrustStore`; a readable pin alone does not establish its commissioning binding
-or admitted bundle trust. Fetch commissioning is **presence only**: the runtime
-owns consent, registry, catalog, TLS and optional client-identity validation.
-Fetched model candidates come from the existing verified model catalog and the
-fetch ready directory. Their bytes remain unverified until the separately
-printed root import command succeeds; license acknowledgement remains explicit
-in that command's workflow. No import runs during setup.
+or admitted bundle trust.
 
-**HG-05 is always `unmeasured`; provider admission stays `blocked`.** Pack
-selection, downloaded bytes, imported models, and readable trust do not change
-that. Missing or stale Knowledge Lite does not block the deterministic path.
+**Provider admission stays `blocked`: this build has no AI provider**
+([ADR-0016](adr/0016-remove-local-model-path.md)). HG-05 is `unmeasured`.
+Pack selection and readable trust do not change either. Missing or stale Knowledge Lite does not block the deterministic path.
 Unit files and `/dev/null` masks are filesystem observations only. Live unit
 state is unobserved; the guide prints `systemctl status` for the operator.
 Setup never claims enforcement readiness. Edge retains decision and enforcement
@@ -207,7 +203,7 @@ still carry their units and accounts; see
 
 ### Configuring inference
 
-This build has three inference routes on paper and one in operation. Setup
+This build has one route, the deterministic handoff, and no inference. Setup
 (above) only reports; this section says what an operator can actually set and
 where the path stops. Every step marked **hardware only** needs the target
 machine and cannot be completed, or counted as evidence, on a VM or container
@@ -217,7 +213,7 @@ hardware.
 | Route | State in this build | What the operator does |
 | --- | --- | --- |
 | Deterministic | The default and the only route that answers. once started, `az-mio-entryd` routes to `deterministic handoff` and adds the fixed notice; `az-mio-referenced` returns verified playbook text or a reason when none is usable. | Nothing to enable: there is no inference setting. Supply playbooks with the Mission Pack steps below. |
-| Local model | Closed by a code kill switch (`LOCAL_MODEL_ADMISSION_ENABLED = False`). Entry never selects LOCAL. | Prepare the pieces below up to the point the code allows. Turning the route on needs a reviewed code change, not a setting. |
+| Local model | Removed ([ADR-0016](adr/0016-remove-local-model-path.md)). There is no fetcher, no model store, no admission and no model host. | None. The `LITE` and `FULL` ceilings do not make a local route appear. |
 | Remote provider | Removed ([ADR-0014](adr/0014-remove-remote-inference.md)). There is no transport and no opt-in. | None. The `FULL` ceiling does not make a remote route appear. |
 
 **Deterministic path.** The ceiling (CORE/LITE/FULL) is chosen with
@@ -246,54 +242,16 @@ need root unless `--dry-run`. Verification refuses every pack while the Core
 reserve is unmeasured (`resource gate: HG-05 Core reserve unmeasured`), so
 the target machine is needed to complete them.
 
-**Local model path.** The steps, in the order the code requires them:
-
-1. Runtime binary (software step). Give the reviewed pinned `llama-server`
-   to the installer, in the first installation:
-   `sudo env PYTHON=/opt/azazel-nexus/venv/bin/python sh packaging/install.sh --llama-runtime /path/to/llama-server`.
-   The option checks the binary against the architecture pin and publishes
-   `/usr/libexec/azazel/llama-server`; omit it and no runtime is placed (an
-   existing one stays). Running `install.sh` again on an installed node is
-   not a runtime-only operation: it repeats `daemon-reload`, the masks and the
-   three enables, and stops nothing that is running. Building the binary is in
-   [Local runtime](mio-local-runtime.md#pinned-runtime-build-and-offline-installation).
-2. Model bytes (software step). The current activation policy does not
-   name `azazel-model-fetchd` or `azazel-mio-locald`, so
-   no pass grants them and preparing fetch files does not make them start at
-   a later boot. Bring the model in with the offline import
-   ([Offline model import](model-import.md)). `azazel-nexus model-import-fetched MODEL_ID [--acknowledge-license]`
-   is the root command for a file already in `/var/lib/azazel/fetch/ready/`;
-   it also needs the commissioned model trust and catalog under
-   `/var/lib/azazel/models` and is refused on a lab host (`LAB_HOST_MARKER`,
-   unrelated to hardware measurement). `setup` lists the step as
-   `model-import-fetched`. Promotion is not admission.
-3. Core reserve and admission evidence (**hardware only**). `azazel-nexus hil-preflight`
-   (no arguments; it asks for confirmation and writes a protected record on
-   success) says whether the HG-05 campaign may start; the campaign,
-   signing ceremony and evidence layout are in the
-   [M.I.O. admission runbook](hil-runbooks/mio-admission.md) and
-   [Local embedding admission](local-model-admission.md).
-4. Request and verify (root). `az-nexus-model-admission request --role embedding`
-   reads one JSON line on stdin and prints the unsigned payload;
-   `az-nexus-model-admission verify --role embedding` reports the decision.
-   Both are read-only. `request` expects one newline-terminated JSON line with
-   the five keys of [Local embedding admission](local-model-admission.md), and
-   prints the review information with the payload.
-   After the root and lab-host checks pass, `verify` prints
-   `embedding -> refused:ADMISSION_DISABLED` (exit status 0) while the kill
-   switch is closed,
-   however complete the evidence; that outcome needs no HG-05 measurement.
-
-Whatever has been prepared, `azazel-nexus setup --json` keeps
-`"provider_admission": "blocked"` and `"hg05": "unmeasured"` until the code and
-the hardware evidence change. If locald is started without admission it serves
-keyword retrieval for a request that passes its frame, deadline and input
-gates, when verified playbooks are available. That holds until locald finds
-its own audit chain broken while running (an append refused with
-`AuditChainBroken`, #458): from then on it answers every request with the
-fixed refusal `VERB_UNAVAILABLE` (`ledger`), still withdraws revoked admissions
-and releases resources, and writes nothing more to that ledger. Only a restart
-clears this, and a restart verifies the chain again before serving.
+**Local model path.** There is none. Model fetching, offline model import,
+local model admission and the model host `azazel-mio-locald` were removed on
+2026-12-03 ([ADR-0016](adr/0016-remove-local-model-path.md)); the entry
+service runs the model-free fast assessment itself. `azazel-nexus setup
+--json` keeps `"provider_admission": "blocked"`. A host installed by an older
+build may still carry the fetcher, the model host, their accounts, the model
+store and the admission store; see
+[Retiring a pre-first-light local model path install](#retiring-a-pre-first-light-local-model-path-install).
+M.I.O. advice is to be designed anew after first light
+([ADR-0015](https://github.com/01rabbit/Azazel-Nexus/pull/489), under review).
 
 **Remote path.** There is none. The remote inference transport, its opt-in
 verbs and its consent store were removed on 2026-12-02
@@ -317,7 +275,7 @@ then, and the checks below do not apply.
    started: `azazel-activated.service` and
    `azazel-edge-probe-preflight.service`. Every governed unit is masked
    (the `systemctl mask` lines of `install.sh`: the commissioning, audit,
-   watchdog, Edge, explainer, model, M.I.O. and Knowledge services).
+   watchdog, Edge, explainer, M.I.O. and Knowledge services).
    The observer timers and `azazel-ui.socket` are neither enabled nor masked.
 
    ```sh
@@ -1117,24 +1075,21 @@ procedure above before removing any cursor.
 The explainer keeps the recent window it publishes inside the 256 KiB bound of
 `recent.json` (Issue #427). When a change would take the window over the bound,
 rows are reduced in a fixed order until it fits: first the row whose explanation
-just grew (a settled explanation or a slow analysis), then the other rows from the
-oldest, in the list's order (last seen, then first seen, then incident ID). A
-reduced row shows its slow analysis as `degraded` or, if that is not enough, its
-explanation as `unavailable` with the failure code `status_write_failed`. Pending
+just settled, then the other rows from the oldest, in the list's order (last
+seen, then first seen, then incident ID). A reduced row shows its explanation
+as `unavailable` with the failure code `status_write_failed`. Pending
 rows are not reduced, and a new incident is always added to the list. Only the
 published window changes: the explanation ledger keeps every record, and
 `sudo azazel-nexus handoff export --incident <id> --output-dir DIR` (run as
 root) shows the ledger's explanation and guidance in full, subject to the
 package's own withholding rules. An operator's export reads the snapshots only
 and reports the ledger as `not_readable_by_principal`. The UI cannot read the
-ledger and shows the reduced row, and a slow analysis reduced to `degraded`
-reads as `degraded` in the package as well. The `refused.status_write_failed`
+ledger and shows the reduced row. The `refused.status_write_failed`
 counter adds up failed writes of the public files, polls in which the window
 could not be written, and reduction passes (one per pass however many rows it
-changed; settling an explanation and then
-attaching its slow analysis can count twice). A row whose slow analysis alone
-became `degraded` carries no failure code. None of this calls for removing the
-cursor. Only a window that still exceeded the bound with every row reduced would
+changed). An older build's slow analysis in a row is read and not shown
+([ADR-0016](adr/0016-remove-local-model-path.md#older-records)). None of this
+calls for removing the cursor. Only a window that still exceeded the bound with every row reduced would
 refuse a new incident (`refused.transition_refused`) or latch `storage_failed:
 true`, and the row limits rule that out today (twenty fully reduced rows with the
 largest traces measure about 30 KB). If the window latches `storage_failed:
@@ -1176,8 +1131,8 @@ stale one.
 
 **Audit write failures while running (#467).** An I/O fault on a daemon's own
 ledger (`AuditUnavailable`: the file cannot be opened, written, synced or read)
-no longer ends auditd, entryd, locald or referenced. A request whose record cannot be written is answered as
-follows, per daemon: auditd, entryd, locald and referenced refuse it with the
+no longer ends auditd, entryd or referenced. A request whose record cannot be written is answered as
+follows, per daemon: auditd, entryd and referenced refuse it with the
 fixed `VERB_UNAVAILABLE` (`ledger`) (entryd also when the chain cannot be read
 before the append, for example when the retained segments cannot be listed). `ledger` is the detail the daemon
 keeps for its own refusals; on the socket the caller sees only `verb_unavailable`. A refusal is still sent when its own
@@ -1195,9 +1150,7 @@ can show too). `withdrawal_record` is left out when the start check found the wi
 there, `audit.audit` is there too. A record owed with no such start result shows
 `audit.audit` alone. The key's
 presence alone does not mean a record is owed. While an opt-in grant is `unsettled` (#468) that reply keeps
-its own shape, without the key), locald's `mio.local.admission`
-(`admitted: false` while a record is owed; on a chain found broken, the fixed
-refusal instead, as before). referenced has no diagnostic verb. Three cases are told apart:
+its own shape, without the key). referenced has no diagnostic verb. Three cases are told apart:
 
 * Nothing was written (the open or the write failed, a partial line was cut
   back). The request is refused. If nothing had been done yet, the next request
@@ -1206,9 +1159,8 @@ refusal instead, as before). referenced has no diagnostic verb. Three cases are 
   it is written once as `audit.late_record` before anything else that needs a
   record. The daemon tries at each chance it has (a request, a diagnostic,
   entryd's tick), and a request that needs a record is refused while it cannot
-  be written. Narrowing never waits on a record: entryd's withdrawal and
-  locald's revocation of an admission and release of resources are done, and
-  their own record is owed in turn; a withdrawal's reply is the fixed refusal
+  be written. Narrowing never waits on a record: entryd's withdrawal is done,
+  and its own record is owed in turn; a withdrawal's reply is the fixed refusal
   while that record cannot be written.
 * A complete line was written but could not be synced, or a partial line could
   not be cut back, or (entryd's route ledger) the line was written and synced
@@ -1271,7 +1223,7 @@ one. The contract is therefore:
   recorded once. The reply says what happened, so that the caller can decide
   whether to ask again: the refusal of a withdrawal (`verb_unavailable` on the socket, `ledger` inside the daemon) means that the withdrawal may be in force
   (read `mio.remote.opt_in.status`). Such a result is not returned as if it were
-  recorded: locald and referenced return no result.
+  recorded: referenced returns no result.
 * An idempotency key in the frame would close this, and it changes the frame; it
   is proposed as a separate issue and is not done here.
 
@@ -1328,9 +1280,8 @@ is auditd's answer from an existing line (below). What each case allows:
 * *A daemon's audit write whose outcome is unknown* (requests refused with
   `ledger`). Checkable, where the daemon has a diagnostic (listed above):
   auditd's `audit.verify` (its own ledger only), entryd's `status` (an `audit`
-  key while a record is owed, not while an opt-in grant is `unsettled`), and
-  locald's `mio.local.admission` (`admitted: false`, no detail). referenced
-  has none; its refusals are the only sign. Do not resend an operation that
+  key while a record is owed, not while an opt-in grant is `unsettled`).
+  referenced has none; its refusals are the only sign. Do not resend an operation that
   sends something out or widens a permission in the expectation that it is
   deduplicated: once the outcome is settled a resend is a new request, judged
   and recorded again.
@@ -1522,6 +1473,59 @@ Nothing is removed automatically. Retire it by hand, as root, in this order:
 4. Remove the account and its group: `userdel azremote`, then a remaining
    `groupdel azremote`. Files it still owns are the ones moved in step 2.
 5. Reboot. That clears any grant marker under `/run/azazel-activation/granted/`.
+6. Run the detection above, with `--live`, again. It must print nothing. Then
+   run `packaging/install.sh`, which runs the same check before it writes.
+
+### Retiring a pre-first-light local model path install
+
+Model fetching, offline model import, local model admission and the model
+host were removed on 2026-12-03
+([ADR-0016](adr/0016-remove-local-model-path.md)). An older build installed
+the masked units `azazel-model-fetchd.service` and
+`azazel-mio-locald.service`, their wrappers `az-model-fetchd` and
+`az-mio-locald`, the root pre-start `az-mio-identity`, and possibly the
+pinned `llama-server` under `/usr/libexec/azazel/`; the `azfetch` and `azmio`
+accounts and groups; the fetcher's commissioning bundle
+`/var/lib/azazel/fetch/commission` and hand-off directory
+`/var/lib/azazel/fetch/ready`; the model store `/var/lib/azazel/models`; the
+admission store `/etc/azazel/model-admission`; and the socket directories
+`/var/lib/azazel/run/fetch` and `/var/lib/azazel/run/mio`. This build does not
+manage any of it, so it refuses such a host with the same check as the other
+retired components: `packaging/install.sh` refuses to install (with the
+running systemd's answer as well), and the activation pass reports the node
+unhealthy (`retired_model_path`) and grants nothing. List the findings with
+`sudo python3 -IS tools/retired_residue_live.py --live /`.
+
+Three things are evidence, not residue: locald's ledger `/var/lib/azazel/mio`,
+the fetcher's refusal records under `/var/lib/azazel/fetch/partial`, and the
+explainer's generation results and journal under
+`/var/lib/azazel/incident-explain`. This build never reads, changes or
+removes them, and they never block. Leave them where they are; do not delete
+them.
+
+Nothing is removed automatically. Retire it by hand, as root, in this order:
+
+1. Keep both units masked while you work (neither ran in a released build,
+   since nothing wired them): `systemctl stop azazel-model-fetchd.service
+   azazel-mio-locald.service` and `systemctl mask` the same two.
+2. Move what may hold commissioned or approved material aside instead of
+   deleting it: `mkdir -m 0700 /var/lib/azazel/retired-model-path` and move
+   `/var/lib/azazel/fetch/commission`, `/var/lib/azazel/fetch/ready`,
+   `/var/lib/azazel/models` and `/etc/azazel/model-admission` into it. Delete
+   the socket directories `/var/lib/azazel/run/fetch` and
+   `/var/lib/azazel/run/mio`.
+3. Delete the unit files `azazel-model-fetchd.service` and
+   `azazel-mio-locald.service` from `/usr/lib/systemd/system/`, with any mask
+   link or drop-in under `/etc/systemd/system/` and `/run/systemd/system/`;
+   then `systemctl daemon-reload`. Delete the wrappers
+   `/usr/libexec/azazel/az-model-fetchd`, `/usr/libexec/azazel/az-mio-locald`,
+   `/usr/libexec/azazel/az-mio-identity` and, if present,
+   `/usr/libexec/azazel/llama-server`.
+4. Remove the accounts and their groups: `userdel azfetch`, `userdel azmio`,
+   then a remaining `groupdel azfetch` or `groupdel azmio`. Files they still
+   own are the evidence above and what was moved in step 2.
+5. Reboot. That clears any grant marker under `/run/azazel-activation/granted/`
+   and the old `/run/azazel-mio-identity`.
 6. Run the detection above, with `--live`, again. It must print nothing. Then
    run `packaging/install.sh`, which runs the same check before it writes.
 

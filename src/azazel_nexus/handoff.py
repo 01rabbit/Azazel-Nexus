@@ -1138,53 +1138,29 @@ def _ai(explanations, explanation_code, row, mio, labels, hide, recent_fresh=Non
                       "recorded": value["recorded"], "state": value["state"],
                       "ceiling": value["ceiling"], "observed_at": value["observed_at"],
                       "record_uncertain": value["record_uncertain"]}
+    from .incident_explain import RETIRED_LOCAL_ROUTE
+    # An older build's local-route answers (ADR-0016) are accepted and not
+    # shown: nothing of their route, text, label or generation metadata, the
+    # model identity included, reaches the package. The reason code below
+    # still says truthfully that a ledger row names a model.
     recorded = [r["mio"][PROVENANCE_FIELD] for r in explanations if PROVENANCE_FIELD in r["mio"]]
     slow_advisory = {"status": "unavailable", "reason_code": "no_current_slow_result",
                      "authority": "advisory_only_not_fact", "verification": "model_proposed_unverified",
                      "hypotheses": [], "unknowns": [], "next_checks": []}
     if recent_fresh is not None and recent_fresh["freshness"] != "fresh":
         slow_advisory["reason_code"] = "recent_snapshot_stale"
-    elif row is not None:
-        slow = row["explanation"].get("slow_analysis")
-        if type(slow) is dict:
-            from .incident_explain import public_slow_analysis
-            slow = public_slow_analysis(slow, row["incident_id"], now)
-            for key in ("reason_code", "reason_ja", "recovery"):
-                if key in slow:
-                    slow_advisory[key] = slow[key]
-        if type(slow) is dict and slow.get("state") != "complete":
-            slow_advisory["state"] = slow["state"]
-            if "budget" in slow:
-                slow_advisory["budget"] = dict(slow["budget"])
-        if type(slow) is dict and slow.get("state") == "complete":
-            # `read_recent_incidents` already checked this closed, sanitized
-            # projection. Keep it separate from the immutable explanation
-            # record and from the deterministic/fast assessment.
-            slow_advisory = {
-                "status": "available", "reason_code": None,
-                "authority": "advisory_only_not_fact",
-                "verification": slow["verification"], "usage": slow["usage"],
-                "hypotheses": list(slow["hypotheses"]),
-                "unknowns": list(slow["unknowns"]),
-                "next_checks": list(slow["next_checks"]),
-                "binding": slow["binding"],
-                "provenance_summary": {
-                    "unknowns": [{"origin": item["origin"], "status": item["status"]}
-                                 for item in slow["binding"]["unknowns"]],
-                    "verified_current_sources": len(slow["binding"]["evidence_refs"]),
-                },
-            }
-            if "budget" in slow:
-                slow_advisory["budget"] = dict(slow["budget"])
+    # No slow analysis exists in this build (ADR-0016). The block keeps its
+    # shape and stays unavailable; an older build's slow analysis is dropped
+    # by the strict recent reader and never reaches here.
     if slow_advisory["status"] == "unavailable":
         from .incident_explain import SLOW_WITHHOLD_REASONS
         slow_advisory["reason_ja"] = SLOW_WITHHOLD_REASONS[slow_advisory["reason_code"]]
     base = {"authority": "advisory_only_not_fact", "route_capability_now": capability,
             "slow_advisory": slow_advisory,
-            "label_basis": "the explainer's content_kind: every answered local-route reply is "
-                           "labelled AI advice; the generation method is the one the explainer "
-                           "recorded with the answer or, for a record from before that, the one "
-                           "the fixed banner names",
+            "label_basis": "the explainer's content_kind: this build records the deterministic "
+                           "reference or notice of the handoff, with no AI answer; an older "
+                           "build's local-route answer is accepted and not shown, and its row "
+                           "carries retired_local_route (ADR-0016)",
             # The ledger now names the model; the package does not carry it
             # yet (a model id is free text to this package's leak scan).
             "model_identity": _unavailable(
@@ -1195,6 +1171,18 @@ def _ai(explanations, explanation_code, row, mio, labels, hide, recent_fresh=Non
         items = []
         for record in explanations:
             m = record["mio"]
+            if m["route"] == "local":
+                items.append({
+                    "explained_at": _iso(record["explained_at"]), "transition": record["transition"],
+                    "route": "unavailable", "outcome": "unavailable",
+                    "local_route_answered": False,
+                    "content_kind": "none", "content_label": labels.get("none", "none"),
+                    "labelled_ai_output": False,
+                    "generation_method": "not_recorded", "generation_method_basis": "none",
+                    "text": None, "text_state": "none", "notice": None,
+                    "failure_codes": [c for c in record["failure_codes"]
+                                      if c != RETIRED_LOCAL_ROUTE] + [RETIRED_LOCAL_ROUTE]})
+                continue
             kind = content_kind(m)
             text, method = _text_of(m["text"], fixed, hide)
             notice, _ = _text_of(m.get("notice"), fixed, hide)

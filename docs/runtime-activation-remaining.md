@@ -9,10 +9,9 @@ Existing [commissioning](commissioning.md) and
 
 The M.I.O. entry and Knowledge Lite daemons now exist, with console scripts,
 fixed socket/state leaves, installer accounts and hardened SUPPORTING units.
-`az-mio-entryd` composes MioRouter with the locald (`mio`) socket client (the
-remote transport and its client were removed on 2026-12-02, ADR-0014) and
-records deterministic handoff when providers are unavailable
-or unadmitted. Its route ledger is daily segments in `/var/lib/azazel/state/mio/route/`.
+`az-mio-entryd` composes MioRouter and records the deterministic handoff (the
+remote transport and its client were removed on 2026-12-02, ADR-0014; the
+locald client and the local route on 2026-12-03, ADR-0016). Its route ledger is daily segments in `/var/lib/azazel/state/mio/route/`.
 Production reads the M.I.O. profile ceiling through
 `mio_commissioning.commissioned_profile`: the signed commissioning proposal
 (schema v2 or v3), its signature, operator trust and `node.yaml`, delivered
@@ -41,11 +40,11 @@ evidence):
 
 | Item | State | Evidence |
 | --- | --- | --- |
-| Playbook reference without an admitted model | implemented: model-free `azazel-mio-referenced.service` (`mio_referenced.py`, verb `mio.reference`); locald no longer serves references and its wiring and admission are unchanged | `tests/unit/test_mio_reference.py`, `tests/unit/test_mio_reference_socket.py` |
+| Playbook reference without an admitted model | implemented: model-free `azazel-mio-referenced.service` (`mio_referenced.py`, verb `mio.reference`); locald, which once served references, was removed (ADR-0016) | `tests/unit/test_mio_reference.py`, `tests/unit/test_mio_reference_socket.py` |
 | Fixed notice and missing reason when no playbook is usable | implemented: `handoff.kind`, `handoff.notice`, `reference_reason` | same |
-| One deadline per request | implemented: entry measures it once; probes, route, fallback (local and remote), reply validation and reference share it; the reply is delivered before it and the explainer waits longer | `tests/unit/test_mio_router_deadline.py`, `tests/unit/test_mio_reference.py` |
+| One deadline per request | implemented: entry measures it once; the fast assessment, probes, the handoff, reply validation and reference share it; the reply is delivered before it and the explainer waits longer (the AI attempts and fallback left with ADR-0014 and ADR-0016) | `tests/unit/test_mio_router.py`, `tests/unit/test_mio_entryd.py`, `tests/unit/test_mio_reference.py` |
 | Notice and content kind kept in the incident record | implemented: `mio.content_kind`, `mio.notice`; labelled in status | `tests/unit/test_mio_reference.py` |
-| Deterministic terminal step after AI failure | implemented: at most two AI attempts, then `mio.route.handoff` with causes and failures; no AI is called after it | same |
+| Deterministic terminal step | implemented: every request ends in `mio.route.handoff` (cause `selected`, `ai_attempts` 0); no AI is called. The AI attempts before it left with ADR-0016 | same |
 | Loop scope including the reference unit | proposed, pending owner ratification ([§6](activation-observe-baseline.md#6-owner-decisions)) | `tests/unit/test_activation_policy.py` |
 | Installed systemd lifecycle on target hardware | not established | procedure: [M.I.O. reference runbook](hil-runbooks/mio-reference.md) (not run) |
 

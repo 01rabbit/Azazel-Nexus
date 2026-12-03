@@ -71,11 +71,10 @@ def _graph_roots(graph):
     operator_tools = {"az-nexus-commission", "az-nexus-bootstrap", "az-core-reserve-probe"}
     roots = {target.split(":")[0] for name, target in scripts.items()
              if name not in operator_tools and name != "az-commissiond"}
-    roots |= {"azazel_nexus.cli", "azazel_nexus_runtime.artifact_egress",
-              "azazel_nexus_runtime.inference_egress"}
+    roots |= {"azazel_nexus.cli", "azazel_nexus_runtime.inference_egress"}
     roots |= {module for module in graph if module.rsplit(".", 1)[-1] in {
         "operator", "operator_view", "status", "remote_trust", "remote_envelope",
-        "mio_locald", "mio_remoted", "model_fetchd", "auditd", "watchdog"}}
+        "mio_remoted", "auditd", "watchdog"}}
     return roots
 
 
@@ -198,7 +197,7 @@ def test_exact_modules_import_repin_confirmation():
 ])
 def test_the_scans_would_notice_a_planted_importer(source):
     sources = _sources()
-    path = RUNTIME / "mio_locald.py"
+    path = RUNTIME / "mio_entryd.py"
     sources[path] += "\n" + source + "\n"
     for check in (_check_graph, _check_repin_names, _check_importers):
         with pytest.raises(AssertionError):

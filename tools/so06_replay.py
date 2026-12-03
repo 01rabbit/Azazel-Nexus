@@ -44,12 +44,12 @@ EXPECTED = {
     "expired": "stale",
 }
 #: Independent oracle for what each faulted dependency costs the node, written
-#: out rather than derived from `degradation`. `mio.advise` down means no
-#: cognition reaches the loop, whatever the local model is doing, so
-#: `local_cognition` must be reported lost and never as continuing.
+#: out rather than derived from `degradation`. `mio.advise` down costs no
+#: capability: this build has no AI provider (ADR-0016), and the
+#: deterministic explanation is core, so nothing may be reported lost.
 EXPECTED_LOST = {
     "knowledge_node_absent": {"extended_knowledge"},
-    "remote_path_unreachable": {"local_cognition"},
+    "remote_path_unreachable": set(),
 }
 BUDGET_MS = 10
 INPUT_SCHEMA = "azazel-nexus/so06-input/v3"
@@ -178,7 +178,6 @@ def nexus_adapter(events: list, case: str, edge: tuple | None = None) -> dict:
         CORE_CAPABILITIES
         | {
             "extended_knowledge",
-            "local_cognition",
         },
         failures,
     )

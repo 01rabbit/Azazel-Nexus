@@ -37,15 +37,10 @@ REPO_ROOT=$(CDPATH= cd -- "$HERE/.." && pwd)
 # whoever ran the script.
 WITH_SERVICE_MANAGER=yes
 WITH_ACCOUNTS=yes
-LLAMA_RUNTIME=
 while [ "$#" -gt 0 ]; do
     argument=$1
     shift
     case "$argument" in
-        --llama-runtime)
-            [ "$#" -gt 0 ] && [ -n "$1" ] && [ -z "$LLAMA_RUNTIME" ] || { echo "--llama-runtime needs one path, once" >&2; exit 2; }
-            LLAMA_RUNTIME=$1
-            shift ;;
         --without-service-manager) WITH_SERVICE_MANAGER=no ;;
         --without-accounts) WITH_ACCOUNTS=no ;;
         *) echo "unknown option: $argument" >&2; exit 2 ;;
@@ -112,12 +107,6 @@ if ! python_fixed -IS -c 'import sys; raise SystemExit(0 if sys.version_info >= 
     exit 1
 fi
 
-# Validate optional prebuilt input before any installation mutation; no network.
-if [ -n "$LLAMA_RUNTIME" ]; then
-    python_fixed -IS "$REPO_ROOT/tools/install_llama_runtime.py" \
-        "$LLAMA_RUNTIME" "${DESTDIR:-}/usr/libexec/azazel/llama-server" --check-only
-fi
-
 # Select a declared install profile before writing any files. This is a pure
 # os-release/layout projection; it does not inspect HIL compatibility or
 # operate the service manager. Unknown platforms are refused, and new physical
@@ -178,16 +167,18 @@ $REQUIRED_TOOLS
 EOF
 
 # Deception Lite (ADR-0012), the Knowledge Context broker, its observation
-# service and the activation recheck (ADR-0013), and the remote inference
-# transport (ADR-0014) were removed on 2026-12-02 (AGENTS.md). A host that
-# ran an older build may still carry their units, wrappers, AppArmor
-# profiles, accounts, groups, network namespace, directories or grant
-# markers, and nothing in this build manages them any more. Refuse before
-# anything is written, rather than leave them on the host outside the
-# product's control. Detection only: nothing is stopped, removed or moved
-# here, and audit evidence (the decoy's evidence and refusal logs, the
-# broker's and the observation service's ledgers, the remote opt-in records)
-# is not residue (it is kept). The procedures are in docs/operations.md.
+# service and the activation recheck (ADR-0013), the remote inference
+# transport (ADR-0014), and the local model path -- the artifact fetcher and
+# locald (ADR-0016) -- were removed (AGENTS.md). A host that ran an older
+# build may still carry their units, wrappers, AppArmor profiles, accounts,
+# groups, network namespace, directories or grant markers, and nothing in
+# this build manages them any more. Refuse before anything is written, rather
+# than leave them on the host outside the product's control. Detection only:
+# nothing is stopped, removed or moved here, and audit evidence (the decoy's
+# evidence and refusal logs, the broker's and the observation service's
+# ledgers, the remote opt-in records, the fetcher's refusal records,
+# locald's ledger, the explainer's generation results) is not residue (it is
+# kept). The procedures are in docs/operations.md.
 # Installing onto this host with its service manager also asks the running
 # systemd and the kernel's nftables ruleset (--live): a unit can stay loaded
 # or running, and a table can stay in the kernel, after its files are gone.
@@ -201,11 +192,12 @@ fi
 if ! RETIRED=$(python_fixed -IS "$REPO_ROOT/tools/retired_residue_live.py" $RETIRED_LIVE "$RETIRED_ROOT"); then
     echo "refusing to install: this host still has a retired component installed" >&2
     echo "by an older build (Deception Lite, ADR-0012; Knowledge Context, ADR-0013;" >&2
-    echo "remote inference, ADR-0014):" >&2
+    echo "remote inference, ADR-0014; local model path, ADR-0016):" >&2
     printf '  %s\n' $RETIRED >&2
     echo "Retire it first (docs/operations.md, \"Retiring a pre-first-light" >&2
     echo "Deception Lite install\", \"Retiring a pre-first-light Knowledge" >&2
-    echo "Context install\" and \"Retiring a pre-first-light remote inference" >&2
+    echo "Context install\", \"Retiring a pre-first-light remote inference" >&2
+    echo "install\" and \"Retiring a pre-first-light local model path" >&2
     echo "install\"). Nothing was changed." >&2
     exit 1
 fi
@@ -232,7 +224,7 @@ fi
 # The unit files name these. An installer that enabled a unit whose ExecStart
 # does not exist would "succeed" into a boot failure, which is later and on
 # someone else's hardware.
-for binary in az-activated az-commissiond az-auditd az-auditd-loop az-watchdog az-edge-intaked az-incident-explaind az-edge-probed az-model-fetchd az-mio-locald az-mio-identity az-mio-entryd az-mio-referenced az-knowledge-lited az-units-observe az-noc-observe az-ui; do
+for binary in az-activated az-commissiond az-auditd az-auditd-loop az-watchdog az-edge-intaked az-incident-explaind az-edge-probed az-mio-entryd az-mio-referenced az-knowledge-lited az-units-observe az-noc-observe az-ui; do
     if [ ! -x "$LIBEXEC/$binary" ]; then
         echo "refusing to install: $LIBEXEC/$binary is missing." >&2
         echo "Install azazel-nexus and azazel-nexus-runtime into the stable" >&2
@@ -245,7 +237,7 @@ done
 # Non-login accounts with no shell and no home. Each daemon gets its own, so
 # that a fault in one does not run with another's access.
 if [ "$WITH_ACCOUNTS" = yes ]; then
-    for account in azcommission azaudit azwatch azprobe azintake azexplain azedge azfetch azmio azmioentry azmioref azknowledge aznoc azui; do
+    for account in azcommission azaudit azwatch azprobe azintake azexplain azedge azmioentry azmioref azknowledge aznoc azui; do
         if ! getent passwd "$account" >/dev/null 2>&1; then
             # Each account's own group is relied on (azedge for the intake
             # socket, azknowledge for lite-trust), so it is made explicitly
@@ -365,25 +357,12 @@ make_dir 0700 root /var/lib/azazel/state/bootstrap
 make_dir 0700 root /var/lib/azazel/state/bootstrap-overlay
 make_dir 0700 root /var/lib/azazel/generations
 make_dir 0700 root /var/lib/azazel/bootstrap-generations
-make_dir 0750 azfetch /var/lib/azazel/fetch
-make_dir 0750 azmio /etc/azazel/model-admission
-make_dir 0750 azmio /etc/azazel/model-admission/evidence
-make_dir 0750 azmio /etc/azazel/model-admission/evidence/artifacts
-make_dir 0750 azmio /var/lib/azazel/models
-make_dir 2750 azmio /var/lib/azazel/models/staging
-make_dir 2750 azmio /var/lib/azazel/models/store
-make_dir 0750 azfetch /var/lib/azazel/fetch/commission
-make_owned_dir 0750 azfetch azfetch /var/lib/azazel/fetch/partial
-make_owned_dir 0750 azfetch azfetch /var/lib/azazel/fetch/ready
-make_owned_dir 2710 azfetch azazel-operator /var/lib/azazel/run/fetch
-make_owned_dir 0750 azmio azmio /var/lib/azazel/mio
 make_owned_dir 2750 azcommission azknowledge /var/lib/azazel/lite-trust
 make_owned_dir 0700 azmioentry root /var/lib/azazel/state/mio
 make_owned_dir 0700 azknowledge root /var/lib/azazel/state/knowledge
 make_owned_dir 0700 azmioref root /var/lib/azazel/state/mio-reference
 make_owned_dir 2710 azmioentry azazel-operator /var/lib/azazel/run/mio-entry
 make_owned_dir 2710 azmioentry azmio-advise /var/lib/azazel/run/mio-advise
-make_owned_dir 2710 azmio azazel-operator /var/lib/azazel/run/mio
 make_owned_dir 2710 azmioref azazel-operator /var/lib/azazel/run/mio-reference
 make_owned_dir 2710 azknowledge azazel-operator /var/lib/azazel/run/knowledge
 make_owned_dir 2710 azknowledge azknowledge-read /var/lib/azazel/run/knowledge-read
@@ -395,11 +374,6 @@ make_dir 0700 root /var/lib/azazel/secrets
 set --
 [ "$WITH_ACCOUNTS" = yes ] || set -- --without-accounts
 python_stager -IS "$REPO_ROOT/tools/provision_mission_read.py" "$@"
-
-if [ -n "$LLAMA_RUNTIME" ]; then
-    python_fixed -IS "$REPO_ROOT/tools/install_llama_runtime.py" \
-        "$LLAMA_RUNTIME" "${DESTDIR:-}/usr/libexec/azazel/llama-server"
-fi
 
 install -d -m 0755 "$UNIT_DIR" "$PRESET_DIR"
 install -m 0644 "$HERE"/systemd/azazel-activated.service "$UNIT_DIR"
@@ -414,8 +388,6 @@ install -m 0644 "$HERE"/systemd/azazel-edge-probed.service "$UNIT_DIR"
 install -m 0644 "$HERE"/systemd/azazel-edge-probe-preflight.service "$UNIT_DIR"
 install -m 0644 "$HERE"/systemd/azazel-incident-explaind.service "$UNIT_DIR"
 install -m 0644 "$HERE"/systemd/azazel-edge-intaked.service "$UNIT_DIR"
-install -m 0644 "$HERE"/systemd/azazel-model-fetchd.service "$UNIT_DIR"
-install -m 0644 "$HERE"/systemd/azazel-mio-locald.service "$UNIT_DIR"
 install -m 0644 "$HERE"/systemd/azazel-mio-entryd.service "$UNIT_DIR"
 install -m 0644 "$HERE"/systemd/azazel-mio-referenced.service "$UNIT_DIR"
 install -m 0644 "$HERE"/systemd/azazel-knowledge-lited.service "$UNIT_DIR"
@@ -454,8 +426,6 @@ systemctl mask azazel-edge-core.service
 systemctl mask azazel-edge-probed.service
 systemctl mask azazel-incident-explaind.service
 systemctl mask azazel-edge-intaked.service
-systemctl mask azazel-model-fetchd.service
-systemctl mask azazel-mio-locald.service
 systemctl mask azazel-mio-entryd.service
 systemctl mask azazel-mio-referenced.service
 systemctl mask azazel-knowledge-lited.service

@@ -133,10 +133,8 @@ verb), so repeats inside one window show as a count. See
 "Refusal logs" in [operations](operations.md).
 
 
-Local model hosting pins exactly one llama.cpp b11716 runtime with architecture
-specific executable digests. Only runtime mio_supervisor executes it; the
-library hashes bytes and performs admission/readiness checks without importing
-socket, subprocess or runtime. Both optional servers use AF_UNIX under the same
-PrivateNetwork and aggregate memory/CPU ceilings. Production admission remains
-closed (HG-05 and operator approval); an installed binary does not open it.
-See [local runtime](mio-local-runtime.md).
+Local model hosting, the pinned llama.cpp runtime and the supervisor that
+executed it were removed with the local model path
+([ADR-0016](adr/0016-remove-local-model-path.md)). No unit is allowed an
+internet address family, and the only runtime modules that start a process
+are the Edge probe and the fixed dpkg observer.

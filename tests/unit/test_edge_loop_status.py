@@ -319,7 +319,6 @@ BANNER = _banner_summary()
     ("deterministic_notice", "", "notice_shown", "deterministic handoff notice (not AI)"),
     ("deterministic_reference", BANNER, "reference_shown",
      "deterministic playbook reference (not AI)"),
-    ("ai_advice", "Inspect the incident", "explained", "AI advice (local model)"),
     ("legacy_handoff", BANNER, "reference_shown",
      "legacy unlabeled deterministic handoff (not AI)"),
 ])
@@ -342,6 +341,19 @@ def test_explanations_are_labelled_by_content_kind(tmp_path, monkeypatch, kind, 
     runtime_paths.incident_recent_path().write_text(json.dumps(recent))
     assert "recent incidents: unavailable" in render()
 
+
+def test_an_older_local_answer_is_not_shown(tmp_path, monkeypatch):
+    """ADR-0016: an older build's local-route answer is accepted and not
+    shown; the row carries retired_local_route instead."""
+    _, _, recent = fixtures(tmp_path, monkeypatch)
+    for labelled in (False, True):
+        explanation = recent["incidents"][0]["explanation"]
+        if labelled:
+            explanation["content_kind"] = "ai_advice"
+        runtime_paths.incident_recent_path().write_text(json.dumps(recent))
+        text = render()
+        assert "Inspect the incident" not in text and "AI advice" not in text
+        assert "retired_local_route" in text
 
 
 @pytest.mark.parametrize("change", [

@@ -1,0 +1,25 @@
+{
+ "root": {
+  "events": [
+   "mio.capability.transition",
+   "mio.entry.availability",
+   "mio.entry.handoff",
+   "mio.entry.request",
+   "mio.entry.started",
+   "mio.local.refused",
+   "mio.local.request",
+   "mio.route.fallback",
+   "mio.route.handoff",
+   "mio.route.selected",
+   "mio.route.terminal"
+  ],
+  "outcomes": [
+   "refused",
+   "refused"
+  ],
+  "routes": [
+   "deterministic handoff",
+   "deterministic handoff"
+  ]
+ }
+}

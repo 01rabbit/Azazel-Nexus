@@ -1,4 +1,7 @@
-"""Route execution records selection, fallback and terminal state (#5)."""
+"""Route execution records the selection and the terminal state (#5).
+
+The fallback record left with the AI routes (ADR-0014, ADR-0016).
+"""
 
 from __future__ import annotations
 
@@ -6,11 +9,8 @@ import pytest
 
 from azazel_nexus.audit import AuditLedger, AuditUnavailable
 from azazel_nexus.mio_profile import MioProfile
-from azazel_nexus.route_audit import (
-    fallback_and_record,
-    outcome_and_record,
-    select_and_record,
-)
+from azazel_nexus import route_audit
+from azazel_nexus.route_audit import outcome_and_record, select_and_record
 from azazel_nexus.route_selection import RequestOutcome, TerminalEvent, outcome_for
 from azazel_nexus.routing import Route
 from azazel_nexus.sanitizer import PrivacyClass
@@ -18,44 +18,33 @@ from azazel_nexus.sanitizer import PrivacyClass
 NOW = "2026-10-08T00:00:00Z"
 
 
-def test_selection_fallback_and_terminal_state_form_one_audit_chain(tmp_path) -> None:
+def test_selection_and_terminal_state_form_one_audit_chain(tmp_path) -> None:
     ledger = AuditLedger(tmp_path / "audit.jsonl")
     selection = select_and_record(
         ledger=ledger,
         occurred_at=NOW,
         profile=MioProfile.LOCAL_ONLY,
         privacy_class=PrivacyClass.P2_MISSION,
-        local_admitted=True,
-        local_refusal="not refused",
-        predictions={},
         deadline_ms=1000,
-    )
-    fallback = fallback_and_record(
-        ledger=ledger,
-        occurred_at=NOW,
-        selection=selection,
-        failed=selection.route,
-        already_spent=False,
     )
     outcome = outcome_and_record(
         ledger=ledger,
         occurred_at=NOW,
         route=selection.route,
-        terminal_event=TerminalEvent.TIMED_OUT,
-        fallback_available=True,
+        terminal_event=TerminalEvent.FAILED,
+        fallback_available=False,
     )
 
-    assert fallback.failed is selection.route
-    assert outcome is RequestOutcome.FELL_BACK
+    assert selection.route is Route.DETERMINISTIC_HANDOFF
+    assert outcome is RequestOutcome.REFUSED
     ledger.verify()
     events = [entry.event for entry in ledger]
     assert [event["event_type"] for event in events] == [
         "mio.route.selected",
-        "mio.route.fallback",
         "mio.route.terminal",
     ]
-    assert events[1]["failed_route"] == selection.route.value
     assert all(event["occurred_at"] == NOW for event in events)
+    assert not hasattr(route_audit, "fallback_and_record")
 
 
 def test_a_route_decision_is_not_returned_when_audit_is_unavailable(tmp_path) -> None:
@@ -68,9 +57,6 @@ def test_a_route_decision_is_not_returned_when_audit_is_unavailable(tmp_path) ->
             occurred_at=NOW,
             profile=MioProfile.CORE,
             privacy_class=PrivacyClass.P2_MISSION,
-            local_admitted=False,
-            local_refusal="HG-05 is open",
-            predictions={},
             deadline_ms=1000,
         )
 
@@ -83,9 +69,6 @@ def test_an_audit_event_without_an_instant_is_refused_before_append(tmp_path) ->
             occurred_at=" ",
             profile=MioProfile.CORE,
             privacy_class=PrivacyClass.P2_MISSION,
-            local_admitted=False,
-            local_refusal="HG-05 is open",
-            predictions={},
             deadline_ms=1000,
         )
     assert not ledger.path.exists()
@@ -100,10 +83,10 @@ def test_terminal_records_follow_pure_outcome_invariants(
     outcome = outcome_and_record(
         ledger=ledger,
         occurred_at=NOW,
-        route=Route.LOCAL,
+        route=Route.DETERMINISTIC_HANDOFF,
         terminal_event=terminal_event,
         fallback_available=fallback_available,
-        reason="local_ready_no_answer" if terminal_event is TerminalEvent.NO_ANSWER else None,
+        reason="no_answer" if terminal_event is TerminalEvent.NO_ANSWER else None,
     )
     assert outcome is outcome_for(terminal_event, fallback_available=fallback_available)
     ledger.verify()
@@ -114,7 +97,7 @@ def test_terminal_records_follow_pure_outcome_invariants(
     assert event["occurred_at"] == NOW
     if terminal_event is TerminalEvent.NO_ANSWER:
         assert outcome is RequestOutcome.REFUSED
-        assert event["reason"] == "local_ready_no_answer"
+        assert event["reason"] == "no_answer"
     else:
         assert "reason" not in event
 
@@ -126,8 +109,8 @@ def test_no_answer_is_not_returned_when_audit_is_unavailable(tmp_path) -> None:
         outcome_and_record(
             ledger=AuditLedger(blocked / "audit.jsonl"),
             occurred_at=NOW,
-            route=Route.LOCAL,
+            route=Route.DETERMINISTIC_HANDOFF,
             terminal_event=TerminalEvent.NO_ANSWER,
             fallback_available=True,
-            reason="local_ready_no_answer",
+            reason="no_answer",
         )

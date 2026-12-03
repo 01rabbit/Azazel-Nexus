@@ -37,7 +37,6 @@ def _repo(root: Path) -> Path:
         "tools/purge_mio_profile_copies.py": b"def purge(): return []\n",
         "tools/provision_mission_read.py": b"def provision(): return 0\n",
         "tools/retired_residue_live.py": b"def main(): return 0\n",
-        "tools/install_llama_runtime.py": b"def install(): return 0\n",
         "tools/offline_bundle.py": b"def main(): return 0\n",
         "packaging/systemd/azazel-activated.service": b"[Service]\nExecStart=/bin/true\n",
         "src/azazel_nexus/tests/test_leak.py": b"must not ship\n",
@@ -126,7 +125,7 @@ def test_manifest_matches_bundle_contents_and_normalized_metadata(tmp_path: Path
     assert members["tools/install_profile_fields.py"][0] == b"def install_profile(): return 0\n"
     assert members["tools/purge_mio_profile_copies.py"][0] == b"def purge(): return []\n"
     assert members["tools/provision_mission_read.py"][0] == b"def provision(): return 0\n"
-    assert members["tools/install_llama_runtime.py"][0] == b"def install(): return 0\n"
+    assert "tools/install_llama_runtime.py" not in members  # ADR-0016
     assert members["runtime/src/azazel_nexus_runtime/install_platform.py"][0] == b"def install(): pass\n"
     for item in manifest["files"]:
         data, info = members[item["path"]]

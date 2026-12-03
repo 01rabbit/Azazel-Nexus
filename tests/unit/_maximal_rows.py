@@ -3,6 +3,7 @@
 Moved out of the full-node trace tests when the trace was removed (ADR-0013).
 """
 from azazel_nexus.incident_explain import build_recent_incident
+from azazel_nexus.local_advisory import HANDOFF_NOTICE
 from test_incident_explain import _core_full_node_fast, _record, _t1110
 
 
@@ -48,13 +49,19 @@ def _maximal_row(n):
     r["last_seen"] = r["last_seen"] + n
     text = lambda k: ("Inspect the launch of the interpreter and check its parent " * 5)[:k].strip()
     e = r["explanation"]
-    e.update(state="explained", route="local", outcome="answered", content_kind="ai_advice",
-             summary=text(279), knowledge_refs_omitted=8)
+    # This build's shown row is the deterministic notice; an older build's
+    # local-route answer is retired by the reader (ADR-0016), so it can no
+    # longer size a window. The variable-length text is the first claim
+    # boundary of the guidance (see `set_text`).
+    e.update(state="notice_shown", route="deterministic handoff", outcome="unavailable",
+             content_kind="deterministic_notice", notice=HANDOFF_NOTICE["en"],
+             summary="", knowledge_refs_omitted=8)
     ref = {"technique_id": "T1110", "name": "n" * 120, "claim_id": "T1110",
            "bundle_digest_short": "sha256:" + "a" * 12, "generation": 2**62, "freshness": "current",
            "as_of": "2026-11-06T00:00:00Z", "citation": "c" * 160, "citation_state": "shown"}
     e["knowledge_refs"] = [ref] * 8
     e["guidance"] = _maximal_guidance(r["incident_id"])
+    set_text(r, text(279))
     f = e["fast_assistance"]
     f["unknowns"] = [text(240)] * 8
     f["next_checks"] = [text(240)] * 8
@@ -62,7 +69,16 @@ def _maximal_row(n):
                        "freshness": "current", "as_of": "2026-11-06T00:00:00Z", "citation": "c" * 160,
                        "revocation_status": "clear", "claim_status": "reported_unverified"}] * 8
     f["dependency_outcome"] = {"knowledge": "available", "deception": "absent"}
-    e["slow_analysis"] = {"state": "complete", "usage": "known", "verification": "model_proposed_unverified",
-                          "hypotheses": [text(240)] * 4, "unknowns": [text(240)] * 8,
-                          "next_checks": [text(240)] * 8}
+    # No slow analysis: the reader drops an older build's (ADR-0016), so a row
+    # that carried one is no larger than this once read.
     return r
+
+
+def get_text(row):
+    """The row's variable-length text: the first claim boundary of its guidance."""
+    return row["explanation"]["guidance"]["claim_boundaries"][0]
+
+
+def set_text(row, value):
+    boundaries = row["explanation"]["guidance"]["claim_boundaries"]
+    row["explanation"]["guidance"]["claim_boundaries"] = [value] + boundaries[1:]

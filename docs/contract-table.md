@@ -50,13 +50,13 @@ Nexus のローカルか）を決める文書で、この表はそれと重な�
 | K3 | Knowledge Lite の照会 | knowledge-lited → M.I.O.・説明器・運用者 | 動詞 `knowledge.status`・`knowledge.lookup`、`KnowledgeRef`（11 欄） | 本番の経路 |
 | K4 | Knowledge Lite の状態 snapshot | knowledge-lited → status・UI | `azazel-nexus/knowledge-status/v1` | 本番の経路 |
 | K5 | 外部 Knowledge peer | Nexus → Knowledge 本体（HTTPS） | `azazel-nexus/knowledge-peer/1` | 試験用プロトコル。実 Knowledge と相互運用しない（§5） |
-| U1 | 操作 UI | Nexus の UI → ブラウザ | `azazel-nexus/ui-model/1`（`azazel-nexus/status-view/2` と `azazel-nexus/setup/1` の allowlist） | 本番の経路（loopback のみ、installer は有効化しない） |
+| U1 | 操作 UI | Nexus の UI → ブラウザ | `azazel-nexus/ui-model/1`（`azazel-nexus/status-view/3` と `azazel-nexus/setup/1` の allowlist） | 本番の経路（loopback のみ、installer は有効化しない） |
 | U2 | 運用者向け snapshot | 各 daemon → status・UI | `azazel-nexus/mio-status/v2`（旧 `v1` も読む）、`azazel-nexus/units-status/v1`、`azazel-nexus/noc-status/v1`、`azazel-nexus/audit-status/v1`、`azazel-nexus/edge-intake-status/v1` | 本番の経路（observer の timer は有効化しない）。UI 用の同じ内容の写しを `run/ui-read/<leaf>`（`2750 <書き手>:azui`）に書く（[ADR-0007](adr/0007-ui-read-leaves.md)） |
-| M1 | M.I.O. の経路、速い静的評価と参照 | 説明器・運用者 → entryd → locald・referenced・remoted | `mio.route`・`mio.advise` に加え、locald の SERVICE 専用 `mio.local.assess`。期限付き fast path は共有 M.I.O. core のみでKnowledgeを照会せず、`not_queried` と固定の追加確認手順を返す。Knowledge Lite は説明器が別途、認証済みlookupを検証して記録する。結果 `fast_assistance` は deep/model answer とは別フィールドで、route selection の score/input にしない | 通常の route/handoff は維持。モデル無しの評価も処理可能。`tests/real_process/test_mio_process_integration.py` は Docker で実 UID と socket を確認 |
+| M1 | M.I.O. の経路、速い静的評価と参照 | 説明器・運用者 → entryd → referenced | `mio.route`・`mio.advise`。経路は決定論の handoff だけ（[ADR-0016](adr/0016-remove-local-model-path.md)）。期限付き fast path は entryd のプロセス内で共有 M.I.O. core だけを動かし、Knowledge を照会せず、`not_queried` と固定の追加確認手順を返す。Knowledge Lite は説明器が別途、認証済み lookup を検証して記録する。結果 `fast_assistance` は route selection の score/input にしない | 通常の route/handoff は維持。モデル無しの評価も処理可能。`tests/real_process/test_mio_process_integration.py` は Docker で実 UID と socket を確認 |
 | M2 | 送信用の封筒 | sanitizer → remoted → 提供者 | `azazel-nexus/sanitized-envelope/2`、domain `azazel-nexus/sanitized-envelope/v1` | 実装済み。署名器と transport が無く、この build では送れない |
-| M3 | 助言の応答 | 提供者・ローカルモデル → Nexus | `advisory_response`、`local_advisory` | 実装済み（実モデル・実提供者とは未接続） |
+| M3 | 助言の応答 | 提供者 → Nexus | `advisory_response` | 実装は残る。この build には提供者もローカルモデルも無い（ADR-0014、ADR-0016）。`local_advisory` の local route の応答は受け取らない |
 | M4 | 送信同意 | 運用者 → entryd → remoted | `azazel-nexus/mio-remote-opt-in/v1` | 実装済み（remoted は読めず拒否する。[オーナー判断 M1](owner-decisions.md#31-mio-とオンライン-ai-送信)） |
-| M5 | ローカルモデルの admission | 運用者 → locald | `azazel-nexus/local-model-admission/v1` | `LOCAL_MODEL_ADMISSION_ENABLED = False` で閉じている |
+| M5 | ローカルモデルの admission | — | — | 削除（[ADR-0016](adr/0016-remove-local-model-path.md)）。旧 build の承認語 `local-model-admission` は語彙に残るが、何も署名しない |
 | A1 | 監査への追記 | 説明器・knowledge-lited・commissiond → auditd | 動詞 `audit.append` | 本番の経路 |
 
 ## 3. 各契約の詳細
@@ -156,7 +156,7 @@ Nexus のローカルか）を決める文書で、この表はそれと重な�
 | 失敗時 | 読めない snapshot は `permission_denied` などと表示し、正常とは表示しない。UI に依存する unit は無く、止めても中核は止まらない |
 | 実装 | `runtime/src/azazel_nexus_runtime/ui_serve.py`、`src/azazel_nexus/ui_model.py`、`src/azazel_nexus/ui_login.py`、`src/azazel_nexus/status_view.py` |
 | 試験 | `tests/unit/test_ui_serve.py`、`tests/unit/test_ui_model_and_login.py`、`tests/unit/test_ui_account_privilege.py`、`tests/unit/test_status_view.py`。ブラウザでの確認は [UI のブラウザ確認](evidence/ui-browser-2026-10-29.md) |
-| CPU 間 | `status.read_model`（status-view/2 の golden 10 場面）。`ui-model/1` の family は無い。ブラウザの表示は aarch64 と x86_64（Rosetta、通常状態 1 回）で一致を記録済み |
+| CPU 間 | `status.read_model`（status-view/3 の golden 10 場面）。`ui-model/1` の family は無い。ブラウザの表示は aarch64 と x86_64（Rosetta、通常状態 1 回）で一致を記録済み |
 
 ### U2 運用者向け snapshot
 
@@ -174,13 +174,13 @@ Nexus のローカルか）を決める文書で、この表はそれと重な�
 
 | 項目 | 内容 |
 | --- | --- |
-| 方向 | 説明器（`mio-advise`、動詞 `mio.advise`）・運用者（`mio-entry`、動詞 `mio.route`）→ entryd → locald（ローカルモデル）・referenced（モデル不要の参照）・remoted（オンライン AI） |
+| 方向 | 説明器（`mio-advise`、動詞 `mio.advise`）・運用者（`mio-entry`、動詞 `mio.route`）→ entryd → referenced（モデル不要の参照）。locald と remoted は削除した（ADR-0016、ADR-0014） |
 | 形式 | `mio.route`（`privacy_class`・`deadline_ms`）。期限は 500 ms と呼出し側の余裕。route ledger は日ごとの segment のチェーン |
 | 認証と署名 | `SO_PEERCRED` と group。`mio.advise` は説明器だけ、`P3-restricted` だけ。entryd は uid ごとに流量を制限する。referenced は SERVICE だけが呼べる |
-| 失敗時 | 認可済みのモデルが無い・予測が無い・期限超過・両 AI 不能のときは決定論の handoff（`mio_handoff:*` の固定語）へ退避する。LOCAL は予測が供給されない間は選ばれない（[オーナー判断 M5](owner-decisions.md#31-mio-とオンライン-ai-送信)） |
-| 実装 | `runtime/src/azazel_nexus_runtime/mio_entryd.py`、`runtime/src/azazel_nexus_runtime/mio_locald.py`、`runtime/src/azazel_nexus_runtime/mio_referenced.py` |
-| 試験 | `tests/unit/test_mio_locald.py`、`tests/unit/test_route_audit.py` ほか `tests/unit/test_mio_*.py` |
-| CPU 間 | `mio.route`（`remote_admission`・`select`・`fallback_once`・`outcome_for`・`terminal_for`）。期限の計算と埋め込みの類似度は対象外 |
+| 失敗時 | どの要求も決定論の handoff（`mio_handoff:*` の固定語）で終わる。AI は呼ばない（`ai_attempts` は常に 0） |
+| 実装 | `runtime/src/azazel_nexus_runtime/mio_entryd.py`、`runtime/src/azazel_nexus_runtime/mio_referenced.py` |
+| 試験 | `tests/unit/test_mio_entryd.py`、`tests/unit/test_route_audit.py` ほか `tests/unit/test_mio_*.py` |
+| CPU 間 | `mio.route`（`select`・`outcome_for`・`terminal_for`）。期限の計算は対象外 |
 
 **Rollback and downgrade.** Readers from before PR #396 reject records with the
 `fast_assistance` field introduced by that PR. Readers at PR #396's earlier
@@ -188,16 +188,16 @@ head `48e5885` recognize the field but reject this candidate's new
 `not_queried` status. Do not treat either boundary as backward compatible;
 preserve the ledger and source records unchanged during rollback.
 
-### M2〜M5 送信の封筒・応答・同意・ローカル admission
+### M2〜M4 送信の封筒・応答・同意（M5 ローカル admission は削除）
 
 | 項目 | 内容 |
 | --- | --- |
-| 方向 | M2：sanitizer → remoted → 提供者。M3：提供者・ローカルモデル → Nexus。M4：運用者 → entryd（ストア）→ remoted（送信直前の照合）。M5：運用者 → locald |
-| 形式 | M2：payload の schema `azazel-nexus/sanitized-envelope/2`、署名 domain `azazel-nexus/sanitized-envelope/v1`。`content_digest`・`privacy_class`・`policy_revision`・`expires_at`・`nonce` と `provider_id`・`opt_in_generation` を束縛する。M3：`AdvisoryText` と入れ子の無い `AdvisoryData` だけ（`src/azazel_nexus/advisory_response.py`）、ローカルは `src/azazel_nexus/local_advisory.py`。M4：`azazel-nexus/mio-remote-opt-in/v1`、動詞 `mio.remote.opt_in.status`・`.set`・`.withdraw`。`.set` は `prerequisite` と、呼び出し元が確認した世代 `expected_generation`（必須、0 から 2^63−1 までの整数）を取り、store の書込みロックの中で現在の世代と照合する。一致しなければ同意の record を書かずに拒否し（entryd の事前の照合で拒否した場合は、marker と `mio.remote.opt_in.set` の行を書かない。事前の照合を通った後は、この 2 行を書いてから store を呼ぶので、store がどの理由で拒否しても（ロックの中の不一致、exhausted、ロックの取得の失敗など）2 行は残り、続けて `not_committed` の追記を試みる。追記が成功すれば記録され、失敗すれば拒否の詳細は `ledger` になる。socket 経由では transport の `runtime.request_refused` も記録され得る）、前提のない旧形式は受け付けない。M5：`azazel-nexus/local-model-admission/v1` |
-| 認証と署名 | M2：Ed25519。remoted の外向き通信は mTLS 必須・SPKI pin・redirect を追わない・再試行なし。M4：OPERATOR だけ（`.set` は世代の前提つき。前提が現在の世代と違えば `verb_unavailable`、`.withdraw`・`.status` は従来のまま）。M5：運用者の承認（domain `azazel-nexus/operator-approval/v1`） |
-| 失敗時 | M2：署名器と sanitizer の鍵が無く、出荷時の transport は `None` なので送れない（fail-closed）。M3：tool call・URL・コマンド・enforcement の指示は拒否し、部分的な成功は無い。M4：読めなければ `NO_OPT_IN`、remoted は `opt_in_unavailable`・`opt_in_not_granted`・`opt_in_generation_mismatch` で拒否。M5：`LOCAL_MODEL_ADMISSION_ENABLED = False` で常に閉じている（x86_64 のみ） |
-| 実装 | `src/azazel_nexus/model_admission.py`（リモートの封筒・転送・同意ストアは ADR-0014 で削除） |
-| 試験 | `tests/unit/test_advisory_response.py`、`tests/unit/test_local_advisory.py`、`tests/unit/test_mio_local_admission.py`、`tests/unit/test_pre_pr3_records.py` |
+| 方向 | M2：sanitizer → remoted → 提供者。M3：提供者・ローカルモデル → Nexus。M4：運用者 → entryd（ストア）→ remoted（送信直前の照合） |
+| 形式 | M2：payload の schema `azazel-nexus/sanitized-envelope/2`、署名 domain `azazel-nexus/sanitized-envelope/v1`。`content_digest`・`privacy_class`・`policy_revision`・`expires_at`・`nonce` と `provider_id`・`opt_in_generation` を束縛する。M3：`AdvisoryText` と入れ子の無い `AdvisoryData` だけ（`src/azazel_nexus/advisory_response.py`）、ローカルは `src/azazel_nexus/local_advisory.py`。M4：`azazel-nexus/mio-remote-opt-in/v1`、動詞 `mio.remote.opt_in.status`・`.set`・`.withdraw`。`.set` は `prerequisite` と、呼び出し元が確認した世代 `expected_generation`（必須、0 から 2^63−1 までの整数）を取り、store の書込みロックの中で現在の世代と照合する。一致しなければ同意の record を書かずに拒否し（entryd の事前の照合で拒否した場合は、marker と `mio.remote.opt_in.set` の行を書かない。事前の照合を通った後は、この 2 行を書いてから store を呼ぶので、store がどの理由で拒否しても（ロックの中の不一致、exhausted、ロックの取得の失敗など）2 行は残り、続けて `not_committed` の追記を試みる。追記が成功すれば記録され、失敗すれば拒否の詳細は `ledger` になる。socket 経由では transport の `runtime.request_refused` も記録され得る）、前提のない旧形式は受け付けない |
+| 認証と署名 | M2：Ed25519。remoted の外向き通信は mTLS 必須・SPKI pin・redirect を追わない・再試行なし。M4：OPERATOR だけ（`.set` は世代の前提つき。前提が現在の世代と違えば `verb_unavailable`、`.withdraw`・`.status` は従来のまま） |
+| 失敗時 | M2：署名器と sanitizer の鍵が無く、出荷時の transport は `None` なので送れない（fail-closed）。M3：tool call・URL・コマンド・enforcement の指示は拒否し、部分的な成功は無い。M4：読めなければ `NO_OPT_IN`、remoted は `opt_in_unavailable`・`opt_in_not_granted`・`opt_in_generation_mismatch` で拒否 |
+| 実装 | `src/azazel_nexus/advisory_response.py`（リモートの封筒・転送・同意ストアは ADR-0014、ローカル admission の `model_admission.py` は ADR-0016 で削除） |
+| 試験 | `tests/unit/test_advisory_response.py`、`tests/unit/test_local_advisory.py`、`tests/unit/test_pre_pr3_records.py` |
 | CPU 間 | M4 の `mio.consent` は ADR-0014 で退役（`retired_vectors`）。M2・M3・M5 は無し |
 
 ### A1 監査への追記

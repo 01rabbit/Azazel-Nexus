@@ -1,82 +1,52 @@
-"""Which permitted candidate answers, and what happens when it does not (#81).
+"""How a request's route is recorded, and the words for how it ended (#81).
 
 `docs/mio-route-policy.md` §3–§8. A **pure decision layer**: it takes readings
 and returns a decision. There is no client here, no socket, no HTTP, no TLS
-and no provider execution — `tests/unit/test_route_selection.py` scans for
-them. It must be able to say *"here is why this candidate cannot be chosen"*
-on a node that cannot talk to anything.
+and no provider execution -- `tests/unit/test_route_selection.py` scans for
+them.
 
-There are two candidates: the deterministic handoff and the local model. The
-remote candidate was removed with the remote inference transport (ADR-0014,
-PR3b); an older build's selection rows that list it are verified with their
-chain and never read here.
+## One candidate
 
-## The order is fixed
-
-1. **Permit.** Provider admission (`HG-05`). A candidate that fails it is
-   excluded **before speed is looked at**.
-2. **Predict.** Only permitted candidates, and only from fresh observations
-   meeting the sample floor, the success floor and the deadline.
-3. **Degrade honestly.** With nothing predictable, no candidate is called
-   fastest. The decision names what it fell back to and why.
-4. **Choose.** Among permitted and predictable candidates, the one predicted
-   to finish inside the deadline, with a stated tie-break.
-5. **Fall back once.** At most one fallback per request, from the *original*
-   permitted set, and never to the provider that just failed.
-6. **Never say a failed route completed.** Cancellation, failure, timeout
-   and a policy change each have their own terminal word.
-
-## The tie-break is stated, not discovered
-
-Equal predictions resolve to the **narrower** route, by
-`routing.ROUTE_ORDER`: the deterministic handoff before local. The handoff is
-never predicted, so with one predicted candidate the rule cannot fire today;
-it is kept so that a tie is never broken by whichever the iteration happened
-to reach first.
-
-That also makes the choice replay: the same readings give the same route,
-which §8 needs for a decision to be auditable at all.
+There is one route, the deterministic handoff. The remote candidate left
+with the remote inference transport (ADR-0014, PR3b) and the local model
+with local inference (ADR-0016, PR4). The fallback rule went with them: there
+is nothing to fall back to, and the handoff is the floor anyway. An older
+build's selection, fallback and terminal rows that name `local` or `remote`
+are verified with their chain and never read here.
 
 ## What the record carries, and what it must never
 
-Every candidate appears in the decision with its disposition and reason —
-excluded, unpredictable, missing its deadline, not soonest, or selected. An
-operator who cannot see why a candidate was *not* used cannot act on it.
+The decision names the candidate, its disposition and reason. It carries
+**no request**: no prompt, no body, no evidence, no identifier and no
+endpoint.
 
-It carries **no request**: no prompt, no body, no evidence, no identifier and
-no endpoint. Reasons are built from module constants and integers, and the
-record is bounded by there being at most one entry per route.
+## Never say a failed route completed
+
+The terminal vocabulary is kept: `RequestOutcome` has no `COMPLETED`, and
+only `TerminalEvent.ANSWERED` maps to `RequestOutcome.ANSWERED`.
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass
 from enum import Enum
-from typing import Mapping, Optional, Sequence
+from typing import Optional
 
 from .mio_profile import MioProfile
-from .route_evidence import Prediction
-from .routing import ROUTE_ORDER, Route
+from .routing import Route
 from .sanitizer import PrivacyClass
 
 __all__ = [
     "CandidateReading",
     "Disposition",
-    "FallbackDecision",
-    "MAX_FALLBACKS",
     "NEVER_ANSWERED",
     "RequestOutcome",
     "Selection",
     "SelectionRefused",
     "TerminalEvent",
-    "fallback_once",
     "outcome_for",
     "select",
 ]
-
-#: One. A second failure is not a third chance; it is evidence.
-MAX_FALLBACKS = 1
-
 
 class SelectionRefused(Exception):
     """A decision that cannot be made from what was supplied."""
@@ -176,255 +146,33 @@ def select(
     *,
     profile: MioProfile,
     privacy_class: PrivacyClass,
-    local_admitted: bool,
-    local_refusal: str,
-    predictions: Mapping[Route, Prediction],
     deadline_ms: int,
 ) -> Selection:
-    """Pick a route, and account for every candidate that was not picked.
+    """The deterministic handoff, with its reading.
 
-    `local_admitted` is whether the resource gate admitted a local provider —
-    which is `False` on every node in this build, because the Core reserve is
-    unmeasured. It is **supplied**: this layer decides nothing about
-    permission, it only orders what permission has already allowed.
+    There is one candidate, so there is nothing to permit, predict or rank.
+    The decision is still recorded with the same shape it always had, so an
+    operator reading the ledger sees why the request was answered the way it
+    was.
     """
 
     if deadline_ms < 1:
         raise SelectionRefused("a deadline is a positive number of milliseconds")
-
-    readings: list[CandidateReading] = []
-    permitted: list[Route] = []
-
-    # 1. Permit. The deterministic handoff is always permitted and is never
-    #    removed; it is the floor the local route stands on.
-    permitted.append(Route.DETERMINISTIC_HANDOFF)
-
-    if not local_admitted:
-        readings.append(
-            CandidateReading(
-                candidate=Route.LOCAL,
-                disposition=Disposition.EXCLUDED,
-                reason=local_refusal,
-            )
-        )
-    else:
-        permitted.append(Route.LOCAL)
-
-    # 2. Predict, over the permitted candidates only. Speed is never asked
-    #    about a candidate that could not be used anyway.
-    eligible: list[tuple[Route, int]] = []
-    for candidate in (Route.LOCAL,):
-        if candidate not in permitted:
-            continue
-        prediction = predictions.get(candidate)
-        if prediction is None or not prediction.predictable:
-            readings.append(
-                CandidateReading(
-                    candidate=candidate,
-                    disposition=Disposition.UNPREDICTABLE,
-                    reason=(
-                        prediction.reason
-                        if prediction is not None
-                        else "no observations have been recorded for this candidate, "
-                        "so it cannot be predicted. An unmeasured route is not a "
-                        "slow one, and it is not offered as a fast one"
-                    ),
-                    sample_count=prediction.sample_count if prediction else 0,
-                )
-            )
-            continue
-        if not prediction.meets(deadline_ms=deadline_ms):
-            readings.append(
-                CandidateReading(
-                    candidate=candidate,
-                    disposition=Disposition.MISSES_DEADLINE,
-                    reason=(
-                        f"predicted {prediction.p95_ms} ms against a deadline of "
-                        f"{deadline_ms} ms, at a success rate of "
-                        f"{prediction.success_percent}%"
-                    ),
-                    predicted_ms=prediction.p95_ms,
-                    sample_count=prediction.sample_count,
-                )
-            )
-            continue
-        eligible.append((candidate, prediction.p95_ms or 0))
-
-    # 3. Nothing predictable: degrade, and say so rather than guess.
-    if not eligible:
-        readings.append(
-            CandidateReading(
-                candidate=Route.DETERMINISTIC_HANDOFF,
-                disposition=Disposition.SELECTED,
-                reason=(
-                    "no permitted candidate could be predicted to answer inside "
-                    "the deadline, so the deterministic handoff answers. Nothing "
-                    "is claimed to be fastest on evidence that was not gathered"
-                ),
-            )
-        )
-        return Selection(
-            route=Route.DETERMINISTIC_HANDOFF,
-            reason=(
-                "degraded to the deterministic handoff: "
-                + (
-                    "no candidate is permitted besides it"
-                    if len(permitted) == 1
-                    else "no permitted candidate is predictable inside the deadline"
-                )
-            ),
-            candidates=tuple(readings),
-            profile=profile,
-            privacy_class=privacy_class,
-            permitted=tuple(permitted),
-        )
-
-    # 4. Choose: soonest inside the deadline, ties to the narrower route.
-    chosen, chosen_ms = min(eligible, key=lambda pair: (pair[1], ROUTE_ORDER.index(pair[0])))
-    tied = [route for route, ms in eligible if ms == chosen_ms and route is not chosen]
-    for candidate, predicted in eligible:
-        if candidate is chosen:
-            continue
-        readings.append(
-            CandidateReading(
-                candidate=candidate,
-                disposition=Disposition.NOT_SOONEST,
-                reason=(
-                    f"predicted {predicted} ms against {chosen_ms} ms for "
-                    f"{chosen.value}"
-                    + (
-                        "; equal, and resolved to the narrower route because two "
-                        "candidates that answer equally soon are not equal in "
-                        "what they disclose"
-                        if predicted == chosen_ms
-                        else ""
-                    )
-                ),
-                predicted_ms=predicted,
-                sample_count=predictions[candidate].sample_count,
-            )
-        )
-    readings.append(
-        CandidateReading(
-            candidate=chosen,
-            disposition=Disposition.SELECTED,
-            reason=(
-                f"predicted {chosen_ms} ms, inside the {deadline_ms} ms deadline"
-                + (
-                    f"; tied with {[r.value for r in tied]} and chosen as the "
-                    "narrower route"
-                    if tied
-                    else ""
-                )
-            ),
-            predicted_ms=chosen_ms,
-            sample_count=predictions[chosen].sample_count,
-        )
+    reading = CandidateReading(
+        candidate=Route.DETERMINISTIC_HANDOFF,
+        disposition=Disposition.SELECTED,
+        reason=(
+            "the deterministic handoff is the only route this build has; it "
+            "calls no model and is never removed"
+        ),
     )
     return Selection(
-        route=chosen,
-        reason=(
-            f"{chosen.value} is predicted to answer soonest inside the deadline, "
-            f"at {chosen_ms} ms, from "
-            f"{predictions[chosen].sample_count} fresh observation(s)"
-        ),
-        candidates=tuple(readings),
+        route=Route.DETERMINISTIC_HANDOFF,
+        reason="the deterministic handoff answers: no AI route exists in this build",
+        candidates=(reading,),
         profile=profile,
         privacy_class=privacy_class,
-        permitted=tuple(permitted),
-    )
-
-
-@dataclass(frozen=True)
-class FallbackDecision:
-    """Where one request goes after its route failed, and whether that was the one."""
-
-    failed: Route
-    route: Route
-    reason: str
-    #: True once the single permitted fallback has been used.
-    spent: bool
-
-    def as_event(self) -> dict:
-        return {
-            "event_type": "mio.route.fallback",
-            "failed_route": self.failed.value,
-            "route": self.route.value,
-            "reason": self.reason,
-            "spent": self.spent,
-        }
-
-
-def fallback_once(
-    *,
-    selection: Selection,
-    failed: Route,
-    already_spent: bool,
-    still_permitted: Sequence[Route] = (),
-) -> FallbackDecision:
-    """Fall back at most once, inside the original permitted set.
-
-    Three rules, each of which is a refusal:
-
-    **The target comes from the permitted set recorded in the decision.**
-    Re-running the permit stage on a failure is how a failure becomes a reason
-    to widen, and widening on failure is the direction that must be impossible.
-
-    **Never the provider that just failed.** A retry to the same route is not
-    a fallback; it is the same attempt again, and it is what a timeout is
-    evidence against.
-
-    **Once.** A second failure lands on the deterministic handoff, which is
-    always available and is never removed.
-
-    `still_permitted` narrows the set further — a route whose permission was
-    removed between the decision and the failure is dropped here, so it is
-    never the thing a fallback lands on.
-    """
-
-    if already_spent:
-        return FallbackDecision(
-            failed=failed,
-            route=Route.DETERMINISTIC_HANDOFF,
-            reason=(
-                f"the one permitted fallback was already spent; {failed.value} "
-                "failing again is evidence rather than a third chance, so the "
-                "deterministic handoff answers"
-            ),
-            spent=True,
-        )
-
-    narrowed = set(still_permitted) if still_permitted else set(selection.permitted)
-    targets = [
-        route
-        for route in ROUTE_ORDER
-        if route in selection.permitted
-        and route in narrowed
-        and route is not failed
-        and route is not Route.DETERMINISTIC_HANDOFF
-    ]
-    if not targets:
-        return FallbackDecision(
-            failed=failed,
-            route=Route.DETERMINISTIC_HANDOFF,
-            reason=(
-                f"{failed.value} failed and no other route was permitted for this "
-                "request, so the deterministic handoff answers. The permitted set "
-                "is the one recorded when the route was chosen; a failure does not "
-                "widen it"
-            ),
-            spent=True,
-        )
-    target = targets[0]
-    return FallbackDecision(
-        failed=failed,
-        route=target,
-        reason=(
-            f"{failed.value} failed; falling back once to {target.value}, which "
-            "was permitted when the route was chosen. This is the only fallback "
-            "this request gets"
-        ),
-        spent=True,
+        permitted=(Route.DETERMINISTIC_HANDOFF,),
     )
 
 

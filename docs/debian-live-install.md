@@ -11,9 +11,10 @@ image, persistence mode, machine, or release has been tested.
 self-contained installer. The project has two Python distributions:
 
 - `azazel-nexus` provides the `azazel-nexus` operator CLI;
-- `azazel-nexus-runtime` provides the ten service entrypoints named by the
-  packaged systemd units, plus the `az-mio-identity` pre-start helper of
-  `azazel-mio-locald`, and depends on `azazel-nexus`.
+- `azazel-nexus-runtime` provides the service entrypoints named by the
+  packaged systemd units, and depends on `azazel-nexus`. (The
+  `az-mio-identity` pre-start helper left with `azazel-mio-locald`,
+  [ADR-0016](adr/0016-remove-local-model-path.md).)
 
 Both must already be installed in a Python environment. The systemd units
 execute fixed wrappers under `/usr/libexec/azazel`; ordinary Python installs
@@ -77,9 +78,9 @@ For a real host installation, all of the following must hold:
   `/opt/azazel-nexus/venv`;
 - root privileges, `useradd`, `groupadd`, `install`, and a running systemd
   manager at `/run/systemd/system`;
-- the runtime distribution and all eleven module entrypoints (ten services and
-  the locald identity pre-start) are importable
-  from that Python environment (the staging tool checks this before writing).
+- the runtime distribution and every module entrypoint a packaged unit names
+  are importable from that Python environment (the staging tool checks this
+  before writing).
 
 The runtime distribution now includes a small Linux C extension for its fixed
 kernel deadline. Build its wheel on Linux for the target Python/architecture,
@@ -633,8 +634,8 @@ reproduced by the Debian CPython 3.13 builder from the exact Git archive with
 umask 022. Nexus PR #400 merged the optional MIO pin and offline locks to main
 `365748f2daa860b3f87947c3798ca453075d1399`; Nexus remains `0.0.1.dev0`, with no
 CORE dependency change. PR #400's offline build and fixed-process evidence
-validates these software inputs only; it is not a release, deployment, or
-production model-admission claim.
+validates these software inputs only; it is not a release or deployment
+claim.
 `build_offline_bundle.py`, `verify`, `recheck` and `install` refuse a
 wheelhouse or bundle that lacks any locked wheel. The two Nexus wheels are
 recorded by the hash this build produced; their reproducibility across
@@ -1071,12 +1072,13 @@ ordinary file, file fsync, atomic replacement, directory fsync and protected
 read-back. The new file is 0600 unless the `azmission-read` group exists; then,
 before any content is written, the descriptor is set root:azmission-read 0640
 and the locked directory descriptor root:azmission-read 0750 (fchown/fchmod,
-no path-based chmod). The store holds only public keys and revocations;
-azazel-mio-locald (azmio with supplementary `azmission-read`) needs read access
-for local model admission. Nothing becomes group/other-writable and the reader
-checks are unchanged. The installer migrates an existing root-owned
-0700/0600 store to the same modes and otherwise refuses without changes; see
-[local model admission](local-model-admission.md#protected-read-only-storage). All application writers must use this lock. A failure after rename
+no path-based chmod). The store holds only public keys and revocations. The
+group read was for locald, which left with
+[ADR-0016](adr/0016-remove-local-model-path.md); entryd receives the store as
+a systemd credential instead. Nothing becomes group/other-writable and
+the reader checks are unchanged. The installer migrates an existing
+root-owned 0700/0600 store to the same modes and otherwise refuses without
+changes. All application writers must use this lock. A failure after rename
 can leave the new state installed even though success was not confirmed; the
 command reports failure and requires inspection before retry, never rollback
 to an older unrevoked trust state. A crash before rename can leave a protected

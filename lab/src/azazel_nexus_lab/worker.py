@@ -27,7 +27,7 @@ def main():
         from azazel_nexus_runtime.mio_socket_client import _exchange
 
         from azazel_nexus.local_advisory import MAX_FRAME_BYTES, read_frame
-        from azazel_nexus.model_paths import bounded_read
+        from azazel_nexus.bounded_file import bounded_read
 
         # PrincipalPolicy explicitly classifies root with this primary GID as
         # OPERATOR. Supplementary membership alone never grants root that class.
@@ -75,7 +75,7 @@ def main():
         from azazel_nexus.lite_import import lookup_context_reading
 
         # Operator lookup is local read-only: the daemon lookup verb is service
-        # only. ask exercises locald -> knowledge-read with real peer credentials.
+        # only. ask exercises entryd with real peer credentials.
         reading = lookup_context_reading(
             root=root / "var/lib/azazel/knowledge", trust_root=root / "var/lib/azazel/lite-trust",
             technique_ids=tuple(args), query_as_of=datetime.now(UTC).isoformat().replace("+00:00", "Z"))

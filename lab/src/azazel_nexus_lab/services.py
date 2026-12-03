@@ -21,8 +21,8 @@ from .unit_sandbox import (
     expected_properties,
 )
 
-UNITS = ("azazel-knowledge-lited", "azazel-mio-locald", "azazel-mio-entryd")
-LEAVES = ("knowledge", "mio", "mio-entry")
+UNITS = ("azazel-knowledge-lited", "azazel-mio-entryd")
+LEAVES = ("knowledge", "mio-entry")
 
 
 def run(argv, *, env=None):
@@ -51,13 +51,6 @@ def properties(name):
     if show(name + ".service", ("DropInPaths",)).get("DropInPaths"):
         raise ValueError("unreviewed installed drop-ins")
     text = installed_unit(name).read_text()
-    if name == "azazel-mio-locald":
-        # This hook provisions the production model identity. No model may be
-        # admitted in this lab; it must never run against the host.
-        hook = "ExecStartPre=+/usr/libexec/azazel/az-mio-identity\n"
-        if text.count(hook) != 1:
-            raise ValueError("unknown model identity hook")
-        text = text.replace(hook, "")
     props = parse_service(text)
     require_strict(props)
     # Execute only the canonical installed wrapper, never unit-supplied args.

@@ -555,15 +555,15 @@
     panel.appendChild(grid);
   }
 
-  /* The operator_view section (S-04): admission gates, catalog, import and
-     the confirmations an operator may be asked for. Each row's value and
-     reason as the read adapter gave them; an unread input says so. */
+  /* The operator_view section (S-04): the profile, the provider (none in this
+     build, ADR-0016) and the confirmation an operator may be asked for. Each
+     row's value and reason as the read adapter gave them; an unread input
+     says so. */
   function operatorViewCard(ov) {
-    if (!ov) { return pendingCard("モデル・提供元の承認（operator view）", "operator_view"); }
+    if (!ov) { return pendingCard("M.I.O. の上限と提供元（operator view）", "operator_view"); }
     var children = [];
     var provider = ov.provider || {};
-    children.push(block("提供元（provider）の状態"), kv([["状態", provider.state],
-      ["承認の切替（ビルド）", ov.admission_build_switch]]));
+    children.push(block("提供元（provider）の状態"), kv([["状態", provider.state]]));
     if ((provider.reason_codes || []).length) { children.push(list(provider.reason_codes.map(reasonLine))); }
     var inputs = ov.inputs || {};
     children.push(block("読んだ情報源"), kv(Object.keys(inputs).sort().map(function (k) {
@@ -591,7 +591,7 @@
       return li;
     })));
     children.push(ops, prose(ov.status_sentence));
-    return card("モデル・提供元の承認（operator view）", ov.status, { reason: ov.reason_code, wide: true,
+    return card("M.I.O. の上限と提供元（operator view）", ov.status, { reason: ov.reason_code, wide: true,
       time: evaluatedAt(), children: children });
   }
 

@@ -20,9 +20,7 @@ from .lite_import import status_summary
 from .lite_trust import TrustStore
 from .mission_pack import MissionPack
 from .mission_pack_cli import _context
-from .model_catalog import artifact_filename
-from .model_import import CommissionedModels
-from .model_paths import bounded_read, load_model_trust
+from .bounded_file import bounded_read
 from .operator_flow import NOTICE, Observation, State, evaluate, next_step
 from .operator_store import load_operator_trust
 from .lab_host import is_lab_host
@@ -206,34 +204,6 @@ def collect(args, *, now, root=None):
                            "Mission Pack selection: " + state["state"] + "; no provider admission",
                            "azazel-nexus pack --help")
     _observation(observations, "mission-pack", pack, "azazel-nexus pack --help")
-    fetch = path("/var/lib/azazel/fetch/commission")
-    presence("fetch-commissioning", [fetch / name for name in (
-        "trust.json", "sources.signed", "catalog.signed", "ca.pem", "addresses.json", "consent.json")],
-        "systemctl status azazel-model-fetchd.service --no-pager",
-        "fetch commissioning required files; runtime owns verification and optional client identity")
-
-    def candidates():
-        models = path("/var/lib/azazel/models")
-        keys, digest, _ = load_model_trust(models / "trust/trust.json")
-        catalog = CommissionedModels(models, keys, digest).catalog()
-        ready = path("/var/lib/azazel/fetch/ready")
-        entries = sorted((entry for entry in catalog.entries
-                          if (ready / artifact_filename(entry)).is_file()), key=lambda entry: entry.model_id)
-        ids = [entry.model_id for entry in entries]
-        command = "azazel-nexus model-import-fetched --help"
-        license_note = ""
-        if entries:
-            command = "sudo azazel-nexus model-import-fetched " + shlex.quote(ids[0])
-            if entries[0].license_acknowledgement_required:
-                command += " --acknowledge-license"
-                license_note = "; review license before explicitly acknowledging it"
-        return Observation(State.MISSING if ids else State.OPTIONAL,
-                           "fetched candidates (unverified bytes): " + (", ".join(ids) if ids else "none")
-                           + "; import never grants provider admission" + license_note, command)
-
-    _observation(observations, "model-import-fetched", candidates,
-                 "azazel-nexus model-import-fetched --help")
-
     def observers():
         installed = [timer for timer in OBSERVER_TIMERS if any(
             path(base + timer).is_file()

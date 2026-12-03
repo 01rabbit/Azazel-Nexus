@@ -22,7 +22,7 @@ with the installer's own uids, gids and modes, is
 [ui-read-2026-10-30.md](evidence/ui-read-2026-10-30.md).
 
 The UI is a local web page that shows what `azazel-nexus status --json`
-(schema `azazel-nexus/status-view/2`) and `azazel-nexus setup --json` show,
+(schema `azazel-nexus/status-view/3`) and `azazel-nexus setup --json` show,
 on six screens. It has **no action**: no button confirms, approves, starts
 or stops anything, and it calls no daemon. Edge decides and enforces; Nexus
 observes, explains and advises. Edge's decisions reach this node only as

@@ -1,20 +1,15 @@
-"""Situation bounds, fake-runtime path and audit content sentinels."""
+"""Situation bounds, the advisory prompt and reader, and content sentinels.
+
+The fake-runtime, locald, socket and router paths left with local model
+inference (ADR-0016); what stays tests the local_advisory module itself.
+"""
 
 import json
 from types import SimpleNamespace
 
 import pytest
-from azazel_nexus_runtime import (
-    mio_entryd,
-    mio_locald,
-    mio_socket_client,
-    runtime_paths,
-)
-from azazel_nexus_runtime.principal import Principal, PrincipalClass
-from azazel_nexus_runtime.protocol import RequestRefused
 
 from azazel_nexus.advisory_response import AdvisoryRefused
-from azazel_nexus.audit import AuditUnavailable
 from azazel_nexus.local_advisory import (
     FIELD_NAMES,
     MAX_FRAME_BYTES,
@@ -27,10 +22,6 @@ from azazel_nexus.local_advisory import (
     read_frame,
     read_local_advisory,
 )
-from azazel_nexus.mio_profile import MioProfile
-from azazel_nexus.model_runtime import RUNTIMES
-from azazel_nexus.route_evidence import Prediction
-from azazel_nexus.routing import Route
 from azazel_nexus.sanitizer import PrivacyClass
 
 SENTINEL = 'SITUATION_AND_REPLY_SENTINEL'
@@ -45,41 +36,6 @@ def response(**changes):
     document = {'advice': SENTINEL, 'fields': {name: SENTINEL for name in FIELD_NAMES}}
     document.update(changes)
     return json.dumps(document)
-
-
-def request(payload=None):
-    return SimpleNamespace(verb=mio_locald.INFER_VERB,
-                           arguments={'deadline_ms': 1000}, payload=payload or frame())
-
-
-def explanation_request(local):
-    from pathlib import Path
-
-    from azazel_nexus.reasoning_playbook import read_library
-
-    local.set_playbooks(read_library((Path(__file__).parents[1] / 'fixtures/reasoning-playbook.json').read_bytes()))
-    payload = frame()
-    payload['question'] += ' Password spray T1110.003'
-    req = request(payload)
-    req.arguments['deadline_ms'] = 5000
-    return req
-
-
-@pytest.fixture
-def service(tmp_path, monkeypatch):
-    (tmp_path / 'fixture.model').write_bytes(b'GGUF' + b'\0' * 4096)
-    calls = []
-
-    def infer(req, *, deadline_s):
-        calls.append((req, deadline_s))
-        return SimpleNamespace(text="A" if len(calls) % 2 else "B")
-
-    local = mio_locald.LocalRuntimeService(
-        staging=tmp_path, reserve=object(), admitted=lambda _: True,
-        model_id='fixture', runtime_id='fixture', runtime=lambda _: object(),
-        server=SimpleNamespace(infer=infer),
-    )
-    return local, calls
 
 
 @pytest.mark.parametrize('privacy', list(PrivacyClass))
@@ -120,316 +76,6 @@ def test_non_advice_is_refused(body):
         read_local_advisory(body)
 
 
-@pytest.mark.parametrize('privacy', list(PrivacyClass))
-def test_entry_router_runtime_roundtrip_and_audit(service, tmp_path, monkeypatch, privacy):
-    monkeypatch.setattr(runtime_paths, 'ROOT', tmp_path)
-    local, calls = service
-    from azazel_nexus_runtime.mio_router import MioRouter
-
-    # The 1000 ms deadline is judged on an injected clock that does not move,
-    # so a CI stall cannot turn this answered path into a deadline refusal.
-    entry = mio_entryd.MioEntryService(
-        router=MioRouter(local=local, monotonic=lambda: 1000.0),
-        profile_reader=lambda: MioProfile.FASTEST_PERMITTED,
-        local_admitted=lambda: True,
-        predictions_reader=lambda: {
-            Route.LOCAL: Prediction('local', True, 10, 10, 10, False, 'fixture'),
-        },
-    )
-    monkeypatch.setattr(entry.local, 'observe', lambda **_: 'fixture')
-    reply = entry.handle(SimpleNamespace(
-        verb=mio_entryd.ADVISE_VERB, arguments={'deadline_ms': 1000}, payload=frame(privacy),
-    ))
-    assert reply['outcome'] == 'answered'
-    assert reply['candidate']['kind'] == 'other_suspicious'
-    assert calls == []  # no class: no model generation
-    text = entry.router.ledger.path.read_text()
-    assert SENTINEL not in text
-    events = [item.event for item in entry.router.ledger]
-    assert any(e['event_type'] == 'mio.local.advisory.read' for e in events)
-    assert events[-1]['terminal_event'] == 'answered'
-
-
-@pytest.mark.parametrize('failure', [
-    TimeoutError(SENTINEL), RuntimeError(SENTINEL),
-    '{"advice":"block host now"}', '{"' + SENTINEL + '":1}', 'broken ' + SENTINEL,
-])
-def test_optional_explanation_failure_preserves_candidate_and_does_not_log_text(service, failure):
-    local, _calls = service
-
-    attempted = []
-
-    def infer(*args, **kwargs):
-        attempted.append(True)
-        if isinstance(failure, Exception):
-            raise failure
-        return SimpleNamespace(text=failure)
-
-    local._server.infer = infer
-    events = []
-    reply = local.handle(explanation_request(local), audit=events.append)
-    assert reply['outcome'] == 'advisory'  # optional model failure cannot change retrieval
-    from azazel_nexus_runtime.mio_router import terminal_for
-    assert terminal_for(reply).name.lower() == 'answered'
-    assert attempted == [True]
-    assert reply['explanation_source'] == 'trusted'
-    assert any(e.get('reason', '').startswith('explanation_dropped:') for e in events)
-    assert SENTINEL not in json.dumps(events)
-
-
-def test_default_refuses_without_touching_runtime():
-    events = []
-    reply = mio_locald.LocalRuntimeService().handle(request(), audit=events.append)
-    assert reply == {'outcome': 'failed', 'refusal': 'not_admitted'}
-    assert set(RUNTIMES) == {"llama-cpp-b11716"}
-    assert SENTINEL not in json.dumps(events)
-
-
-@pytest.mark.parametrize('gate', ['admission', 'reserve', 'runtime', 'artifact', 'server'])
-def test_independent_gates_prevent_inference(service, gate):
-    local, calls = service
-    if gate == 'admission':
-        local._admitted = lambda _: False
-    elif gate == 'reserve':
-        local._reserve = None
-    elif gate == 'runtime':
-        from azazel_nexus.model_runtime import RuntimeRefused
-
-        def refuse(_):
-            raise RuntimeRefused(SENTINEL)
-
-        local._runtime = refuse
-    elif gate == 'artifact':
-        (local._staging / 'fixture.model').unlink()
-    else:
-        local._server = None
-    events = []
-    assert local.handle(request(), audit=events.append)['outcome'] == 'failed'
-    assert calls == []
-    assert SENTINEL not in json.dumps(events)
-
-
-def test_audit_failure_prevents_inference(service):
-    local, calls = service
-
-    def fail(event):
-        raise AuditUnavailable('fixture')
-
-    with pytest.raises(AuditUnavailable):
-        local.handle(request(), audit=fail)
-    assert calls == []
-
-
-def test_local_infer_only_admits_service():
-    for kind in PrincipalClass:
-        principal = Principal(1000, 1000, 1, frozenset({kind}))
-        if kind is PrincipalClass.SERVICE:
-            assert mio_locald.REGISTRY.resolve('mio.local.infer', principal)
-        else:
-            with pytest.raises(RequestRefused):
-                mio_locald.REGISTRY.resolve('mio.local.infer', principal)
-    for verb in (mio_locald.INFER_VERB, mio_entryd.ADVISE_VERB):
-        assert verb.accepts_payload and verb.payload_contract.endswith('read_frame')
-
-
-def test_socket_client_forwards_payload_and_sanitizes_response(monkeypatch):
-    calls = []
-
-    def exchange(*args, **kwargs):
-        calls.append((args, kwargs))
-        return {**delivered_fixture(), 'outcome': 'advisory'}
-
-    monkeypatch.setattr(mio_socket_client, '_exchange', exchange)
-    events = []
-    reply = mio_socket_client.LocalSocketClient().handle(request(), audit=events.append)
-    assert reply['candidate']['kind'] == 'other_suspicious'
-    assert calls[0][1] == {'payload': frame(), 'deadline_s': 1.0}
-    assert calls[0][0][2] == 'mio.local.infer'
-    assert SENTINEL not in json.dumps(events)
-
-
-def test_socket_audit_failure_is_not_a_provider_failure(monkeypatch):
-    monkeypatch.setattr(mio_socket_client, '_exchange', lambda *a, **k: {
-        **delivered_fixture(), 'outcome': 'advisory',
-    })
-
-    def fail(event):
-        raise AuditUnavailable('fixture')
-
-    with pytest.raises(AuditUnavailable):
-        mio_socket_client.LocalSocketClient().handle(request(), audit=fail)
-
-
-@pytest.mark.parametrize(('reply', 'outcome'), [
-    ({'outcome': 'advisory', 'advice': 'block host now'}, 'failed'),
-    ({'outcome': 'not_advice', 'refusal': SENTINEL}, 'not_advice'),
-    ({'outcome': 'timed_out', 'refusal': SENTINEL}, 'timed_out'),
-    ({'outcome': SENTINEL, 'refusal': SENTINEL}, 'failed'),
-])
-def test_socket_response_refusals_are_fixed(monkeypatch, reply, outcome):
-    monkeypatch.setattr(mio_socket_client, '_exchange', lambda *a, **k: reply)
-    result = mio_socket_client.LocalSocketClient().handle(request())
-    assert result['outcome'] == outcome
-    assert SENTINEL not in json.dumps(result)
-
-
-def test_payload_wire_encoding_uses_event_and_bounds_before_send(monkeypatch):
-    from azazel_nexus_runtime.transport import _HEADER, MAX_FRAME_BYTES
-
-    response = json.dumps({'ok': True, 'result': {'outcome': 'failed'}}).encode()
-
-    class Connection:
-        def __init__(self):
-            self.incoming = _HEADER.pack(len(response)) + response
-            self.sent = []
-
-        def __enter__(self):
-            return self
-
-        def __exit__(self, *args):
-            pass
-
-        def settimeout(self, timeout):
-            assert 0 < timeout <= 1
-
-        def connect(self, path):
-            pass
-
-        def sendall(self, raw):
-            self.sent.append(raw)
-
-        def shutdown(self, how):
-            pass
-
-        def recv(self, size):
-            chunk, self.incoming = self.incoming[:size], self.incoming[size:]
-            return chunk
-
-    connection = Connection()
-    monkeypatch.setattr(mio_socket_client.pwd, 'getpwnam', lambda _: SimpleNamespace(pw_uid=123))
-    monkeypatch.setattr(mio_socket_client.grp, 'getgrnam', lambda _: SimpleNamespace(gr_gid=123))
-    monkeypatch.setattr(mio_socket_client, 'verify_socket', lambda *a, **k: None)
-    monkeypatch.setattr(mio_socket_client, 'peer_credentials', lambda _: (1, 123, 123))
-    monkeypatch.setattr(mio_socket_client.socket, 'socket', lambda *a: connection)
-    mio_socket_client._exchange('mio', 'azmio', 'mio.local.infer', {'deadline_ms': 1000},
-                               payload=frame(), deadline_s=1)
-    raw = connection.sent[0]
-    assert _HEADER.unpack(raw[:_HEADER.size])[0] == len(raw) - _HEADER.size
-    assert json.loads(raw[_HEADER.size:])['event'] == frame()
-    with pytest.raises(ValueError, match='request bound'):
-        mio_socket_client._exchange('mio', 'azmio', 'mio.local.infer', {},
-                                   payload={'text': 'x' * MAX_FRAME_BYTES})
-    assert len(connection.sent) == 1
-
-
-@pytest.mark.parametrize('failure', [
-    TimeoutError(SENTINEL), RuntimeError(SENTINEL), '{"advice":"block host now"}',
-])
-def test_router_keeps_local_advisory_after_explanation_failure(
-    service, tmp_path, monkeypatch, failure,
-):
-    from azazel_nexus_runtime.mio_router import MioRouter
-
-    from azazel_nexus.route_selection import TerminalEvent
-
-    monkeypatch.setattr(runtime_paths, 'ROOT', tmp_path)
-    local, _calls = service
-
-    def infer(*args, **kwargs):
-        if isinstance(failure, Exception):
-            raise failure
-        return SimpleNamespace(text=failure)
-
-    local._server.infer = infer
-    router = MioRouter(local=local)
-    reply = router.handle(
-        local_request=explanation_request(local),
-        profile=MioProfile.FASTEST_PERMITTED, privacy_class=PrivacyClass.P2_MISSION,
-        local_admitted=True, local_refusal='fixture',
-        predictions={Route.LOCAL: Prediction('local', True, 10, 10, 10, False, 'fixture')},
-        deadline_ms=5000,
-    )
-    assert reply.route is Route.LOCAL
-    events = [item.event for item in router.ledger]
-    assert sum(e['event_type'] == 'mio.route.fallback' for e in events) == 0
-    assert any(e.get('terminal_event') == TerminalEvent.ANSWERED.value for e in events)
-    assert SENTINEL not in router.ledger.path.read_text()
-
-
-def test_entry_advisory_defaults_to_refused_and_malformed_payload_is_safe(tmp_path, monkeypatch):
-    monkeypatch.setattr(runtime_paths, 'ROOT', tmp_path)
-    entry = mio_entryd.MioEntryService()
-    monkeypatch.setattr(entry.local, 'observe', lambda **_: 'local_unavailable')
-    req = SimpleNamespace(verb=mio_entryd.ADVISE_VERB,
-                          arguments={'deadline_ms': 1000}, payload=frame())
-    result = entry.handle(req)
-    assert result['outcome'] != 'answered'
-    assert 'advice' not in result
-    assert SENTINEL not in entry.router.ledger.path.read_text()
-    req.payload = {SENTINEL: SENTINEL}
-    with pytest.raises(RequestRefused) as exc:
-        entry.handle(req)
-    assert SENTINEL not in str(exc.value)
-
-
-def test_socket_cannot_claim_an_empty_advisory(monkeypatch):
-    monkeypatch.setattr(mio_socket_client, '_exchange', lambda *a, **k: {'outcome': 'advisory'})
-    assert mio_socket_client.LocalSocketClient().handle(request())['outcome'] == 'failed'
-
-
-def test_runtime_audit_failure_stays_fatal(service):
-    local, _calls = service
-
-    def infer(*args, **kwargs):
-        raise AuditUnavailable('fixture')
-
-    local._server.infer = infer
-    with pytest.raises(AuditUnavailable):
-        local.handle(request(), audit=lambda event: infer())
-
-
-def test_e2e_no_class_skips_real_local_server_endpoint(tmp_path, monkeypatch):
-    import importlib.util
-    from pathlib import Path
-
-    from azazel_nexus_runtime.mio_serve import LocalServer
-
-    from azazel_nexus.model_runtime import RuntimeBinary, llama_server_record
-    from azazel_nexus.runtime_lifecycle import LifecycleState
-
-    path = Path(__file__).parents[1] / 'e2e_local_inference/harness.py'
-    spec = importlib.util.spec_from_file_location('m3_harness', path)
-    harness = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(harness)
-    monkeypatch.setattr(harness, 'frame', lambda privacy: frame(PrivacyClass(privacy)))
-    monkeypatch.setattr(runtime_paths, 'ROOT', tmp_path)
-    artifact = tmp_path / 'var/lib/azazel/mio/e2e-model.model'
-    artifact.parent.mkdir(parents=True)
-    artifact.write_bytes(b'GGUF' + b'\0' * 4096)
-    binary = RuntimeBinary(harness.RUNTIME_ID, '/usr/libexec/azazel/llama-server',
-                           'b11716', 'sha256:' + '0' * 64,
-                           ('/usr/libexec/azazel/llama-server',))
-    record = llama_server_record(binary, model_path=artifact, socket_path=tmp_path / 's.sock')
-    server = LocalServer(record, root=tmp_path, socket_path=tmp_path / 's.sock')
-    monkeypatch.setattr(type(server._child), 'alive', property(lambda self: True))
-    server.state = LifecycleState.SERVING
-    sent = []
-
-    def http(*args):
-        pytest.fail('no-class result must not invoke the explanation endpoint')
-
-    monkeypatch.setattr(server, '_http', http)
-    observed = harness.ObservedServer(server)
-    entry, router = harness.compose(tmp_path, record, observed)
-    reply = harness.invoke(entry, 'P0-public')
-    events = harness.events(router)
-    from azazel_nexus.route_selection import TerminalEvent
-    harness.assert_terminal(events, TerminalEvent.ANSWERED)
-    assert reply['outcome'] == 'answered'
-    assert sent == []  # no class: the optional explanation endpoint is not invoked
-    harness.assert_no_content(tmp_path, observed)
-
-
 @pytest.mark.parametrize(('question', 'context', 'reason'), [
     ('今日の夕飯は何がいいですか？', [], 'out_of_scope'),
     ('What is for dinner?', [], 'out_of_scope'),
@@ -447,35 +93,6 @@ def test_content_gate(question, context, reason):
     if result:
         assert result['outcome'] == reason
         assert result['advice']
-
-
-@pytest.mark.parametrize(('entry_boundary', 'question', 'reason'), [
-    (False, '今日の夕飯は何がいいですか？', 'out_of_scope'),
-    (False, 'We saw an alert. What should we do?', 'insufficient_information'),
-    (True, 'We saw an alert. What should we do?', 'insufficient_information'),
-])
-def test_gates_skip_provider_and_audit_fixed_reason(
-    service, tmp_path, monkeypatch, entry_boundary, question, reason,
-):
-    local, calls = service
-    payload = {**frame(), 'question': question, 'context': []}
-    if entry_boundary:
-        monkeypatch.setattr(runtime_paths, 'ROOT', tmp_path)
-        entry = mio_entryd.MioEntryService()
-        monkeypatch.setattr(entry.local, 'observe', lambda **_: pytest.fail('provider observation'))
-        reply = entry.handle(SimpleNamespace(
-            verb=mio_entryd.ADVISE_VERB, arguments={'deadline_ms': 1000}, payload=payload,
-        ))
-        events = [item.event for item in entry.router.ledger]
-    else:
-        events = []
-        local._admitted = lambda _: pytest.fail('admission not needed for fixed advice')
-        reply = local.handle(request(payload), audit=events.append)
-    assert reply['outcome'] == reason
-    assert calls == []
-    assert any(event['event_type'] == 'mio.local.gated' and event['reason'] == reason
-               for event in events)
-    assert question not in json.dumps(events, ensure_ascii=False)
 
 
 def japanese_response(cited='ホストws-112から4800件が出ています'):
@@ -585,19 +202,6 @@ def test_plain_account_identifier_cannot_be_fabricated():
     assert exc.value.refusal.value == 'ungrounded_facts'
 
 
-@pytest.mark.parametrize('body', [response(fields={}), japanese_response(), response(advice='確認します')])
-def test_runtime_explanation_schema_refusals_have_fixed_audit_codes(service, body):
-    local, _ = service
-    local._server.infer = lambda *a, **k: SimpleNamespace(text=body)
-    events = []
-    reply = local.handle(explanation_request(local), audit=events.append)
-    assert reply['outcome'] == 'advisory'
-    assert reply['explanation_source'] == 'trusted'
-    assert {'event_type': 'mio.local.explanation',
-            'reason': 'explanation_dropped:explanation_schema'} in events
-    assert SENTINEL not in json.dumps(events)
-
-
 @pytest.mark.parametrize('cited', [
     # A fact directly followed by Japanese must still be extracted and matched.
     'ホストws-112から4800件が出ている',
@@ -651,79 +255,6 @@ def trusted_metadata():
         },
         'knowledge': {'claim_ids': ['T1110.003']},
     }
-
-
-def test_metadata_crosses_socket_router_and_operator_entry(tmp_path, monkeypatch):
-    monkeypatch.setattr(runtime_paths, 'ROOT', tmp_path)
-    document = delivered_fixture()
-    monkeypatch.setattr(mio_socket_client, '_exchange', lambda *a, **k: {
-        **document, 'outcome': 'advisory',
-    })
-    # The default router takes `clock`, so the 1000 ms deadline is created and
-    # judged on one clock that does not move; a CI stall cannot refuse it.
-    entry = mio_entryd.MioEntryService(
-        clock=lambda: 1000.0,
-        profile_reader=lambda: MioProfile.FASTEST_PERMITTED, local_admitted=lambda: True,
-        predictions_reader=lambda: {
-            Route.LOCAL: Prediction('local', True, 10, 10, 10, False, 'fixture')})
-    monkeypatch.setattr(entry.local, 'observe', lambda **_: 'fixture')
-    reply = entry.handle(SimpleNamespace(verb=mio_entryd.ADVISE_VERB,
-                         arguments={'deadline_ms': 1000}, payload=frame()))
-    assert reply['outcome'] == 'answered'
-    for key in ('candidate', 'alternatives', 'match_evidence', 'provenance', 'explanation_source'):
-        assert reply[key] == document[key]
-    assert SENTINEL not in entry.router.ledger.path.read_text()
-
-
-
-@pytest.mark.parametrize(('path', 'bad'), [
-    (('playbook',), []), (('playbook', 'extra'), 'untrusted'),
-    (('playbook', 'ids'), []), (('playbook', 'ids'), ['abc'] * 3),
-    (('playbook', 'ids'), ['abc', 'abc']),
-    (('playbook', 'ids'), ['INVALID_ID']), (('playbook', 'ids'), ['a' * 65]),
-    (('playbook', 'ids'), ['abc\n']), (('playbook', 'ids'), [True]),
-    (('playbook', 'status'), []), (('playbook', 'status'), [['template']]),
-    (('playbook', 'status'), ['trusted']),
-    (('playbook', 'references'), []),
-    (('playbook', 'references'), [{'source': 'mitre-attack', 'id': 'T１１１０'}]),
-    (('playbook', 'references'), [{'source': [], 'id': 'T1110'}]),
-    (('playbook', 'references'), [{'source': 'unknown', 'id': 'T1110'}]),
-    (('playbook', 'references'), [{'source': 'mitre-attack', 'id': 'T1110', 'extra': 1}]),
-    (('playbook', 'references'), [{'source': 'mitre-attack', 'id': 'T1110'}] * 9),
-    (('playbook', 'first_response'), []), (('playbook', 'first_response'), ['x'] * 6),
-    (('playbook', 'first_response'), ['x' * 161]),
-    (('playbook', 'first_response'), ['\ud800']),
-    (('playbook', 'first_response'), ['x\x00']),
-    (('playbook', 'first_response'), [1]),
-    (('knowledge',), None), (('knowledge',), {'claim_ids': [], 'extra': 1}),
-    (('knowledge', 'claim_ids'), []), (('knowledge', 'claim_ids'), ['T1110'] * 17),
-    (('knowledge', 'claim_ids'), ['claim-forged']),
-    (('knowledge', 'claim_ids'), ['T1110\n']),
-    (('knowledge', 'claim_ids'), [True]),
-])
-def test_malformed_process_metadata_refuses_reply(monkeypatch, trusted_metadata, path, bad):
-    target = trusted_metadata
-    for key in path[:-1]:
-        target = target[key]
-    target[path[-1]] = bad
-    monkeypatch.setattr(mio_socket_client, '_exchange', lambda *a, **k: {
-        **json.loads(response()), **trusted_metadata, 'outcome': 'advisory',
-    })
-    events = []
-    result = mio_socket_client.LocalSocketClient().handle(request(), audit=events.append)
-    assert result == {'outcome': 'failed', 'refusal': 'local_unavailable'}
-    assert events == []
-
-
-def test_metadata_maximum_and_absence(monkeypatch):
-    document = delivered_fixture()
-    monkeypatch.setattr(mio_socket_client, '_exchange', lambda *a, **k: {
-        **document, 'outcome': 'advisory',
-    })
-    assert mio_socket_client.LocalSocketClient().handle(request())['candidate'] == document['candidate']
-    del document['provenance']
-    assert mio_socket_client.LocalSocketClient().handle(request())['outcome'] == 'failed'
-
 
 
 @pytest.mark.parametrize('field', ['advice', *FIELD_NAMES])
@@ -960,10 +491,3 @@ def delivered_fixture():
                               {'option_id': 'other_suspicious', 'kind': 'other_suspicious'},
                               list(options), None, 'fixture',
                               retrieval='embedding', provenance='embedding')
-
-
-@pytest.fixture(autouse=True)
-def explicit_fake_serving(monkeypatch):
-    from admission_helpers import install_fake_serving
-
-    install_fake_serving(monkeypatch)

@@ -20,8 +20,6 @@ from .mission_pack import (
     inspect_media,
     refuse_lab_host,
 )
-from .model_import import CommissionedModels, ModelImport
-from .model_paths import load_model_trust
 from .resource_profile import ResourceProfile, take_reading
 from .signature import parse_public_key
 
@@ -100,13 +98,8 @@ def _context() -> PackContext:
             raise PackRefused("duplicate commissioned asset")
         assets[key] = InstalledAsset(Path(raw["path"]), raw["digest"], raw["size_bytes"],
                                      raw["version"], raw["memory_need_mib"])
-    models = None
-    if doc.get("models_root"):
-        root = Path(doc["models_root"])
-        keys, commissioning, _ = load_model_trust(root / "trust/trust.json")
-        if commissioning != doc["commissioning_digest"]:
-            raise PackRefused("model commissioning mismatch")
-        models = ModelImport(CommissionedModels(root, keys, commissioning))
+    # An older config's `models_root` is ignored: there is no model slice in
+    # this build (ADR-0016), and a pack that names a model is refused.
     return PackContext(
         root=STATE,
         trusted_keys={k: parse_public_key(v) for k, v in doc["trusted_keys"].items()},
@@ -115,7 +108,7 @@ def _context() -> PackContext:
         tuples=TestedTupleSet.of(tuples), resources=take_reading(),
         reserve_path=Path(doc["reserve_path"]), host_digest=doc["host_digest"],
         commissioning_digest=doc["commissioning_digest"], assets=assets,
-        allowed_features=frozenset(doc["allowed_features"]), models=models,
+        allowed_features=frozenset(doc["allowed_features"]),
         lite=LiteImport(CommissionedLite(Path(doc["lite_root"]))) if doc.get("lite_root") else None,
         max_pack_bytes=doc["max_pack_bytes"], max_selected_bytes=doc["max_selected_bytes"],
         disk_headroom_bytes=doc["disk_headroom_bytes"],

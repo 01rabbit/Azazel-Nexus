@@ -167,12 +167,13 @@ azazel-incident-explaind.service  local incident explanation and audit forwardin
 azazel-knowledge-lited.service    Knowledge Lite read service
 azazel-mio-entryd.service         M.I.O. routing entry
 azazel-mio-referenced.service     model-free playbook reference for the handoff
-azazel-mio-locald.service         local model runtime host
 azazel-auditd.service             audit ledger
 ```
 
 alongside the control units (`azazel-activated`, `azazel-commissiond`,
-`azazel-watchdog`, `azazel-model-fetchd`). Every unit
+`azazel-watchdog`). (The model host `azazel-mio-locald` and the fetcher
+`azazel-model-fetchd` left with [ADR-0016](adr/0016-remove-local-model-path.md).)
+Every unit
 except the activation controller is installed masked and preset-disabled
 (`packaging/install.sh`, `packaging/azazel-nexus.preset`) and enabled only when
 activation admits it.
