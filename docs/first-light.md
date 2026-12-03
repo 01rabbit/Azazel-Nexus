@@ -10,6 +10,8 @@ pilot 機: [deployment candidates](deployment-candidates.md) §1 の `8 GiB pilo
 [実機受入手順](hardware-acceptance.md) · [integration loop](integration-loop.md) ·
 [runtime bootstrap のふりかえり](runtime-bootstrap-retrospective-2026-10-16.md)
 
+当日の担当・実測値・証跡・進行判定は、試行ごとに [first light 実施票](first-light-worksheet.md) に記入する。
+
 ## 1. 何を「first light」と呼ぶか
 
 pilot 機 1 台の上で、次の流れが製品の手順だけで一度通ることを指す。
