@@ -30,16 +30,20 @@ def test_link_monitor_overrun_is_a_terminal_refusal(monkeypatch):
 
 
 def test_ambiguous_composite_withholds_even_with_the_original_present(monkeypatch):
-    ticket = watch.Ticket(b"key", ("original",), MarkerIdentity(1, 2, 3))
+    original = ("selected", None)
+    competing = ("selected", "newly available")
+    binding = watch.Binding((0,), watch.identity_tag(b"key", original, (0,)),
+                            watch.identity_tag(b"key", original))
+    ticket = watch.Ticket(b"key", (binding,), MarkerIdentity(1, 2, 3))
     addresses = SimpleNamespace(
         snapshot={"one": (4, None), "two": (5, None)}, unchanged=lambda: True)
     monkeypatch.setattr(watch, "_PermanentAddresses", lambda: addresses)
     monkeypatch.setattr(watch, "read_interfaces", lambda **_kwargs: ())
     monkeypatch.setattr(watch, "project_inventory", lambda _entries: SimpleNamespace(
         available=True,
-        identities=[SimpleNamespace(kernel_name_observed="one"),
-                    SimpleNamespace(kernel_name_observed="two")]))
-    monkeypatch.setattr(watch, "identity_tag", lambda _key, _identity: "original")
+        identities=[SimpleNamespace(kernel_name_observed="one", fields=original),
+                    SimpleNamespace(kernel_name_observed="two", fields=competing)]))
+    monkeypatch.setattr(watch, "composite", lambda identity: identity.fields)
     with pytest.raises(watch.WatchRefused, match="observation_identity_changed"):
         watch.resolve_indexes(ticket)
 
@@ -48,7 +52,7 @@ def test_same_boot_restart_leaves_the_withdrawal_snapshot(monkeypatch, tmp_path:
     status = tmp_path / "status.json"
     boot_id = "boot"
     monkeypatch.setattr(watch, "STATUS", status)
-    monkeypatch.setattr(watch, "read_boot_id", lambda: boot_id)
+    monkeypatch.setattr(watch, "read_current_boot_id", lambda: boot_id)
 
     def refuse(_boot):
         raise watch.WatchRefused("observation_not_commissioned")
@@ -72,7 +76,7 @@ def test_ticket_covers_only_signed_observation_roles(tmp_path, monkeypatch):
         SimpleNamespace(role="observation", selector="private-observation"),
     ]
     monkeypatch.setattr(handoff, "inspect_grant_marker", lambda _unit, _root: marker)
-    monkeypatch.setattr(handoff, "read_boot_id", lambda: "boot")
+    monkeypatch.setattr(handoff, "read_current_boot_id", lambda: "boot")
     monkeypatch.setattr(handoff, "restore_commissioning_inputs", lambda _payload: {
         "topology_profile": SimpleNamespace(commissioned_assignments=assignments),
         "inventory": SimpleNamespace(interfaces=[]),
@@ -84,14 +88,16 @@ def test_ticket_covers_only_signed_observation_roles(tmp_path, monkeypatch):
         return selector
 
     monkeypatch.setattr(handoff, "identify_interface", identify)
-    monkeypatch.setattr(handoff, "identity_tag", lambda _key, _identity: "1" * 64)
+    monkeypatch.setattr(handoff, "composite", lambda _identity: (1,))
+    monkeypatch.setattr(handoff, "identity_tag", lambda _key, _identity, fields=None: "1" * 64)
     handoff.write_observation_ticket(SimpleNamespace(payload=b"{}"), tmp_path)
     assert matched == ["private-observation"]
     assert b"private-" not in path.read_bytes()
     assert path.stat().st_mode & 0o777 == 0o600
     monkeypatch.setattr(watch, "CREDENTIAL", path)
+    monkeypatch.setattr(watch, "_max_identity_fields", lambda: 1)
     ticket = watch.read_ticket("boot")
     assert ticket.marker == marker
-    assert ticket.tags == ("1" * 64,)
+    assert ticket.bindings == (watch.Binding((0,), "1" * 64, "1" * 64),)
     with pytest.raises(ValueError, match="ticket shape refused"):
         watch.read_ticket("another-boot")

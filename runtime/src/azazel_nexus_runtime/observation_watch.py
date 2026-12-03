@@ -14,14 +14,14 @@ from dataclasses import dataclass
 
 from azazel_nexus.bootstrap_deadline import read_boottime_ns
 from azazel_nexus.fabric_boundary import project_inventory
-from azazel_nexus.hil_preflight import read_boot_id
+from azazel_nexus.boot_id import BootIdRefused, read_current_boot_id
 from azazel_nexus.inventory import read_interfaces
 from azazel_nexus.observation_status import process_start_ticks
 
 from .activation_markers import MarkerIdentity, inspect_grant_marker
 from .netlink import PermanentAddresses as _PermanentAddresses
 from .netlink import _IFINFO, _KERNEL_ADDRESS, _messages
-from .observation_ticket import CREDENTIAL, EDGE_UNIT, TICKET_SCHEMA, identity_tag
+from .observation_ticket import Binding, CREDENTIAL, EDGE_UNIT, TICKET_SCHEMA, composite, identity_tag
 from .status_snapshot import _replace
 from .systemd_notify import notify_ready, notify_watchdog
 
@@ -42,7 +42,7 @@ class WatchRefused(Exception):
 @dataclass(frozen=True)
 class Ticket:
     key: bytes
-    tags: tuple[str, ...]
+    bindings: tuple[Binding, ...]
     marker: MarkerIdentity
 
 
@@ -53,41 +53,68 @@ def read_ticket(boot_id: str) -> Ticket:
     if len(body) > 16384:
         raise ValueError("observation ticket size refused")
     document = json.loads(body)
-    if (type(document) is not dict or set(document) != {"schema", "boot_id", "key", "tags", "grant_marker"}
+    if (type(document) is not dict or set(document) != {"schema", "boot_id", "key", "bindings", "grant_marker"}
             or document["schema"] != TICKET_SCHEMA or document["boot_id"] != boot_id):
         raise ValueError("observation ticket shape refused")
     key = document["key"]
-    tags = document["tags"]
+    bindings = document["bindings"]
     marker = document["grant_marker"]
     if (type(key) is not str or _HEX.fullmatch(key) is None
-            or type(tags) is not list or len(tags) > 64
-            or any(type(tag) is not str or _HEX.fullmatch(tag) is None for tag in tags)
-            or len(set(tags)) != len(tags)
+            or type(bindings) is not list or len(bindings) > 64
             or type(marker) is not list or len(marker) != 3
             or any(type(value) is not int or value < 0 for value in marker)):
         raise ValueError("observation ticket data refused")
-    return Ticket(bytes.fromhex(key), tuple(tags), MarkerIdentity(*marker))
+    parsed = tuple(_binding(binding) for binding in bindings)
+    if len({binding.selector for binding in parsed}) != len(parsed):
+        raise ValueError("duplicate observation binding")
+    return Ticket(bytes.fromhex(key), parsed, MarkerIdentity(*marker))
+
+
+def _max_identity_fields() -> int:
+    from azazel_fabric.provisioning_contracts import COMPOSITE_IDENTITY_FIELDS
+
+    return len(COMPOSITE_IDENTITY_FIELDS)
+
+
+def _binding(raw) -> Binding:
+    field_count = _max_identity_fields()
+    if type(raw) is not dict or set(raw) != {"fields", "selector", "identity"}:
+        raise ValueError("observation binding shape refused")
+    fields = raw["fields"]
+    if (type(fields) is not list or not fields or len(fields) > field_count
+            or any(type(index) is not int or not 0 <= index < field_count
+                   for index in fields)
+            or fields != sorted(set(fields))
+            or any(type(raw[name]) is not str or _HEX.fullmatch(raw[name]) is None
+                   for name in ("selector", "identity"))):
+        raise ValueError("observation binding data refused")
+    return Binding(tuple(fields), raw["selector"], raw["identity"])
 
 
 def resolve_indexes(ticket: Ticket) -> frozenset[int]:
-    if not ticket.tags:
+    if not ticket.bindings:
         raise WatchRefused("observation_not_commissioned")
     addresses = _PermanentAddresses()
     readouts = read_interfaces(permanent_mac_reader=addresses, strict_enumeration=True)
     projection = project_inventory(readouts)
     if not projection.available or not addresses.unchanged():
         raise WatchRefused("observation_watch_unavailable")
-    matches = {tag: [] for tag in ticket.tags}
-    for identity in projection.identities:
-        tag = identity_tag(ticket.key, identity)
-        if tag in matches:
-            index, _ = addresses.snapshot.get(identity.kernel_name_observed, (None, None))
-            if index is None:
-                raise WatchRefused("observation_watch_unavailable")
-            matches[tag].append(index)
-    if any(len(indexes) != 1 for indexes in matches.values()):
-        raise WatchRefused("observation_identity_changed")
-    return frozenset(indexes[0] for indexes in matches.values())
+    identities = [(identity.kernel_name_observed, composite(identity))
+                  for identity in projection.identities]
+    indexes = set()
+    for binding in ticket.bindings:
+        matches = [(name, fields) for name, fields in identities
+                   if identity_tag(ticket.key, fields, binding.fields) == binding.selector]
+        if len(matches) != 1:
+            raise WatchRefused("observation_identity_changed")
+        name, fields = matches[0]
+        if identity_tag(ticket.key, fields) != binding.identity:
+            raise WatchRefused("observation_identity_changed")
+        index, _ = addresses.snapshot.get(name, (None, None))
+        if index is None:
+            raise WatchRefused("observation_watch_unavailable")
+        indexes.add(index)
+    return frozenset(indexes)
 
 
 def check_events(connection: socket.socket, selected: frozenset[int], timeout: float) -> None:
@@ -165,8 +192,8 @@ def main(argv=None) -> int:
     if (sys.argv[1:] if argv is None else argv):
         return 2
     try:
-        boot_id = read_boot_id()
-    except Exception:  # no positive projection without the kernel boot
+        boot_id = read_current_boot_id()
+    except BootIdRefused:  # no positive projection without the kernel boot
         return 1
     try:
         _watch(boot_id, path=STATUS)
