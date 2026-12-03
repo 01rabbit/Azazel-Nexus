@@ -10,6 +10,5 @@ fi
 suite=$1
 shift
 lock_dir=${NEXUS_SUITE_LOCK_DIR:-${XDG_RUNTIME_DIR:-${HOME}/.cache}/azazel-nexus/suite-locks}
-umask 077
-mkdir -p -m 700 -- "$lock_dir"
+(umask 077; mkdir -p -m 700 -- "$lock_dir")
 exec flock --exclusive -- "$lock_dir/$suite.lock" "$@"

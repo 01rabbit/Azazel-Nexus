@@ -27,11 +27,12 @@ jobs:
       IMAGE: python@sha256:c4aa5ba43fd26d3474002e6cac09b44e1ff61bd25429a727db81c2d3bd502bcd
       DOCKER_CONTEXT: nexus-arm64
       SUITE_CONTEXT: arm64-real-process
+      NEXUS_EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
     steps:
       - name: Check out the fixed source
         uses: actions/checkout@v4
         with:
-          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          ref: ${{ env.NEXUS_EXPECTED_HEAD }}
           persist-credentials: false
 
       - name: Cache and check the ARM64 container
@@ -54,7 +55,6 @@ jobs:
       - name: Run the unmodified harness and preserve its result
         run: |
           export NEXUS_SRC="$GITHUB_WORKSPACE"
-          export NEXUS_EXPECTED_HEAD="$(git rev-parse HEAD)"
           export MIO_WHEEL_DIR="$RUNNER_TEMP/nexus-arm64-inputs/azazel-mio"
           export FABRIC_WHEEL_DIR="$RUNNER_TEMP/nexus-arm64-inputs/azazel-fabric"
           export WHEELHOUSE="$RUNNER_TEMP/nexus-arm64-inputs/dependencies"
@@ -78,6 +78,13 @@ jobs:
           digest=$(sha256sum "$evidence/run.log" | cut -d' ' -f1)
           printf 'Exit code: %s\nLog SHA-256: %s\n' "$status" "$digest" | tee -a "$evidence/metadata.txt"
           echo "::notice title=Formal ARM64 real-process result::exit=$status log-sha256=$digest"
+          if (( status != 0 )); then
+            details=$(tail -c 4000 "$evidence/run.log")
+            details=${details//'%'/'%25'}
+            details=${details//$'\r'/'%0D'}
+            details=${details//$'\n'/'%0A'}
+            printf '::error title=Real-process harness log tail::%s\n' "$details"
+          fi
           exit "$status"
 
       - name: Upload the formal run logs and metadata

@@ -51,9 +51,10 @@ The repository includes a maintained `suite-lock.sh` for Linux with
 util-linux `flock`. Set `SUITE_LOCK` to that file and give all jobs sharing a
 Docker host the same `SUITE_CONTEXT` and `NEXUS_SUITE_LOCK_DIR`. If omitted,
 the directory is under `XDG_RUNTIME_DIR` or `HOME/.cache`; that default
-serializes invocations by the same account. Use a pre-provisioned shared
-directory on a filesystem that supports `flock` when multiple accounts
-share the suite. Keep the lock files in place while jobs may be using them.
+serializes invocations by the same account. When multiple accounts share the
+suite, use a pre-provisioned directory on a filesystem that supports `flock`
+and give every account write access to the same lock files. Keep the files
+in place while jobs may be using them.
 
 The **ARM64 real-process evidence** workflow is the native GitHub-hosted
 path. Run it from Actions for the branch under test. It checks out the
