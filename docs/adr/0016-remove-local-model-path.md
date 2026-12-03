@@ -72,8 +72,8 @@ owner chose:
 
 The owner also decided that M.I.O. advice is a premise of the product, and
 that it is designed anew, after first light, against the first-light
-baseline: [ADR-0015](https://github.com/01rabbit/Azazel-Nexus/pull/489)
-(under review). This removal does not decide that design.
+baseline: [ADR-0015](0015-after-first-light-linked-loop.md)
+(accepted as direction; each part needs its own design ADR). This removal does not decide that design.
 
 ## Why
 

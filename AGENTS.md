@@ -15,6 +15,11 @@ install → commissioning → activation → observe-only Edge Core → intake �
 explanation → `azazel-nexus status` and the UI → audit
 
 Tracking issue: [#478](https://github.com/01rabbit/Azazel-Nexus/issues/478).
+After first light the target is a linked loop of M.I.O. advice (including an
+on-premises model), Knowledge, Edge and Deception, designed anew
+([ADR-0015](docs/adr/0015-after-first-light-linked-loop.md), direction only).
+It does not widen first light and does not lift the removal rules below; each
+part needs its own design ADR before any code.
 Work that this goal does not need is out of scope. Issues outside it were closed
 with the `deferred-after-first-light` label; do not reopen or reimplement them
 without an explicit request from the owner.
@@ -152,7 +157,8 @@ the Mission Pack `model` kind.
   ([operations](docs/operations.md#retiring-a-pre-first-light-local-model-path-install)).
   Never make either remove it automatically.
 - M.I.O. advice is a premise of the product and is designed anew after first
-  light (ADR-0015, under review). Do not restore the removed code for it.
+  light ([ADR-0015](docs/adr/0015-after-first-light-linked-loop.md), direction
+  only). Do not restore the removed code for it.
 
 ## Being removed next: do not extend
 
