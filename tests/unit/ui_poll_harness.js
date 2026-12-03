@@ -13,11 +13,13 @@ class N {
   setAttribute(k, v) { this.attrs[k] = v; } getAttribute(k) { return this.attrs[k]; }
   addEventListener(t, f) { this.ls[t] = f; } focus() {} closest() { return null; } querySelectorAll() { return []; }
 }
-const nodes = {}; const doc = { getElementById: id => nodes[id] || (nodes[id] = new N(id)), createElement: t => new N(t),
+const listeners = {};
+const nodes = {}; const doc = { hidden: false, getElementById: id => nodes[id] || (nodes[id] = new N(id)), createElement: t => new N(t),
   createTextNode: s => { const n = new N("#t"); n._t = String(s); return n; }, addEventListener() {} };
-let clock = 1e12, timers = [];
+let clock = 1e12, timers = [], timerSequence = 0;
 const sandbox = { Node: N, document: doc, window: { scrollY: 0, scrollTo() {} }, console,
-  setTimeout: (f, ms) => { const t = { f, at: clock + ms, id: timers.length + 1 }; timers.push(t); return t.id; },
+  performance: { now: () => clock - 1e12 },
+  setTimeout: (f, ms) => { const t = { f, at: clock + ms, id: ++timerSequence }; timers.push(t); return t.id; },
   clearTimeout: id => { timers = timers.filter(t => t.id !== id); },
   Date: class extends Date { static now() { return clock; } }, AbortController, Promise, JSON, Object, Array, Math, String, Number, isNaN, isFinite, Error };
 let script = {}; // path -> async function(opts) -> {status, body|invalid}
@@ -36,7 +38,9 @@ const res = {};
     "/api/view": async () => (gate ? gate() : view()), "/api/logout": async () => ok({ authenticated: false }) };
   sandbox.document.getElementById("logout"); doc.getElementById("tab-overview");
   // fire DOMContentLoaded handler registered via document.addEventListener: grab it by re-running with spy
-  let start; doc.addEventListener = (t, f) => { start = f; }; vm.runInContext(fs.readFileSync(jsPath, "utf8"), sandbox);
+  doc.addEventListener = (type, listener) => { listeners[type] = listener; };
+  vm.runInContext(fs.readFileSync(jsPath, "utf8"), sandbox);
+  const start = listeners.DOMContentLoaded;
   ["overview","incidents","noc","knowledge","detail","setup"].forEach(n => { doc.getElementById("tab-" + n); doc.getElementById("panel-" + n); });
   if (process.env.MODE === "start_retry") {
     let n = 0; script["/static/labels.json"] = async () => (n++ < 1 ? { reject: true } : ok(LABELS));
@@ -53,6 +57,36 @@ const res = {};
     script["/api/session"] = async () => ok({ authenticated: false, login_token: "t" });
     await advance(5000);
     res.s401_login_and_cleared = doc.getElementById("login").hidden === false && panelChars() === 0 && T("live") === "" && doc.getElementById("panels").hidden === true;
+    console.log(JSON.stringify(res)); return;
+  }
+  if (process.env.MODE === "observation_freshness") {
+    const fresh = Object.assign({}, MODEL, { sections: Object.assign({}, MODEL.sections, {
+      enforcement: { commissioning_record: "verified_observation" },
+      observation: { available: true, status: "ready", reason_code: "unique_signed_observation_match", valid_for_ms: 1000 },
+    }) });
+    const verified = () => T("panel-detail").includes("verified_observation");
+    const ready = () => T("panel-detail").includes("unique_signed_observation_match");
+    view = () => ok(fresh);
+    start(); await flush();
+    res.fresh_observation_shown = verified() && ready();
+    await advance(1000);
+    res.readiness_expires_before_poll = !verified() && !ready() && T("panel-detail").includes("observation_status_stale");
+
+    let release;
+    gate = () => new Promise(done => { release = done; });
+    await advance(4000);
+    res.in_flight_poll_still_unavailable = !verified() && !ready();
+    await advance(1200);
+    gate = null; release(ok(fresh)); await flush();
+    res.delayed_response_cannot_extend_readiness = !verified() && !ready();
+
+    listeners.visibilitychange(); await flush();
+    res.visible_tab_uses_fresh_response = verified() && ready();
+    doc.hidden = true; listeners.visibilitychange();
+    res.hidden_tab_withdraws_ready_immediately = !verified() && !ready();
+    view = () => ({ status: 503, body: {} });
+    doc.hidden = false; listeners.visibilitychange(); await flush();
+    res.failed_resume_poll_keeps_observation_unavailable = !verified() && !ready() && /更新停止/.test(T("conn"));
     console.log(JSON.stringify(res)); return;
   }
   if (process.env.MODE === "soc_state") {

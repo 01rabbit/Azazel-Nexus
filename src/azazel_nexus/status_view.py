@@ -1225,7 +1225,7 @@ def build(
         "external_modules": _modules(report, terminal),
         "knowledge_lite": _knowledge(knowledge, terminal),
         "edge_core": _edge(edge, probe, boot_id, terminal),
-        "observation": public_section(observation),
+        "observation": {**public_section(observation), "valid_for_ms": observation.valid_for_ms},
         "integration": _integration(integration, broker, terminal),
         "fabric": _fabric(report),
         "edge_loop": _edge_loop(now, reader),

@@ -188,12 +188,15 @@ def project(view, *, origin: dict, served_at: str, setup=None,
             else:
                 model["sections"][name] = copied
         elif name == "observation":
-            from .observation_status import read_public_section
+            from .observation_status import MAX_READY_AGE_MS, read_public_section
 
             copied = read_public_section(sections[name])
             if copied is None:
                 model["pending"][name] = "section_version_unsupported"
             else:
+                valid_for = sections[name].get("valid_for_ms")
+                if copied["available"] and type(valid_for) is int and 0 <= valid_for <= MAX_READY_AGE_MS:
+                    copied["valid_for_ms"] = valid_for
                 model["sections"][name] = copied
         else:
             model["sections"][name] = _copy(sections[name])

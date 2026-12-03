@@ -51,6 +51,8 @@ Without that snapshot an operator can see whether the mounted protected store
 has unverified signed inputs, a legacy file, or no retained inputs. An
 unreadable or unmounted store is `inaccessible`. The UI uses the sanitized
 observation snapshot and otherwise reports `not_read` for commissioning.
+The UI expires a positive observation when its remaining lifetime runs out,
+including while a poll is in flight, and refreshes after a tab becomes visible.
 Individual roles stay `role_not_verified` when no verified role map is
 available. Edge package readiness and enforcement readiness are separate.
 
