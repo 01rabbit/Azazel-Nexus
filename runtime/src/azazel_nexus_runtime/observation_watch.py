@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import fcntl
 import json
 import os
 from pathlib import Path
@@ -122,11 +123,20 @@ def _watch(boot_id: str, *, path: Path) -> None:
     # or loss followed by reappearance. The kernel boot clears this lock.
     fd = os.open(path.with_name("started"), os.O_CREAT | os.O_EXCL | os.O_WRONLY |
                  os.O_NOFOLLOW | os.O_CLOEXEC, 0o600)
-    os.close(fd)
-    ticket = read_ticket(boot_id)
-    process_ticks = process_start_ticks(os.getpid())
-    if process_ticks is None:
-        raise WatchRefused("observation_watch_unavailable")
+    with os.fdopen(fd, "w", encoding="ascii") as witness:
+        # A POSIX write lock needs a writable fd. Snapshot readers have only
+        # read permission, so they cannot impersonate the live watcher.
+        fcntl.lockf(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        process_ticks = process_start_ticks(os.getpid())
+        if process_ticks is None:
+            raise WatchRefused("observation_watch_unavailable")
+        witness.write(f"{os.getpid()} {process_ticks}\n")
+        witness.flush()
+        os.fchmod(fd, 0o644)
+        _observe(read_ticket(boot_id), boot_id, process_ticks, path)
+
+
+def _observe(ticket: Ticket, boot_id: str, process_ticks: int, path: Path) -> None:
     with socket.socket(socket.AF_NETLINK, socket.SOCK_RAW, socket.NETLINK_ROUTE) as links:
         links.bind((0, _RTMGRP_LINK))
         selected = resolve_indexes(ticket)

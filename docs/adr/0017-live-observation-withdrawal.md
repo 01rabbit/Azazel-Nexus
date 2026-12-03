@@ -59,7 +59,9 @@ records and read-only historical explanation remain readable.
 The protected snapshot is a separate, versioned contract. On loss it reports
 only the observation outcome and a fixed reason. A positive snapshot must
 match the current boot, grant marker and live watcher instance, and it
-expires within two seconds. CLI and UI may show the current role state
+expires within two seconds. The watcher holds a POSIX write lock on its
+protected boot-local attempt file while alive. Read-only consumers can verify
+the lock without changing their process-visibility restrictions. CLI and UI may show the current role state
 independently of Edge's installed package and underlying service liveness.
 They never expose a link name, address, slot, selector, runtime key or tag.
 The watcher emits a fixed local journal outcome on withdrawal. Intake records
