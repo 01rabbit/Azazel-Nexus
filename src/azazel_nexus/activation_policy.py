@@ -54,6 +54,8 @@ __all__ = [
     "load_activation_policy",
 ]
 
+EDGE_GATEWAY_UNIT = "azazel-edge-gateway.service"
+
 ACTIVATION_POLICY_SCHEMA = "azazel-nexus/activation-policy/v1"
 
 #: The integrated loop's units (§2). The SUPPORTING units, edge-core for
@@ -69,6 +71,7 @@ ACTIVATION_POLICY_SCHEMA = "azazel-nexus/activation-policy/v1"
 ACTIVATION_UNIT_ALLOWLIST = (
     "azazel-auditd-loop.service",
     "azazel-edge-core.service",
+    EDGE_GATEWAY_UNIT,
     "azazel-edge-intaked.service",
     "azazel-edge-probed.service",
     "azazel-incident-explaind.service",

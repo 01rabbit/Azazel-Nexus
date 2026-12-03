@@ -25,13 +25,14 @@ import json
 import re
 from typing import Mapping
 
-from .activation_policy import ACTIVATION_UNIT_ALLOWLIST
+from .activation_policy import ACTIVATION_UNIT_ALLOWLIST, EDGE_GATEWAY_UNIT
 from .edge_package import BOUND_COMPONENTS, PIN
 from .generation import Generation, GenerationRefused, tree_digest
 from .operator_store import _unique_object
 
 __all__ = [
     "EDGE_CORE_UNIT",
+    "EDGE_GATEWAY_UNIT",
     "OBSERVE_BASELINE_FILE",
     "OBSERVE_BASELINE_SCHEMA",
     "VerifiedObserveBaseline",
@@ -48,6 +49,7 @@ _LIMIT = 65536
 _UNIT_FILE_LIMIT = 1 << 20
 _DIGEST = re.compile(r"sha256:[0-9a-f]{64}\Z")
 EDGE_CORE_UNIT = "azazel-edge-core.service"
+
 
 
 def _canonical(document: dict) -> bytes:
@@ -100,7 +102,7 @@ def _edge_pin(scope, package_digest, package_components=None) -> dict:
     """The pin; the installed package and its extracted components exactly when
     edge-core is in scope."""
     pin = {"version": PIN.version, "contract_digest": edge_pin_digest()}
-    if EDGE_CORE_UNIT in scope:
+    if {EDGE_CORE_UNIT, EDGE_GATEWAY_UNIT}.intersection(scope):
         if type(package_digest) is not str or not _DIGEST.match(package_digest):
             raise GenerationRefused("edge-core scope requires the installed package digest")
         pin["package_digest"] = package_digest
@@ -169,7 +171,7 @@ def decode_observe_baseline(raw: bytes) -> dict:
         scope = _scope(document["units"])
         pin, files = document["edge_pin"], document["unit_files"]
         pin_fields = {"version", "contract_digest"}
-        if EDGE_CORE_UNIT in scope:
+        if {EDGE_CORE_UNIT, EDGE_GATEWAY_UNIT}.intersection(scope):
             pin_fields |= {"package_digest", "components"}
         if (type(pin) is not dict or set(pin) != pin_fields
                 or type(pin["version"]) is not str

@@ -77,6 +77,7 @@ __all__ = [
 GRANTABLE_UNITS = frozenset({
     "azazel-auditd-loop.service",
     "azazel-edge-core.service",
+    "azazel-edge-gateway.service",
     "azazel-edge-intaked.service",
     "azazel-edge-probed.service",
     "azazel-incident-explaind.service",

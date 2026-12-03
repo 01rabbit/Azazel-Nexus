@@ -85,6 +85,7 @@ from azazel_nexus.generation import (
 )
 from azazel_nexus.observe_baseline import (
     EDGE_CORE_UNIT,
+    EDGE_GATEWAY_UNIT,
     build_observe_baseline,
     evidence_commissioning_digest,
     verify_observe_baseline,
@@ -286,7 +287,7 @@ def _package_digest(units):
     extracted binary and redirect policy equal both the manifest's component
     digests and the archive's members (#206 P5).
     """
-    if EDGE_CORE_UNIT not in units:
+    if not {EDGE_CORE_UNIT, EDGE_GATEWAY_UNIT}.intersection(units):
         return None
     return installed_package_components(package_root=_ROOT.joinpath(*_EDGE_PACKAGE),
                                         owner_uid=_OWNER)

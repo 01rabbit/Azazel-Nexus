@@ -1,5 +1,7 @@
 # First light 実施票（8 GiB pilot）
 
+ゲートウェイ構成は[ゲートウェイ通過通信の受入試験](hil-runbooks/gateway-transit.md)に従う。以下の初回通電前からの外部 capture と無送信判定は、専用受動センサーを選んだ試行で実施する。
+
 実機担当者は試行ごとにこの空票をアクセス制限された HIL 保管先へ複製する。合否の基準は [first light 計画](first-light.md) §2〜6。実測値、操作ログ、capture、署名済み証跡は保管先の試行にまとめる。公開文書・PR・記入票には製造番号、恒久 MAC、TPM の識別子、資産番号を転記しない。[棚卸し情報の取り扱い](inventory-confidentiality.md)
 
 | 試行の記入欄 | 記入値 |

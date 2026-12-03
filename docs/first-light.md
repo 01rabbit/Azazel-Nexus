@@ -1,5 +1,7 @@
 # First light — 8 GiB pilot 機で統合ループ I0〜I3 を実機で通す
 
+ゲートウェイ構成は[ゲートウェイ通過通信の受入試験](hil-runbooks/gateway-transit.md)に従う。以下の初回通電前からの外部 capture と無送信判定は、専用受動センサーを選んだ試行で実施する。
+
 ## Gateway correction — implementation prerequisite (2026-12-03)
 
 Owner direction in [#511](https://github.com/01rabbit/Azazel-Nexus/issues/511) supersedes the passive-only topology as the product target. The target is WAN → Edge gateway → protected wired LAN and WLAN AP, with downstream services. I0–I3 and all existing admission, identity, loss-withdrawal, audit and isolated-test requirements remain intact. The current passive-only rehearsal below remains executable and its safety gate remains mandatory **for that rehearsal**; it is not acceptance of the gateway target. Do not run the gateway campaign until an approved implementation and regression evidence exist. A passive-only run cannot close the gateway acceptance item. No live forwarding or AP activation is authorized by this document.

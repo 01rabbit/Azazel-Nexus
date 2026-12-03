@@ -129,6 +129,10 @@ SHARED_HARDENING: tuple[tuple[str, str], ...] = (
 #: socket systemd listens on for it, and the one leaf it writes (the
 #: operator-readable login code). Not governed by the activation controller,
 #: never masked, never enabled by the installer (`disable` in the preset).
+GATEWAY_UNIT = "azazel-edge-gateway.service"
+GATEWAY_WATCH = "azazel-gateway-observation-watch.service"
+GATEWAY_SOURCE = "azazel-edge-gateway-source.service"
+
 UI_UNIT = "azazel-ui.service"
 UI_SOCKET = "azazel-ui.socket"
 UI_LISTEN_STREAM = "127.0.0.1:8443"
@@ -210,7 +214,7 @@ class ServiceProfile:
         # to (an operator enables the socket, never the service): none of
         # them has an [Install] section; nothing else may lack one.
         no_install = (self.unit in OBSERVER_SERVICE_UNITS
-                      or self.unit in (UI_UNIT, WATCH_UNIT))
+                      or self.unit in (UI_UNIT, WATCH_UNIT, GATEWAY_WATCH, GATEWAY_SOURCE))
         if self.wanted_by != (() if no_install else ("multi-user.target",)):
             raise ValueError(
                 f"{self.unit}: only dependent services and the operator observers "
@@ -225,7 +229,12 @@ class ServiceProfile:
         # -- the remote inference transport (ADR-0014) and the artifact
         # fetcher (ADR-0016) -- were removed.
         overlap = sorted(set(self.address_families) & {"AF_PACKET", "AF_INET", "AF_INET6"})
-        if overlap:
+        if self.unit == GATEWAY_SOURCE:
+            if (self.address_families != ("AF_UNIX", "AF_NETLINK", "AF_PACKET")
+                    or self.capability_bounding_set != ("CAP_NET_RAW",)
+                    or self.account != "azgatewaycapture"):
+                raise ValueError("gateway source requires the fixed capture sandbox")
+        elif overlap:
             raise ValueError(
                 f"{self.unit} would be allowed {overlap}. Nothing in this "
                 "product listens on a network or fetches from one, and a "
@@ -321,6 +330,7 @@ class ServiceProfile:
 GRANT_MARKER_UNITS = (
     "azazel-auditd-loop.service",
     "azazel-edge-core.service",
+    "azazel-edge-gateway.service",
     "azazel-edge-intaked.service",
     "azazel-edge-probed.service",
     "azazel-incident-explaind.service",
@@ -405,6 +415,9 @@ SYSTEM_BUS_UNITS = ("dbus.socket", "dbus.service")
 SYSTEM_ACCOUNTS = (
     "azcommission",
     "azobserve",
+    "azgatewaywatch",
+    "azedgegateway",
+    "azgatewaycapture",
     "azaudit",
     "azwatch",
     "azprobe",
@@ -639,6 +652,36 @@ PROFILES: tuple[ServiceProfile, ...] = (
             "Can mask and cannot unmask. Masking a unit it does not own is "
             "brokered by the activation controller's socket, so it needs no "
             "privilege of its own."
+        ),
+    ),
+    ServiceProfile(
+        unit=GATEWAY_UNIT,
+        executable="/opt/azazel/edge-core/bin/azazel-edge-core --gateway-core",
+        account="azedgegateway",
+        description="Azazel-Nexus commissioned gateway observation producer",
+        documentation="https://github.com/01rabbit/Azazel-Nexus/issues/511",
+        address_families=("AF_UNIX",),
+        read_write_paths=("/var/lib/azazel/edge-gateway",),
+        supplementary_groups=("azedge",),
+        after=(ACTIVATION_CONTROLLER_UNIT, GATEWAY_WATCH, GATEWAY_SOURCE),
+        requires=(ACTIVATION_CONTROLLER_UNIT,),
+        binds_to=(GATEWAY_WATCH, GATEWAY_SOURCE),
+        conditions=_grant_condition(GATEWAY_UNIT),
+        unit_type="notify",
+        extra=(
+            ("PrivateNetwork", "yes"),
+            ("Environment", "AZAZEL_DEFENSE_ENFORCE=false"),
+            ("Environment", "AZAZEL_DEFENSE_DRY_RUN=true"),
+            ("Environment", "AZAZEL_DEFENSE_ENFORCE_LEVEL=advisory"),
+            ("Environment", "AZAZEL_DEFENSE_ALLOW_HIGH_IMPACT_AUTO=false"),
+            ("Environment", "AZAZEL_FORWARD_AI=true"),
+            ("Environment", "AZAZEL_AI_SOCKET=/var/lib/azazel/run/edge-intake/edge-intake.sock"),
+            ("Environment", "AZAZEL_FORWARD_LOG=false"),
+            ("Environment", "AZAZEL_REDIRECT_POLICY_PATH=/opt/azazel/edge-core/config/redirect_policy.yaml"),
+            ("NotifyAccess", "main"),
+            ("Environment", "AZAZEL_DEFENSE_RELEASE_LEDGER=/var/lib/azazel/edge-gateway/release-ledger.json"),
+            ("Environment", "AZAZEL_UNDELIVERED_SPOOL=/var/lib/azazel/edge-gateway/undelivered.jsonl"),
+            ("Environment", "AZAZEL_NORMALIZED_EVENT_LOG=/var/lib/azazel/edge-gateway/events.jsonl"),
         ),
     ),
     ServiceProfile(
@@ -950,7 +993,45 @@ def _observation_watch() -> ServiceProfile:
     )
 
 
-UNGOVERNED_PROFILES: tuple[ServiceProfile, ...] = (_edge_probe_preflight(), _observation_watch())
+UNGOVERNED_PROFILES: tuple[ServiceProfile, ...] = (
+    _edge_probe_preflight(),
+    _observation_watch(),
+    ServiceProfile(
+        unit=GATEWAY_WATCH,
+        executable="/usr/libexec/azazel/az-gateway-observation-watch",
+        account="azgatewaywatch",
+        description="Azazel-Nexus commissioned gateway path lifetime",
+        documentation="https://github.com/01rabbit/Azazel-Nexus/issues/511",
+        address_families=("AF_UNIX", "AF_NETLINK"),
+        read_write_paths=("/run/azazel-gateway-observation",),
+        conditions=_grant_condition(GATEWAY_UNIT),
+        after=(ACTIVATION_CONTROLLER_UNIT,),
+        requires=(ACTIVATION_CONTROLLER_UNIT,),
+        wanted_by=(),
+        extra=(
+            ("LoadCredential", "observation-ticket:/run/azazel-activation/gateway-observation-ticket"),
+            ("NotifyAccess", "main"), ("TimeoutStartSec", "30s"), ("WatchdogSec", "3s"),
+        ),
+    ),
+    ServiceProfile(
+        unit=GATEWAY_SOURCE,
+        executable="/opt/azazel/edge-core/bin/azazel-edge-core --gateway-source",
+        account="azgatewaycapture",
+        description="Azazel Edge capture on the commissioned protected bridge",
+        documentation="https://github.com/01rabbit/Azazel-Nexus/issues/511",
+        address_families=("AF_UNIX", "AF_NETLINK", "AF_PACKET"),
+        capability_bounding_set=("CAP_NET_RAW",),
+        read_write_paths=(),
+        runtime_directory="azazel-edge-gateway-source",
+        conditions=_grant_condition(GATEWAY_UNIT),
+        after=(ACTIVATION_CONTROLLER_UNIT, GATEWAY_WATCH),
+        requires=(ACTIVATION_CONTROLLER_UNIT,),
+        binds_to=(GATEWAY_WATCH,),
+        wanted_by=(),
+        extra=(("NotifyAccess", "main"), ("TimeoutStartSec", "25s"),
+               ("RuntimeDirectoryPreserve", "yes"), ("LimitFSIZE", "64M")),
+    ),
+)
 
 
 #: The operator observers (U2): each runs once per period of its timer and
@@ -1208,6 +1289,8 @@ def render_unit(profile: ServiceProfile) -> str:
         f"Type={profile.unit_type}",
         f"User={profile.account}",
     ]
+    if profile.unit == GATEWAY_SOURCE:
+        lines.append("Group=azedgegateway")
     if profile.supplementary_groups:
         lines.append(
             "SupplementaryGroups=" + " ".join(profile.supplementary_groups)
@@ -1230,6 +1313,8 @@ def render_unit(profile: ServiceProfile) -> str:
     for path in profile.optional_read_write_paths:
         lines.append(f"ReadWritePaths=-{path}")
     for key, value in SHARED_HARDENING:
+        if key == "AmbientCapabilities" and profile.unit == GATEWAY_SOURCE:
+            value = "CAP_NET_RAW"
         if key == "CapabilityBoundingSet" and profile.capability_bounding_set:
             value = " ".join(profile.capability_bounding_set)
         lines.append(f"{key}={value}")

@@ -1,0 +1,40 @@
+# Generated from azazel_nexus_runtime.hardening. Do not edit by hand:
+# tests/unit/test_runtime_hardening.py compares this file against what
+# the declaration renders, and a hand edit is a difference.
+#
+
+[Unit]
+Description=Azazel-Nexus commissioned gateway path lifetime
+Documentation=https://github.com/01rabbit/Azazel-Nexus/issues/511
+After=azazel-activated.service
+ConditionPathExists=/run/azazel-activation/granted/azazel-edge-gateway.service
+Requires=azazel-activated.service
+
+[Service]
+Type=notify
+User=azgatewaywatch
+ExecStart=/usr/libexec/azazel/az-gateway-observation-watch
+LoadCredential=observation-ticket:/run/azazel-activation/gateway-observation-ticket
+NotifyAccess=main
+TimeoutStartSec=30s
+WatchdogSec=3s
+RestrictAddressFamilies=AF_UNIX AF_NETLINK
+ReadWritePaths=/run/azazel-gateway-observation
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictNamespaces=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+CapabilityBoundingSet=
+AmbientCapabilities=
+IPAddressDeny=any
+UMask=0027

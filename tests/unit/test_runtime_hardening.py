@@ -330,6 +330,8 @@ def test_every_unit_but_the_controller_has_an_empty_capability_bounding_set():
         assert settings["AmbientCapabilities"] == [""]
         if profile.unit == "azazel-commissiond.service":
             assert settings["SupplementaryGroups"] == ["azknowledge azaudit-submit"]
+        elif profile.unit == "azazel-edge-gateway.service":
+            assert settings["SupplementaryGroups"] == ["azedge"]
         elif profile.unit == "azazel-knowledge-lited.service":
             # auditd's append-only listener only (P4 import records).
             assert settings["SupplementaryGroups"] == ["azaudit-submit"]
@@ -357,6 +359,7 @@ def test_capabilities_and_supplementary_groups_have_an_exact_allowlist():
         if profile.capability_bounding_set or profile.supplementary_groups
     }
     assert widened == {
+        "azazel-edge-gateway.service",
         "azazel-activated.service", "azazel-commissiond.service",
         "azazel-mio-entryd.service",
         "azazel-mio-referenced.service",
@@ -454,6 +457,7 @@ def test_overlay_write_scope_and_boot_provisioning_order_are_controller_only():
 GRANT_LOOP_UNITS = frozenset({
     "azazel-auditd-loop.service",
     "azazel-edge-core.service",
+    "azazel-edge-gateway.service",
     "azazel-edge-intaked.service",
     "azazel-edge-probed.service",
     "azazel-incident-explaind.service",
@@ -488,7 +492,8 @@ def test_condition_path_exists_is_present_exactly_on_the_marker_units():
     for profile in ALL_PROFILES:
         if ACTIVATION_CONTROLLER_UNIT in profile.requires and profile.unit not in (
                 "azazel-auditd.service", "azazel-commissiond.service",
-                "azazel-observation-watch.service"):
+                "azazel-observation-watch.service", "azazel-gateway-observation-watch.service",
+                "azazel-edge-gateway-source.service"):
             assert profile.unit in GRANT_LOOP_UNITS, profile.unit
     from azazel_nexus_runtime.activation_markers import GRANT_MARKER_DIRECTORY
     from azazel_nexus_runtime.hardening import GRANT_MARKER_UNITS
@@ -499,6 +504,8 @@ def test_condition_path_exists_is_present_exactly_on_the_marker_units():
                    if "azazel-activation" in value]
         if profile.unit in GRANT_LOOP_UNITS:
             assert markers == [f"{GRANT_MARKER_DIRECTORY}/{profile.unit}"], profile.unit
+        elif profile.unit in ("azazel-edge-gateway-source.service", "azazel-gateway-observation-watch.service"):
+            assert markers == [f"{GRANT_MARKER_DIRECTORY}/azazel-edge-gateway.service"]
         elif profile.unit == "azazel-observation-watch.service":
             assert markers == [f"{GRANT_MARKER_DIRECTORY}/azazel-edge-core.service"]
             assert _settings(profile.unit)["TimeoutStartSec"] == ["30s"]
@@ -583,7 +590,7 @@ def test_only_bootstrap_lifetime_units_clear_launcher_environment():
             assert "SetLoginEnvironment" not in extras
             assert "UnsetEnvironment" not in extras
         assert not {"EnvironmentFile", "DefaultDependencies"} & extras.keys()
-        if profile.unit != "azazel-edge-core.service":
+        if profile.unit not in ("azazel-edge-core.service", "azazel-edge-gateway.service"):
             assert "Environment" not in extras
 
     authority = {
@@ -669,7 +676,7 @@ def test_the_installer_installs_every_declared_unit():
 
 def test_the_installer_checks_for_every_declared_executable():
     for profile in PROFILES:
-        binary = Path(profile.executable).name
+        binary = Path(profile.executable.split()[0]).name
         assert binary in INSTALLER, (
             f"{profile.unit} execs {binary} and the preflight does not check "
             "for it, so the refusal would miss exactly this unit"
@@ -923,7 +930,8 @@ def _probed():
 
 def test_the_only_ungoverned_helpers_are_the_preflight_and_observation_watch():
     assert [p.unit for p in UNGOVERNED_PROFILES] == [
-        EDGE_PROBE_PREFLIGHT_UNIT, "azazel-observation-watch.service"]
+        EDGE_PROBE_PREFLIGHT_UNIT, "azazel-observation-watch.service",
+        "azazel-gateway-observation-watch.service", "azazel-edge-gateway-source.service"]
     # The operator observers (U2) are not governed and not enabled either:
     # each is started by its own timer, which an operator enables.
     from azazel_nexus_runtime.hardening import OBSERVER_PROFILES

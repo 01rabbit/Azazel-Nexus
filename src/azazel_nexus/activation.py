@@ -225,6 +225,10 @@ CORE_UNITS = (
         "degradation coordinator; never restarts into a broader authority state",
     ),
     UnitDefinition(
+        "azazel-edge-gateway.service", UnitTier.EDGE_BASELINE, "azedgegateway",
+        "signed gateway transit capture on the protected bridge",
+    ),
+    UnitDefinition(
         "azazel-edge-core.service",
         UnitTier.EDGE_BASELINE,
         "azedge",
@@ -969,6 +973,14 @@ class ActivationController:
             return None
 
         if definition.tier is UnitTier.EDGE_BASELINE:
+            if definition.name == "azazel-edge-gateway.service":
+                evidence = self._commissioning_evidence
+                if (type(evidence) is not CommissioningEvidence
+                        or evidence.gateway_topology is None
+                        or commissioning_evidence_binding is None
+                        or evidence.binding != commissioning_evidence_binding
+                        or self._lease.commissioning_evidence_binding != evidence.binding):
+                    return "gateway_topology_unverified: signed gateway path required"
             if self._edge is None:
                 return (
                     "edge_unknown: nothing has established anything about a "

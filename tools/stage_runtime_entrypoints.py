@@ -55,16 +55,20 @@ def declared_daemons(root: Path = ROOT) -> dict[str, str]:
                 value = line.removeprefix("ExecStart=")
             else:
                 continue
+            edge_commands = {
+                "azazel-edge-core.service": "/opt/azazel/edge-core/bin/azazel-edge-core",
+                "azazel-edge-gateway.service": "/opt/azazel/edge-core/bin/azazel-edge-core --gateway-core",
+                "azazel-edge-gateway-source.service": "/opt/azazel/edge-core/bin/azazel-edge-core --gateway-source",
+            }
+            if unit.name in edge_commands:
+                if line != "ExecStart=" + edge_commands[unit.name]:
+                    raise ValueError("Edge Core must use its fixed package executable")
+                continue
             fields = shlex.split(value)
             if len(fields) != 1 or not fields[0].startswith("/"):
                 raise ValueError(
                     f"unit must declare one fixed absolute executable: {unit.name}"
                 )
-            if unit.name == "azazel-edge-core.service":
-                # Edge supplies this binary; Nexus must never generate a wrapper for it.
-                if line != "ExecStart=/opt/azazel/edge-core/bin/azazel-edge-core":
-                    raise ValueError("Edge Core must use its fixed package executable")
-                continue
             executable_paths.add(fields[0])
     if not executable_paths:
         raise ValueError("no packaged systemd runtime entrypoints were found")
