@@ -599,6 +599,12 @@ through the service-manager stage
 ([Arm VM record](evidence/offline-install-aarch64-lab-vm-2026-10-29.json):
 VMware Fusion, Debian 13.7 arm64, no default route); not on Arm hardware.
 
+Build with the target architecture's Debian 13 system `python3` linked to
+classic zlib. The builder checks the runtime library under the same isolated
+environment used for the build and refuses zlib-ng before downloading or
+building wheels. zlib-ng can produce different ZIP bytes for identical wheel
+contents. The target locks pin the SHA-256 of the whole source-built wheel.
+
 `build_wheelhouse.py` installs the build backend from
 `packaging/offline/build-backend.lock` (`setuptools==84.0.0`, by file hash),
 downloads the third-party wheels named in
