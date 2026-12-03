@@ -27,7 +27,7 @@ def test_unmounted_store_is_inaccessible_not_absent(tmp_path, monkeypatch):
 
 
 def test_fresh_authenticated_observation_does_not_invent_individual_assignments(tmp_path, monkeypatch):
-    monkeypatch.setattr(observation_status, "observation_state", lambda: (
+    monkeypatch.setattr(observation_status, "observation_state", lambda route="passive": (
         observation_status.ObservationState("ready", "unique_signed_observation_match")
     ))
     view, _, _ = _view("edge-ready-lab-host", tmp_path, monkeypatch)
@@ -49,7 +49,7 @@ def test_ui_reads_no_protected_commissioning_metadata(tmp_path, monkeypatch):
 
     monkeypatch.setattr(status_view, "retained_inputs_status",
                         lambda: pytest.fail("UI inspected protected commissioning"))
-    monkeypatch.setattr(observation_status, "observation_state", lambda: (
+    monkeypatch.setattr(observation_status, "observation_state", lambda route="passive": (
         observation_status.ObservationState("unavailable", "observation_watch_unavailable")
     ))
     report = cli._report(tmp_path, None)
@@ -63,7 +63,7 @@ def test_only_known_absence_suggests_initial_commissioning(tmp_path, monkeypatch
 
     monkeypatch.setattr(status_view, "retained_inputs_status", lambda: read_status)
     monkeypatch.setattr(lab_host, "is_lab_host", lambda: False)
-    monkeypatch.setattr(observation_status, "observation_state", lambda: (
+    monkeypatch.setattr(observation_status, "observation_state", lambda route="passive": (
         observation_status.ObservationState("unavailable", "observation_watch_unavailable")
     ))
     status = cli._status_view(cli._report(tmp_path, None))

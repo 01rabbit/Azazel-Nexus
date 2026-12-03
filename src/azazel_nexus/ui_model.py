@@ -61,7 +61,7 @@ SCHEMA = "azazel-nexus/ui-model/1"
 #: The status read model's sections the screens render. Not `interfaces`.
 UI_SECTIONS = (
     "profile", "mio", "capability", "enforcement", "external_modules",
-    "knowledge_lite", "edge_core", "observation", "integration", "fabric", "edge_loop",
+    "knowledge_lite", "edge_core", "observation", "gateway_observation", "integration", "fabric", "edge_loop",
     "health", "next_actions",
     # The operator snapshots (U2) and the passive NOC observation (U3): what
     # an account that is not root reads in place of the root-only sources.
@@ -187,7 +187,7 @@ def project(view, *, origin: dict, served_at: str, setup=None,
                 model["pending"][name] = "section_version_unsupported"
             else:
                 model["sections"][name] = copied
-        elif name == "observation":
+        elif name in {"observation", "gateway_observation"}:
             from .observation_status import MAX_READY_AGE_MS, read_public_section
 
             copied = read_public_section(sections[name])

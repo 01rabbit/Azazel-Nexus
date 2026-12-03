@@ -193,6 +193,21 @@ def test_unit_snapshot_is_closed(change):
     assert snap.read_units_status(_raw(value)) is None
 
 
+def test_gateway_unit_states_and_legacy_snapshot_are_read_without_inference(root):
+    value = _units()
+    source, producer = snap.GATEWAY_OBSERVED_UNITS
+    for row in value["units"]:
+        if row["unit"] == source:
+            row["active_state"] = "inactive"
+    _place(paths.units_status_path(), _raw(value))
+    reading = status_view._services(NOW + 1)
+    assert reading["freshness"] == "fresh"
+    units = {row["unit"]: row["active_state"] for row in reading["snapshot"]["units"]}
+    assert (units[source], units[producer]) == ("inactive", "active")
+    value["units"] = [row for row in value["units"] if row["unit"] not in (source, producer)]
+    assert snap.read_units_status(_raw(value)) == value
+
+
 def test_units_snapshot_reports_unknown_with_a_fixed_reason():
     value = snap.units_snapshot({snap.OBSERVED_UNITS[0]: "bus_unavailable",
                                  snap.OBSERVED_UNITS[1]: {"LoadState": "loaded",
@@ -216,7 +231,8 @@ def test_the_observed_units_are_exactly_the_packaged_services():
     # ADR-0017 has its own authenticated observation projection. Keep the
     # existing units-status/1 inventory and its old readers compatible.
     assert snap.OBSERVED_UNITS == tuple(sorted(
-        p.unit for p in ALL_PROFILES if p.unit != "azazel-observation-watch.service"))
+        p.unit for p in ALL_PROFILES if p.unit not in {
+            "azazel-observation-watch.service", "azazel-gateway-observation-watch.service"}))
 
 
 def test_the_core_vocabulary_matches_the_bus_reader():

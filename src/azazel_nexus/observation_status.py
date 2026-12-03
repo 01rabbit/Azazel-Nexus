@@ -8,6 +8,7 @@ import json
 import os
 from pathlib import Path
 import pwd
+import re
 import stat
 import struct
 
@@ -18,6 +19,8 @@ from .operator_trust import ApprovalRefused
 
 STATUS_SCHEMA = "azazel-nexus/observation-status/1"
 STATUS_PATH = Path("/run/azazel-observation/status.json")
+GATEWAY_STATUS_SCHEMA = "azazel-nexus/observation-status/2"
+GATEWAY_STATUS_PATH = Path("/run/azazel-gateway-observation/status.json")
 MAX_READY_AGE_NS = 2_000_000_000
 MAX_READY_AGE_MS = MAX_READY_AGE_NS // 1_000_000
 _FIELDS = {
@@ -36,6 +39,11 @@ _MAX_BYTES = 1024
 _RUN_OWNER = 0
 # Linux LP64 struct flock: two shorts, two off_t fields and the owning pid_t.
 _RECORD_LOCK = struct.Struct("@hhqqi0q")
+_EPOCH = re.compile(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}", re.ASCII)
+
+
+def is_acquisition_epoch(value) -> bool:
+    return type(value) is str and _EPOCH.fullmatch(value) is not None
 
 
 @dataclass(frozen=True)
@@ -44,6 +52,7 @@ class ObservationState:
     reason_code: str
     ready_epoch: tuple[int, int, int, int, int] | None = None
     valid_for_ms: int | None = None
+    acquisition_epoch: str | None = None
 
     @property
     def available(self) -> bool:
@@ -65,11 +74,11 @@ def _file_stamp(info):
 
 
 @contextmanager
-def _status_directory():
-    account = pwd.getpwnam("azobserve")
+def _status_directory(path=None, owner="azobserve"):
+    account = pwd.getpwnam(owner)
     if account.pw_uid == 0:
         raise ValueError("observation writer ownership refused")
-    path = STATUS_PATH.parent
+    path = (STATUS_PATH if path is None else path).parent
     run = os.open(path.parent, _OPEN | os.O_DIRECTORY)
     try:
         info = os.fstat(run)
@@ -109,17 +118,17 @@ def _protected_file(directory, name, account):
             raise ValueError("observation status file changed while reading")
 
 
-def _read_document() -> dict:
-    with _status_directory() as (directory, account):
-        with _protected_file(directory, STATUS_PATH.name, account) as stream:
+def _read_document(path=None, owner="azobserve") -> dict:
+    with _status_directory(path, owner) as (directory, account):
+        with _protected_file(directory, (STATUS_PATH if path is None else path).name, account) as stream:
             raw = stream.read(_MAX_BYTES + 1)
     if len(raw) > _MAX_BYTES:
         raise ValueError("observation status exceeds size limit")
     return json.loads(raw.decode("utf-8"), object_pairs_hook=_unique_fields)
 
 
-def _watch_is_live(pid: int, started_ticks: int) -> bool:
-    with _status_directory() as (directory, account):
+def _watch_is_live(pid: int, started_ticks: int, path=None, owner="azobserve") -> bool:
+    with _status_directory(path, owner) as (directory, account):
         with _protected_file(directory, "started", account) as stream:
             if stream.read(128) != f"{pid} {started_ticks}\n".encode("ascii"):
                 return False
@@ -159,12 +168,17 @@ def process_start_ticks(pid: int) -> int | None:
         return None
 
 
-def observation_state() -> ObservationState:
-    """Return only the status and fixed reason that an operator may see."""
+def observation_state(route: str = "passive") -> ObservationState:
+    """Resolve the selected route's boot-bound observation authorization."""
+    if route not in {"passive", "gateway"}:
+        return _UNAVAILABLE
+    gateway = route == "gateway"
     try:
-        document = _read_document()
-        if (type(document) is not dict or set(document) != _FIELDS
-                or document["schema"] != STATUS_SCHEMA
+        document = _read_document(GATEWAY_STATUS_PATH, "azgatewaywatch") if gateway else _read_document()
+        fields = _FIELDS | {"acquisition_epoch"} if gateway else _FIELDS
+        schema = GATEWAY_STATUS_SCHEMA if gateway else STATUS_SCHEMA
+        if (type(document) is not dict or set(document) != fields
+                or document["schema"] != schema
                 or document["boot_id"] != read_current_boot_id()):
             return _UNAVAILABLE
         state, reason = document["state"], document["reason"]
@@ -172,29 +186,40 @@ def observation_state() -> ObservationState:
             return _UNAVAILABLE
         observed, marker = document["observed_boottime_ns"], document["grant_marker"]
         watch_pid, watch_ticks = document["watch_pid"], document["watch_started_ticks"]
+        acquisition_epoch = document.get("acquisition_epoch")
         now = read_boottime_ns()
         if type(observed) is not int or not 0 <= observed <= now:
             return _UNAVAILABLE
         if state != "ready":
-            if marker is not None or watch_pid is not None or watch_ticks is not None:
+            if (marker is not None or watch_pid is not None or watch_ticks is not None
+                    or acquisition_epoch is not None):
                 return _UNAVAILABLE
             return ObservationState(state, reason)
+        if gateway and not is_acquisition_epoch(acquisition_epoch):
+            return _UNAVAILABLE
         if (type(marker) is not list or len(marker) != 3
                 or any(type(part) is not int or part < 0 for part in marker)):
             return _UNAVAILABLE
         if now - observed > MAX_READY_AGE_NS:
             return ObservationState("unavailable", "observation_status_stale")
         marker_identity = tuple(marker)
-        if marker_identity != _edge_grant_marker():
+        live_marker = (inspect_grant_marker("azazel-edge-gateway.service") if gateway
+                       else _edge_grant_marker())
+        if marker_identity != live_marker:
             return ObservationState("unavailable", "observation_grant_changed")
         if (type(watch_pid) is not int or type(watch_ticks) is not int
-                or watch_pid < 1 or watch_ticks < 1 or not _watch_is_live(watch_pid, watch_ticks)):
+                or watch_pid < 1 or watch_ticks < 1):
+            return _UNAVAILABLE
+        live = (_watch_is_live(watch_pid, watch_ticks, GATEWAY_STATUS_PATH, "azgatewaywatch")
+                if gateway else _watch_is_live(watch_pid, watch_ticks))
+        if not live:
             return _UNAVAILABLE
         remaining = MAX_READY_AGE_NS - (read_boottime_ns() - observed)
         if remaining < 0:
             return ObservationState("unavailable", "observation_status_stale")
         return ObservationState(
-            state, reason, (watch_pid, watch_ticks, *marker_identity), remaining // 1_000_000
+            state, reason, (watch_pid, watch_ticks, *marker_identity), remaining // 1_000_000,
+            acquisition_epoch
         )
     except (ApprovalRefused, BootIdRefused, KeyError, OSError, ValueError, RecursionError):
         return _UNAVAILABLE

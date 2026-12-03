@@ -16,7 +16,7 @@
   // gen: every login/logout/refusal/poll bumps it, so a response that arrives late never repaints.
   var state = { labels: null, csrf: null, loginToken: null, model: null,
     lastOk: null, timer: null, announced: "", failing: false, open: {}, gen: 0, fail: null, epoch: 0, hseq: 0, handoff: null,
-    observationWindow: null, observationTimer: null,
+    observationWindows: {}, observationTimers: [],
     socLayout: false, incidentFilter: "all", incidentSort: "severity", selectedIncident: null };
 
   var LOGIN_ERRORS = {
@@ -619,12 +619,26 @@
         ["セキュリティ上の指摘", (edge.findings || []).filter(function (f) { return f.security; }).length + " 件"]
       ])]
     }));
-    if (observation && observation.status === "ready" && !observationCurrent()) {
-      observation = { status: "unavailable", reason_code: "observation_status_stale" };
-    }
-    add(grid, observation ? card("観測インターフェース（評価時点）", observation.status, {
-      reason: observation.reason_code, time: evaluatedAt()
-    }) : pendingCard("観測インターフェース（評価時点）", "observation"));
+    [["observation", "パッシブ観測（評価時点）"],
+      ["gateway_observation", "ゲートウェイ観測の許可（評価時点）"]].forEach(function (entry) {
+      var reading = section(entry[0]);
+      if (reading && reading.status === "ready" && !observationCurrent(entry[0])) {
+        reading = { status: "unavailable", reason_code: "observation_status_stale" };
+      }
+      add(grid, reading ? card(entry[1], reading.status, {
+        reason: reading.reason_code, time: evaluatedAt()
+      }) : pendingCard(entry[1], entry[0]));
+    });
+    var services = section("services");
+    var units = services && services.freshness === "fresh" && services.snapshot
+      ? services.snapshot.units : [];
+    [["azazel-edge-gateway-source.service", "ゲートウェイのキャプチャサービス"],
+      ["azazel-edge-gateway.service", "ゲートウェイの観測送信サービス"]].forEach(function (entry) {
+      var unit = (units || []).find(function (row) { return row.unit === entry[0]; });
+      add(grid, card(entry[1], unit && unit.active_state || "unknown", {
+        time: when("観測時刻", services && services.source && services.source.written_at)
+      }));
+    });
     add(grid, card("実行モード", "observe-only-fixed", { tone: "info",
       reason: state.model.authority ? state.model.authority.reason_code : null, time: evaluatedAt(),
       children: [el("p", null, "observe-only：Nexus は Edge の実行結果を受理しない構成です。「実行中」の表示枠はありません。Edge の判断は常に would（未実行）として表示します。")] }));
@@ -1443,30 +1457,32 @@
     return Math.max(Date.now() - start.wall, performance.now() - start.monotonic);
   }
 
-  function observationCurrent() {
-    var reading = state.observationWindow;
+  function observationCurrent(name) {
+    var reading = state.observationWindows[name || "observation"];
     return reading && !document.hidden && !state.fail && elapsedSince(reading.start) < reading.budget;
   }
 
   function clearObservationFreshness() {
-    if (state.observationTimer !== null) { clearTimeout(state.observationTimer); }
-    state.observationTimer = null;
-    state.observationWindow = null;
+    state.observationTimers.forEach(function (timer) { clearTimeout(timer); });
+    state.observationTimers = [];
+    state.observationWindows = {};
   }
 
   function armObservationFreshness(start) {
     clearObservationFreshness();
-    var observation = section("observation");
-    var budget = observation && observation.valid_for_ms;
-    if (!observation || observation.status !== "ready" || document.hidden ||
-        !Number.isInteger(budget) || budget > 2000 || budget <= elapsedSince(start)) { return; }
-    // The request began before the server read its clock. Charging the entire
-    // request time avoids extending readiness while the response was in flight.
-    state.observationWindow = { start: start, budget: budget };
-    state.observationTimer = setTimeout(function () {
-      clearObservationFreshness();
-      if (state.model) { render(); }
-    }, budget - elapsedSince(start));
+    // Charge time in flight independently against both readiness budgets.
+    ["observation", "gateway_observation"].forEach(function (name) {
+      var observation = section(name);
+      var budget = observation && observation.valid_for_ms;
+      var remaining = budget - elapsedSince(start);
+      if (!observation || observation.status !== "ready" || document.hidden ||
+          !Number.isInteger(budget) || budget > 2000 || remaining <= 0) { return; }
+      state.observationWindows[name] = { start: start, budget: budget };
+      state.observationTimers.push(setTimeout(function () {
+        delete state.observationWindows[name];
+        if (state.model) { render(); }
+      }, remaining));
+    });
   }
 
   function validModel(d) {

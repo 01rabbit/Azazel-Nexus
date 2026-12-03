@@ -290,7 +290,8 @@ def test_static_files_are_the_packaged_bytes(ui):
 # -- login, CSRF, Origin -------------------------------------------------------------
 
 
-def test_positive_observation_lifetime_is_not_reissued_from_the_view_cache(tmp_path):
+@pytest.mark.parametrize("route", ["observation", "gateway_observation"])
+def test_positive_observation_lifetime_is_not_reissued_from_the_view_cache(tmp_path, route):
     class ObservationSource(ui_serve.FixtureSource):
         kind = "live"
         reads = 0
@@ -301,12 +302,13 @@ def test_positive_observation_lifetime_is_not_reissued_from_the_view_cache(tmp_p
             view = result["view"]
             sections = dict(view["sections"])
             if self.reads == 1:
-                sections["observation"] = {
+                sections[route] = {
                     "available": True, "status": "ready",
                     "reason_code": "unique_signed_observation_match", "valid_for_ms": 500,
                 }
-                sections["enforcement"] = dict(sections["enforcement"],
-                                               commissioning_record="verified_observation")
+                if route == "observation":
+                    sections["enforcement"] = dict(sections["enforcement"],
+                                                   commissioning_record="verified_observation")
             result["view"] = dict(view, sections=sections)
             return result
 
@@ -315,12 +317,13 @@ def test_positive_observation_lifetime_is_not_reissued_from_the_view_cache(tmp_p
     try:
         sid, _ = harness.login()
         first = harness.view(sid).json()["sections"]
-        assert first["observation"]["valid_for_ms"] == 500
-        assert first["enforcement"]["commissioning_record"] == "verified_observation"
+        assert first[route]["valid_for_ms"] == 500
+        commissioning = "verified_observation" if route == "observation" else "not_read"
+        assert first["enforcement"]["commissioning_record"] == commissioning
         harness.clock.advance(1.5)  # still inside the ordinary two-second cache
         second = harness.view(sid).json()["sections"]
         assert source.reads == 2
-        assert second["observation"]["available"] is False
+        assert second[route]["available"] is False
         assert second["enforcement"]["commissioning_record"] == "not_read"
         harness.view(sid)
         assert source.reads == 2  # non-ready responses can still be cached

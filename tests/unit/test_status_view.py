@@ -366,6 +366,8 @@ def run_scenario(name, tmp_path, monkeypatch, *, json_flag=False, commissioning=
     monkeypatch.setattr(edge_package, "PIN", edge_package.PINS["x86_64"])
     monkeypatch.setattr("azazel_nexus.observation_status.STATUS_PATH",
                         tmp_path / "runtime" / "azazel-observation" / "status.json")
+    monkeypatch.setattr("azazel_nexus.observation_status.GATEWAY_STATUS_PATH",
+                        tmp_path / "runtime" / "azazel-gateway-observation" / "status.json")
     monkeypatch.setattr("azazel_nexus.status_view.retained_inputs_status", lambda: commissioning)
     options = SCENARIOS[name](tmp_path, monkeypatch)
     out, err = io.StringIO(), io.StringIO()
@@ -398,7 +400,7 @@ def _view(name, tmp_path, monkeypatch, **options):
 def test_observation_readiness_is_independent_from_the_edge_package(tmp_path, monkeypatch):
     from azazel_nexus import observation_status
 
-    monkeypatch.setattr(observation_status, "observation_state", lambda: (
+    monkeypatch.setattr(observation_status, "observation_state", lambda route="passive": (
         observation_status.ObservationState("unavailable", "observation_status_stale")
     ))
     view, _, _ = _view("edge-ready-lab-host", tmp_path, monkeypatch)
@@ -422,6 +424,9 @@ ALLOWED = {
     "sections.observation", "sections.observation.available",
     "sections.observation.status", "sections.observation.reason_code",
     "sections.observation.valid_for_ms",
+    "sections.gateway_observation", "sections.gateway_observation.available",
+    "sections.gateway_observation.status", "sections.gateway_observation.reason_code",
+    "sections.gateway_observation.valid_for_ms",
     # profile
     "sections.profile", *(f"sections.profile.{k}" for k in (
         "status", "reason_code", "profile", "usable_mib", "source", "source.kind",
@@ -1645,3 +1650,25 @@ def test_recent_row_without_fast_assistance_has_no_key(tmp_path):
     assert "fast_assistance" not in _recent_fast(None)
 
 
+
+
+def test_gateway_readiness_is_separate_from_passive_and_redacts_epoch(tmp_path, monkeypatch):
+    from azazel_nexus import observation_status
+
+    epoch = "01020304-0506-4708-890a-0b0c0d0e0f00"
+
+    def read(route="passive"):
+        if route == "gateway":
+            return observation_status.ObservationState(
+                "ready", "unique_signed_observation_match", (1, 2, 3, 4, 5),
+                valid_for_ms=850, acquisition_epoch=epoch,
+            )
+        return observation_status.ObservationState("unavailable", "observation_status_stale")
+
+    monkeypatch.setattr(observation_status, "observation_state", read)
+    view, raw, _ = _view("edge-ready-lab-host", tmp_path, monkeypatch)
+    assert view["sections"]["gateway_observation"]["available"] is True
+    assert view["sections"]["gateway_observation"]["valid_for_ms"] == 850
+    assert view["sections"]["observation"]["available"] is False
+    assert view["sections"]["enforcement"]["commissioning_record"] != "verified_observation"
+    assert epoch not in raw

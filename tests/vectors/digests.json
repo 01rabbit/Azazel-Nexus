@@ -197,7 +197,7 @@
       ]
     },
     "status.read_model": {
-      "sha256": "5dfd6495c5a34048fe857ea77c93f4a7c38a60d44f24bb0180451ae3ce00a83e",
+      "sha256": "e09f67a6c979b23612cf91c19d579da4d81753162ef7f6639d64ed0b52641583",
       "covers": "status --json の read model（status-view/4）（test_status_view の golden 10 場面）。float の時刻は除外し、その path を記録",
       "history": [
         {
@@ -271,6 +271,12 @@
           "sha256": "5dfd6495c5a34048fe857ea77c93f4a7c38a60d44f24bb0180451ae3ce00a83e",
           "commit_note": "#509 bound the UI observation badge by the remaining lifetime",
           "reason": "Add observation.valid_for_ms to carry only the sanitized remaining validity. All pinned scenes have no live observation and report null."
+        },
+        {
+          "date": "2026-12-03",
+          "sha256": "e09f67a6c979b23612cf91c19d579da4d81753162ef7f6639d64ed0b52641583",
+          "commit_note": "#512 separate gateway observation from passive observation",
+          "reason": "The status model adds gateway gate readiness. The existing Services snapshot independently carries the gateway capture and producer unit states."
         }
       ]
     }
