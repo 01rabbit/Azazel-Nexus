@@ -29,12 +29,14 @@ pass treats it as a failed producer, so nothing is granted.
 
 from __future__ import annotations
 
+from .observation_ticket import EDGE_UNIT, WATCH_UNIT
 from .activation_unit_files import (
     CONTROLLER_UNIT,
     UNIT_DIRECTORY,
     _directives,
     rendered_unit,
     require_grantable_unit_files,
+    require_observation_watch_file,
 )
 
 __all__ = [
@@ -102,6 +104,10 @@ def _check_loaded(unit: str, loaded) -> None:
     # lists are not compared whole: the controller must be among them.
     if CONTROLLER_UNIT not in loaded["Requires"] or CONTROLLER_UNIT not in loaded["After"]:
         raise LoadedUnitRefused("loaded unit does not wait for the controller")
+    if unit == EDGE_UNIT and (type(loaded.get("BindsTo")) is not list
+                             or WATCH_UNIT not in loaded["BindsTo"]
+                             or WATCH_UNIT not in loaded["After"]):
+        raise LoadedUnitRefused("loaded Edge unit lacks the observation lifetime binding")
 
 
 def verify_loaded_units(reader, units) -> None:
@@ -151,3 +157,9 @@ def verify_grantable_units(reader, units) -> None:
     except Exception:  # noqa: BLE001 - redacted: labels only
         raise LoadedUnitRefused("grantable unit files refused") from None
     verify_loaded_units(reader, units)
+
+
+def verify_observation_watch(reader) -> None:
+    """The observer is a dependent prerequisite, never a policy grant."""
+    require_observation_watch_file()
+    verify_loaded_units(reader, (WATCH_UNIT,))

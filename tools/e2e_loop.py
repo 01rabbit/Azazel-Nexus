@@ -395,7 +395,8 @@ def integrated_loop(harness: Harness) -> str:
                                       ("incident_explaind", "incident-explain", "azexplain")):
             ready = base / "incident-explain/cursor.json" if module == "incident_explaind" else None
             daemon = stack.enter_context(Daemon(harness, module, name, account=account,
-                                                 ready_path=ready, deadline=deadline))
+                                                 ready_path=ready, deadline=deadline,
+                                                 fixture_observation_ready=module == "edge_intaked"))
             daemons.append(daemon)
         intake = daemons[3].path
         verify = request(daemons[0].path, {"verb": "audit.verify", "arguments": {}})

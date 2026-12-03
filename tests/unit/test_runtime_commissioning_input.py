@@ -330,6 +330,8 @@ def _temporary_run_once(monkeypatch, tmp_path, manager, loader):
         paths["ledger"].append(path)
         return real_ledger(path)
 
+    reset = activated.reset_grant_markers
+    monkeypatch.setattr(activated, "reset_grant_markers", lambda _root: reset(tmp_path / "markers"))
     monkeypatch.setattr(activated, "GenerationStore", generation_store)
     monkeypatch.setattr(activated, "AuditLedger", audit_ledger)
     monkeypatch.setattr(activated, "load_commissioning_evidence", loader)

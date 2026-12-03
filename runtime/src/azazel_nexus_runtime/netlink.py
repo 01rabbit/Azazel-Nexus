@@ -384,3 +384,32 @@ def _open_route_socket() -> "_socket.socket":  # pragma: no cover - needs a kern
     connection.bind((0, 0))
     connection.settimeout(5.0)
     return connection
+
+
+class PermanentAddresses:
+    """One read-only link snapshot indexed by kernel name for sysfs binding."""
+
+    def __init__(self, read=None):
+        self.snapshot = None
+        self._read_links = read_links if read is None else read
+
+    def _read(self):
+        records = self._read_links()
+        table = {}
+        indices = set()
+        for record in records:
+            if not record.name:
+                continue
+            if record.name in table or record.index in indices:
+                raise NetlinkUnavailable("ambiguous link enumeration")
+            indices.add(record.index)
+            table[record.name] = (record.index, record.permanent_mac)
+        return table
+
+    def __call__(self, name):
+        if self.snapshot is None:
+            self.snapshot = self._read()
+        return self.snapshot.get(name, (None, None))[1]
+
+    def unchanged(self):
+        return self.snapshot is not None and self._read() == self.snapshot

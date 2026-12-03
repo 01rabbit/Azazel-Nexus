@@ -756,7 +756,7 @@ def test_unknown_unmeasured_and_stale_words_are_never_healthy():
     for word in UNKNOWNISH:
         assert labels["words"][word][1] != "ok", word
     healthy = {w for w, (_, tone) in labels["words"].items() if tone == "ok"}
-    assert healthy == {"attested", "available", "current", "done", "fresh", "running",
+    assert healthy == {"attested", "available", "current", "done", "fresh", "ready", "running",
                        "verified-ready", "ok"}
 
 

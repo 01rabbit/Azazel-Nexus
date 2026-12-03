@@ -58,12 +58,29 @@ def test_a_section_an_older_read_model_lacks_is_pending_not_healthy():
     """A read model from before U2/U3 (or a fixture saved then) has no
     snapshot or NOC sections: each is pending with a fixed code."""
     view = _demo()
-    for name in ("knowledge_status", "mio_status", "services", "storage", "noc", "operator_view"):
+    for name in ("knowledge_status", "mio_status", "services", "storage", "noc", "operator_view",
+                 "observation"):
         del view["sections"][name]
     model = ui_model.project(view, origin={"kind": "fixture"}, served_at="t")
     assert model["pending"] == {name: "section_absent_from_read_model" for name in (
-        "knowledge_status", "mio_status", "services", "storage", "noc", "operator_view")}
+        "knowledge_status", "mio_status", "services", "storage", "noc", "operator_view", "observation")}
     assert not set(model["pending"]) & set(model["sections"])
+
+
+def test_observation_is_allowlisted_and_invalid_ready_is_pending():
+    view = _demo()
+    view["sections"]["observation"] = {
+        "available": True, "status": "ready", "reason_code": "unique_signed_observation_match",
+        "watch_pid": 123, "boot_id": "not public",
+    }
+    model = ui_model.project(view, origin={"kind": "fixture"}, served_at="t")
+    assert model["sections"]["observation"] == {
+        "available": True, "status": "ready", "reason_code": "unique_signed_observation_match",
+    }
+    view["sections"]["observation"]["available"] = False
+    model = ui_model.project(view, origin={"kind": "fixture"}, served_at="t")
+    assert model["pending"]["observation"] == "section_version_unsupported"
+    assert "observation" not in model["sections"]
 
 
 def test_an_unknown_section_is_not_passed_through():

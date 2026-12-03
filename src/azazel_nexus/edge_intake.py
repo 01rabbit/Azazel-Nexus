@@ -44,6 +44,7 @@ REFUSAL_CODES = frozenset(
         "EDGE_RANGE",
         "EDGE_NOT_OBSERVE_ONLY",
         "peer_refused",
+        "observation_unavailable",
         "overloaded",
         "queue_full",
         "read_deadline",

@@ -48,6 +48,7 @@ still decide every grant; Edge evidence can only narrow it.
 
 from __future__ import annotations
 
+from pathlib import Path
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from typing import Callable, Optional
@@ -181,6 +182,8 @@ class PassProducers:
     #: approval retirement (ADR-0013), apart from the approval's own check.
     #: None: no trust is read, so nothing proves a revocation.
     operator_trust: Optional[Callable[[], object]] = None
+    #: Verify the fixed watcher and write its private ticket after Edge's marker.
+    observation_handoff: Optional[Callable[[CommissioningEvidence, Path], None]] = None
 
 
 @dataclass
@@ -512,9 +515,14 @@ def production_producers(*, commissioning_evidence: Callable[[], CommissioningEv
     from .activation_clock_sync import require_clock_synchronized
     from .activation_health import collect_node_health
     from .activation_high_water import raise_high_water, require_high_water_for_pass
-    from .activation_loaded_units import verify_grantable_units
+    from .activation_loaded_units import verify_grantable_units, verify_observation_watch
     from .activation_unit_files import measure_scoped_unit_files
     from .node_config import load_declared_node
+    from .observation_ticket import write_observation_ticket
+
+    def observation_handoff(evidence, root):
+        verify_observation_watch(systemd)
+        write_observation_ticket(evidence, root)
 
     return PassProducers(
         commissioning_evidence=commissioning_evidence,
@@ -528,6 +536,7 @@ def production_producers(*, commissioning_evidence: Callable[[], CommissioningEv
         health=lambda policy, ledger: collect_node_health(policy=policy, ledger=ledger),
         raise_high_water=raise_high_water,
         operator_trust=load_operator_trust,
+        observation_handoff=observation_handoff,
         # The fixed installed paths. The boot preflight wrote the probe result
         # before this pass (`Before=`); the pass only reads it.
         edge_package_digest=installed_package_digest,

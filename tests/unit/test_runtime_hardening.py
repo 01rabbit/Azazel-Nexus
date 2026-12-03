@@ -487,7 +487,8 @@ def test_condition_path_exists_is_present_exactly_on_the_marker_units():
     assert MARKER_GUARDED_UNITS <= set(GRANT_MARKER_UNITS)
     for profile in ALL_PROFILES:
         if ACTIVATION_CONTROLLER_UNIT in profile.requires and profile.unit not in (
-                "azazel-auditd.service", "azazel-commissiond.service"):
+                "azazel-auditd.service", "azazel-commissiond.service",
+                "azazel-observation-watch.service"):
             assert profile.unit in GRANT_LOOP_UNITS, profile.unit
     from azazel_nexus_runtime.activation_markers import GRANT_MARKER_DIRECTORY
     from azazel_nexus_runtime.hardening import GRANT_MARKER_UNITS
@@ -498,6 +499,8 @@ def test_condition_path_exists_is_present_exactly_on_the_marker_units():
                    if "azazel-activation" in value]
         if profile.unit in GRANT_LOOP_UNITS:
             assert markers == [f"{GRANT_MARKER_DIRECTORY}/{profile.unit}"], profile.unit
+        elif profile.unit == "azazel-observation-watch.service":
+            assert markers == [f"{GRANT_MARKER_DIRECTORY}/azazel-edge-core.service"]
         else:
             assert markers == [], profile.unit
     for unit in ("azazel-auditd.service", "azazel-commissiond.service"):
@@ -916,8 +919,9 @@ def _probed():
     return next(p for p in PROFILES if p.unit == "azazel-edge-probed.service")
 
 
-def test_the_only_ungoverned_unit_is_the_probe_preflight():
-    assert [p.unit for p in UNGOVERNED_PROFILES] == [EDGE_PROBE_PREFLIGHT_UNIT]
+def test_the_only_ungoverned_helpers_are_the_preflight_and_observation_watch():
+    assert [p.unit for p in UNGOVERNED_PROFILES] == [
+        EDGE_PROBE_PREFLIGHT_UNIT, "azazel-observation-watch.service"]
     # The operator observers (U2) are not governed and not enabled either:
     # each is started by its own timer, which an operator enables.
     from azazel_nexus_runtime.hardening import OBSERVER_PROFILES

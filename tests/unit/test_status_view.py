@@ -364,6 +364,8 @@ def run_scenario(name, tmp_path, monkeypatch, *, json_flag=False):
 
     monkeypatch.setattr(edge_package, "host_architecture", lambda: "x86_64")
     monkeypatch.setattr(edge_package, "PIN", edge_package.PINS["x86_64"])
+    monkeypatch.setattr("azazel_nexus.observation_status.STATUS_PATH",
+                        tmp_path / "runtime" / "azazel-observation" / "status.json")
     options = SCENARIOS[name](tmp_path, monkeypatch)
     out, err = io.StringIO(), io.StringIO()
     code = main(_argv(tmp_path, *options.get("extra", ()), edge_root=options.get("edge_root"),
@@ -392,6 +394,19 @@ def _view(name, tmp_path, monkeypatch):
     return json.loads(out), out, err
 
 
+def test_observation_readiness_is_independent_from_the_edge_package(tmp_path, monkeypatch):
+    from azazel_nexus import observation_status
+
+    monkeypatch.setattr(observation_status, "observation_state", lambda: (
+        observation_status.ObservationState("unavailable", "observation_status_stale")
+    ))
+    view, _, _ = _view("edge-ready-lab-host", tmp_path, monkeypatch)
+    assert view["sections"]["enforcement"]["edge_baseline_ready"] is True
+    assert view["sections"]["observation"] == {
+        "available": False, "status": "unavailable", "reason_code": "observation_status_stale",
+    }
+
+
 #: Every key the read model may carry, by path (list items are `[]`). The
 #: view is built by allowlist; this is the test that a key outside it --
 #: a field an upstream reader grew, or something copied whole -- fails.
@@ -402,6 +417,8 @@ ALLOWED = {
     "authority", "authority.decision_and_enforcement", "authority.nexus",
     "authority.edge_decisions", "authority.execution_results", "authority.reason_code",
     "sections",
+    "sections.observation", "sections.observation.available",
+    "sections.observation.status", "sections.observation.reason_code",
     # profile
     "sections.profile", *(f"sections.profile.{k}" for k in (
         "status", "reason_code", "profile", "usable_mib", "source", "source.kind",

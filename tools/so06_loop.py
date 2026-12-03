@@ -184,6 +184,7 @@ def run_loop(case: str, audit, *, paced: bool = True,
     two lines go without waiting, the later one read first by the intake.
     `lines` are Edge observations to send instead of the golden fixture.
     """
+    from azazel_nexus.observation_status import ObservationState
     from azazel_nexus_runtime import edge_intaked, incident_explaind, knowledge_client
 
     dependency, mode = case.split("/") if case != "healthy" else (None, None)
@@ -202,7 +203,9 @@ def run_loop(case: str, audit, *, paced: bool = True,
         server = edge_intaked.IntakeServer(
             path=root / "edge.sock", state=state, status_path=root / "intake.json",
             edge_uid=EDGE_UID, incident_root=incidents, clock=lambda: FIXED_NOW,
-            read_deadline=READ_DEADLINE_S, peer_uid=lambda c: EDGE_UID)
+            read_deadline=READ_DEADLINE_S, peer_uid=lambda c: EDGE_UID,
+            observation_reader=lambda: ObservationState(
+                "ready", "unique_signed_observation_match", ready_epoch=(1, 2, 3, 4, 5)))
         stop, ready, errors = threading.Event(), threading.Event(), []
 
         def serve():

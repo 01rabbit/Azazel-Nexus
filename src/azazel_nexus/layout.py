@@ -151,6 +151,8 @@ LAYOUT = (
         owner="azcommission",
         group="azazel-operator",
     ),
+    PathSpec("/run/azazel-observation", 0o755,
+             "boot-local veto state and sanitized observation readiness", owner="azobserve", group="azobserve"),
     PathSpec("/var/lib/azazel/edge-incidents", 0o2750,
              "read-only incident chains for explainer", owner="azintake", group="azincident-read"),
     PathSpec("/var/lib/azazel/incident-explain", 0o700,
