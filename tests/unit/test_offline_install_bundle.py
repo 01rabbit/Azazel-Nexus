@@ -692,6 +692,24 @@ def test_the_wheelhouse_builder_refuses_a_host_that_is_not_the_target(tmp_path, 
     assert not (tmp_path / "wh").exists()
 
 
+def test_wheelhouse_rejects_zlib_ng_before_downloading_or_building(tmp_path, monkeypatch):
+    target = offline_bundle.TARGETS[build_wheelhouse.TARGET]
+    major, minor = target["python_version"]
+
+    def run_probe(argv):
+        assert argv[:3] == ["target-python", "-I", "-c"]
+        if "platform.machine()" in argv[3]:
+            return f"{target['architecture']} {major} {minor}\n"
+        assert "zlib.ZLIB_RUNTIME_VERSION" in argv[3]
+        return "1.3.1.zlib-ng\n"
+
+    monkeypatch.setattr(build_wheelhouse, "_run", run_probe)
+    output = tmp_path / "wh"
+    with pytest.raises(ValueError, match=r"zlib-ng \(1\.3\.1\.zlib-ng\).*classic zlib"):
+        build_wheelhouse.build_wheelhouse(ROOT, output, python="target-python")
+    assert not output.exists()
+
+
 # -- the hash-pinned, no-index install ----------------------------------------
 
 

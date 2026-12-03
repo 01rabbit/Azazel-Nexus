@@ -5,7 +5,8 @@ the target's interpreter on the target's architecture -- Debian 13's CPython
 3.13 on x86_64 for the deployment-baseline target -- because
 ``azazel-nexus-runtime`` carries a native extension (``_bootstrap_deadline``)
 that is compiled against that ABI. It refuses any other host rather than
-producing a wheel the target cannot load.
+producing a wheel the target cannot load. Its Python must use classic zlib:
+source-built wheels are pinned by archive hash, which zlib-ng can change.
 
 ``--target`` selects one of ``offline_bundle.TARGETS``; the default is the
 deployment baseline, ``debian-13-x86_64-cp313``. ``debian-13-aarch64-cp313``
@@ -327,6 +328,13 @@ def build_wheelhouse(root: Path, output: Path, *, python: str = sys.executable,
             f"this host is {host}; the {target_name} wheelhouse must be built on "
             f"{target['architecture']} with CPython {target['python_version']}, because the "
             "runtime's native extension is compiled for the build host's ABI"
+        )
+    zlib_version = _run([python, "-I", "-c", "import zlib; print(zlib.ZLIB_RUNTIME_VERSION)"]).strip()
+    if "zlib-ng" in zlib_version.lower():
+        raise ValueError(
+            f"the build interpreter uses zlib-ng ({zlib_version}); use a Python linked "
+            "to classic zlib, such as Debian 13's system python3. "
+            "zlib-ng does not reproduce the locked source-built wheel sha256 digests"
         )
     lock = parse_lock(root / lock_path)
     declared = bundled_requirements(root)
