@@ -224,7 +224,7 @@ fi
 # The unit files name these. An installer that enabled a unit whose ExecStart
 # does not exist would "succeed" into a boot failure, which is later and on
 # someone else's hardware.
-for binary in az-activated az-commissiond az-auditd az-auditd-loop az-watchdog az-edge-intaked az-incident-explaind az-edge-probed az-mio-entryd az-mio-referenced az-knowledge-lited az-units-observe az-noc-observe az-ui; do
+for binary in az-activated az-commissiond az-observation-watch az-auditd az-auditd-loop az-watchdog az-edge-intaked az-incident-explaind az-edge-probed az-mio-entryd az-mio-referenced az-knowledge-lited az-units-observe az-noc-observe az-ui; do
     if [ ! -x "$LIBEXEC/$binary" ]; then
         echo "refusing to install: $LIBEXEC/$binary is missing." >&2
         echo "Install azazel-nexus and azazel-nexus-runtime into the stable" >&2

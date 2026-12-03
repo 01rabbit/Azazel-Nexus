@@ -19,7 +19,7 @@ from azazel_nexus.inventory import read_interfaces
 from azazel_nexus.observation_status import process_start_ticks
 
 from .activation_markers import MarkerIdentity, inspect_grant_marker
-from .commission_cli import _PermanentAddresses
+from .netlink import PermanentAddresses as _PermanentAddresses
 from .netlink import _IFINFO, _KERNEL_ADDRESS, _messages
 from .observation_ticket import CREDENTIAL, EDGE_UNIT, TICKET_SCHEMA, identity_tag
 from .status_snapshot import _replace

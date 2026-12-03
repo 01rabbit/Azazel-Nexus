@@ -14,35 +14,13 @@ import sys
 from azazel_nexus.cli import main as library_main
 
 from .hardware_inventory import HardwareUnavailable, collect_hardware_observations
-from .netlink import NetlinkMalformed, NetlinkUnavailable, read_links
+from .netlink import NetlinkMalformed, NetlinkUnavailable, PermanentAddresses, read_links
 from .resource_assessment import assess_resources
 
 
-class _PermanentAddresses:
+class _PermanentAddresses(PermanentAddresses):
     def __init__(self):
-        self.snapshot = None
-
-    @staticmethod
-    def _read():
-        records = read_links()
-        table = {}
-        indices = set()
-        for record in records:
-            if not record.name:
-                continue
-            if record.name in table or record.index in indices:
-                raise NetlinkUnavailable("ambiguous link enumeration")
-            indices.add(record.index)
-            table[record.name] = (record.index, record.permanent_mac)
-        return table
-
-    def __call__(self, name):
-        if self.snapshot is None:
-            self.snapshot = self._read()
-        return self.snapshot.get(name, (None, None))[1]
-
-    def unchanged(self):
-        return self.snapshot is not None and self._read() == self.snapshot
+        super().__init__(read_links)
 
 
 def main(argv=None) -> int:

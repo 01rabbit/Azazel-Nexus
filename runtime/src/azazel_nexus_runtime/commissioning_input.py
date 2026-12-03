@@ -11,7 +11,7 @@ from azazel_nexus.fabric_boundary import CommissioningRecordUnavailable, project
 from azazel_nexus.operator_store import load_operator_trust
 from azazel_nexus.operator_trust import ApprovalRefused
 
-from .commission_cli import _PermanentAddresses
+from .netlink import PermanentAddresses as _PermanentAddresses
 from .hardware_inventory import HardwareUnavailable, collect_hardware_observations
 from .netlink import NetlinkMalformed, NetlinkUnavailable
 from .node_config import NodeConfigUnavailable, load_declared_node
