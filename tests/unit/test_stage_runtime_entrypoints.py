@@ -485,6 +485,7 @@ def test_new_daemon_entrypoints_import_in_isolated_staging_check():
 
     daemons = declared_daemons()
     targets = {
+        "az-observation-watch": "azazel_nexus_runtime.observation_watch:main",
         "az-mio-entryd": "azazel_nexus_runtime.mio_entryd:main",
         "az-mio-referenced": "azazel_nexus_runtime.mio_referenced:main",
         "az-edge-intaked": "azazel_nexus_runtime.edge_intaked:main",
