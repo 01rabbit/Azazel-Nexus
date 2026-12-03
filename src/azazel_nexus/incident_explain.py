@@ -580,8 +580,7 @@ _MODEL_REF = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,127}", re.ASCII)
 
 
 _OPTION_ID = re.compile(r"[a-z0-9][a-z0-9_-]{2,63}", re.ASCII)
-#: The longest explanation field a delivery carries: a label and a 160
-#: character field (`local_advisory._FIELD_CAP`), with room for the label.
+#: An archived delivery's 160-character explanation field plus its label.
 EXPLANATION_FIELD_CHARS = 256
 
 

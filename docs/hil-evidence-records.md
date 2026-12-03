@@ -75,20 +75,19 @@ The integrated tools are:
   returns `shape_only`, including when a signature file exists.
 - [azazel_nexus.hil_records](../src/azazel_nexus/hil_records/__init__.py):
   `validate_record(record, bundle_directory=root, operator_key=external_key)` validates
-  `azazel-nexus/hil-gate/v1` (`gate_id`), `azazel-nexus/hil-on-host/v1`
-  (`behaviour`), `azazel-nexus/hil-degraded-drill/v1` (`drill`),
-  `azazel-nexus/core-reserve-campaign/v1` (`runs`), and
-  `azazel-nexus/hil-mio-campaign/v1` (`runs` plus `embedding_runtime`). The
-  last one was the local embedding admission's input; the admission left with
-  [ADR-0016](adr/0016-remove-local-model-path.md), so a record of it is still
-  validated and consumed by nothing. A caller may pass `bundle_files=` and
-  `public_key=` (enrolled key bytes) instead of a directory and key path. Only
+  `azazel-nexus/hil-gate/v1` (`gate_id`), `azazel-nexus/hil-degraded-drill/v1`
+  (`drill`), and `azazel-nexus/core-reserve-campaign/v1` (`runs`).
+  It also validates archived `azazel-nexus/hil-mio-campaign/v1` records
+  (`runs` plus `embedding_runtime`) from local embedding admission and
+  archived `azazel-nexus/hil-on-host/v1` records (`behaviour`) from provider
+  exercises. Both schemas are retained for historical validation
+  ([ADR-0016](adr/0016-remove-local-model-path.md)).
+  A caller may pass `bundle_files=` and `public_key=` (enrolled key bytes) instead of a
+  directory and key path. Only
   verification of a signed bundle with an out-of-band public key can yield an
-  admissible result; status constants and callbacks are not accepted. These
-  are Python APIs. The six behaviour values are `local_inference`,
+  admissible result. The six historical behaviour values are `local_inference`,
   `remote_fallback`, `network_loss`, `model_crash`, `resource_pressure` (shed
-  order), and `revocation`; they describe provider exercises that no build
-  can run now (ADR-0014, ADR-0016).
+  order), and `revocation`.
 - The runtime console scripts are `az-core-reserve-probe`, `az-hil-readiness`,
   and `az-hil-capture hg-01` / `az-hil-capture hg-04`. Readiness is read-only
   and reports required subsystem units, `azazel.slice`, commissioning key and

@@ -12,6 +12,11 @@ from azazel_nexus.operator_trust import (
 )
 
 
+def test_local_model_admission_purpose_is_retired():
+    with pytest.raises(ValueError):
+        ApprovalPurpose("local-model-admission")
+
+
 @pytest.fixture
 def approval():
     key = SigningKey.generate()

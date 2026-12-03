@@ -105,8 +105,6 @@ def test_mismatch_writes_nothing(tmp_path, key, override):
 @pytest.mark.parametrize("purpose", ["bootstrap", "local-model-admission", "activation-v1",
                                      "activation-exposure"])
 def test_other_purposes_are_not_offered(tmp_path, key, purpose):
-    # Bootstrap, v1 activation and model admission have their own ceremonies;
-    # the exposure purpose (approval v3) is not offered before G6 (#196).
     with pytest.raises(SystemExit):
         run(tmp_path, key, **{"--purpose": purpose})
     assert not (tmp_path / "out.sig").exists()

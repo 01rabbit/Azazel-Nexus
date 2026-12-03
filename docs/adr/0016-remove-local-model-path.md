@@ -171,8 +171,11 @@ against `/1` and `/2`.
 - **A retained Mission Pack generation** with a `model` component is still
   read, so a rollback to it is checked rather than refused unread
   (`mission_pack.RETIRED_KINDS`); a new candidate with one is refused.
-- **A HIL embedding campaign record** (`hil-mio-campaign/v1`) is still
-  validated by `hil_records`; nothing consumes it.
+- **A HIL embedding campaign record** (`hil-mio-campaign/v1`) and its provider behaviour records
+  (`hil-on-host/v1`) remain readable through the historical validators in
+  `hil_records`, including the six original provider behaviours.
+- The retired approval purpose `local-model-admission` belonged to the
+  removed admission store. No retained record reader uses this purpose.
 - **Evidence kept where it is, never residue:** locald's ledger
   `/var/lib/azazel/mio`, the fetcher's refusal records under
   `/var/lib/azazel/fetch/partial`, and the explainer's generation results and
