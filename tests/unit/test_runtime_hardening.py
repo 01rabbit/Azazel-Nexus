@@ -1035,3 +1035,12 @@ def test_only_the_controller_may_run_as_root(unit):
 
     with pytest.raises(ValueError, match="would run as root"):
         replace(_profile(unit), account="root", address_families=("AF_UNIX",))
+
+
+def test_gateway_capture_sandbox_permits_suricata_interface_queries_only_on_source():
+    settings = _settings("azazel-edge-gateway-source.service")
+    assert settings["RestrictAddressFamilies"] == ["AF_UNIX AF_NETLINK AF_PACKET AF_INET"]
+    assert settings["CapabilityBoundingSet"] == settings["AmbientCapabilities"] == ["CAP_NET_RAW"]
+    assert settings["IPAddressDeny"] == ["any"]
+    assert "IPAddressAllow" not in settings
+    assert _settings("azazel-edge-gateway.service")["RestrictAddressFamilies"] == ["AF_UNIX"]

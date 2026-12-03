@@ -230,7 +230,7 @@ class ServiceProfile:
         # fetcher (ADR-0016) -- were removed.
         overlap = sorted(set(self.address_families) & {"AF_PACKET", "AF_INET", "AF_INET6"})
         if self.unit == GATEWAY_SOURCE:
-            if (self.address_families != ("AF_UNIX", "AF_NETLINK", "AF_PACKET")
+            if (self.address_families != ("AF_UNIX", "AF_NETLINK", "AF_PACKET", "AF_INET")
                     or self.capability_bounding_set != ("CAP_NET_RAW",)
                     or self.account != "azgatewaycapture"):
                 raise ValueError("gateway source requires the fixed capture sandbox")
@@ -1023,7 +1023,9 @@ UNGOVERNED_PROFILES: tuple[ServiceProfile, ...] = (
         account="azgatewaycapture",
         description="Azazel Edge capture on the commissioned protected bridge",
         documentation="https://github.com/01rabbit/Azazel-Nexus/issues/511",
-        address_families=("AF_UNIX", "AF_NETLINK", "AF_PACKET"),
+        # Debian Suricata uses an IPv4 datagram socket for interface ioctls.
+        # IPAddressDeny=any still applies, and AF_PACKET serves the capture.
+        address_families=("AF_UNIX", "AF_NETLINK", "AF_PACKET", "AF_INET"),
         capability_bounding_set=("CAP_NET_RAW",),
         read_write_paths=("/run/azazel-gateway-source-proof",),
         runtime_directory="azazel-edge-gateway-source",
