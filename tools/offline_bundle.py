@@ -1575,7 +1575,7 @@ def recheck_tree(
 _FIXED_ENV = {"PATH": "/usr/sbin:/usr/bin:/sbin:/bin", "LANG": "C.UTF-8", "LC_ALL": "C.UTF-8",
               "PIP_CONFIG_FILE": os.devnull, "PIP_NO_INPUT": "1"}
 #: The only installer options ``install --run-installer`` passes through.
-INSTALLER_OPTIONS = ("--without-service-manager", "--without-accounts")
+INSTALLER_OPTIONS = ("--without-service-manager", "--without-accounts", "--gateway")
 
 
 def _run(argv: list[str]) -> None:
@@ -1643,6 +1643,8 @@ def install(
     for option in installer_options:
         if option not in INSTALLER_OPTIONS:
             raise BundleRefused(f"installer option {option!r} is not one of {list(INSTALLER_OPTIONS)}")
+    if "--gateway" in installer_options and not run_installer:
+        raise BundleRefused("--installer-option=--gateway requires --run-installer")
     if os.path.lexists(venv):
         raise BundleRefused(f"{venv} already exists; the offline install creates a fresh venv")
     venv_parent = Path(os.path.abspath(venv)).parent

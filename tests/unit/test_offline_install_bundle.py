@@ -2009,3 +2009,12 @@ def test_a_lab_pin_never_admits_an_x86_64_package_on_the_baseline(tmp_path, monk
     edge = _edge_package(tmp_path / "edge", cpu="x86_64")
     with pytest.raises(BundleRefused, match="pins no Edge artifact"):
         offline_bundle.verify_edge_slot(edge, "debian-13-x86_64-cp313")
+
+
+def test_gateway_option_requires_running_installer(tmp_path, monkeypatch):
+    monkeypatch.setattr(offline_bundle, "_require_root", lambda: None)
+    with pytest.raises(offline_bundle.BundleRefused, match="--gateway requires --run-installer"):
+        offline_bundle.install(tmp_path / "archive", tmp_path / "tree", tmp_path / "venv",
+                   Path("/usr/bin/python3"), installer_options=("--gateway",))
+    assert not (tmp_path / "tree").exists()
+    assert not (tmp_path / "venv").exists()

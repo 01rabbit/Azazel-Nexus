@@ -32,6 +32,16 @@ def run_hil_preflight(preflight, args, source, out, err) -> int:
     """Supply terminal input and kernel permanent addresses to the preflight."""
     import termios
 
+    gateway = getattr(args, "gateway", False)
+    if gateway:
+        from .gateway_dependencies import missing_gateway_dependencies
+
+        missing = missing_gateway_dependencies()
+        if missing:
+            print(BLOCKED, file=out)
+            print("missing gateway prerequisites: " + ", ".join(missing), file=out)
+            return 1
+
     addresses = _PermanentAddresses()
 
     def read(prompt):
@@ -88,7 +98,7 @@ def run_hil_preflight(preflight, args, source, out, err) -> int:
             return False
 
     try:
-        if getattr(args, "gateway", False):
+        if gateway:
             return preflight(args, out, ask, confirm, text, addresses, gateway_topology)
         return preflight(args, out, ask, confirm, text, addresses)
     except (NetlinkUnavailable, NetlinkMalformed, OSError, termios.error,

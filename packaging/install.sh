@@ -37,12 +37,14 @@ REPO_ROOT=$(CDPATH= cd -- "$HERE/.." && pwd)
 # whoever ran the script.
 WITH_SERVICE_MANAGER=yes
 WITH_ACCOUNTS=yes
+WITH_GATEWAY=no
 while [ "$#" -gt 0 ]; do
     argument=$1
     shift
     case "$argument" in
         --without-service-manager) WITH_SERVICE_MANAGER=no ;;
         --without-accounts) WITH_ACCOUNTS=no ;;
+        --gateway) WITH_GATEWAY=yes ;;
         *) echo "unknown option: $argument" >&2; exit 2 ;;
     esac
 done
@@ -167,6 +169,15 @@ while IFS= read -r tool; do
 done <<EOF
 $REQUIRED_TOOLS
 EOF
+
+if [ "$WITH_GATEWAY" = yes ]; then
+    MISSING_GATEWAY=$(profile_field missing_gateway_dependencies) || exit 1
+    if [ -n "$MISSING_GATEWAY" ]; then
+        echo "refusing gateway install: missing prerequisites from the Debian offline media:" >&2
+        printf '%s\n' "$MISSING_GATEWAY" >&2
+        exit 1
+    fi
+fi
 
 # Deception Lite (ADR-0012), the Knowledge Context broker, its observation
 # service and the activation recheck (ADR-0013), the remote inference
