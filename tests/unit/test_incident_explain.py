@@ -422,13 +422,19 @@ def test_a_labelled_reference_must_be_a_reference_banner():
             read_record(_record({**mio, "text": forged}))
 
 
-def test_local_ai_advice_is_the_only_explained_state():
+def test_an_older_local_answer_is_read_and_not_shown():
+    """ADR-0016: an older build's local-route answer stays readable in the
+    ledger, and its summary is the retired form: nothing of it is shown."""
     from azazel_nexus.incident_explain import explanation_summary, read_record
 
     local = {"route": "local", "outcome": "answered", "reason": "local", "text": "Inspect."}
-    assert explanation_summary(read_record(_record(local)))["state"] == "explained"
-    labelled = explanation_summary(read_record(_record({**local, "content_kind": "ai_advice"})))
-    assert (labelled["state"], labelled["content_kind"]) == ("explained", "ai_advice")
+    for mio in (local, {**local, "content_kind": "ai_advice"}):
+        record = read_record(_record(mio))
+        assert record["mio"]["text"] == "Inspect."  # the ledger keeps it as written
+        summary = explanation_summary(record)
+        assert (summary["state"], summary["route"], summary["summary"],
+                summary["content_kind"]) == ("unavailable", "unavailable", "", "none")
+        assert summary["failure_codes"][-1] == "retired_local_route"
 
 
 # -- citations carried to the display (P2) -----------------------------------

@@ -298,13 +298,14 @@ def test_success_writes_nothing(ui):
 
 GOLDEN = {
     # Regenerated for PR4 (ADR-0016): the example's M.I.O. reply is the
-    # deterministic handoff notice, not a local-route answer.
-    "root": {"handoff.json": "12e97b229a70e7d819a7a641dec401db203f6947d6c9acd3161f3d3439eb00b7",
+    # deterministic handoff notice, not a local-route answer; and again for
+    # its review, when label_basis stopped describing a local answer as current.
+    "root": {"handoff.json": "4fe5234f52ced6ae4a8f606948abd0de3629c8aac46c419fadaa5551e7b1814e",
              "handoff.ja.md": "e195f7d40d92641b20b6115e4693cdf98b544b9449df86934324336586c5c503",
-             "manifest.json": "975681380ff8a83bee05abcd00e867f59b644aeda71eb8f1a0e155329441cdfa"},
-    "operator": {"handoff.json": "c232e9dc7eee5e4a0f2eacb0c550d85cead34c94abc43d857bc6973d8c795aa3",
+             "manifest.json": "26ec108ea8ddc430e95d62d9fde97d6f24f5e5db82fb24c20a49edbd25bdb695"},
+    "operator": {"handoff.json": "27e88284dd74b8393760a372def13b1185a56c66840ccb2b0fa8b019ef4937bc",
                  "handoff.ja.md": "68c06aa55fa7ffa35d62e47bcb8751e4ba2689cb46d3016f43c8b2fb6c0cb6f7",
-                 "manifest.json": "422f6db5e4d3653cca4e8794e76d4b6032fb350d3a41a31f48716b50c97a8cb3"},
+                 "manifest.json": "c2613695e4a28d4555b30f9d4ab0cb3457feb9edf8768cd6949f69f7ace8be40"},
 }
 
 

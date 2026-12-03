@@ -455,15 +455,18 @@ def test_unrecognised_free_text_is_withheld_and_counted(root, category):
     assert token not in text_of(files), category
     p = json.loads(files["handoff.json"])
     item = p["ai_assessment"]["explanations"][0]
-    assert (item["text"], item["text_state"]) == (None, "withheld")
+    # An older build's local-route answer is accepted and not shown
+    # (ADR-0016): its text never reaches the withholding step at all.
+    assert (item["route"], item["text"], item["text_state"]) == ("unavailable", None, "none")
+    assert "retired_local_route" in item["failure_codes"]
     suppressed = p["confidentiality"]["suppressed"]
-    assert suppressed["ai_free_text"] == 1
+    assert suppressed["ai_free_text"] == 0
     if refs:
         citation = p["knowledge"]["citations"][0]
         for field in ("name", "summary", "citation"):
             assert citation[field] is None and citation[field + "_state"] == "withheld"
         assert suppressed["knowledge_free_text"] == 3
-    assert "free_text_withheld" in [u["code"] for u in p["unconfirmed"]]
+        assert "free_text_withheld" in [u["code"] for u in p["unconfirmed"]]
 
 
 def test_the_handoff_notice_is_shown_and_knowledge_text_is_withheld(root):
@@ -537,11 +540,25 @@ DETECTED = {
 @pytest.mark.parametrize("category", sorted(DETECTED))
 def test_the_final_scan_refuses_each_form_when_suppression_is_disabled(root, monkeypatch,
                                                                          category):
-    """The allowlist switched off: the scan alone must still refuse to write."""
+    """The allowlist switched off: the scan alone must still refuse to write.
+
+    An older build's local-route answer no longer reaches the allowlist
+    (ADR-0016), so the form is carried by Knowledge text instead; and the
+    local answer, with the allowlist off, still never reaches the package."""
     text = DETECTED[category]
     write_record(root, {"route": "local", "outcome": "answered", "reason": "local",
                         "content_kind": "ai_advice", "text": text})
     monkeypatch.setattr(handoff, "_text_of", lambda value, fixed, hide: (value, "disabled")
+                        if value else (None, "none"))
+    assert text not in text_of(encode_files(package(root)))
+    ref = {"technique_id": "T1046", "name": "Network Service Discovery", "summary": text,
+           "claim_id": "T1046", "bundle_digest": example.BUNDLE, "freshness": "current",
+           "source_kind": "knowledge_lite", "generation": 7, "trust_check": "verified",
+           "as_of": "2026-10-29T03:14:30Z", "citation": ""}
+    write_record(root, {"route": "unavailable", "outcome": "unavailable",
+                        "reason": "mio_unavailable", "text": None}, refs=[ref],
+                 state="available", codes=("mio_unavailable",))
+    monkeypatch.setattr(handoff, "_knowledge_text", lambda value: (value, "shown")
                         if value else (None, "none"))
     with pytest.raises(HandoffRefused) as refused:
         encode_files(package(root))
@@ -1305,15 +1322,18 @@ def test_a_japanese_banner_summary_does_not_claim_a_method(root, provenance):
     p = build_package(INCIDENT, now=NOW, principal="operator", root=root)
     item = p["ai_assessment"]["explanations"][0]
     assert p["ai_assessment"]["source"] == "recent_snapshot"
+    # An older build's local-route answer is accepted and not shown
+    # (ADR-0016): no banner, no method, on either path.
     assert item["generation_method"] == "not_recorded"
-    assert (item["text"], item["text_state"]) == (None, "ambiguous_summary")
-    # With the full text, the same banner does name its producer.
+    assert (item["route"], item["text"], item["text_state"]) == ("unavailable", None, "none")
+    assert item["labelled_ai_output"] is False
+    assert "retired_local_route" in item["failure_codes"]
     write_record(root, {"route": "local", "outcome": "answered", "reason": "local",
                         "content_kind": "ai_advice", "text": banner})
     full = build_package(INCIDENT, now=NOW, principal="root", root=root)
-    assert full["ai_assessment"]["explanations"][0]["generation_method"] == {
-        "model": "local_model_inference", "embedding": "embedding_matching",
-        "keyword": "deterministic_keyword_matching"}[provenance]
+    item = full["ai_assessment"]["explanations"][0]
+    assert (item["generation_method"], item["generation_method_basis"]) == ("not_recorded", "none")
+    assert (item["route"], item["text"], item["labelled_ai_output"]) == ("unavailable", None, False)
 
 
 def test_an_english_banner_summary_still_names_its_method():
@@ -1435,21 +1455,24 @@ def test_the_command_reports_a_close_failure_with_the_path(root, out, monkeypatc
     ("model", "local_model_inference"), ("embedding", "embedding_matching"),
     ("keyword", "deterministic_keyword_matching")])
 def test_the_recorded_generation_method_is_used_not_inferred(root, source, method):
-    """The explainer records how an answer was made (mio.provenance, #392)."""
+    """An older build recorded how a local answer was made (mio.provenance,
+    #392). The record is accepted and not shown (ADR-0016): neither the
+    recorded method nor the banner's reaches the package, nor the model id."""
     from test_evidence_refs import _old_mio
 
     mio = _old_mio(source)
     write_record(root, mio)
     p = package(root)
     item = p["ai_assessment"]["explanations"][0]
-    assert (item["generation_method"], item["generation_method_basis"]) == (method, "recorded")
-    # The model's id is in the ledger, not in the package.
+    assert (item["generation_method"], item["generation_method_basis"]) == ("not_recorded", "none")
+    assert "retired_local_route" in item["failure_codes"]
     assert p["ai_assessment"]["model_identity"]["reason_code"] == "model_identity_not_included_in_package"
-    assert "model-a1" not in text_of(encode_files(p))
-    # A record from before it: the banner still names the method.
+    files = text_of(encode_files(p))
+    assert "model-a1" not in files and method not in files
+    # A record from before the provenance field: nor the banner's method.
     write_record(root, {k: v for k, v in mio.items() if k != "provenance"})
     item = package(root)["ai_assessment"]["explanations"][0]
-    assert (item["generation_method"], item["generation_method_basis"]) == (method, "fixed_banner")
+    assert (item["generation_method"], item["generation_method_basis"]) == ("not_recorded", "none")
 
 
 @pytest.mark.parametrize('value', ['host:443', 'ev:password:1', 'ev:clientsecret:1',

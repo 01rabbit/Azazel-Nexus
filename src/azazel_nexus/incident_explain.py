@@ -45,7 +45,11 @@ CODES = frozenset({"transition_refused", "chain_broken", "queue_full", "mio_unav
                    "cursor_refused", "read_failed", "cursor_overtaken", "stale_skipped",
                    "incident_segment_full", "ledger_tail_incomplete", "mio_gated",
                    "mio_handoff", "mio_local_non_advisory", "mio_fast_unavailable",
-                   "segment_from_future"})
+                   "segment_from_future", "retired_local_route"})
+#: The code a displayed explanation carries in place of an older build's
+#: local-route answer (ADR-0016): the record is accepted and kept as written,
+#: and its route, outcome, text, label and generation metadata are not shown.
+RETIRED_LOCAL_ROUTE = "retired_local_route"
 QUESTION = ("Edge Core が次のセキュリティインシデントを検知しました。状況と、運用者が確認すべき点を説明してください。"
             "Edge の判断は観測のみで実行されていません。")
 FIELDS = {"incident_id", "src_ip", "sid", "target_port", "count", "first_seen", "last_seen",
@@ -984,6 +988,25 @@ def _iso_epoch(text):
     return datetime.fromisoformat(text.replace("Z", "+00:00")).timestamp()
 
 
+def retire_local_explanation(summary):
+    """The displayed form of an older build's local-route explanation (ADR-0016).
+
+    Accepted and not shown: the route, outcome, text, notice and content label
+    of the local answer are dropped, and the row says why with a fixed code.
+    What did not come from the local route stays: the explainer's own
+    Knowledge citations, the model-free fast assessment and the deterministic
+    guidance.
+    """
+    codes = [c for c in summary.get("failure_codes", []) if c != RETIRED_LOCAL_ROUTE]
+    retired = {"state": "unavailable", "route": "unavailable", "outcome": "unavailable",
+               "summary": "", "knowledge_refs": list(summary.get("knowledge_refs", [])),
+               "failure_codes": codes + [RETIRED_LOCAL_ROUTE], "content_kind": "none"}
+    for key in ("knowledge_refs_omitted", "fast_assistance", GUIDANCE_FIELD):
+        if key in summary:
+            retired[key] = summary[key]
+    return retired
+
+
 def explanation_summary(record):
     r = read_record(record)
     refs = []
@@ -1043,6 +1066,8 @@ def explanation_summary(record):
         summary[GUIDANCE_FIELD] = public_guidance(r[GUIDANCE_FIELD])
     if omitted:
         summary["knowledge_refs_omitted"] = omitted
+    if m["route"] == "local":
+        return retire_local_explanation(summary)
     return summary
 
 
@@ -1626,6 +1651,10 @@ def read_recent_incidents(raw):
                     return None
                 # An older build's slow analysis (ADR-0016): accepted, not shown.
                 e.pop("slow_analysis")
+            if e["route"] == "local":
+                # An older build's local-route explanation (ADR-0016):
+                # accepted, not shown.
+                row["explanation"] = retire_local_explanation(e)
         if v["incidents"] != sorted(v["incidents"], key=lambda r: (r["last_seen"], r["first_seen"], r["incident_id"]), reverse=True):
             return None
         return v

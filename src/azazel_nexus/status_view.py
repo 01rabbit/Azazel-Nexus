@@ -800,7 +800,9 @@ def _recent_extra(value, snapshot, now=None, reader="operator"):
                  and all(TECHNIQUE_ID.fullmatch(t) for t in row["technique_ids"]))
         explanation = row["explanation"]
         _require(explanation["state"] in {"pending", "unavailable"} | SHOWN_STATES
-                 and explanation["route"] in ("local", "deterministic handoff", "unavailable")
+                 # The strict recent reader retires an older build's local
+                 # route (ADR-0016); none reaches the view.
+                 and explanation["route"] in ("deterministic handoff", "unavailable")
                  and explanation.get("content_kind", "none") in (*CONTENT_KINDS, LEGACY_HANDOFF)
                  and explanation.get("notice", HANDOFF_NOTICE["en"]) in HANDOFF_NOTICE.values()
                  and all(code in CODES for code in explanation["failure_codes"]))

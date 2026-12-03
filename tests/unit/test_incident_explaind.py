@@ -949,9 +949,12 @@ def test_displacement_keeps_an_explained_row(tmp_path, state):
     victim = "inc-00000000000000bb"
     row = build_recent_incident(transition(5, incident_id=victim))
     if state == "explained":
-        row["explanation"] = {"state": "explained", "route": "local", "outcome": "answered",
-                              "summary": "Inspect the incident", "knowledge_refs": [],
-                              "failure_codes": []}
+        # This build's shown explanation: the deterministic notice (ADR-0016).
+        from azazel_nexus.local_advisory import HANDOFF_NOTICE
+        row["explanation"] = {"state": "notice_shown", "route": "deterministic handoff",
+                              "outcome": "unavailable", "summary": "", "knowledge_refs": [],
+                              "failure_codes": [], "content_kind": "deterministic_notice",
+                              "notice": HANDOFF_NOTICE["en"]}
         e.selection.mark(transition(5, incident_id=victim))
     e.recent = [row]
     for n in range(MAX_PENDING - 1):
@@ -964,7 +967,7 @@ def test_displacement_keeps_an_explained_row(tmp_path, state):
     assert all(t["incident_id"] != victim for t, _ in e.selection.pending)
     shown = next(r for r in e.recent if r["incident_id"] == victim)["explanation"]
     if state == "explained":
-        assert shown["state"] == "explained" and shown["summary"] == "Inspect the incident"
+        assert shown["state"] == "notice_shown" and shown["route"] == "deterministic handoff"
     else:
         assert (shown["state"], shown["failure_codes"]) == ("unavailable", ["queue_full"])
     severe = next(r for r in e.recent if r["incident_id"] == "inc-00000000000000aa")
@@ -1148,8 +1151,9 @@ def _scaled_row(n, fraction, bare=False):
             return {k: cut(v) for k, v in node.items()}
         return node
     row = _maximal_row(n)
+    from _maximal_rows import set_text
     row["explanation"] = cut(row["explanation"])
-    row["explanation"]["summary"] = "a"
+    set_text(row, "a")
     if bare:       # rows a reset leaves alone apart from the state word (+2 bytes each)
         row.pop("full_node_trace", None)
         row["explanation"].pop("fast_assistance", None)
@@ -1185,8 +1189,9 @@ def _fit_rows(n, target, extra=(), bare=False):
         need = goal - _dsize(rows + extra)
         if not 0 <= need <= n * 278:
             continue
+        from _maximal_rows import set_text
         for i in range(n):
-            rows[i]["explanation"]["summary"] = text(1 + need // n + (1 if i < need % n else 0))
+            set_text(rows[i], text(1 + need // n + (1 if i < need % n else 0)))
         if _dsize(rows + extra) != goal:
             continue
         assert all(read_recent_incidents(json.dumps({
@@ -1377,13 +1382,14 @@ def _old(n, **explanation):
 
 
 def _small_explained(n):
-    """An explained row with a short summary and nothing optional; unavailable is a little shorter."""
+    """A shown row (this build's deterministic notice) with nothing optional; unavailable is
+    a little shorter."""
+    from azazel_nexus.local_advisory import HANDOFF_NOTICE
     r = _old(n)
-    e = r["explanation"]
-    for k in ("slow_analysis", "fast_assistance", "guidance", "content_kind"):
-        e.pop(k, None)
-    e.update(summary=("Inspect the launch of the interpreter and check its parent " * 4)[:200].strip(),
-             knowledge_refs=[])
+    r["explanation"] = {"state": "notice_shown", "route": "deterministic handoff",
+                        "outcome": "unavailable", "summary": "", "knowledge_refs": [],
+                        "failure_codes": [], "content_kind": "deterministic_notice",
+                        "notice": HANDOFF_NOTICE["en"]}
     return r
 
 
@@ -1464,7 +1470,8 @@ def test_window_stays_within_bound_s5_reductions_chain_from_the_oldest(tmp_path)
 def test_window_stays_within_bound_s5_rows_that_would_grow_are_skipped(tmp_path):
     old = _pending_row(transition(incident_id=f"inc-{0:016x}"))
     tiny = _small_explained(0x100)          # unavailable would not be shorter than this
-    tiny["explanation"].update(summary="a", failure_codes=[])
+    tiny["explanation"] = {"state": "unavailable", "route": "unavailable", "outcome": "unavailable",
+                           "summary": "", "knowledge_refs": [], "failure_codes": []}
     assert len(json.dumps(GONE)) >= len(json.dumps(tiny["explanation"]))
     e, before = _insert(tmp_path, 1, olds=[old, tiny])
     skipped = {old["incident_id"], tiny["incident_id"]}
@@ -1536,12 +1543,13 @@ def test_window_stays_within_bound_s5_restore_reduces_a_reader_valid_window_the_
     measure = lambda: len(json.dumps(value["recent"], allow_nan=False).encode())
     deficit = RECENT_BYTES - measure()
     assert 0 < deficit
-    for r in incidents:                              # give the freed bytes back in the other summaries
+    from _maximal_rows import get_text, set_text
+    for r in incidents:                              # give the freed bytes back in the other texts
         if r["incident_id"] != victim and r["explanation"]["state"] != "pending" and deficit:
-            k = len(r["explanation"]["summary"])
+            k = len(get_text(r))
             room = min(deficit, 279 - k)
             text = ("Inspect the launch of the interpreter and check its parent " * 6)[:k + room]
-            r["explanation"]["summary"] = text[:-1] + "a" if text.endswith(" ") else text
+            set_text(r, text[:-1] + "a" if text.endswith(" ") else text)
             deficit -= room
     assert deficit == 0
     path.write_bytes(daemon.canonical(value))        # the file as the reader and decode_checkpoint see it
@@ -1767,7 +1775,8 @@ def test_codes_are_unchanged():
         "knowledge_unavailable", "knowledge_reply_refused", "storage_failed", "status_write_failed",
         "explanation_segment_full", "cursor_refused", "read_failed", "cursor_overtaken",
         "stale_skipped", "incident_segment_full", "ledger_tail_incomplete", "mio_gated",
-        "mio_handoff", "mio_local_non_advisory", "mio_fast_unavailable", "segment_from_future"})
+        "mio_handoff", "mio_local_non_advisory", "mio_fast_unavailable", "segment_from_future",
+        "retired_local_route"})
 
 
 def test_window_stays_within_bound_and_ordinary_windows_are_untouched(tmp_path):

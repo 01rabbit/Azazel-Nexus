@@ -754,7 +754,10 @@ read: an unlabeled handoff record is derived as `legacy_handoff` and shown as
 "legacy unlabeled deterministic handoff (not AI)", never as an explanation, and
 its text, if any, must also be a reference banner. The display state is
 `explained` only for AI advice; a reference is `reference_shown` and a notice
-`notice_shown`. `azazel-nexus status` prints the label and the notice. A reply in
+`notice_shown`. An older build's local-route answer is read and kept as written
+but never shown: the recent reader and the handoff package turn it into an
+`unavailable` row with no text and the failure code `retired_local_route`
+(ADR-0016). `azazel-nexus status` prints the label and the notice. A reply in
 the pre-handoff shape that carries a reference is refused (it has no notice to
 record it with), and a reply that cannot make a valid record is recorded as
 `mio_reply_refused` instead of raising.

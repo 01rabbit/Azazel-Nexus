@@ -66,6 +66,13 @@ def _explainer(tmp_path, written_at, **extra):
     return value
 
 
+def _reference_summary():
+    from azazel_nexus.incident_explain import private_text
+    from azazel_nexus.local_advisory import REFERENCE_BANNERS
+
+    return private_text(sorted(REFERENCE_BANNERS)[0][:280], 280)
+
+
 def _recent(written_at):
     from azazel_nexus.incident_explain import build_recent_incident, build_recent_incidents
     from azazel_nexus.local_advisory import HANDOFF_NOTICE
@@ -73,10 +80,12 @@ def _recent(written_at):
 
     explained = build_recent_incident(transition(edge_would="isolate", incident_id="inc-00000000000000a1",
                                                  first_seen=NOW - 300, last_seen=NOW - 20))
+    # This build's shown explanation is deterministic (ADR-0016): a playbook
+    # reference with its fixed banner and the handoff notice.
     explained["explanation"] = {
-        "state": "explained", "route": "local", "outcome": "answered",
-        "summary": "Inspect the interpreter launch", "failure_codes": [],
-        "content_kind": "ai_advice",
+        "state": "reference_shown", "route": "deterministic handoff", "outcome": "refused",
+        "summary": _reference_summary(), "failure_codes": [],
+        "content_kind": "deterministic_reference", "notice": HANDOFF_NOTICE["en"],
         "knowledge_refs": [{"technique_id": "T1059", "name": "Command and Scripting Interpreter",
                             "claim_id": "T1059"}]}
     notice = build_recent_incident(transition(edge_would="notify", incident_id="inc-00000000000000b2",
@@ -767,7 +776,7 @@ def test_edge_decisions_are_would_and_nothing_was_executed(tmp_path, monkeypatch
         assert row["execution_result"] == {"status": "none",
                                            "reason_code": "nexus_accepts_observe_only"}
     advice = rows[0]["explanation"]
-    assert advice["content_kind"] == "ai_advice"
+    assert advice["content_kind"] == "deterministic_reference"
     assert advice["knowledge_refs"] == [{"technique_id": "T1059",
                                          "name": "Command and Scripting Interpreter",
                                          "claim_id": "T1059"}]

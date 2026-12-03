@@ -50,7 +50,7 @@
       "shown": 2,
       "total": 2
     },
-    "label_basis": "the explainer's content_kind: every answered local-route reply is labelled AI advice; the generation method is the one the explainer recorded with the answer or, for a record from before that, the one the fixed banner names",
+    "label_basis": "the explainer's content_kind: this build records the deterministic reference or notice of the handoff, with no AI answer; an older build's local-route answer is accepted and not shown, and its row carries retired_local_route (ADR-0016)",
     "model_identity": {
       "reason_code": "model_identity_not_recorded_in_explanation_ledger",
       "status": "unavailable"

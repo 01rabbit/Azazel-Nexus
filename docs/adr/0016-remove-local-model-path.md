@@ -149,9 +149,25 @@ against `/1` and `/2`.
   the local route or carries a slow analysis is refused; this build's entry
   never sends one.
 - **Explanation records of a local-route answer** are read as before by the
-  archived record reader. Whether the handoff should keep showing them,
-  labelled as AI advice, is an open question for the owner (raised in the
-  pull request).
+  record reader and kept as written, and nothing shows them (the owner's
+  review of #490). Their text, route, AI label, generation method and model
+  identity reach neither `status`, the UI nor the handoff package of any
+  principal. In their place the handoff's ledger item and the recent row
+  read `route: unavailable`, content `none`, no text, method
+  `not_recorded`, and carry the failure code `retired_local_route`. The
+  strict recent reader (`read_recent_incidents`) does the same to an older
+  snapshot's local row, so `status`, the UI and the handoff's recent
+  fallback all see the retired row; the explainer writes it back in that
+  form when it restores such a window. The package's `model_identity` still
+  says truthfully that the ledger names a model
+  (`model_identity_not_included_in_package`). M.I.O. advice is to be
+  designed anew (ADR-0015); this build's model-free fast assessment and the
+  deterministic reference and notice are shown as before.
+- **`retired_local_route` is a new failure code** in the closed vocabulary
+  (`incident_explain.CODES`). A reader older than this build refuses a recent
+  snapshot that carries it, as it would any unknown code; such a reader runs
+  only after a downgrade, which then shows the snapshot as unavailable until
+  the older explainer writes its own.
 - **A retained Mission Pack generation** with a `model` component is still
   read, so a rollback to it is checked rather than refused unread
   (`mission_pack.RETIRED_KINDS`); a new candidate with one is refused.
@@ -168,7 +184,12 @@ against `/1` and `/2`.
   `/api/view` show none of it, and a restart, a request and a second restart
   only append, contact no provider and keep the chain.
   `tests/unit/test_evidence_refs.py` reads local-route explanation records
-  that build's writers made (`pre-pr4-mio/local-replies.json`);
+  that build's writers made (`pre-pr4-mio/local-replies.json`), and
+  `tests/unit/test_pre_pr4_explanations.py` checks three such records and
+  the recent snapshot that build wrote for them
+  (`pre-pr4-mio/explanations.jsonl`, `recent.json`): no handoff package
+  (root, operator, UI; ledger and recent fallback), no `status` text or
+  read model and no UI view shows them, and the ledger keeps its bytes;
   `test_status_view.py`, `test_handoff.py` and `test_incident_explaind.py`
   cover the slow analysis; `test_mission_pack.py` the retained `model`
   component at the manifest reader.
