@@ -1630,7 +1630,7 @@ def _gateway_line(record, *, route="gateway", epoch=_GATEWAY_EPOCH):
 def test_gateway_peer_requires_current_gateway_envelope_and_keeps_stats_separate(running):
     from test_edge_intake import forward_stats
 
-    server = running(gateway_uid=456, gateway_reader=_gateway_ready, peer_uid=lambda _: 456)
+    server = running(gateway_uid=456, gateway_reader=_gateway_ready, gateway_source_reader=lambda _: True, peer_uid=lambda _: 456)
     send(server)  # legacy bare event is only valid on the passive route
     send(server, _gateway_line(edge_event(), route="passive"))
     send(server, _gateway_line(edge_event(), epoch=_REPLACEMENT_EPOCH))
@@ -1683,3 +1683,28 @@ def test_gateway_peer_cannot_use_a_ready_passive_gate(running, capsys):
     wait_for(lambda: server.refused["observation_unavailable"] == 1)
     assert server.accepted == server.processed == 0
     assert "observation_status_stale" in capsys.readouterr().err
+
+
+
+def test_gateway_queue_requires_live_capture_and_preserves_prior_evidence(running, capsys):
+    source_alive = threading.Event()
+    source_alive.set()
+    server = running(
+        gateway_uid=456, peer_uid=lambda _: 456, gateway_reader=_gateway_ready,
+        gateway_source_reader=lambda epoch: epoch == _GATEWAY_EPOCH and source_alive.is_set(),
+    )
+    send(server, _gateway_line(edge_event()))
+    wait_for(lambda: server.accepted == 1)
+    evidence, = (server.state / "evidence").glob("*.jsonl")
+    prior = evidence.read_bytes()
+    source_alive.clear()
+    event = daemon.parse_edge_line(_gateway_line(edge_event()).rstrip(b"\n"))
+    server.pending.put(daemon._QueuedObservation(
+        daemon.EvidenceRecord.receive(event, server.clock), _READY_EPOCH, "gateway", _GATEWAY_EPOCH,
+    ))
+    wait_for(lambda: server.refused["observation_unavailable"] == 1)
+    send(server, _gateway_line(edge_event()))
+    wait_for(lambda: server.refused["observation_unavailable"] == 2)
+    assert server.accepted == server.processed == 1
+    assert evidence.read_bytes() == prior
+    assert "gateway_source_unavailable" in capsys.readouterr().err

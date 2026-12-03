@@ -594,6 +594,12 @@ class _Arrival:
         self.record, self.done, self.gating = None, False, True
 
 
+def _gateway_source_is_live(epoch: str) -> bool:
+    from .gateway_source_proof import gateway_source_is_live
+
+    return gateway_source_is_live(epoch)
+
+
 class IntakeServer:
     """Accept independently of disk, bounded readers and a single ledger writer."""
 
@@ -617,6 +623,7 @@ class IntakeServer:
         observation_reader=observation_state,
         gateway_uid: int | None = None,
         gateway_reader=None,
+        gateway_source_reader=_gateway_source_is_live,
     ):
         self.path, self.state, self.status_path = path, state, status_path
         # The read-only UI's byte-identical copy (ADR-0007); optional.
@@ -635,6 +642,7 @@ class IntakeServer:
         self.observation_reader = observation_reader
         self.gateway_reader = (gateway_reader if gateway_reader is not None
                                else lambda: observation_state("gateway"))
+        self.gateway_source_reader = gateway_source_reader
         self.refused = Counter()
         self._last_observation_diagnostic: dict[str, float] = {}
         self.accepted = 0
@@ -671,7 +679,14 @@ class IntakeServer:
                                         or state.acquisition_epoch != acquisition_epoch):
             reason = "observation_epoch_changed"
         else:
-            return state
+            if route != "gateway":
+                return state
+            try:
+                if self.gateway_source_reader(state.acquisition_epoch) is True:
+                    return state
+            except Exception:  # noqa: BLE001 - source loss cannot admit records
+                pass
+            reason = "gateway_source_unavailable"
         self._refuse_observation(reason)
         return None
 
