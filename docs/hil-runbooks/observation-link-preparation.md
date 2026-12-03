@@ -20,16 +20,37 @@ capture already running.
 Use a reviewed Debian preparation image that keeps wired candidates
 administratively down during early boot and through userspace until the
 operator assigns the roles. Inventory uses read-only device information
-and does not require bringing either link up. The stock Debian Live image
-has not been verified for this property. It may start a network manager
-or run DHCP. If using Debian Installer offline, preseed
+and does not require bringing either link up. The unmodified Debian Live start has not been verified for this property.
+It may start ifupdown, DHCP or discovery services.
+
+For the verified Debian Live 13.8.0 amd64 Standard ISO, use the
+`Live system (amd64)` entry in UEFI GRUB. At the console, press `e` and
+append these arguments to the existing `linux` line. Keep the ISO's
+kernel, initrd and `boot=live components` settings. Press Ctrl+X to boot.
+
+```text
+systemd.mask=networking.service systemd.mask=ifup@.service systemd.mask=systemd-networkd.service systemd.mask=NetworkManager.service systemd.mask=avahi-daemon.service systemd.mask=wpa_supplicant.service
+```
+
+The masks apply to this temporary Live boot. Use local ISO media without
+adding initramfs network arguments. At the console check for Secure Boot
+enabled and inspect each candidate with `ip -details link show` and
+`ip -brief address show` before assigning roles. Keep addresses off both
+and check the administrative `UP` flag is absent. Check the network
+managers are inactive and use the independent capture for the boot-time
+TX count. Read TPM2 with `sudo tpm2_getcap -T device:/dev/tpmrm0 pcrs`.
+If the tool is absent, install `tpm2-tools` and `libtss2-tcti-device0` from
+the Debian-archive-signed offline APT media, using a dedicated list
+containing only the local `file:` source. Continue with both links down.
+Use a separate capture for each candidate, and record only sanitized
+results. The Avahi activation socket can report a failure when its
+service is masked.
+
+For a separate Debian Installer run, preseed
 `d-i netcfg/enable boolean false` to skip its network configuration and
-supply installation materials locally. This setting applies to Debian
-Installer only. Separately check the Live boot chain, initramfs and
-installed image for early network or automatic interface configuration.
-If the selected medium cannot keep the candidates down, use a reviewed
-offline preparation medium and test its boot in isolation before using it
-for commissioning.
+supply installation materials locally. Recheck the installed image
+before its first boot. For a different Live medium, test its full boot
+under an independent capture before commissioning.
 
 At the console, inspect the bus and adapter identities without assigning
 an address or raising the links. Complete the operator's explicit role
@@ -143,3 +164,26 @@ and capture health to judge the result. This setup does not cover firmware
 or NIC traffic and cannot substitute for an independent capture. An outgoing
 frame, missing capture interval or capture drop leaves the trial failed or
 inconclusive. Keep the segment isolated and preserve the result.
+
+## Software rehearsal
+
+On Debian Live 13.8.0 amd64 Standard in QEMU with enforcing OVMF and a
+software TPM2, both recorders connected before firmware started. Each
+capture ran for approximately 420 seconds through the local console boot
+and the check that both candidate links were down, unnumbered and had no
+routes. Both counts were zero. A separate positive control produced one
+known frame on each captured link. In the same Live session, APT obtained
+the TPM tools from the signed local repository, `mokutil` reported
+Secure Boot enabled, and `tpm2_getcap` read the SHA-256 PCR bank through
+`/dev/tpmrm0`. Both candidate links were still down and unnumbered after
+the install and TPM read. The pilot's firmware, TPM and wired adapters
+remain to be verified.
+
+An installed Debian 13 guest sent IPv6 multicast listener reports,
+neighbour solicitations and router solicitations when the otherwise
+unconfigured observation link was brought up. After applying the
+per-adapter preparation above, an independent virtual wire recorded zero
+outgoing frames over 605.18 seconds. The exercise sent 1,806 inbound
+fixtures and included link cycles and a per-device driver rebind.
+Controls before and after confirmed that the recorder saw outgoing
+frames. The run did not cover the full SO-10 physical stress procedure.
