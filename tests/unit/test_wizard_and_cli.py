@@ -700,6 +700,9 @@ def _verified_package(tmp_path):
     root.mkdir()
     payload = archive({"bin/azazel-edge-core": elf_stub(PIN.architecture),
                        "config/redirect_policy.yaml": POLICY})
+    # Pin the synthetic archive's gzip OS byte for text goldens. CPython
+    # 3.13 writes 255 here, while the older Linux zlib path writes 3.
+    payload = payload[:9] + b"\x03" + payload[10:]
     (root / PIN.artifact_name).write_bytes(payload)
     (root / PIN.manifest_name).write_text(
         json.dumps(
