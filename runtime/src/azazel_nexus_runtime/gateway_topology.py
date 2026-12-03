@@ -53,6 +53,7 @@ def read_gateway_topology(
         wan_phy = wan / "phy80211"
         if (wan_phy.is_symlink() or wan_phy.exists()) and (
             not wan_phy.is_symlink() or not wan_phy.resolve(strict=True).is_relative_to(devices)
+            or interface_mode(indexes[0]) != "station"
         ):
             raise ValueError(_REFUSAL)
         members = bridge / "brif"

@@ -37,7 +37,7 @@ def topology(tmp_path):
     return ports, links, net, devices
 
 
-def read(topology, mode=lambda index: "ap" if index == 3 else "client"):
+def read(topology, mode=lambda index: "ap" if index == 3 else "station"):
     _, links, net, devices = topology
     return read_gateway_topology("upstream", "wired", "radio", links,
                                  net=net, devices=devices, interface_mode=mode)
@@ -72,7 +72,7 @@ def test_refuses_changed_gateway_paths(topology, condition):
 
 def test_refuses_wireless_station_as_protected_ap(topology):
     with pytest.raises(ValueError, match="commissioned gateway topology unavailable"):
-        read(topology, mode=lambda _: "client")
+        read(topology, mode=lambda _: "station")
 
 
 @pytest.mark.parametrize("name", ["upstream", "wired", "radio", "br0"])
@@ -89,3 +89,11 @@ def test_requires_wan_and_wired_carrier(topology, name):
     (ports[name] / "carrier").write_text("0")
     with pytest.raises(ValueError, match="commissioned gateway topology unavailable"):
         read(topology)
+
+
+@pytest.mark.parametrize("modes", [{1: "ap", 3: "ap"}, {1: "ap", 3: "station"}])
+def test_rejects_ap_as_wireless_wan_and_interchanged_modes(topology, modes):
+    ports, _, _, devices = topology
+    (ports["upstream"] / "phy80211").symlink_to(devices)
+    with pytest.raises(ValueError, match="commissioned gateway topology unavailable"):
+        read(topology, mode=modes.__getitem__)

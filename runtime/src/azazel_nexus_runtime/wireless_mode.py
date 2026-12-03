@@ -17,7 +17,9 @@ _NL80211_CMD_GET_INTERFACE = 5
 _NL80211_CMD_NEW_INTERFACE = 7
 _NL80211_ATTR_IFINDEX = 3
 _NL80211_ATTR_IFTYPE = 5
+_NL80211_IFTYPE_STATION = 2
 _NL80211_IFTYPE_AP = 3
+_WIFI_MODES = {_NL80211_IFTYPE_STATION: "station", _NL80211_IFTYPE_AP: "ap"}
 
 
 def _get(connection, family, command, response, attribute, value, version):
@@ -47,7 +49,7 @@ def _get(connection, family, command, response, attribute, value, version):
 
 
 def read_interface_mode(index: int) -> str:
-    """Return the AP mode only if a kernel reply binds it to this ifindex."""
+    """Return an allowed wireless mode bound to this ifindex by the kernel."""
     try:
         with socket.socket(socket.AF_NETLINK, socket.SOCK_RAW, 16) as connection:
             connection.bind((0, 0))
@@ -59,9 +61,9 @@ def read_interface_mode(index: int) -> str:
                 raise ValueError("wireless family unavailable")
             fields = _get(connection, family_id, _NL80211_CMD_GET_INTERFACE,
                           _NL80211_CMD_NEW_INTERFACE, _NL80211_ATTR_IFINDEX, _U32.pack(index), 1)
-            if (_U32.unpack(fields[_NL80211_ATTR_IFINDEX]) != (index,)
-                    or _U32.unpack(fields[_NL80211_ATTR_IFTYPE]) != (_NL80211_IFTYPE_AP,)):
-                raise ValueError("wireless AP mode unavailable")
-            return "ap"
+            if _U32.unpack(fields[_NL80211_ATTR_IFINDEX]) != (index,):
+                raise ValueError("wireless mode unavailable")
+            (mode,) = _U32.unpack(fields[_NL80211_ATTR_IFTYPE])
+            return _WIFI_MODES[mode]
     except (KeyError, NetlinkMalformed, OSError, struct.error, ValueError):
-        raise ValueError("wireless AP mode unavailable") from None
+        raise ValueError("wireless mode unavailable") from None
