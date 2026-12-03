@@ -1,0 +1,111 @@
+name: ARM64 real-process evidence
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - .github/workflows/real-process-arm64.yml
+      - tests/real_process/arm64-py312.lock
+      - tests/real_process/prepare-arm64-wheelhouse.py
+      - tests/real_process/run-container.sh
+      - tests/real_process/run-docker.sh
+      - tests/real_process/suite-lock.sh
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nexus-arm64-real-process
+  cancel-in-progress: false
+
+jobs:
+  real-process:
+    name: Native ARM64 real-process suite
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 25
+    env:
+      IMAGE: python@sha256:c4aa5ba43fd26d3474002e6cac09b44e1ff61bd25429a727db81c2d3bd502bcd
+      DOCKER_CONTEXT: nexus-arm64
+      SUITE_CONTEXT: arm64-real-process
+      NEXUS_EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+    steps:
+      - name: Check out the fixed source
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ env.NEXUS_EXPECTED_HEAD }}
+          persist-credentials: false
+
+      - name: Cache and check the ARM64 container
+        run: |
+          test "$(uname -m)" = aarch64
+          docker --context default context create "$DOCKER_CONTEXT" --docker host=unix:///var/run/docker.sock
+          docker --context "$DOCKER_CONTEXT" pull --platform linux/arm64 "$IMAGE"
+          test "$(docker --context "$DOCKER_CONTEXT" info --format '{{.Architecture}}')" = aarch64
+          test "$(docker --context "$DOCKER_CONTEXT" image inspect "$IMAGE" --format '{{.Os}}/{{.Architecture}}')" = linux/arm64
+          docker --context "$DOCKER_CONTEXT" run --rm --pull=never --platform linux/arm64 --network=none "$IMAGE" \
+            python -c 'import platform, sys; assert platform.machine() == "aarch64"; assert sys.version_info[:2] == (3, 12); print(sys.version)'
+
+      - name: Prepare the verified offline wheelhouse
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y python3-venv
+          /usr/bin/python3 -m venv "$RUNNER_TEMP/nexus-arm64-host"
+          "$RUNNER_TEMP/nexus-arm64-host/bin/python" -B tests/real_process/prepare-arm64-wheelhouse.py "$RUNNER_TEMP/nexus-arm64-inputs"
+
+      - name: Run the unmodified harness and preserve its result
+        shell: bash
+        run: |
+          export NEXUS_SRC="$RUNNER_TEMP/nexus-arm64-source"
+          # The container's cp -a preserves metadata without CAP_FOWNER.
+          # Stage a separate root-owned checkout, as expected by the wrapper.
+          cp -a "$GITHUB_WORKSPACE" "$NEXUS_SRC"
+          sudo chown -hR root:root -- "$NEXUS_SRC"
+          export GIT_CONFIG_COUNT=1
+          export GIT_CONFIG_KEY_0=safe.directory
+          export GIT_CONFIG_VALUE_0="$NEXUS_SRC"
+          export GIT_OPTIONAL_LOCKS=0
+          export MIO_WHEEL_DIR="$RUNNER_TEMP/nexus-arm64-inputs/azazel-mio"
+          export FABRIC_WHEEL_DIR="$RUNNER_TEMP/nexus-arm64-inputs/azazel-fabric"
+          export WHEELHOUSE="$RUNNER_TEMP/nexus-arm64-inputs/dependencies"
+          export SUITE_LOCK="$NEXUS_SRC/tests/real_process/suite-lock.sh"
+          export NEXUS_SUITE_LOCK_DIR="$RUNNER_TEMP/nexus-suite-locks"
+          evidence="$RUNNER_TEMP/nexus-arm64-evidence"
+          mkdir -p "$evidence"
+          {
+            printf 'Nexus commit: %s\n' "$NEXUS_EXPECTED_HEAD"
+            printf 'Docker context: %s\nSuite key: %s\n' "$DOCKER_CONTEXT" "$SUITE_CONTEXT"
+            printf 'Image reference: %s\n' "$IMAGE"
+            docker --context "$DOCKER_CONTEXT" image inspect "$IMAGE" --format 'Image config: {{.Id}} | platform: {{.Os}}/{{.Architecture}}'
+            sha256sum tests/real_process/{run-docker.sh,run-container.sh,suite-lock.sh,arm64-py312.lock}
+            sha256sum "$MIO_WHEEL_DIR"/*.whl "$FABRIC_WHEEL_DIR"/*.whl
+          } | tee "$evidence/metadata.txt"
+          set +e
+          bash tests/real_process/run-docker.sh > "$evidence/run.log" 2>&1
+          status=$?
+          set -e
+          cat "$evidence/run.log"
+          digest=$(sha256sum "$evidence/run.log" | cut -d' ' -f1)
+          printf 'Exit code: %s\nLog SHA-256: %s\n' "$status" "$digest" | tee -a "$evidence/metadata.txt"
+          echo "::notice title=Formal ARM64 real-process result::exit=$status log-sha256=$digest"
+          if (( status != 0 )); then
+            details=$(tail -c 4000 "$evidence/run.log")
+            details=${details//'%'/'%25'}
+            details=${details//$'\r'/'%0D'}
+            details=${details//$'\n'/'%0A'}
+            printf '::error title=Real-process harness log tail::%s\n' "$details"
+          else
+            while IFS= read -r summary; do
+              printf 'Pytest: %s\n' "$summary" | tee -a "$evidence/metadata.txt"
+              printf '::notice title=Real-process pytest phase::%s\n' "$summary"
+            done < <(grep -E '^[0-9]+ passed(,| in )' "$evidence/run.log")
+          fi
+          exit "$status"
+
+      - name: Upload the formal run logs and metadata
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: arm64-real-process-evidence
+          path: ${{ runner.temp }}/nexus-arm64-evidence/
+          if-no-files-found: ignore
+          retention-days: 90
