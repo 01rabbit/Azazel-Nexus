@@ -59,3 +59,39 @@ def test_same_boot_restart_leaves_the_withdrawal_snapshot(monkeypatch, tmp_path:
     assert b"commissioning_required" in initial
     assert watch.main([]) == 1
     assert status.read_bytes() == initial
+
+
+def test_ticket_covers_only_signed_observation_roles(tmp_path, monkeypatch):
+    from azazel_nexus_runtime import observation_ticket as handoff
+
+    path = tmp_path / handoff.TICKET_PATH
+    path.parent.mkdir(parents=True)
+    marker = MarkerIdentity(1, 2, 3)
+    assignments = [
+        SimpleNamespace(role="management", selector="private-management"),
+        SimpleNamespace(role="observation", selector="private-observation"),
+    ]
+    monkeypatch.setattr(handoff, "inspect_grant_marker", lambda _unit, _root: marker)
+    monkeypatch.setattr(handoff, "read_boot_id", lambda: "boot")
+    monkeypatch.setattr(handoff, "restore_commissioning_inputs", lambda _payload: {
+        "topology_profile": SimpleNamespace(commissioned_assignments=assignments),
+        "inventory": SimpleNamespace(interfaces=[]),
+    })
+    matched = []
+
+    def identify(_interfaces, selector):
+        matched.append(selector)
+        return selector
+
+    monkeypatch.setattr(handoff, "identify_interface", identify)
+    monkeypatch.setattr(handoff, "identity_tag", lambda _key, _identity: "1" * 64)
+    handoff.write_observation_ticket(SimpleNamespace(payload=b"{}"), tmp_path)
+    assert matched == ["private-observation"]
+    assert b"private-" not in path.read_bytes()
+    assert path.stat().st_mode & 0o777 == 0o600
+    monkeypatch.setattr(watch, "CREDENTIAL", path)
+    ticket = watch.read_ticket("boot")
+    assert ticket.marker == marker
+    assert ticket.tags == ("1" * 64,)
+    with pytest.raises(ValueError, match="ticket shape refused"):
+        watch.read_ticket("another-boot")

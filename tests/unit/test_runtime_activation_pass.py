@@ -1488,7 +1488,7 @@ def test_the_production_pass_reads_the_issuer_at_the_fixed_paths():
 def test_edge_marker_with_no_observation_handoff_is_withdrawn(edge_world):
     with pytest.raises(RuntimeError, match="activation grant markers could not be written"):
         edge_world.run(observation_handoff=None)
-    assert edge_world.markers() == []
+    assert edge_world.markers() is None
 
 
 def test_edge_handoff_receives_verified_evidence_and_new_marker(edge_world):
