@@ -51,7 +51,7 @@ def test_the_document_copies_only_the_screens_sections_and_fixed_authority():
     # snapshots and the NOC section included, so nothing is pending.
     assert model["pending"] == {}
     assert model["read_model"] == {"status": "read", "reason_code": None,
-                                   "schema": "azazel-nexus/status-view/3"}
+                                   "schema": "azazel-nexus/status-view/4"}
 
 
 def test_a_section_an_older_read_model_lacks_is_pending_not_healthy():
@@ -92,7 +92,7 @@ def test_an_unknown_section_is_not_passed_through():
 
 
 @pytest.mark.parametrize("view", [None, [], "x", {"schema": "other", "sections": {}},
-                                  {"schema": "azazel-nexus/status-view/3", "sections": []},
+                                  {"schema": "azazel-nexus/status-view/4", "sections": []},
                                   # The versions before PR3b (ADR-0014) and PR4
                                   # (ADR-0016): refused, not misread.
                                   {"schema": "azazel-nexus/status-view/1", "sections": {}},

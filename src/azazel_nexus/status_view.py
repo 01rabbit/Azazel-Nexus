@@ -3,7 +3,7 @@
 `build` turns what `status` has read into a `StatusView`:
 
 * `view` -- the read model. A plain, JSON-serialisable dict, schema
-  `azazel-nexus/status-view/3`, built **by allowlist**: every value is copied
+  `azazel-nexus/status-view/4`, built **by allowlist**: every value is copied
   field by field from what a strict reader already checked (the snapshot
   readers in `edge_intake`, `incident_explain` and `audit_status`, the route
   ledger reader in `mio_status`, Knowledge Lite's `status_summary`) or from a
@@ -55,7 +55,9 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import Optional, TextIO
 
+from .commissioning_status import RECORD_REASONS, retained_inputs_status
 from .observation_status import REASON_CODES as OBSERVATION_REASONS
+from .operator import NextAction
 
 __all__ = ["SCHEMA", "StatusView", "build", "dumps", "render_text"]
 
@@ -64,8 +66,9 @@ __all__ = ["SCHEMA", "StatusView", "build", "dumps", "render_text"]
 #: operator view's `inputs.remote_consent`), which ADR-0007 D6 makes a new
 #: major version. `/3` since PR4 (ADR-0016): the operator view went to
 #: `operator-view/3` (no model store, catalog, import or model operations).
+#: /4 distinguishes verified observation from unknown or unread commissioning.
 #: A reader of an earlier version refuses this one.
-SCHEMA = "azazel-nexus/status-view/3"
+SCHEMA = "azazel-nexus/status-view/4"
 
 #: Fixed statement of who decides; the view never derives authority.
 AUTHORITY = {
@@ -118,7 +121,7 @@ REASON_CODES = frozenset({
     "collection_failed", "active_check_not_performed", "role_evidence_not_provided",
     # The operator_view section (S-04, `operator_view_source`).
     "inputs_not_all_read", "not_read",
-}) | OBSERVATION_REASONS
+}) | OBSERVATION_REASONS | frozenset(RECORD_REASONS.values())
 #: Knowledge Lite's closed status shape (`lite_import.status_summary`).
 KNOWLEDGE_STATES = frozenset({"available", "stale", "unavailable", "quarantined"})
 KNOWLEDGE_REASONS = KNOWLEDGE_STATES | frozenset({
@@ -511,16 +514,16 @@ def _capability(report) -> dict:
             "source": {"kind": "fixed_component_set", "live_provider_assessment": False}}
 
 
-def _enforcement(report, edge) -> dict:
+def _enforcement(report, edge, commissioning_status) -> dict:
     record = report.record
     return {
         "enforcement_ready": bool(report.enforcement_ready),
         "edge_baseline_ready": bool(edge is not None and edge.ready),
-        "commissioning_record": "absent" if record is None else "present",
+        "commissioning_record": commissioning_status,
         "missing_profiles": [] if record is None else list(record.missing_profiles),
         "observe_only": None if record is None else bool(record.observe_only),
         "reason_code": None if report.enforcement_ready else (
-            "no_commissioning_record" if record is None else "commissioning_incomplete"),
+            RECORD_REASONS[commissioning_status] if record is None else "commissioning_incomplete"),
     }
 
 
@@ -535,8 +538,10 @@ def _interfaces(report, terminal) -> dict:
             if k in OPERATOR_SCREEN_FIELDS)
         items.append({
             "handle": interface.handle,
-            "state": interface.role or ("unassigned" if interface.commissionable
-                                        else "not commissionable"),
+            "state": interface.role or (
+                "role_not_verified" if report.record is None else
+                ("unassigned" if interface.commissionable else "not commissionable")
+            ),
             "role": interface.role,
             "commissionable": bool(interface.commissionable),
             "blocked_by": list(interface.blocked_by),
@@ -1126,12 +1131,22 @@ def _guarded_section(build_section, now, reader: str = "operator") -> dict:
         return {"status": "unavailable", "reason_code": "internal_error"}
 
 
-def _next_actions(report, lab_host, terminal) -> list:
+def _next_actions(report, lab_host, terminal, commissioning_status, observation) -> list:
     # Summaries that quote exception text or a path the view withholds.
     private = [text for text in (terminal.get("profile_reason"),
                                  *terminal.get("private_texts", ())) if text]
+    next_actions = list(report.next_actions)
+    if observation.status == "commissioning_required":
+        next_actions.append(NextAction("Review the commissioned observation role on the protected console."))
+    elif commissioning_status == "absent":
+        next_actions.append(NextAction(
+            "No retained commissioning inputs were found on the mounted commissioning volume.",
+            "azazel-nexus commission",
+        ))
+    elif commissioning_status in ("unverified", "legacy"):
+        next_actions.append(NextAction("Verify the signed commissioning inputs on the protected console."))
     actions = []
-    for index, action in enumerate(report.next_actions):
+    for index, action in enumerate(next_actions):
         step = None
         if lab_host and action.command:
             step = next((name for command, name in LAB_HOST_STEPS
@@ -1192,16 +1207,25 @@ def build(
     mio_status = _guarded_section(_mio_status, now, reader)
     # Measured once: the operator view shows the same free space.
     storage = _guarded_section(_storage, now)
+    observation = observation_state()
+    if observation.available:
+        commissioning_status = "verified_observation"
+    elif report.record is not None:
+        commissioning_status = "present"
+    elif reader == "operator":
+        commissioning_status = retained_inputs_status()
+    else:
+        commissioning_status = "not_read"
     sections = {
         "profile": _profile(report, terminal),
         "mio": _mio(mio_summary(), now, terminal, mio_status),
         "capability": _capability(report),
-        "enforcement": _enforcement(report, edge),
+        "enforcement": _enforcement(report, edge, commissioning_status),
         "interfaces": _interfaces(report, terminal),
         "external_modules": _modules(report, terminal),
         "knowledge_lite": _knowledge(knowledge, terminal),
         "edge_core": _edge(edge, probe, boot_id, terminal),
-        "observation": public_section(observation_state()),
+        "observation": public_section(observation),
         "integration": _integration(integration, broker, terminal),
         "fabric": _fabric(report),
         "edge_loop": _edge_loop(now, reader),
@@ -1213,7 +1237,7 @@ def build(
         "noc": _guarded_section(_noc, now, reader),
         "operator_view": _operator_view(report, mio_status, storage),
     }
-    sections["next_actions"] = _next_actions(report, lab_host, terminal)
+    sections["next_actions"] = _next_actions(report, lab_host, terminal, commissioning_status, observation)
     view = {
         "schema": SCHEMA,
         "as_of": (datetime.fromtimestamp(now, timezone.utc).isoformat().replace("+00:00", "Z")
@@ -1260,15 +1284,11 @@ def render_text(status: StatusView, out: TextIO) -> None:
     observation = s.get("observation")
     if observation is not None:
         print(f"observation: {observation['status']} ({observation['reason_code']})", file=out)
-    if not enforcement["enforcement_ready"]:
-        if enforcement["commissioning_record"] == "absent":
-            print("    no commissioning record exists on this node", file=out)
-        else:
-            if enforcement["missing_profiles"]:
-                print("    missing profiles: " + ", ".join(enforcement["missing_profiles"]),
-                      file=out)
-            if enforcement["observe_only"]:
-                print("    no interface carries a confirmed role", file=out)
+    print(f"commissioning: {enforcement['commissioning_record']}", file=out)
+    if not enforcement["enforcement_ready"] and enforcement["missing_profiles"]:
+        print("    missing profiles: " + ", ".join(enforcement["missing_profiles"]), file=out)
+    if enforcement["observe_only"]:
+        print("    no interface carries a confirmed role", file=out)
     print(file=out)
     print("interfaces:", file=out)
     _text_interfaces(s["interfaces"], terminal, out)

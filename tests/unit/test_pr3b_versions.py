@@ -102,7 +102,7 @@ def test_the_versions_moved(old):
 
     assert old.view_schema == "azazel-nexus/status-view/1"
     # PR3b moved these to /2; PR4 (ADR-0016) to /3 (`test_pr4_versions.py`).
-    assert status_view.SCHEMA == "azazel-nexus/status-view/3"
+    assert status_view.SCHEMA == "azazel-nexus/status-view/4"
     assert old.ui_model.OPERATOR_VIEW_SCHEMA == "azazel-nexus/status-view/operator-view/1"
     assert operator_view_source.SCHEMA == ui_model.OPERATOR_VIEW_SCHEMA \
         == "azazel-nexus/status-view/operator-view/3"
@@ -127,7 +127,7 @@ def new_view(tmp_path, monkeypatch):
 def test_the_old_ui_refuses_this_builds_read_model(old, new_view):
     from azazel_nexus import ui_model
 
-    assert new_view["schema"] == "azazel-nexus/status-view/3"
+    assert new_view["schema"] == "azazel-nexus/status-view/4"
     refused = old.ui_model.project(new_view, origin=ORIGIN, served_at="t")
     assert refused["read_model"] == {"status": "unavailable",
                                      "reason_code": "read_model_refused"}

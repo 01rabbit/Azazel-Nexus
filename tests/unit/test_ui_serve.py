@@ -776,7 +776,7 @@ def test_the_mio_liveness_words_are_labelled_and_never_healthy(tmp_path, monkeyp
             tsv._absent(root, patch)
             tsv._mio_snapshot(root, written_at=written_at)
             mio = tsv._mio_view(root, patch)
-            model = ui_model.project({"schema": "azazel-nexus/status-view/3",
+            model = ui_model.project({"schema": "azazel-nexus/status-view/4",
                                       "sections": {"mio": mio}},
                                      origin={"kind": "fixture"}, served_at="t")
             assert model["sections"]["mio"]["liveness"] == mio["liveness"]
@@ -797,7 +797,7 @@ def test_a_future_observation_reaches_the_page_without_a_period(tmp_path, monkey
 
     tsv._absent(tmp_path, monkeypatch)
     mio = tsv._mio_view(tmp_path, monkeypatch, observed_at="2026-09-21T04:05:00+00:00")
-    model = ui_model.project({"schema": "azazel-nexus/status-view/3", "sections": {"mio": mio}},
+    model = ui_model.project({"schema": "azazel-nexus/status-view/4", "sections": {"mio": mio}},
                              origin={"kind": "fixture"}, served_at="t")
     assert model["sections"]["mio"]["age_s"] is None
     assert model["sections"]["mio"]["reason_code"] == "observed_at_in_future"
@@ -1244,7 +1244,7 @@ def test_the_live_source_runs_the_real_status_command(tmp_path, monkeypatch):
     """No stand-in: the CLI's own `status --json` and `setup --json`."""
     monkeypatch.setenv("AZAZEL_ROOT", str(tmp_path))
     read = ui_serve.LiveSource().read()
-    assert read["view"]["schema"] == "azazel-nexus/status-view/3"
+    assert read["view"]["schema"] == "azazel-nexus/status-view/4"
     assert read["setup"]["schema"] == "azazel-nexus/setup/1"
     model = ui_model.project(read["view"], origin=read["origin"], served_at="t",
                              setup=read["setup"], access=read["access"])

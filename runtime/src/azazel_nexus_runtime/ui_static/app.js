@@ -601,6 +601,10 @@
     add(grid, operatorViewCard(section("operator_view")));
     var edge = section("edge_core") || {};
     var enf = section("enforcement") || {};
+    var observation = section("observation");
+    var commissioning = enf.commissioning_record;
+    if (commissioning === "verified_observation" &&
+        (state.fail || !observation || observation.status !== "ready")) { commissioning = "not_read"; }
     var edgeStatus = statusWithAccess(edge.status, edge.reason_code, null);
     add(grid, card("防御状態（Edge）", edgeStatus.status, {
       reason: edgeStatus.reason, time: edge.probe && edge.probe.observed_at
@@ -609,12 +613,11 @@
         ["Edge パッケージ・probe 検証", edge.ready],
         ["執行の準備（enforcement ready）", enf.enforcement_ready],
         ["Edge 基準の準備（edge-baseline-ready）", enf.edge_baseline_ready],
-        ["commissioning 記録", enf.commissioning_record],
+        ["commissioning の確認状態", badge(commissioning)],
         ["probe 結果", edge.probe ? edge.probe.result : null],
         ["セキュリティ上の指摘", (edge.findings || []).filter(function (f) { return f.security; }).length + " 件"]
       ])]
     }));
-    var observation = section("observation");
     if (observation && state.fail && observation.status === "ready") {
       observation = { status: "unavailable", reason_code: "observation_status_stale" };
     }
