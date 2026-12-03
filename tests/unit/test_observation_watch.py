@@ -117,3 +117,101 @@ def test_delayed_publish_does_not_refresh_an_expired_epoch(monkeypatch, tmp_path
 
     assert published == [1_500_000_000]
     assert locks == [(9, watch.fcntl.LOCK_EX | watch.fcntl.LOCK_NB, 1, 1)]
+
+
+def gateway_event(index, *, master=None, up=True):
+    import struct
+
+    payload = _IFINFO.pack(0, 0, 0, index, int(up), 0)
+    if master is not None:
+        payload += struct.pack("HHI", 8, watch._IFLA_MASTER, master)
+    return _HEADER.pack(_HEADER.size + len(payload), 16, 0, 0, 0) + payload
+
+
+@pytest.mark.parametrize("event", (
+    gateway_event(4) + gateway_event(4, master=7),
+    gateway_event(5, master=7, up=False) + gateway_event(5, master=7),
+    gateway_event(6, master=12) + gateway_event(6),
+    gateway_event(10, master=7) + gateway_event(10),
+    link_message(17, 7) + gateway_event(7),
+))
+def test_gateway_link_events_latch_rapid_topology_drift(monkeypatch, event):
+    links = watch.GatewayLinks(wan=6, wired=4, ap=5, bridge=7)
+    connection = SimpleNamespace(recvmsg=lambda _size: (event, [], 0, (0, 1)))
+    monkeypatch.setattr(watch.select, "select", lambda *_args: ([connection], [], []))
+    with pytest.raises(watch.WatchRefused, match="observation_identity_changed"):
+        watch.check_events(connection, links.selected(), 0, gateway=links)
+
+
+def test_gateway_healthy_events_allow_roles_and_unrelated_links(monkeypatch):
+    links = watch.GatewayLinks(wan=6, wired=4, ap=5, bridge=7)
+    data = gateway_event(4, master=7) + gateway_event(5, master=7) + gateway_event(6)
+    data += gateway_event(8, master=9)
+    connection = SimpleNamespace(recvmsg=lambda _size: (data, [], 0, (0, 1)))
+    queue = iter(([connection], []))
+    monkeypatch.setattr(watch.select, "select", lambda *_args: (next(queue), [], []))
+    watch.check_events(connection, links.selected(), 0, gateway=links)
+
+
+def test_gateway_source_requires_protected_leaf(tmp_path, monkeypatch):
+    import json
+
+    directory = tmp_path / "source"
+    directory.mkdir()
+    source = directory / "acquisition.json"
+    monkeypatch.setattr(watch, "GATEWAY_SOURCE", source)
+    with pytest.raises(watch.WatchRefused, match="observation_watch_unavailable"):
+        watch._publish_gateway_source(7, "epoch")
+    directory.chmod(0o2750)
+    watch._publish_gateway_source(7, "epoch")
+    assert source.stat().st_mode & 0o777 == 0o640
+    assert json.loads(source.read_bytes()) == {
+        "schema": "azazel-edge/acquisition/v1",
+        "route": "gateway",
+        "epoch": "epoch",
+        "ifindex": 7,
+        "interface": "br0",
+    }
+
+
+def test_gateway_ticket_authenticates_roles_and_separates_passive_format(tmp_path, monkeypatch):
+    import json
+
+    from azazel_nexus_runtime import observation_ticket as handoff
+
+    path = tmp_path / handoff.GATEWAY_TICKET_PATH
+    path.parent.mkdir(parents=True)
+    marker = MarkerIdentity(1, 2, 3)
+    topology = SimpleNamespace(bridge="br0", wan="private-wan",
+                               protected_wired="private-wired", protected_ap="private-ap")
+    active = []
+    monkeypatch.setattr(handoff, "inspect_grant_marker",
+                        lambda unit, _root: active.append(unit) or marker)
+    monkeypatch.setattr(handoff, "read_current_boot_id", lambda: "boot")
+    monkeypatch.setattr(handoff, "restore_commissioning_inputs", lambda _payload: {
+        "inventory": SimpleNamespace(interfaces=[]), "gateway_topology": topology,
+    })
+    monkeypatch.setattr(handoff, "identify_interface", lambda _interfaces, selector: selector)
+    monkeypatch.setattr(handoff, "composite", lambda identity: (identity,))
+    handoff.write_observation_ticket(SimpleNamespace(payload=b"{}", gateway_topology=topology),
+                                     tmp_path, gateway=True)
+    assert active == [handoff.GATEWAY_UNIT]
+    assert not (tmp_path / handoff.TICKET_PATH).exists()
+    assert b"private-" not in path.read_bytes()
+    assert path.stat().st_mode & 0o777 == 0o600
+
+    monkeypatch.setattr(watch, "GATEWAY_CREDENTIAL", path)
+    monkeypatch.setattr(watch, "CREDENTIAL", path)
+    ticket = watch.read_ticket("boot", gateway=True)
+    assert ticket.marker == marker
+    assert [binding.selector for binding in ticket.bindings] == [
+        handoff.identity_tag(ticket.key, (getattr(topology, role),), (0,))
+        for role in handoff.GATEWAY_ROLES
+    ]
+    with pytest.raises(ValueError, match="ticket shape refused"):
+        watch.read_ticket("boot")
+    invalid = json.loads(path.read_bytes())
+    del invalid["bindings"]["protected_ap"]
+    path.write_text(json.dumps(invalid))
+    with pytest.raises(ValueError, match="gateway observation bindings refused"):
+        watch.read_ticket("boot", gateway=True)

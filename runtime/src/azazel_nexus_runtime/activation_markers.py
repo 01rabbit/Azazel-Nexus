@@ -65,6 +65,7 @@ __all__ = [
     "grant_marker_path",
     "reset_grant_markers",
     "write_grant_markers",
+    "withdraw_grant_marker",
 ]
 
 #: The only units a pass may grant and mark: the SUPPORTING loop units
@@ -169,3 +170,22 @@ def write_grant_markers(units: Iterable[str], root: Path = Path("/")) -> tuple[s
     finally:
         os.close(parent)
     return tuple(names)
+
+
+def withdraw_grant_marker(unit: str, root: Path = Path("/")) -> None:
+    """Withdraw a single route before the controller publishes READY."""
+    name = _check_unit(unit)
+    if name not in GRANTABLE_UNITS:
+        raise GrantMarkerRefused("grant marker for a unit no pass grants")
+    parent = open_marker_parent(root, owner_uid=_OWNER)
+    if parent is None:
+        raise GrantMarkerRefused("grant marker directory unavailable")
+    try:
+        leaf = os.open(_LEAF, _DIR_FLAGS, dir_fd=parent)
+        try:
+            verify_marker_directory(leaf, owner_uid=_OWNER)
+            os.unlink(name, dir_fd=leaf)
+        finally:
+            os.close(leaf)
+    finally:
+        os.close(parent)

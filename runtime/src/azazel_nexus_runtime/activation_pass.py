@@ -70,6 +70,7 @@ from azazel_nexus.edge_package import bound_to_signed_package, nothing_establish
 from azazel_nexus.generation import Generation
 from azazel_nexus.observe_baseline import (
     EDGE_CORE_UNIT,
+    EDGE_GATEWAY_UNIT,
     OBSERVE_BASELINE_FILE,
     decode_observe_baseline,
     evidence_commissioning_digest,
@@ -184,6 +185,7 @@ class PassProducers:
     operator_trust: Optional[Callable[[], object]] = None
     #: Verify the fixed watcher and write its private ticket after Edge's marker.
     observation_handoff: Optional[Callable[[CommissioningEvidence, Path], None]] = None
+    gateway_observation_handoff: Optional[Callable[[CommissioningEvidence, Path], None]] = None
 
 
 @dataclass
@@ -352,7 +354,8 @@ def collect_pass_inputs(*, producers: PassProducers, generations, ledger, now: s
     #    lines, among them when in scope), bound to this evidence and -- when
     #    edge-core is in scope -- to the Edge package installed now.
     generation: Optional[Generation] = None
-    edge_in_scope = active_policy is not None and EDGE_CORE_UNIT in active_policy.units
+    edge_in_scope = active_policy is not None and bool(
+        {EDGE_CORE_UNIT, EDGE_GATEWAY_UNIT}.intersection(active_policy.units))
     pinned: list = []
     if active_policy is not None and result.evidence is not None:
         def current_generation():
@@ -524,6 +527,12 @@ def production_producers(*, commissioning_evidence: Callable[[], CommissioningEv
         verify_observation_watch(systemd)
         write_observation_ticket(evidence, root)
 
+    def gateway_observation_handoff(evidence, root):
+        from .activation_loaded_units import verify_gateway_observation_watch
+
+        verify_gateway_observation_watch(systemd)
+        write_observation_ticket(evidence, root, gateway=True)
+
     return PassProducers(
         commissioning_evidence=commissioning_evidence,
         declared_node=load_declared_node,
@@ -537,6 +546,7 @@ def production_producers(*, commissioning_evidence: Callable[[], CommissioningEv
         raise_high_water=raise_high_water,
         operator_trust=load_operator_trust,
         observation_handoff=observation_handoff,
+        gateway_observation_handoff=gateway_observation_handoff,
         # The fixed installed paths. The boot preflight wrote the probe result
         # before this pass (`Before=`); the pass only reads it.
         edge_package_digest=installed_package_digest,
