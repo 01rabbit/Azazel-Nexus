@@ -1359,6 +1359,13 @@ units, and neither file is one of them.
   effect at the next boot's pass, which refuses and remasks. Stopping a unit
   at once is an operator action (`systemctl stop` and `mask`), outside
   activation.
+
+  [ADR-0017](adr/0017-live-observation-withdrawal.md) adds an independent,
+  withdrawal-only lifetime for observation on an explicitly commissioned
+  interface. Its unprivileged watcher can withhold Edge and intake in the
+  current boot even while the underlying startup markers remain. Loss is
+  latched until a new boot. The rules here still govern approval expiry,
+  revocation and policy narrowing.
 - **M-4: what a generation does not bind.** The observe-baseline tree
   (§3.2, §8.1) binds the vendor unit files of the policy's units and, when
   edge-core is in scope, the Edge package and its extracted binary and
