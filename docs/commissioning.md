@@ -1,5 +1,10 @@
 # Commissioning and Activation
 
+## Gateway commissioning target (pending implementation)
+
+Under [#511](https://github.com/01rabbit/Azazel-Nexus/issues/511), WAN and protected Ethernet/AP are transmitting gateway paths, not silent sensors. Explicit role assignment, signed inventory, identity continuity, recovery and activation remain mandatory. The zero-transmit procedure below applies to the existing dedicated passive path only. The current runtime does not yet admit gateway transit capture; do not relabel a transmitting interface as observation or bypass its watcher. A separate approved contract and implementation must bind and monitor the transit paths before gateway first light.
+
+
 Status: **partially implemented contract**. Read-only inventory, commissioning
 records, generation verification, and the activation decision model exist.
 The production activation composition connects the one-shot controller to
