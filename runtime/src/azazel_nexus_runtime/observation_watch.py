@@ -13,6 +13,7 @@ import sys
 from dataclasses import dataclass
 
 from azazel_nexus.bootstrap_deadline import read_boottime_ns
+from azazel_nexus.fabric_boundary import interface_composite_field_count as _max_identity_fields
 from azazel_nexus.fabric_boundary import project_inventory
 from azazel_nexus.boot_id import BootIdRefused, read_current_boot_id
 from azazel_nexus.inventory import read_interfaces
@@ -68,12 +69,6 @@ def read_ticket(boot_id: str) -> Ticket:
     if len({binding.selector for binding in parsed}) != len(parsed):
         raise ValueError("duplicate observation binding")
     return Ticket(bytes.fromhex(key), parsed, MarkerIdentity(*marker))
-
-
-def _max_identity_fields() -> int:
-    from azazel_fabric.provisioning_contracts import COMPOSITE_IDENTITY_FIELDS
-
-    return len(COMPOSITE_IDENTITY_FIELDS)
 
 
 def _binding(raw) -> Binding:

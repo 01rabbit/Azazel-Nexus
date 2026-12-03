@@ -311,6 +311,20 @@ class InventoryProjection:
     refused: tuple[tuple[str, tuple[str, ...]], ...] = ()
 
 
+def interface_composite(identity: Any) -> tuple[Any, ...]:
+    """The pinned Fabric composite fields, without observed kernel names."""
+    from azazel_fabric.provisioning_contracts import interface_composite_key
+
+    return interface_composite_key(identity)
+
+
+def interface_composite_field_count() -> int:
+    """The number of slots in Fabric's composite identity tuple."""
+    from azazel_fabric.provisioning_contracts import COMPOSITE_IDENTITY_FIELDS
+
+    return len(COMPOSITE_IDENTITY_FIELDS)
+
+
 def _interface_key(identity: Any) -> str:
     """A stable key for one identity, derived from the identity itself.
 

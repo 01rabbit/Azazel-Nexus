@@ -22,6 +22,8 @@ import time
 from pathlib import Path
 from typing import Callable
 
+from azazel_nexus.grant_marker import open_marker_parent
+
 from . import activation_markers
 
 __all__ = ["PassLock", "PassLockBusy", "PassLockDirectoryMissing", "PassLockRefused",
@@ -62,7 +64,7 @@ class PassLock:
 
 
 def _open_lock(root: Path) -> int:
-    parent = activation_markers._open_parent(root)
+    parent = open_marker_parent(root, owner_uid=activation_markers._OWNER)
     if parent is None:
         raise PassLockDirectoryMissing("pass lock directory unavailable")
     try:
