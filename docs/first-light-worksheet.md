@@ -18,7 +18,7 @@
 
 担当は実機の運用者。継続可否の判断が必要な場合はオーナーが担当する（[#478](https://github.com/01rabbit/Azazel-Nexus/issues/478)）。
 
-**開始条件と手順。** オーナーが承認した pilot 機と Debian Live 環境を隔離区画に用意する。導入前に読み取りで済む確認を先に実施し、AMT の無効化など状態を変える操作の前に共通の実行前確認と復旧準備を済ませる。測定値と分岐を記録し、製造番号・恒久 MAC・TPM 識別子・資産番号を採取ログや記入欄に転記しない。[first-light §4–5](first-light.md#4-受入検査段階-0) · [インベントリの機密性](inventory-confidentiality.md)
+**開始条件と手順。** オーナーが承認した pilot 機と Debian Live 環境を隔離区画に用意する。役割を割り当てる前の起動は[観測用リンクの準備手順](hil-runbooks/observation-link-preparation.md#before-roles-are-known)に従う。導入前に読み取りで済む確認を先に実施し、AMT の無効化など状態を変える操作の前に共通の実行前確認と復旧準備を済ませる。測定値と分岐を記録し、製造番号・恒久 MAC・TPM 識別子・資産番号を採取ログや記入欄に転記しない。[first-light §4–5](first-light.md#4-受入検査段階-0) · [インベントリの機密性](inventory-confidentiality.md)
 
 | 項目 | 確認内容 | 観測・結果（記入欄） |
 | --- | --- | --- |

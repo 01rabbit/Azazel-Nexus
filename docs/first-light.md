@@ -76,6 +76,9 @@ TPM2 で開く）が取れるかどうかは、段階 0 で TPM 2.0 が使える
 [HG-03](hardware-gates.md#hg-03--an-observation-interface-transmits-nothing)）。この
 前提は、実際のネットワークにつなぐ前に、隔離した試験区画で確かめる。確かめられて
 いない観測用 NIC を実際のネットワークにつないではならない。
+[観測用リンクの準備手順](hil-runbooks/observation-link-preparation.md)には、役割が未確定の
+初回起動と、commissioning で観測役を確定した後の設定を定める。観測用 NIC だけに適用し、
+NIC や driver の再認識後にも、IPv6 の無効化と IP アドレスがないことを確認してからリンクを上げる。
 
 **隔離区画。** 観測用 NIC は、試験用のスイッチかタップにだけつなぐ。その先にあるのは、
 フレームを数える capture ホストと、段階 6 で既知の通信を出す送信ホストだけで、
