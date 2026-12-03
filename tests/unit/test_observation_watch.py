@@ -202,6 +202,7 @@ def test_gateway_ticket_authenticates_roles_and_separates_passive_format(tmp_pat
     })
     monkeypatch.setattr(handoff, "identify_interface", lambda _interfaces, selector: selector)
     monkeypatch.setattr(handoff, "composite", lambda identity: (identity,))
+    monkeypatch.setattr(watch, "_max_identity_fields", lambda: 1)
     handoff.write_observation_ticket(SimpleNamespace(payload=b"{}", gateway_topology=topology),
                                      tmp_path, gateway=True)
     assert active == [handoff.GATEWAY_UNIT]
