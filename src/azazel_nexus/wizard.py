@@ -32,6 +32,7 @@ from typing import Callable, Optional, Sequence
 from .commissioning import (
     CommissioningRecord,
     CommissioningRefused,
+    GATEWAY_ROLES,
     Proposal,
 )
 from .inventory import InterfaceReadout
@@ -112,6 +113,7 @@ def commission(
     operator: str,
     at: str,
     profiles_present: Sequence[str],
+    gateway: bool = False,
 ) -> CommissioningRecord:
     """Ask, confirm the whole set, then return an unsigned in-memory draft.
 
@@ -129,17 +131,22 @@ def commission(
             + ("; ".join(proposal.reasons) if proposal.reasons else "")
         )
 
-    choices = ("skip", *proposal.offerable_roles)
+    choices = ("skip", *proposal.offerable_roles, *(GATEWAY_ROLES if gateway else ()))
     confirmations: list[tuple[InterfaceReadout, str]] = []
+    gateway_paths: list[tuple[InterfaceReadout, str]] = []
     answers: list[Answer] = []
 
     for index, readout in enumerate(proposal.commissionable, start=1):
         handle = f"if-{index}"
         role = _ask_until_understood(ask, handle, readout, choices)
         answers.append(Answer(handle, None if role == "skip" else role))
-        if role != "skip":
+        if role in GATEWAY_ROLES:
+            gateway_paths.append((readout, role))
+        elif role != "skip":
             confirmations.append((readout, role))
 
+    if gateway and not gateway_paths:
+        raise CommissioningRefused("gateway roles require explicit confirmation")
     summary = _summarise(answers)
     if not confirm(summary):
         raise WizardAbandoned(
@@ -149,11 +156,8 @@ def commission(
         )
 
     return confirm_roles(
-        proposal,
-        tuple(confirmations),
-        operator=operator,
-        at=at,
-        profiles_present=tuple(profiles_present),
+        proposal, tuple(confirmations), operator=operator, at=at,
+        profiles_present=tuple(profiles_present), gateway=tuple(gateway_paths),
     )
 
 
