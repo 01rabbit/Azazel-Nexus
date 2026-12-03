@@ -132,16 +132,16 @@ def _watch_is_live(pid: int, started_ticks: int, path=None, owner="azobserve") -
         with _protected_file(directory, "started", account) as stream:
             if stream.read(128) != f"{pid} {started_ticks}\n".encode("ascii"):
                 return False
-            # Ask the kernel which process holds the opposing POSIX write
-            # lock. Read-only observers cannot impersonate the watcher.
-            def lock_owner(offset):
-                query = _RECORD_LOCK.pack(fcntl.F_RDLCK, os.SEEK_SET, offset, 1, 0)
-                answer = fcntl.fcntl(stream.fileno(), fcntl.F_GETLK, query)
-                lock_type, _, _, _, owner_pid = _RECORD_LOCK.unpack(answer)
-                return lock_type, owner_pid
+            return (record_lock_owner(stream.fileno(), 0) == (fcntl.F_WRLCK, pid)
+                    and record_lock_owner(stream.fileno(), 1)[0] == fcntl.F_UNLCK)
 
-            return (lock_owner(0) == (fcntl.F_WRLCK, pid)
-                    and lock_owner(1)[0] == fcntl.F_UNLCK)
+
+def record_lock_owner(fd: int, offset: int) -> tuple[int, int]:
+    """Report the Linux lock opposing a one-byte read lock without taking it."""
+    query = _RECORD_LOCK.pack(fcntl.F_RDLCK, os.SEEK_SET, offset, 1, 0)
+    reply = fcntl.fcntl(fd, fcntl.F_GETLK, query)
+    lock_type, _, _, _, owner = _RECORD_LOCK.unpack(reply)
+    return lock_type, owner
 
 
 def _edge_grant_marker():

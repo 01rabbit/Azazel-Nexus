@@ -324,6 +324,7 @@ make_owned_dir 0700 azedge root /var/lib/azazel/edge-core
 make_owned_dir 0700 azedgegateway root /var/lib/azazel/edge-gateway
 make_owned_dir 0755 azgatewaywatch azgatewaywatch /run/azazel-gateway-observation
 make_owned_dir 2750 azgatewaywatch azedgegateway /run/azazel-gateway-observation/source
+make_owned_dir 2755 azgatewaycapture azgatewaycapture /run/azazel-gateway-source-proof
 make_dir 0711 root /var/lib/azazel/run
 # Linux setgid-directory semantics make each service's socket inherit the
 # operator GID while retaining the daemon's primary GID for SO_PEERCRED. The

@@ -24,6 +24,7 @@ TimeoutStartSec=25s
 RuntimeDirectoryPreserve=yes
 LimitFSIZE=64M
 RestrictAddressFamilies=AF_UNIX AF_NETLINK AF_PACKET
+ReadWritePaths=/run/azazel-gateway-source-proof
 NoNewPrivileges=yes
 ProtectSystem=strict
 ProtectHome=yes

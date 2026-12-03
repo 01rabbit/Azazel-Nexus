@@ -44,6 +44,7 @@ _RTM_NEWLINK = 16
 _IFLA_IFNAME = 3
 _IFLA_MASTER = 10
 _IFF_UP = 1
+_IFF_LOWER_UP = 1 << 16
 _HEX = re.compile(r"[0-9a-f]{64}")
 
 
@@ -181,12 +182,18 @@ def check_events(connection: socket.socket, selected: frozenset[int], timeout: f
                 attrs = tuple(_attributes(payload))
                 masters = [struct.unpack("I", value)[0]
                            for attr, value in attrs if attr == _IFLA_MASTER]
+                if index in selected:
+                    expected_flags = _IFF_UP
+                    if index in (gateway.wan, gateway.wired):
+                        expected_flags |= _IFF_LOWER_UP
+                    if flags & expected_flags != expected_flags:
+                        raise WatchRefused("observation_identity_changed")
                 if index == gateway.bridge:
                     names = [value for attr, value in attrs if attr == _IFLA_IFNAME]
                     if names and names != [b"br0\0"]:
                         raise WatchRefused("observation_identity_changed")
                 if index in (gateway.wired, gateway.ap):
-                    if masters != [gateway.bridge] or (index == gateway.ap and not flags & _IFF_UP):
+                    if masters != [gateway.bridge]:
                         raise WatchRefused("observation_identity_changed")
                 elif gateway.bridge in masters or (index == gateway.wan and masters):
                     raise WatchRefused("observation_identity_changed")
@@ -223,8 +230,16 @@ def _watch(boot_id: str, *, path: Path, gateway: bool = False) -> None:
         witness.flush()
         os.fchmod(fd, 0o644)
         if gateway:
-            _observe(read_ticket(boot_id, gateway=True), boot_id, process_ticks, path, fd,
-                     gateway=True)
+            try:
+                _observe(read_ticket(boot_id, gateway=True), boot_id, process_ticks, path, fd,
+                         gateway=True)
+            finally:
+                # Withdraw the capture handoff before releasing the lifetime lock.
+                # The dependent units also stop if the watcher exits abruptly.
+                try:
+                    GATEWAY_SOURCE.unlink(missing_ok=True)
+                except OSError:
+                    pass
         else:
             _observe(read_ticket(boot_id), boot_id, process_ticks, path, fd)
 

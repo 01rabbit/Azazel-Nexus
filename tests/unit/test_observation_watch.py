@@ -119,10 +119,11 @@ def test_delayed_publish_does_not_refresh_an_expired_epoch(monkeypatch, tmp_path
     assert locks == [(9, watch.fcntl.LOCK_EX | watch.fcntl.LOCK_NB, 1, 1)]
 
 
-def gateway_event(index, *, master=None, up=True, name=None):
+def gateway_event(index, *, master=None, up=True, carrier=True, name=None):
     import struct
 
-    payload = _IFINFO.pack(0, 0, 0, index, int(up), 0)
+    flags = (watch._IFF_UP if up else 0) | (watch._IFF_LOWER_UP if carrier else 0)
+    payload = _IFINFO.pack(0, 0, 0, index, flags, 0)
     if master is not None:
         payload += struct.pack("HHI", 8, watch._IFLA_MASTER, master)
     if name is not None:
@@ -139,6 +140,9 @@ def gateway_event(index, *, master=None, up=True, name=None):
     gateway_event(10, master=7) + gateway_event(10),
     link_message(17, 7) + gateway_event(7),
     gateway_event(7, name="other") + gateway_event(7, name="br0"),
+    gateway_event(6, carrier=False) + gateway_event(6),
+    gateway_event(4, master=7, carrier=False) + gateway_event(4, master=7),
+    gateway_event(7, up=False) + gateway_event(7),
 ))
 def test_gateway_link_events_latch_rapid_topology_drift(monkeypatch, event):
     links = watch.GatewayLinks(wan=6, wired=4, ap=5, bridge=7)
@@ -220,3 +224,27 @@ def test_gateway_ticket_authenticates_roles_and_separates_passive_format(tmp_pat
     path.write_text(json.dumps(invalid))
     with pytest.raises(ValueError, match="gateway observation bindings refused"):
         watch.read_ticket("boot", gateway=True)
+
+
+def test_gateway_watch_withdraws_its_capture_handoff_before_returning(tmp_path, monkeypatch):
+    path = tmp_path / "status.json"
+    source = tmp_path / "acquisition.json"
+    monkeypatch.setattr(watch, "GATEWAY_SOURCE", source)
+    monkeypatch.setattr(watch, "process_start_ticks", lambda _pid: 10)
+    monkeypatch.setattr(watch, "read_ticket", lambda _boot, *, gateway: object())
+
+    def observe(*_args, gateway):
+        assert gateway
+        source.write_text("ready")
+        raise watch.WatchRefused("observation_identity_changed")
+
+    monkeypatch.setattr(watch, "_observe", observe)
+    with pytest.raises(watch.WatchRefused, match="observation_identity_changed"):
+        watch._watch("boot", path=path, gateway=True)
+    assert not source.exists()
+
+    # A failed second invocation must never remove another watcher's handoff.
+    source.write_text("other owner")
+    with pytest.raises(FileExistsError):
+        watch._watch("boot", path=path, gateway=True)
+    assert source.read_text() == "other owner"

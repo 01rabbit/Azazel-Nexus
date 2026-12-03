@@ -274,6 +274,10 @@ class ServiceProfile:
                 and self.unit != ACTIVATION_CONTROLLER_UNIT):
             raise ValueError(
                 "grant markers are writable only by the activation controller")
+        if ("/run/azazel-gateway-source-proof" in
+                self.read_write_paths + self.optional_read_write_paths
+                and self.unit != GATEWAY_SOURCE):
+            raise ValueError("gateway capture proof is writable only by the capture supervisor")
         outside = sorted((set(self.read_write_paths)
                           | set(self.optional_read_write_paths)) - declared)
         if outside:
@@ -1021,7 +1025,7 @@ UNGOVERNED_PROFILES: tuple[ServiceProfile, ...] = (
         documentation="https://github.com/01rabbit/Azazel-Nexus/issues/511",
         address_families=("AF_UNIX", "AF_NETLINK", "AF_PACKET"),
         capability_bounding_set=("CAP_NET_RAW",),
-        read_write_paths=(),
+        read_write_paths=("/run/azazel-gateway-source-proof",),
         runtime_directory="azazel-edge-gateway-source",
         conditions=_grant_condition(GATEWAY_UNIT),
         after=(ACTIVATION_CONTROLLER_UNIT, GATEWAY_WATCH),
