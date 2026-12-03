@@ -738,7 +738,7 @@ def test_integration_broker_stage_uses_signed_local_fixtures(short_root):
     assert "HIL not covered" in detail
 
 
-def test_activation_stage_withholds_locald_without_model_admission(short_root):
+def test_activation_stage_grants_the_loop_units_and_no_retired_unit(short_root):
     from types import SimpleNamespace
 
     from azazel_nexus.audit import AuditLedger
