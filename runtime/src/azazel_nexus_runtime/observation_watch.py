@@ -41,6 +41,7 @@ INTERVAL = 0.5
 _RTMGRP_LINK = 1
 _RTM_DELLINK = 17
 _RTM_NEWLINK = 16
+_IFLA_IFNAME = 3
 _IFLA_MASTER = 10
 _IFF_UP = 1
 _HEX = re.compile(r"[0-9a-f]{64}")
@@ -177,9 +178,13 @@ def check_events(connection: socket.socket, selected: frozenset[int], timeout: f
                 raise WatchRefused("observation_identity_changed")
             if kind == _RTM_NEWLINK and gateway is not None:
                 _, _, _, index, flags, _ = _IFINFO.unpack_from(payload)
+                attrs = tuple(_attributes(payload))
                 masters = [struct.unpack("I", value)[0]
-                           for attr, value in _attributes(payload)
-                           if attr == _IFLA_MASTER]
+                           for attr, value in attrs if attr == _IFLA_MASTER]
+                if index == gateway.bridge:
+                    names = [value for attr, value in attrs if attr == _IFLA_IFNAME]
+                    if names and names != [b"br0\0"]:
+                        raise WatchRefused("observation_identity_changed")
                 if index in (gateway.wired, gateway.ap):
                     if masters != [gateway.bridge] or (index == gateway.ap and not flags & _IFF_UP):
                         raise WatchRefused("observation_identity_changed")

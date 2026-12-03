@@ -119,12 +119,16 @@ def test_delayed_publish_does_not_refresh_an_expired_epoch(monkeypatch, tmp_path
     assert locks == [(9, watch.fcntl.LOCK_EX | watch.fcntl.LOCK_NB, 1, 1)]
 
 
-def gateway_event(index, *, master=None, up=True):
+def gateway_event(index, *, master=None, up=True, name=None):
     import struct
 
     payload = _IFINFO.pack(0, 0, 0, index, int(up), 0)
     if master is not None:
         payload += struct.pack("HHI", 8, watch._IFLA_MASTER, master)
+    if name is not None:
+        value = name.encode("ascii") + b"\0"
+        payload += struct.pack("HH", 4 + len(value), watch._IFLA_IFNAME)
+        payload += value + bytes(-len(value) % 4)
     return _HEADER.pack(_HEADER.size + len(payload), 16, 0, 0, 0) + payload
 
 
@@ -134,6 +138,7 @@ def gateway_event(index, *, master=None, up=True):
     gateway_event(6, master=12) + gateway_event(6),
     gateway_event(10, master=7) + gateway_event(10),
     link_message(17, 7) + gateway_event(7),
+    gateway_event(7, name="other") + gateway_event(7, name="br0"),
 ))
 def test_gateway_link_events_latch_rapid_topology_drift(monkeypatch, event):
     links = watch.GatewayLinks(wan=6, wired=4, ap=5, bridge=7)
