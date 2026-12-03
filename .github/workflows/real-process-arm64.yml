@@ -53,8 +53,17 @@ jobs:
           "$RUNNER_TEMP/nexus-arm64-host/bin/python" -B tests/real_process/prepare-arm64-wheelhouse.py "$RUNNER_TEMP/nexus-arm64-inputs"
 
       - name: Run the unmodified harness and preserve its result
+        shell: bash
         run: |
-          export NEXUS_SRC="$GITHUB_WORKSPACE"
+          export NEXUS_SRC="$RUNNER_TEMP/nexus-arm64-source"
+          # The container's cp -a preserves metadata without CAP_FOWNER.
+          # Stage a separate root-owned checkout, as expected by the wrapper.
+          cp -a "$GITHUB_WORKSPACE" "$NEXUS_SRC"
+          sudo chown -hR root:root -- "$NEXUS_SRC"
+          export GIT_CONFIG_COUNT=1
+          export GIT_CONFIG_KEY_0=safe.directory
+          export GIT_CONFIG_VALUE_0="$NEXUS_SRC"
+          export GIT_OPTIONAL_LOCKS=0
           export MIO_WHEEL_DIR="$RUNNER_TEMP/nexus-arm64-inputs/azazel-mio"
           export FABRIC_WHEEL_DIR="$RUNNER_TEMP/nexus-arm64-inputs/azazel-fabric"
           export WHEELHOUSE="$RUNNER_TEMP/nexus-arm64-inputs/dependencies"
@@ -84,6 +93,11 @@ jobs:
             details=${details//$'\r'/'%0D'}
             details=${details//$'\n'/'%0A'}
             printf '::error title=Real-process harness log tail::%s\n' "$details"
+          else
+            while IFS= read -r summary; do
+              printf 'Pytest: %s\n' "$summary" | tee -a "$evidence/metadata.txt"
+              printf '::notice title=Real-process pytest phase::%s\n' "$summary"
+            done < <(grep -E '^[0-9]+ passed(,| in )' "$evidence/run.log")
           fi
           exit "$status"
 

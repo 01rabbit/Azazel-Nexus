@@ -40,3 +40,13 @@ def test_suite_lock_rejects_directory_traversal(tmp_path):
                             capture_output=True, check=False)
     assert result.returncode == 2
     assert list(tmp_path.iterdir()) == []
+
+
+def test_suite_lock_uses_the_caller_group_permissions_in_shared_directory(tmp_path):
+    env = {**os.environ, "NEXUS_SUITE_LOCK_DIR": str(tmp_path)}
+    result = subprocess.run(
+        ["bash", str(LOCK), "shared", "bash", "-c", "umask"],
+        env=env, umask=0o007, timeout=5, capture_output=True, check=True, text=True,
+    )
+    assert result.stdout.strip() == "0007"
+    assert (tmp_path / "shared.lock").stat().st_mode & 0o777 == 0o660
