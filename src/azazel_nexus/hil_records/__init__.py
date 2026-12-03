@@ -29,10 +29,12 @@ from .confidentiality import ConfidentialityRefused, lint_text
 from .contracts import ANONYMOUS_ID, HMAC
 from .evidence import record_in_manifest, verified_manifest
 
+# Archived provider evidence remains readable after ADR-0016.
 MIO_CAMPAIGN_SCHEMA = "azazel-nexus/hil-mio-campaign/v1"
+BEHAVIOUR_SCHEMA = "azazel-nexus/hil-on-host/v1"
+
 CAMPAIGN_SCHEMA = "azazel-nexus/core-reserve-campaign/v1"
 GATE_SCHEMA = "azazel-nexus/hil-gate/v1"
-BEHAVIOUR_SCHEMA = "azazel-nexus/hil-on-host/v1"
 DRILL_SCHEMA = "azazel-nexus/hil-degraded-drill/v1"
 SCHEMAS = (CAMPAIGN_SCHEMA, MIO_CAMPAIGN_SCHEMA, GATE_SCHEMA, BEHAVIOUR_SCHEMA, DRILL_SCHEMA)
 GATES = ("HG-01", "HG-02", "HG-04", "HG-07")
@@ -40,6 +42,7 @@ GATES = ("HG-01", "HG-02", "HG-04", "HG-07")
 #: controller, the one unit allowed to unmask. Any other unit, root or not, is
 #: expected in a record.
 HG02_EXCLUDED_UNITS = frozenset({ACTIVATION_CONTROLLER_UNIT})
+# Historical values for reading `hil-on-host/v1` records.
 BEHAVIOURS = (
     "local_inference",
     "remote_fallback",

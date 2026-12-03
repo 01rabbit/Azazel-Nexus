@@ -56,7 +56,7 @@ Nexus のローカルか）を決める文書で、この表はそれと重な�
 | M2 | 送信用の封筒 | sanitizer → remoted → 提供者 | `azazel-nexus/sanitized-envelope/2`、domain `azazel-nexus/sanitized-envelope/v1` | 実装済み。署名器と transport が無く、この build では送れない |
 | M3 | 助言の応答 | 提供者 → Nexus | `advisory_response` | 実装は残る。この build には提供者もローカルモデルも無い（ADR-0014、ADR-0016）。`local_advisory` の local route の応答は受け取らない |
 | M4 | 送信同意 | 運用者 → entryd → remoted | `azazel-nexus/mio-remote-opt-in/v1` | 実装済み（remoted は読めず拒否する。[オーナー判断 M1](owner-decisions.md#31-mio-とオンライン-ai-送信)） |
-| M5 | ローカルモデルの admission | — | — | 削除（[ADR-0016](adr/0016-remove-local-model-path.md)）。旧 build の承認語 `local-model-admission` は語彙に残るが、何も署名しない |
+| M5 | ローカルモデルの admission | — | — | 削除（[ADR-0016](adr/0016-remove-local-model-path.md)）。旧 build の承認語 `local-model-admission` も退役 |
 | A1 | 監査への追記 | 説明器・knowledge-lited・commissiond → auditd | 動詞 `audit.append` | 本番の経路 |
 
 ## 3. 各契約の詳細
