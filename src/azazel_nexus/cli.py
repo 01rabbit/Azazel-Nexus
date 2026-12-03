@@ -742,7 +742,7 @@ def main(
     status_parser = sub.add_parser("status", help="everything above, as it currently stands")
     status_parser.add_argument(
         "--json", action="store_true",
-        help="print the read model (schema azazel-nexus/status-view/3) instead of the text",
+        help="print the read model (schema azazel-nexus/status-view/4) instead of the text",
     )
     sub.add_parser("health", help="units and the audit chain")
     sub.add_parser(

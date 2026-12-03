@@ -1,7 +1,7 @@
 """The versions PR4 bumped, read by the build before and by this one (ADR-0016).
 
 PR4 removed the local model path's fields from the status read model and its
-operator view. ADR-0007 D6 makes each removal a new version: `status-view/3`
+operator view. ADR-0007 D6 makes each removal a new version: PR4 used `status-view/3`
 and `operator-view/3`. entryd's snapshot keeps `mio-status/v2`: its shape did
 not change.
 
@@ -81,7 +81,7 @@ def test_the_versions_moved(old):
     from azazel_nexus import operator_snapshots, operator_view_source, status_view, ui_model
 
     assert old.view_schema == "azazel-nexus/status-view/2"
-    assert status_view.SCHEMA == "azazel-nexus/status-view/3"
+    assert status_view.SCHEMA == "azazel-nexus/status-view/4"
     assert old.ui_model.OPERATOR_VIEW_SCHEMA == "azazel-nexus/status-view/operator-view/2"
     assert operator_view_source.SCHEMA == ui_model.OPERATOR_VIEW_SCHEMA \
         == "azazel-nexus/status-view/operator-view/3"
@@ -101,7 +101,7 @@ def new_view(tmp_path, monkeypatch):
 def test_the_old_ui_refuses_this_builds_read_model(old, new_view):
     from azazel_nexus import ui_model
 
-    assert new_view["schema"] == "azazel-nexus/status-view/3"
+    assert new_view["schema"] == "azazel-nexus/status-view/4"
     refused = old.ui_model.project(new_view, origin=ORIGIN, served_at="t")
     assert refused["read_model"] == {"status": "unavailable",
                                      "reason_code": "read_model_refused"}
@@ -124,7 +124,8 @@ def test_the_old_ui_does_not_show_this_builds_operator_view(old, new_view):
 def test_this_build_refuses_the_old_versions():
     from azazel_nexus import ui_model
 
-    for schema in ("azazel-nexus/status-view/1", "azazel-nexus/status-view/2"):
+    for schema in ("azazel-nexus/status-view/1", "azazel-nexus/status-view/2",
+                   "azazel-nexus/status-view/3"):
         model = ui_model.project({"schema": schema, "sections": {}},
                                  origin=ORIGIN, served_at="t")
         assert model["read_model"]["reason_code"] == "read_model_refused"

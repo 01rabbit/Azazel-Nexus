@@ -381,7 +381,7 @@ def test_copied_installer_clears_python_environment_and_retains_destdir_for_stag
     destdir = tmp_path / "image"
     env_report = destdir / "stager-environment.json"
     entrypoints = (
-        "az-activated", "az-activation-recheck", "az-commissiond", "az-auditd", "az-auditd-loop", "az-watchdog",
+        "az-activated", "az-activation-recheck", "az-commissiond", "az-observation-watch", "az-auditd", "az-auditd-loop", "az-watchdog",
         "az-edge-probed", "az-edge-intaked", "az-incident-explaind", "az-model-fetchd", "az-mio-locald", "az-mio-identity", "az-mio-remoted",
         "az-mio-entryd", "az-mio-referenced", "az-mio-contextobsd", "az-knowledge-lited", "az-knowledge-contextd",
         "az-units-observe", "az-noc-observe", "az-ui",
@@ -485,6 +485,7 @@ def test_new_daemon_entrypoints_import_in_isolated_staging_check():
 
     daemons = declared_daemons()
     targets = {
+        "az-observation-watch": "azazel_nexus_runtime.observation_watch:main",
         "az-mio-entryd": "azazel_nexus_runtime.mio_entryd:main",
         "az-mio-referenced": "azazel_nexus_runtime.mio_referenced:main",
         "az-edge-intaked": "azazel_nexus_runtime.edge_intaked:main",

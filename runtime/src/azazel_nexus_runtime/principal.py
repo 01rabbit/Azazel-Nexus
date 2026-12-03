@@ -157,6 +157,7 @@ DAEMON_ACCOUNTS = tuple(dict.fromkeys((
     "azmioentry",
     "azmioref",
     "aznoc",
+    "azobserve",
 )))
 
 #: Who may reach a daemon socket at all.

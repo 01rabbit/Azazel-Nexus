@@ -15,6 +15,22 @@ from test_edge_intake import edge_event, record
 from azazel_nexus.audit import AuditLedger
 from azazel_nexus.edge_intake import read_intake_status
 from azazel_nexus.incident_explain import read_control, read_transition
+from azazel_nexus.observation_status import ObservationState
+
+
+_READY_EPOCH = (1, 2, 3, 4, 5)
+
+
+def _ready(epoch=_READY_EPOCH):
+    return ObservationState("ready", "unique_signed_observation_match", ready_epoch=epoch)
+
+
+def _server(*, observation_reader=_ready, **kwargs):
+    return daemon.IntakeServer(observation_reader=observation_reader, **kwargs)
+
+
+def _queue(server, observation):
+    server.pending.put(daemon._QueuedObservation(observation, _READY_EPOCH))
 
 
 def elapsed(step=86400):
@@ -43,7 +59,7 @@ def running():
             leaf.mkdir()
             state = leaf / "state"
             state.mkdir()
-            server = daemon.IntakeServer(
+            server = _server(
                 path=leaf / "in.sock",
                 state=state,
                 status_path=leaf / "status.json",
@@ -297,7 +313,7 @@ def test_socket_equals_fixed_i0_destination_and_registration():
 
 def test_writer_persists_transitions_without_transport(tmp_path):
     """Exercise real files even on hosts that prohibit Unix sockets."""
-    server = daemon.IntakeServer(
+    server = _server(
         path=tmp_path / "unused.sock",
         state=tmp_path,
         status_path=tmp_path / "status.json",
@@ -305,7 +321,7 @@ def test_writer_persists_transitions_without_transport(tmp_path):
         clock=lambda: 100,
     )
     for now in (0, 59, 60, 1000):
-        server.pending.put(record(now))
+        _queue(server, record(now))
     server.finished.set()
     server._writer()
     assert server.accepted == 4
@@ -328,7 +344,7 @@ def test_broken_chain_refuses_new_records_without_content(tmp_path):
     (tmp_path / "incidents").mkdir()
     # Terminated: an unterminated line alone would be a torn first record.
     (tmp_path / "incidents/1970-01-01.jsonl").write_text("SECRET\n")
-    server = daemon.IntakeServer(
+    server = _server(
         path=tmp_path / "unused.sock",
         state=tmp_path,
         status_path=tmp_path / "status.json",
@@ -396,7 +412,7 @@ def test_startup_evidence_failure_is_before_ready_and_bind(tmp_path, monkeypatch
     def failed(*_):
         raise OSError("SECRET")
     monkeypatch.setattr(daemon.EvidenceStore, "prepare", failed)
-    server = daemon.IntakeServer(path=tmp_path / "in.sock", state=tmp_path,
+    server = _server(path=tmp_path / "in.sock", state=tmp_path,
                                  status_path=tmp_path / "status.json", edge_uid=123)
     ready = []
     assert server.serve(ready=lambda: ready.append(True)) == 1
@@ -409,9 +425,9 @@ def test_status_failure_does_not_poison_storage(tmp_path, monkeypatch):
     def failed(*_):
         raise OSError("SECRET")
     monkeypatch.setattr(daemon.IntakeServer, "_status", failed)
-    server = daemon.IntakeServer(path=tmp_path / "unused.sock", state=tmp_path,
+    server = _server(path=tmp_path / "unused.sock", state=tmp_path,
                                  status_path=tmp_path / "status.json", edge_uid=123)
-    server.pending.put(record(0))
+    _queue(server, record(0))
     server.finished.set()
     server._writer()
     assert server.accepted == 1
@@ -421,12 +437,12 @@ def test_status_failure_does_not_poison_storage(tmp_path, monkeypatch):
 
 
 def test_rate_limit_preserves_evidence_and_counts_status(tmp_path):
-    server = daemon.IntakeServer(path=tmp_path / "unused.sock", state=tmp_path,
+    server = _server(path=tmp_path / "unused.sock", state=tmp_path,
                                  status_path=tmp_path / "status.json", edge_uid=123,
                                  clock=lambda: 0)
     server.tracker.monotonic = lambda: 0
     for sid in range(65):
-        server.pending.put(record(0, sid=sid))
+        _queue(server, record(0, sid=sid))
     server.finished.set()
     server._writer()
     assert server.accepted == 65
@@ -550,11 +566,11 @@ def test_writer_recovers_from_daily_ceiling_without_transport(tmp_path, monkeypa
         monkeypatch.setattr(daemon.EvidenceStore, "append", original)
         raise daemon.SegmentFull("evidence_segment_full")
     monkeypatch.setattr(daemon.EvidenceStore, "append", full_once)
-    server = daemon.IntakeServer(path=tmp_path / "unused.sock", state=tmp_path,
+    server = _server(path=tmp_path / "unused.sock", state=tmp_path,
                                  status_path=tmp_path / "status.json", edge_uid=123,
                                  clock=lambda: 86400)
-    server.pending.put(record(0))
-    server.pending.put(record(86400))
+    _queue(server, record(0))
+    _queue(server, record(86400))
     server.finished.set()
     server._writer()
     assert server.accepted == 1
@@ -563,7 +579,7 @@ def test_writer_recovers_from_daily_ceiling_without_transport(tmp_path, monkeypa
 
 
 def test_status_reader_requires_boolean_storage_failure(tmp_path):
-    server = daemon.IntakeServer(path=tmp_path / "unused.sock", state=tmp_path,
+    server = _server(path=tmp_path / "unused.sock", state=tmp_path,
                                  status_path=tmp_path / "status.json", edge_uid=123)
     value = server.snapshot()
     assert read_intake_status(daemon.canonical(value))["storage_failed"] is False
@@ -592,7 +608,7 @@ def test_retention_keeps_active_segment_when_clock_moves_back(tmp_path, kind):
 def test_restart_marks_previous_open_incidents_reset(tmp_path):
     ledger = daemon.IncidentLedger(tmp_path, 0)
     ledger.append({"event_type": "edge.incident.opened", "incident_id": "inc-old"}, 0)
-    server = daemon.IntakeServer(path=tmp_path / "unused.sock", state=tmp_path,
+    server = _server(path=tmp_path / "unused.sock", state=tmp_path,
                                  status_path=tmp_path / "status.json", edge_uid=123,
                                  clock=lambda: 0)
     server._open_storage()
@@ -604,7 +620,7 @@ def test_restart_marks_previous_open_incidents_reset(tmp_path):
 
 @pytest.mark.parametrize("writer", ["store", "ledger"])
 def test_runtime_writer_failure_stays_closed_without_transport(tmp_path, monkeypatch, writer):
-    server = daemon.IntakeServer(path=tmp_path / "unused.sock", state=tmp_path,
+    server = _server(path=tmp_path / "unused.sock", state=tmp_path,
                                  status_path=tmp_path / "status.json", edge_uid=123,
                                  clock=lambda: 0)
     server._open_storage()
@@ -612,7 +628,7 @@ def test_runtime_writer_failure_stays_closed_without_transport(tmp_path, monkeyp
         raise OSError("SECRET")
     monkeypatch.setattr(getattr(server, writer), "append", failed)
     for _ in range(2):
-        server.pending.put(record(0))
+        _queue(server, record(0))
     server.finished.set()
     server._writer()
     assert server.accepted == 0
@@ -673,7 +689,7 @@ def torn_ledger(tmp_path, days=1, tail=TORN):
 
 
 def intake(tmp_path, now=0):
-    return daemon.IntakeServer(path=tmp_path / "in.sock", state=tmp_path,
+    return _server(path=tmp_path / "in.sock", state=tmp_path,
                                status_path=tmp_path / "status.json", edge_uid=123,
                                clock=lambda: now)
 
@@ -959,7 +975,7 @@ def test_stale_quarantine_temporary_is_removed(tmp_path):
 
 def test_shutdown_closes_1024_incidents_with_one_fsync(tmp_path, monkeypatch, private_os):
     private_os(daemon)
-    server = daemon.IntakeServer(path=tmp_path / "unused.sock", state=tmp_path,
+    server = _server(path=tmp_path / "unused.sock", state=tmp_path,
                                  status_path=tmp_path / "status.json", edge_uid=123,
                                  clock=lambda: 0)
     server._open_storage()
@@ -1077,10 +1093,10 @@ def test_full_evidence_day_still_opens_and_records_severe_incident(tmp_path, mon
     def full(self, item):
         raise daemon.SegmentFull("evidence_segment_full")
     monkeypatch.setattr(daemon.EvidenceStore, "append", full)
-    server = daemon.IntakeServer(path=tmp_path / "unused.sock", state=tmp_path,
+    server = _server(path=tmp_path / "unused.sock", state=tmp_path,
                                  status_path=tmp_path / "status.json", edge_uid=123,
                                  clock=lambda: 100)
-    server.pending.put(record(0, severity=1))
+    _queue(server, record(0, severity=1))
     server.finished.set()
     server._writer()
     assert server.refused["evidence_segment_full"] == 1
@@ -1131,13 +1147,13 @@ def test_full_evidence_skips_ordinary_updates_and_flag_is_sticky(tmp_path, monke
             raise daemon.SegmentFull("evidence_segment_full")
         return original(self, item)
     monkeypatch.setattr(daemon.EvidenceStore, "append", full_at)
-    server = daemon.IntakeServer(path=tmp_path / "unused.sock", state=tmp_path,
+    server = _server(path=tmp_path / "unused.sock", state=tmp_path,
                                  status_path=tmp_path / "status.json", edge_uid=123,
                                  clock=lambda: 100)
     # opened (stored), ordinary refresh, ordinary escalation, severe
     # escalation (all three unstored), then a stored escalation.
     for now, severity in ((0, 5), (60, 5), (61, 4), (62, 2), (63, 1)):
-        server.pending.put(record(now, severity=severity))
+        _queue(server, record(now, severity=severity))
     server.finished.set()
     server._writer()
     assert (server.processed, server.accepted) == (5, 2)
@@ -1154,7 +1170,7 @@ def test_full_evidence_skips_ordinary_updates_and_flag_is_sticky(tmp_path, monke
 
 
 def test_status_reader_checks_processed_fields(tmp_path):
-    server = daemon.IntakeServer(path=tmp_path / "unused.sock", state=tmp_path,
+    server = _server(path=tmp_path / "unused.sock", state=tmp_path,
                                  status_path=tmp_path / "status.json", edge_uid=123)
     value = server.snapshot()
     assert read_intake_status(daemon.canonical(value)) is not None
@@ -1205,7 +1221,7 @@ def test_incident_reserve_is_not_spent_on_severe_refreshes(tmp_path):
 
 
 def test_severe_flood_from_one_source_does_not_hide_another_source(tmp_path):
-    server = daemon.IntakeServer(path=tmp_path / "unused.sock", state=tmp_path,
+    server = _server(path=tmp_path / "unused.sock", state=tmp_path,
                                  status_path=tmp_path / "status.json", edge_uid=123,
                                  clock=lambda: 0)
     server.tracker.monotonic = lambda: 0
@@ -1213,10 +1229,10 @@ def test_severe_flood_from_one_source_does_not_hide_another_source(tmp_path):
     # The writer runs after queueing, so stay within the record queue.
     for port in range(250):
         value["normalized"].update(target_port=port, severity=1)
-        server.pending.put(daemon.EvidenceRecord.receive(
+        _queue(server, daemon.EvidenceRecord.receive(
             daemon.parse_edge_line(daemon.canonical(value)), lambda: 0))
     value["normalized"].update(src_ip="10.0.0.99")
-    server.pending.put(daemon.EvidenceRecord.receive(
+    _queue(server, daemon.EvidenceRecord.receive(
         daemon.parse_edge_line(daemon.canonical(value)), lambda: 0))
     server.finished.set()
     server._writer()
@@ -1241,10 +1257,10 @@ def test_restart_after_future_segment_keeps_history_and_reports_it(tmp_path):
     for store in (ledger, evidence):
         assert store.path_at(future).exists()
     # The clock is corrected: nothing within 14 days of today is aged out.
-    server = daemon.IntakeServer(path=tmp_path / "unused.sock", state=tmp_path,
+    server = _server(path=tmp_path / "unused.sock", state=tmp_path,
                                  status_path=tmp_path / "status.json", edge_uid=123,
                                  clock=lambda: jan20)
-    server.pending.put(record(jan20))
+    _queue(server, record(jan20))
     server.finished.set()
     server._writer()
     for store in (server.ledger, server.store):
@@ -1280,7 +1296,7 @@ def test_incident_ledger_severities_follow_the_open_set(tmp_path):
 
 
 def test_escalation_flood_is_held_to_the_severe_budget(tmp_path):
-    server = daemon.IntakeServer(path=tmp_path / "unused.sock", state=tmp_path,
+    server = _server(path=tmp_path / "unused.sock", state=tmp_path,
                                  status_path=tmp_path / "status.json", edge_uid=123,
                                  clock=lambda: 0)
     server.tracker.monotonic = lambda: 0
@@ -1292,7 +1308,7 @@ def test_escalation_flood_is_held_to_the_severe_budget(tmp_path):
             for port in range(10):
                 value["normalized"].update(src_ip=f"10.0.{src}.1", target_port=port,
                                            severity=severity)
-                server.pending.put(daemon.EvidenceRecord.receive(
+                _queue(server, daemon.EvidenceRecord.receive(
                     daemon.parse_edge_line(daemon.canonical(value)), lambda: 0))
     server.finished.set()
     server._writer()
@@ -1442,7 +1458,7 @@ def test_deadline_of_earlier_connection_releases_the_later_line(running):
 def test_lines_held_behind_an_unfinished_connection_are_kept_at_shutdown(tmp_path):
     state = tmp_path / "state"
     state.mkdir()
-    server = daemon.IntakeServer(path=tmp_path / "in.sock", state=state,
+    server = _server(path=tmp_path / "in.sock", state=state,
                                  status_path=tmp_path / "status.json", edge_uid=123,
                                  peer_uid=lambda _: 123, read_deadline=30, reorder_wait=30)
     stop, ready = threading.Event(), threading.Event()
@@ -1498,3 +1514,99 @@ def test_received_at_is_the_accept_time(running):
     (path,) = (server.state / "evidence").glob("*.jsonl")
     assert json.loads(path.read_text())["received_at"] == 100.0
     assert server.last_processed_at == 100.0
+
+
+@pytest.mark.parametrize("state", [
+    ObservationState("unavailable", "observation_watch_unavailable"),
+    ObservationState("unavailable", "observation_status_stale"),
+    ObservationState("commissioning_required", "observation_identity_changed"),
+])
+def test_intake_refuses_lines_and_forward_counts_when_observation_unavailable(running, capsys, state):
+    from test_edge_intake import forward_stats
+
+    server = running(observation_reader=lambda: state)
+    send_refused(server, json.dumps(edge_event()).encode() + b"\n")
+    send_refused(server, forward_stats() + b"\n")
+    wait_for(lambda: server.refused["observation_unavailable"] == 2)
+
+    assert server.accepted == server.processed == 0
+    assert server.pending.empty()
+    assert server.edge_forward is None
+    assert list((server.state / "evidence").glob("*.jsonl")) == []
+    server._status()
+    assert read_intake_status(server.status_path.read_bytes())["refused"]["observation_unavailable"] == 2
+    assert capsys.readouterr().err.splitlines() == [
+        f"az-edge-intaked: observation_unavailable ({state.reason_code})",
+    ]
+
+
+def test_intake_refuses_when_observation_reader_raises(running, capsys):
+    def failed_read():
+        raise OSError("hidden host identity")
+
+    server = running(observation_reader=failed_read)
+    send_refused(server, json.dumps(edge_event()).encode() + b"\n")
+    wait_for(lambda: server.refused["observation_unavailable"] == 1)
+
+    assert server.accepted == server.processed == 0
+    assert capsys.readouterr().err.strip() == (
+        "az-edge-intaked: observation_unavailable (observation_watch_unavailable)"
+    )
+
+
+@pytest.mark.parametrize(("later", "reason"), [
+    (ObservationState("commissioning_required", "observation_identity_changed"),
+     "observation_identity_changed"),
+    (ObservationState("unavailable", "observation_status_stale"), "observation_status_stale"),
+    (ObservationState("ready", "unique_signed_observation_match", ready_epoch=(6, 7, 8, 9, 10)),
+     "observation_epoch_changed"),
+])
+def test_writer_rechecks_each_queued_observation_and_retains_prior_evidence(
+    tmp_path, capsys, later, reason,
+):
+    states = iter((_ready(), later))
+    server = _server(path=tmp_path / "unused.sock", state=tmp_path,
+                     status_path=tmp_path / "status.json", edge_uid=123,
+                     clock=lambda: 100, observation_reader=lambda: next(states))
+    _queue(server, record(10))
+    _queue(server, record(20, severity=1))
+    server.finished.set()
+
+    server._writer()
+
+    assert server.accepted == server.processed == 1
+    assert server.last_accepted_at == server.last_processed_at == 10
+    assert server.refused["observation_unavailable"] == 1
+    assert server.pending.unfinished_tasks == 0
+    evidence, = (tmp_path / "evidence").glob("*.jsonl")
+    assert len(evidence.read_bytes().splitlines()) == 1
+    ledger = AuditLedger(next((tmp_path / "incidents").glob("*.jsonl")))
+    ledger.verify()
+    assert [entry.event["event_type"] for entry in ledger] == [
+        "edge.incident.reset", "edge.incident.opened", "edge.incident.closed",
+    ]
+    assert capsys.readouterr().err.strip() == f"az-edge-intaked: observation_unavailable ({reason})"
+
+
+def test_intake_refuses_an_open_connection_after_observation_epoch_changes(running, capsys):
+    connected = threading.Event()
+    epoch = [_READY_EPOCH]
+
+    def observation():
+        state = _ready(epoch[0])
+        connected.set()
+        return state
+
+    server = running(observation_reader=observation)
+    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as client:
+        client.connect(str(server.path))
+        assert connected.wait(1)
+        epoch[0] = (6, 7, 8, 9, 10)
+        client.sendall(json.dumps(edge_event()).encode() + b"\n")
+    wait_for(lambda: server.refused["observation_unavailable"] == 1)
+
+    assert server.accepted == server.processed == 0
+    assert server.pending.empty()
+    assert capsys.readouterr().err.strip() == (
+        "az-edge-intaked: observation_unavailable (observation_epoch_changed)"
+    )

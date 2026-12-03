@@ -10,8 +10,10 @@
 Description=Azazel-Nexus observe-only Edge Core
 Documentation=https://github.com/01rabbit/Azazel-Nexus/blob/main/docs/edge-package-verification.md
 After=azazel-activated.service
+After=azazel-observation-watch.service
 ConditionPathExists=/run/azazel-activation/granted/azazel-edge-core.service
 Requires=azazel-activated.service
+BindsTo=azazel-observation-watch.service
 
 [Service]
 Type=exec

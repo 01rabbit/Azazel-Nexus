@@ -226,7 +226,7 @@ fi
 # The unit files name these. An installer that enabled a unit whose ExecStart
 # does not exist would "succeed" into a boot failure, which is later and on
 # someone else's hardware.
-for binary in az-activated az-commissiond az-auditd az-auditd-loop az-watchdog az-edge-intaked az-incident-explaind az-edge-probed az-mio-entryd az-mio-referenced az-knowledge-lited az-units-observe az-noc-observe az-ui; do
+for binary in az-activated az-commissiond az-observation-watch az-auditd az-auditd-loop az-watchdog az-edge-intaked az-incident-explaind az-edge-probed az-mio-entryd az-mio-referenced az-knowledge-lited az-units-observe az-noc-observe az-ui; do
     if [ ! -x "$LIBEXEC/$binary" ]; then
         echo "refusing to install: $LIBEXEC/$binary is missing." >&2
         echo "Install azazel-nexus and azazel-nexus-runtime into the stable" >&2
@@ -239,7 +239,7 @@ done
 # Non-login accounts with no shell and no home. Each daemon gets its own, so
 # that a fault in one does not run with another's access.
 if [ "$WITH_ACCOUNTS" = yes ]; then
-    for account in azcommission azaudit azwatch azprobe azintake azexplain azedge azmioentry azmioref azknowledge aznoc azui; do
+    for account in azcommission azobserve azaudit azwatch azprobe azintake azexplain azedge azmioentry azmioref azknowledge aznoc azui; do
         if ! getent passwd "$account" >/dev/null 2>&1; then
             # Each account's own group is relied on (azedge for the intake
             # socket, azknowledge for lite-trust), so it is made explicitly
@@ -325,6 +325,7 @@ make_owned_dir 2750 azknowledge azazel-operator /var/lib/azazel/run/knowledge-st
 make_owned_dir 2750 azmioentry azazel-operator /var/lib/azazel/run/mio-status
 make_owned_dir 2750 azprobe azazel-operator /var/lib/azazel/run/units-status
 make_owned_dir 2750 aznoc azazel-operator /var/lib/azazel/run/noc-status
+make_owned_dir 0755 azobserve azobserve /run/azazel-observation
 make_owned_dir 2710 azcommission azazel-operator /var/lib/azazel/run/commission
 make_owned_dir 2710 azwatch azazel-operator /var/lib/azazel/run/watchdog
 # Not a socket leaf: the Edge probe's result, renamed into place inside it.
@@ -388,6 +389,7 @@ install -m 0644 "$HERE"/systemd/azazel-watchdog.service "$UNIT_DIR"
 install -m 0644 "$HERE"/systemd/azazel-edge-core.service "$UNIT_DIR"
 install -m 0644 "$HERE"/systemd/azazel-edge-probed.service "$UNIT_DIR"
 install -m 0644 "$HERE"/systemd/azazel-edge-probe-preflight.service "$UNIT_DIR"
+install -m 0644 "$HERE"/systemd/azazel-observation-watch.service "$UNIT_DIR"
 install -m 0644 "$HERE"/systemd/azazel-incident-explaind.service "$UNIT_DIR"
 install -m 0644 "$HERE"/systemd/azazel-edge-intaked.service "$UNIT_DIR"
 install -m 0644 "$HERE"/systemd/azazel-mio-entryd.service "$UNIT_DIR"

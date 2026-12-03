@@ -43,6 +43,7 @@ import stat
 
 from azazel_nexus.activation_policy import ACTIVATION_UNIT_ALLOWLIST
 
+from .observation_ticket import EDGE_UNIT, WATCH_UNIT
 from .activation_markers import (
     MARKER_GUARDED_UNITS,
     grant_marker_path,
@@ -149,9 +150,9 @@ def _decode(data: bytes) -> str:
 
 def rendered_unit(unit: str) -> str:
     """`hardening.render_unit` for one governed unit: the expected file."""
-    from .hardening import PROFILES, render_unit
+    from .hardening import ALL_PROFILES, render_unit
 
-    for profile in PROFILES:
+    for profile in ALL_PROFILES:
         if profile.unit == unit:
             return render_unit(profile)
     raise UnitContentRefused("unit has no rendered declaration")
@@ -190,6 +191,8 @@ def require_governed_unit_content(unit: str, data: bytes) -> None:
     unit_lines = {raw for section, _, _, raw in directives if section == "Unit"}
     if not set(required_unit_lines(unit)) <= unit_lines:
         raise UnitContentRefused("unit file lacks the grant-marker lines")
+    if unit == EDGE_UNIT and not {f"BindsTo={WATCH_UNIT}", f"After={WATCH_UNIT}"} <= unit_lines:
+        raise UnitContentRefused("Edge unit lacks the observation lifetime binding")
     if any(section == "Unit" and not value for section, _, value, _ in directives):
         raise UnitContentRefused("unit file resets a [Unit] setting")
     if _guards(directives) != _guards(expected):
@@ -299,7 +302,7 @@ def _drop_in_is_absent_or_empty(directory_fd: int, name: str) -> None:
 def require_no_unit_overrides(units) -> None:
     """Refuse if anything but the vendor unit file would shape a scoped unit."""
     try:
-        scope = _scope(units)
+        scope = _scope(units, allowed=MARKER_GUARDED_UNITS | {WATCH_UNIT})
         for directory in _SEARCH_PATH:
             fd = _open(directory, required=directory == UNIT_DIRECTORY)
             if fd is None:
@@ -402,3 +405,18 @@ def require_grantable_unit_files(units) -> None:
     except Exception:  # noqa: BLE001 - redacted: labels only
         raise UnitFilesRefused("unit files unavailable") from None
     require_no_unit_overrides(scope)
+
+
+def require_observation_watch_file() -> None:
+    """Check the exact dependent watcher file without making it grantable."""
+    require_no_unit_overrides((WATCH_UNIT,))
+    try:
+        fd = _open(UNIT_DIRECTORY, required=True)
+        try:
+            if _read(fd, WATCH_UNIT) != rendered_unit(WATCH_UNIT).encode("ascii"):
+                raise UnitContentRefused("observation watch unit differs from its declaration")
+        finally:
+            os.close(fd)
+    except OSError:
+        raise UnitFilesRefused("observation watch unit unavailable") from None
+    require_no_unit_overrides((WATCH_UNIT,))

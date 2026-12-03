@@ -5,8 +5,7 @@ the target's interpreter on the target's architecture -- Debian 13's CPython
 3.13 on x86_64 for the deployment-baseline target -- because
 ``azazel-nexus-runtime`` carries a native extension (``_bootstrap_deadline``)
 that is compiled against that ABI. It refuses any other host rather than
-producing a wheel the target cannot load. Its Python must use classic zlib:
-source-built wheels are pinned by archive hash, which zlib-ng can change.
+producing a wheel the target cannot load.
 
 ``--target`` selects one of ``offline_bundle.TARGETS``; the default is the
 deployment baseline, ``debian-13-x86_64-cp313``. ``debian-13-aarch64-cp313``
@@ -278,8 +277,8 @@ def fetch_source_build(name: str, scratch: Path, *, source_checkout: Path | None
         else:
             # A committed source pin can outlive its original branch.
             _run([*git, "init", "--quiet", "--bare", str(repository)], env=_git_env())
-            _run([*git, "-C", str(repository), "fetch", "--quiet", "--depth=1", "--",
-                  build["repository"], build["commit"]], env=_git_env())
+            _run([*git, "-C", str(repository), "fetch", "--quiet", "--no-tags", "--depth=1",
+                  "--", build["repository"], build["commit"]], env=_git_env())
     else:
         repository = source_checkout.resolve(strict=True)
         if not repository.is_dir():

@@ -24,6 +24,11 @@
     }
   },
   "words": {
+    "inaccessible": ["読み取り不可", "unknown"],
+    "legacy": ["旧形式の入力", "unknown"],
+    "verified_observation": ["署名済み観測役割を確認", "info"],
+    "ready": ["準備完了", "ok"],
+    "commissioning_required": ["コミッショニングが必要", "warn"],
     "absent": [
       "なし（未構成）",
       "unknown"
@@ -458,6 +463,17 @@
     ]
   },
   "reasons": {
+    "commissioning_storage_inaccessible": "保護されたコミッショニング領域を確認できない",
+    "legacy_commissioning_unverified": "旧形式の入力を検出したが署名済みの割当は未確認",
+    "commissioning_not_read": "この読み取り元では保護された入力を開かない",
+    "signed_commissioning_unverified": "署名済みコミッショニング用の入力を検出したが内容は未検証",
+    "observation_commissioning_verified": "起動時に検証された観測役割を現在の監視状態から確認した",
+    "unique_signed_observation_match": "署名済みコミッショニングに一致する観測インターフェースが 1 つある",
+    "observation_identity_changed": "観測インターフェースの識別情報が変わった",
+    "observation_not_commissioned": "観測インターフェースがコミッショニングされていない",
+    "observation_watch_unavailable": "観測インターフェースの現在の状態を確認できない",
+    "observation_status_stale": "観測インターフェースの状態の有効期間が過ぎた",
+    "observation_grant_changed": "観測状態に対応する起動許可を確認できない",
     "access_permission_denied": "UI のアカウント（azui）にはこの情報源を読む権限がない",
     "access_absent": "ファイルが無い（daemon が書いていない、または停止中）",
     "audit_chain_failed": "監査チェーンの検証に失敗",

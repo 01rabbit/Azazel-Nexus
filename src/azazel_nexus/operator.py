@@ -381,15 +381,7 @@ def _next_actions(report: OperatorReport) -> tuple[NextAction, ...]:
             )
         )
 
-    if report.record is None:
-        actions.append(
-            NextAction(
-                "No operator has confirmed what this node is attached to. "
-                "Commission it before anything is activated.",
-                "azazel-nexus commission",
-            )
-        )
-    else:
+    if report.record is not None:
         missing = report.record.missing_profiles
         if missing:
             actions.append(
@@ -408,40 +400,24 @@ def _next_actions(report: OperatorReport) -> tuple[NextAction, ...]:
                 )
             )
 
-    unconfigured = [i for i in report.unconfigured if i.commissionable]
-    if unconfigured:
-        actions.append(
-            NextAction(
-                "These interfaces can be commissioned and carry no role: "
-                + ", ".join(i.handle for i in unconfigured),
-                "azazel-nexus commission",
-            )
-        )
-
-    for interface in report.interfaces:
-        if not interface.commissionable:
+        unconfigured = [i for i in report.unconfigured if i.commissionable]
+        if unconfigured:
             actions.append(
                 NextAction(
-                    f"{interface.handle} cannot be commissioned as read: "
-                    + "; ".join(interface.blocked_by)
+                    "These interfaces can be commissioned and carry no role: "
+                    + ", ".join(i.handle for i in unconfigured),
+                    "azazel-nexus commission",
                 )
             )
 
-    # Named separately because it is one cause with one answer, and repeating
-    # "permanent_mac could not be read" once per adapter tells an operator
-    # what is wrong without telling them anything they can act on.
-    if report.interfaces and all(
-        any("permanent_mac" in reason for reason in i.blocked_by)
-        for i in report.interfaces
-    ):
-        actions.append(
-            NextAction(
-                "No interface on this host has a readable permanent MAC, so "
-                "none can be commissioned. Reading it requires a privileged "
-                "driver query that this build does not perform: see "
-                "docs/hardware-gates.md HG-04."
-            )
-        )
+        for interface in report.interfaces:
+            if not interface.commissionable:
+                actions.append(
+                    NextAction(
+                        f"{interface.handle} cannot be commissioned as read: "
+                        + "; ".join(interface.blocked_by)
+                    )
+                )
 
     for check in report.health:
         if check.healthy is False:

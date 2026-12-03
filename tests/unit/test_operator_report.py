@@ -130,7 +130,7 @@ def test_a_node_with_a_role_and_a_missing_profile_is_not_enforcement_ready(tmp_p
 def test_a_node_with_no_record_at_all_is_not_enforcement_ready(tmp_path):
     report = _report(tmp_path, record=None)
     assert report.enforcement_ready is False
-    assert any("No operator has confirmed" in a.summary for a in report.next_actions)
+    assert not any(a.command == "azazel-nexus commission" for a in report.next_actions)
 
 
 def test_both_halves_make_it_enforcement_ready(tmp_path):

@@ -24,7 +24,7 @@ the answer say so; none is ever a healthy word.
 The browser receives one JSON document, schema `azazel-nexus/ui-model/1`,
 built here from:
 
-* the status read model (`status_view`, schema `azazel-nexus/status-view/3`),
+* the status read model (`status_view`, schema `azazel-nexus/status-view/4`),
   which is already an allowlist of what strict readers checked. Only the
   sections the screens use are copied (`UI_SECTIONS`); the interface list
   is not (NOC belongs to its own section, and interface identity stays on
@@ -61,7 +61,7 @@ SCHEMA = "azazel-nexus/ui-model/1"
 #: The status read model's sections the screens render. Not `interfaces`.
 UI_SECTIONS = (
     "profile", "mio", "capability", "enforcement", "external_modules",
-    "knowledge_lite", "edge_core", "integration", "fabric", "edge_loop",
+    "knowledge_lite", "edge_core", "observation", "integration", "fabric", "edge_loop",
     "health", "next_actions",
     # The operator snapshots (U2) and the passive NOC observation (U3): what
     # an account that is not root reads in place of the root-only sources.
@@ -186,6 +186,17 @@ def project(view, *, origin: dict, served_at: str, setup=None,
             if copied is None:
                 model["pending"][name] = "section_version_unsupported"
             else:
+                model["sections"][name] = copied
+        elif name == "observation":
+            from .observation_status import MAX_READY_AGE_MS, read_public_section
+
+            copied = read_public_section(sections[name])
+            if copied is None:
+                model["pending"][name] = "section_version_unsupported"
+            else:
+                valid_for = sections[name].get("valid_for_ms")
+                if copied["available"] and type(valid_for) is int and 0 <= valid_for <= MAX_READY_AGE_MS:
+                    copied["valid_for_ms"] = valid_for
                 model["sections"][name] = copied
         else:
             model["sections"][name] = _copy(sections[name])

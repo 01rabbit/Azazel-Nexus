@@ -611,7 +611,7 @@ def _declared_scripts() -> dict[str, str]:
 
 #: Daemons with a unit that the activation controller does not govern (U5):
 #: the read-only UI. Neither an operator tool nor a governed daemon.
-UNGOVERNED_DAEMONS = ("az-ui",)
+UNGOVERNED_DAEMONS = ("az-ui", "az-observation-watch")
 
 #: Governed units whose executable Nexus does not stage: Edge Core's own
 #: package binary.

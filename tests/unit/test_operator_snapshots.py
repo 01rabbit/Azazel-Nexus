@@ -213,7 +213,10 @@ def test_units_snapshot_reports_unknown_with_a_fixed_reason():
 def test_the_observed_units_are_exactly_the_packaged_services():
     from azazel_nexus_runtime.hardening import ALL_PROFILES
 
-    assert snap.OBSERVED_UNITS == tuple(sorted(p.unit for p in ALL_PROFILES))
+    # ADR-0017 has its own authenticated observation projection. Keep the
+    # existing units-status/1 inventory and its old readers compatible.
+    assert snap.OBSERVED_UNITS == tuple(sorted(
+        p.unit for p in ALL_PROFILES if p.unit != "azazel-observation-watch.service"))
 
 
 def test_the_core_vocabulary_matches_the_bus_reader():

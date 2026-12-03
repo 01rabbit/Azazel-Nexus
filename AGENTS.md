@@ -141,8 +141,8 @@ the Mission Pack `model` kind.
 - The entry service runs the model-free fast assessment in its own process
   and contacts no provider; its availability record is the fixed word
   `local_unavailable`, and the capability record keeps its shape.
-- The status read model is `status-view/3` and its operator view
-  `operator-view/3` (ADR-0007 D6); readers refuse `/1` and `/2`.
+- The status read model is `status-view/4` and its operator view
+  `operator-view/3` (ADR-0007 D6); readers refuse earlier versions.
 - An older build's records are **accepted and not shown**: route ledger rows
   with the `local` route or AI attempts, explanation records and recent rows
   with a slow analysis, a retained Mission Pack generation with a `model`

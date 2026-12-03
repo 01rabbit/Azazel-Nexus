@@ -1819,6 +1819,34 @@ def test_source_archive_extraction_preserves_member_mtime(tmp_path):
     assert extracted.stat().st_mtime == 315532800
 
 
+def test_remote_mio_build_fetches_its_exact_commit(tmp_path, monkeypatch):
+    build = build_wheelhouse.SOURCE_BUILDS["azazel-mio"]
+    fetched = []
+
+    def fake_run(argv, *, env=None):
+        if "fetch" in argv:
+            assert "--no-tags" in argv
+            assert argv[-2:] == [build["repository"], build["commit"]]
+            fetched.append(argv[-1])
+        if "rev-parse" in argv:
+            assert fetched == [build["commit"]]
+            assert argv[-1] == f"{build['commit']}^{{commit}}"
+            return fetched[0] + "\n"
+        if "archive" in argv:
+            assert argv[-1] == fetched[0]
+            output = next(arg for arg in argv if arg.startswith("--output="))
+            with tarfile.open(output.removeprefix("--output="), "w") as archive:
+                data = b"[project]\n"
+                info = tarfile.TarInfo("pyproject.toml")
+                info.size, info.mode = len(data), 0o644
+                archive.addfile(info, io.BytesIO(data))
+        return ""
+
+    monkeypatch.setattr(build_wheelhouse, "_run", fake_run)
+    tree = build_wheelhouse.fetch_source_build("azazel-mio", tmp_path)
+    assert (tree / "pyproject.toml").read_bytes() == b"[project]\n"
+
+
 def test_the_fabric_tree_is_archived_by_commit_with_normalised_modes(tmp_path, monkeypatch):
     build = build_wheelhouse.SOURCE_BUILDS["azazel-fabric"]
     calls = []
