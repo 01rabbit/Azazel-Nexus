@@ -1777,6 +1777,7 @@ def test_remote_mio_build_fetches_its_exact_commit(tmp_path, monkeypatch):
 
     def fake_run(argv, *, env=None):
         if "fetch" in argv:
+            assert "--no-tags" in argv
             assert argv[-2:] == [build["repository"], build["commit"]]
             fetched.append(argv[-1])
         if "rev-parse" in argv:

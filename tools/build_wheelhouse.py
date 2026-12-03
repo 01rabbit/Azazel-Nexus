@@ -5,8 +5,7 @@ the target's interpreter on the target's architecture -- Debian 13's CPython
 3.13 on x86_64 for the deployment-baseline target -- because
 ``azazel-nexus-runtime`` carries a native extension (``_bootstrap_deadline``)
 that is compiled against that ABI. It refuses any other host rather than
-producing a wheel the target cannot load. Its Python must use classic zlib:
-source-built wheels are pinned by archive hash, which zlib-ng can change.
+producing a wheel the target cannot load.
 
 ``--target`` selects one of ``offline_bundle.TARGETS``; the default is the
 deployment baseline, ``debian-13-x86_64-cp313``. ``debian-13-aarch64-cp313``
@@ -269,16 +268,14 @@ def fetch_source_build(name: str, scratch: Path, *, source_checkout: Path | None
     """
 
     build = SOURCE_BUILDS[name]
-    tag = build.get("tag")
     git = ["git", "-c", "protocol.file.allow=never", "-c", "tar.umask=0022"]
     if source_checkout is None:
         repository = scratch / f"{name}.git"
-        if tag:
+        if "tag" in build:
             _run([*git, "clone", "--quiet", "--bare", "--", build["repository"], str(repository)],
                  env=_git_env())
         else:
-            # A reviewed PR head can remain fetchable by SHA after a squash
-            # merge even when no advertised branch or tag contains it.
+            # A committed source pin can outlive its original branch.
             _run([*git, "init", "--quiet", "--bare", str(repository)], env=_git_env())
             _run([*git, "-C", str(repository), "fetch", "--quiet", "--no-tags", "--depth=1",
                   "--", build["repository"], build["commit"]], env=_git_env())
@@ -290,6 +287,7 @@ def fetch_source_build(name: str, scratch: Path, *, source_checkout: Path | None
                      env=_git_env()).strip()
         if dirty:
             raise ValueError(f"{name} source checkout is dirty")
+    tag = build.get("tag")
     revision = ("HEAD^{commit}" if source_checkout is not None else
                 f"refs/tags/{tag}^{{commit}}" if tag else f"{build['commit']}^{{commit}}")
     resolved = _run([*git, "-C", str(repository), "rev-parse", "--verify", revision],
