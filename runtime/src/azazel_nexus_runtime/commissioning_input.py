@@ -29,8 +29,9 @@ def load_commissioning_evidence() -> CommissioningEvidence:
         operator = json.loads(expected)["operator"]
         verify_retained_commissioning_proposal(trust=trust, expected_payload=expected,
             payload=payload, signature=signature, operator=operator, node_id=node.node_id)
+        hardware_options = {"gateway": True} if "gateway_topology" in json.loads(expected) else {}
         addresses = _PermanentAddresses()
-        observed = collect_hardware_observations(permanent_mac_reader=addresses)
+        observed = collect_hardware_observations(permanent_mac_reader=addresses, **hardware_options)
         current = project_hardware_inventory(readouts=observed.interfaces,
             platform=observed.platform, storage_devices=observed.storage_devices,
             limitations=observed.limitations, node_id=node.node_id,
@@ -40,7 +41,7 @@ def load_commissioning_evidence() -> CommissioningEvidence:
             current_inventory=current, protection_key=key)
         if not addresses.unchanged():
             raise ApprovalRefused("link snapshot changed")
-        latest = collect_hardware_observations(permanent_mac_reader=addresses)
+        latest = collect_hardware_observations(permanent_mac_reader=addresses, **hardware_options)
         if not all(getattr(latest, field) == getattr(observed, field) for field in (
             "interfaces", "platform", "storage_devices", "limitations", "excluded_loopbacks"
         )) or not addresses.unchanged():

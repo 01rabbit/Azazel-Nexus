@@ -12,9 +12,12 @@ import json
 import sys
 
 from azazel_nexus.cli import main as library_main
+from azazel_nexus.commissioning import GATEWAY_ROLES, GatewayDraft
 from azazel_nexus.hil_preflight import BLOCKED
+from azazel_nexus.inventory import read_interfaces
 from azazel_nexus.wizard import WizardAbandoned
 
+from .gateway_topology import read_gateway_topology
 from .hardware_inventory import HardwareUnavailable, collect_hardware_observations
 from .netlink import NetlinkMalformed, NetlinkUnavailable, PermanentAddresses, read_links
 from .resource_assessment import assess_resources
@@ -64,7 +67,29 @@ def run_hil_preflight(preflight, args, source, out, err) -> int:
             termios.tcsetattr(fd, termios.TCSAFLUSH, original)
             print(file=out, flush=True)
 
+    def gateway_topology(topology, readouts):
+        if (topology is None or args.sysfs is not None or not addresses.unchanged()
+                or readouts != read_interfaces(permanent_mac_reader=addresses, strict_enumeration=True)):
+            return False
+        names = []
+        for role in GATEWAY_ROLES:
+            matched = [
+                item.kernel_name for item in readouts
+                if item.is_commissionable and GatewayDraft.composite(item) == getattr(topology, role)
+            ]
+            if len(matched) != 1:
+                return False
+            names.append(matched[0])
+        try:
+            read_gateway_topology(*names, addresses.snapshot)
+            return (readouts == read_interfaces(permanent_mac_reader=addresses, strict_enumeration=True)
+                    and addresses.unchanged())
+        except ValueError:
+            return False
+
     try:
+        if getattr(args, "gateway", False):
+            return preflight(args, out, ask, confirm, text, addresses, gateway_topology)
         return preflight(args, out, ask, confirm, text, addresses)
     except (NetlinkUnavailable, NetlinkMalformed, OSError, termios.error,
             EOFError, KeyboardInterrupt, UnicodeError, WizardAbandoned):
@@ -160,10 +185,11 @@ def main(argv=None) -> int:
         return 1
     addresses = _PermanentAddresses()
     observation = None
+    hardware_options = {"gateway": True} if command == "commission" and "--gateway" in args else {}
 
     def proposal_reader():
         nonlocal observation
-        observation = collect_hardware_observations(permanent_mac_reader=addresses)
+        observation = collect_hardware_observations(permanent_mac_reader=addresses, **hardware_options)
         return observation.commissioning_proposal()
 
     def snapshot_unchanged():
@@ -171,7 +197,7 @@ def main(argv=None) -> int:
             return False
         if observation is None:
             return True  # inventory display uses only the general reader
-        latest = collect_hardware_observations(permanent_mac_reader=addresses)
+        latest = collect_hardware_observations(permanent_mac_reader=addresses, **hardware_options)
         matches = all(getattr(latest, field) == getattr(observation, field) for field in (
             "interfaces", "platform", "storage_devices", "limitations", "excluded_loopbacks"
         ))
