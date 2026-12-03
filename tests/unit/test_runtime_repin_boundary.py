@@ -207,8 +207,8 @@ def test_only_commission_cli_calls_interactive_client():
 def test_the_scans_would_notice_widened_read_only_cli_edge(change):
     sources = _sources()
     if change == "helper":
-        path = RUNTIME / "commission_cli.py"
-        sources[path] = sources[path].replace("return self.snapshot is not None", "return main() and self.snapshot is not None")
+        path = RUNTIME / "netlink.py"
+        sources[path] += "\nfrom .commission_cli import main\n"
     else:
         path = RUNTIME / "commissioning_input.py"
         sources[path] += "\nfrom .commission_cli import main\n"
