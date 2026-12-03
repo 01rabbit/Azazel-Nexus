@@ -61,6 +61,7 @@ readers; VM results remain development references only.
 | `HG-05` | The Core reserve is measured for the class, so a workload's memory need can be checked against what is left | `unmeasured` |
 | `HG-06` | Retired with Deception (2026-12-02); not reused | `retired` |
 | `HG-07` | A real Edge Core package on a real host verifies, answers its health contract and runs | `hardware-unverified` |
+| `HG-08` | TPM2 automatically opens the commissioning volume only for the approved measured boot | `hardware-unverified` |
 
 ## `HG-01` — installation leaves nothing running
 
@@ -318,3 +319,27 @@ model admission, acceptance, or production activation. VM output and
 The persistent `/etc/azazel-lab/LAB-HOST` marker narrows the host to refusals
 (`LAB_HOST_MARKER`) at HIL preflight/capture, Core reserve probing,
 commission, commission review, and bootstrap approval publication. Removing it grants nothing.
+
+
+## `HG-08` — commissioning storage unlocks only on approved boot
+
+**Owner issue:** #242. **Procedure:** [commissioning storage at boot §6](commissioning-storage-at-boot.md#6-debian-13-measured-boot-for-first-light).
+
+**Claimed.** On the pilot's Debian 13 UEFI Secure Boot chain, the dedicated
+LUKS2 volume opens automatically only under the approved PCR measurements.
+Activation waits for the mount result and independently checks signed evidence
+and current inventory. The operator can recover manually from a trusted
+boot and enroll an authorized update without storing a plaintext unlock
+secret.
+
+**What software tests cover.** The rendered unit has ordering-only storage
+dependencies. The production evidence loader refuses a missing dedicated
+mount even on a LUKS-backed parent, and refuses corrupt or untrusted evidence.
+A VM can rehearse the boot, unlock, observed refusal and recovery mechanics.
+
+**What would settle it.** Run the positive, refusal and recovery cases in
+[§6.4](commissioning-storage-at-boot.md#64-hg-08-acceptance) on the isolated
+pilot. Record the actual firmware and systemd versions, expected and observed
+PCR comparison, mount and activation outcomes without hardware identifiers,
+raw TPM logs or recovery secrets. The pilot's physical TPM, boot firmware
+and evidence are required for this gate.
