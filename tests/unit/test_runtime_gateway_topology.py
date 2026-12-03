@@ -19,6 +19,7 @@ def topology(tmp_path):
         (port / "ifindex").write_text(str(index))
         (port / "type").write_text("1")
         (port / "flags").write_text("0x1")
+        (port / "carrier").write_text("1")
         if name != "br0":
             (port / "device").symlink_to(parent)
         (net / name).symlink_to(port)
@@ -72,3 +73,19 @@ def test_refuses_changed_gateway_paths(topology, condition):
 def test_refuses_wireless_station_as_protected_ap(topology):
     with pytest.raises(ValueError, match="commissioned gateway topology unavailable"):
         read(topology, mode=lambda _: "client")
+
+
+@pytest.mark.parametrize("name", ["upstream", "wired", "radio", "br0"])
+def test_requires_each_selected_path_and_bridge_to_be_admin_up(topology, name):
+    ports, _, _, _ = topology
+    (ports[name] / "flags").write_text("0x1000")
+    with pytest.raises(ValueError, match="commissioned gateway topology unavailable"):
+        read(topology)
+
+
+@pytest.mark.parametrize("name", ["upstream", "wired"])
+def test_requires_wan_and_wired_carrier(topology, name):
+    ports, _, _, _ = topology
+    (ports[name] / "carrier").write_text("0")
+    with pytest.raises(ValueError, match="commissioned gateway topology unavailable"):
+        read(topology)

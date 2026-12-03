@@ -65,7 +65,12 @@ def read_gateway_topology(
             if (not entry.is_symlink() or entry.resolve(strict=True) != port / "brport"
                     or not master.is_symlink() or master.resolve(strict=True) != bridge):
                 raise ValueError(_REFUSAL)
-        if not int((ap / "flags").read_text().strip(), 16) & 1 or interface_mode(indexes[2]) != "ap":
+        if any(not int((port / "flags").read_text().strip(), 16) & 1
+               for port in (wan, wired, ap, bridge)):
+            raise ValueError(_REFUSAL)
+        if any((port / "carrier").read_text().strip() != "1" for port in (wan, wired)):
+            raise ValueError(_REFUSAL)
+        if interface_mode(indexes[2]) != "ap":
             raise ValueError(_REFUSAL)
         return indexes[3]
     except (KeyError, OSError, RuntimeError, TypeError, ValueError):
