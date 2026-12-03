@@ -18,6 +18,8 @@ import io
 import json
 import lzma
 import os
+import shutil
+import signal
 import subprocess
 import sys
 import tarfile
@@ -26,6 +28,7 @@ from pathlib import Path
 
 import pytest
 
+from tests.unit.test_bootstrap_tmpfiles_packaging import _copy_installer_tree
 from tests.unit.test_offline_bundle import _repo
 from tools import build_wheelhouse, offline_bundle
 from tools.build_offline_bundle import _inputs, build_install_bundle, repository_identity
@@ -1320,6 +1323,51 @@ def test_a_group_writable_destination_parent_is_refused(built, tmp_path):
 def _extracted(built, tmp_path):
     extracted = extract_bundle(built[2], tmp_path / "out")
     return extracted, hashlib.sha256(extracted.manifest_bytes).hexdigest()
+
+
+def test_verified_tree_survives_interrupted_install_and_identical_retry(tmp_path, empty_third_party_lock):
+    """The real installer must not create undeclared files in its own bundle."""
+    installer = _copy_installer_tree(tmp_path)
+    root = _repo(tmp_path / "bundle-repo")
+    shutil.copytree(installer, root, dirs_exist_ok=True)
+    lock = root / "packaging/offline/requirements-x86_64-cp313.lock"
+    lock.write_bytes(b"")
+    stager = root / "tools/stage_runtime_entrypoints.py"
+    checkpoint = tmp_path / "first-staged-attempt"
+    stager.write_text(
+        "import os, signal\n"
+        "from pathlib import Path\n"
+        f"checkpoint = Path({str(checkpoint)!r})\n"
+        "if not checkpoint.exists():\n"
+        "    checkpoint.touch()\n"
+        "    os.kill(os.getppid(), signal.SIGTERM)\n"
+        "    raise SystemExit(1)\n"
+        + stager.read_text(encoding="utf-8"),
+        encoding="utf-8",
+    )
+    subprocess.run(["git", "add", "-A"], cwd=root, check=True)
+    subprocess.run(
+        ["git", "-c", "user.name=Bundle Test", "-c", "user.email=bundle-test@example.invalid",
+         "commit", "-qm", "add installer fixture"],
+        cwd=root, check=True,
+    )
+    wheelhouse = _wheelhouse(tmp_path / "wheels", repository_identity(root)["commit"])
+    archive = tmp_path / "installer.tar.gz"
+    build_install_bundle(root, archive, wheelhouse=wheelhouse)
+    tree = tmp_path / "verified"
+    _, verified = offline_bundle.extract_and_verify(archive, tree)
+    expected = verified["manifest_sha256"]
+    command = ["sh", str(tree / "source/packaging/install.sh"),
+               "--without-accounts", "--without-service-manager"]
+    environment = {**os.environ, "DESTDIR": str(tmp_path / "installed"), "PYTHON": sys.executable}
+
+    interrupted = subprocess.run(command, env=environment, capture_output=True, timeout=60)
+    assert interrupted.returncode == -signal.SIGTERM, interrupted.stderr
+    assert offline_bundle.recheck_tree(tree, expected_manifest_sha256=expected)["recheck"] == "pass"
+
+    for _ in range(2):
+        subprocess.run(command, env=environment, capture_output=True, check=True, timeout=60)
+        assert offline_bundle.recheck_tree(tree, expected_manifest_sha256=expected)["recheck"] == "pass"
 
 
 def test_recheck_passes_on_an_untouched_tree(built, tmp_path):

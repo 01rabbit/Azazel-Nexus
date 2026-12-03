@@ -229,6 +229,9 @@ activation or admission is implied by re-commissioning.
 An interface commissioned to the `observation` role is Layer-3 unnumbered and
 transmits nothing. It MUST emit zero DHCP, router solicitation, mDNS, LLDP,
 Wi-Fi probe, or any other frame.
+For the Debian 13 pilot, use the
+[observation link preparation](hil-runbooks/observation-link-preparation.md)
+before raising that adapter.
 
 This is verified, not assumed: the observation interface is held under a
 transmit-count check across link flap, suspend/resume, and driver reload. A

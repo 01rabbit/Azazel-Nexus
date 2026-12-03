@@ -10,6 +10,7 @@ pilot 機: [deployment candidates](deployment-candidates.md) §1 の `8 GiB pilo
 [実機受入手順](hardware-acceptance.md) · [integration loop](integration-loop.md) ·
 [runtime bootstrap のふりかえり](runtime-bootstrap-retrospective-2026-10-16.md)
 
+実機へ渡す候補の試験と独立した再演には[導入前の引き渡し](first-light-preparation.md)を使う。
 当日の担当・実測値・証跡・進行判定は、試行ごとに [first light 実施票](first-light-worksheet.md) に記入する。
 
 ## 1. 何を「first light」と呼ぶか
@@ -56,7 +57,7 @@ Gate A〜D を、どの段階にも適用する。
 | 1 導入 | Debian 13 / amd64、LUKS2、`nftables` を先に入れてから `packaging/install.sh`（旧 Deception Lite の残留検査に `nft` が要る。[ADR-0012](adr/0012-remove-deception.md)） | HG-01 の[手順](hil-runbooks/hg-01.md)の記録 | #115 |
 | 2 preflight | `azazel-nexus hil-preflight` | `HIL_PREFLIGHT_READY` | #115 |
 | 3 commissioning | operator が 2 つの有線 NIC の役割を確定する | HG-04 の[手順](hil-runbooks/hg-04.md)の記録（再起動の前後）と、§5 のドック取り外しの観測 | #115 |
-| 4 起動時の activation | 暗号化された commissioning の証拠を、起動時に読む方法を決めて実装する | 実際の再起動のあとで activation の pass が付与する | #242 |
+| 4 起動時の activation | [TPM2 測定済み起動](commissioning-storage-at-boot.md#6-debian-13-measured-boot-for-first-light)で commissioning の証拠を解錠する | 承認された起動で予定した unit だけを付与し、負の起動と復旧を HG-08 の手順で確認する | #242 |
 | 5 Edge Core | Azazel-Edge の packager で作った package を導入する | HG-07 の[手順](hil-runbooks/hg-07.md)の記録と `edge-baseline-ready` | #171 |
 | 5a 送信 0 の安全ゲート | §3.1 の隔離試験。観測用 NIC から 1 フレームも出ないことを、pilot 機ではない別のホストで数える | §3.1 のすべての場面で、別ホストの数えたフレーム数が 0 | #17, #478 |
 | 6 I0〜I3 | 隔離区画の中で、外から既知の通信を与える | alert → インシデント → 説明 → 表示 → 監査が、操作ログと `status` の出力で追える | #190 |
@@ -65,10 +66,11 @@ Gate A〜D を、どの段階にも適用する。
 **段階 0〜7 はすべて隔離区画で行う（§3.1）。** first light の中で、pilot 機を実際の
 ネットワークにつなぐことはない。
 
-段階 4 は first light の経路上にある。起動時に暗号化された証拠を読めない限り、実際の
-起動では activation が何も付与しない（#242）。#242 の選択肢 1（測定済みの起動のときだけ
-TPM2 で開く）が取れるかどうかは、段階 0 で TPM 2.0 が使えると確かめられるかで決まる
-（§5 の前提 1）。どの選択肢にするかはオーナー判断である。
+段階 4 では、オーナーが選んだ TPM2 による測定済み起動を使う。専用の commissioning
+マウントが使えない起動では、activation は何も付与しない。
+[操作手順](commissioning-storage-at-boot.md#6-debian-13-measured-boot-for-first-light)に従って
+PCR 測定を確認し、正負の起動と手動復旧を確認する。段階 0 で TPM 2.0 を使えないと分かった
+ときは、§5 の前提 1 の分岐に従う。
 
 ### 3.1 送信 0 の安全ゲート（段階 5a）
 
@@ -76,6 +78,9 @@ TPM2 で開く）が取れるかどうかは、段階 0 で TPM 2.0 が使える
 [HG-03](hardware-gates.md#hg-03--an-observation-interface-transmits-nothing)）。この
 前提は、実際のネットワークにつなぐ前に、隔離した試験区画で確かめる。確かめられて
 いない観測用 NIC を実際のネットワークにつないではならない。
+[観測用リンクの準備手順](hil-runbooks/observation-link-preparation.md)には、役割が未確定の
+初回起動と、commissioning で観測役を確定した後の設定を定める。観測用 NIC だけに適用し、
+NIC や driver の再認識後にも、IPv6 の無効化と IP アドレスがないことを確認してからリンクを上げる。
 
 **隔離区画。** 観測用 NIC は、試験用のスイッチかタップにだけつなぐ。その先にあるのは、
 フレームを数える capture ホストと、段階 6 で既知の通信を出す送信ホストだけで、
@@ -143,8 +148,8 @@ pilot 機について、まだ測っていない前提が 3 つある。どれ�
 
 | 段階 0 の結果 | 次にすること |
 | --- | --- |
-| ファームウェアで有効にでき、Live 環境から `tpm2_getcap` で読める | #242 の選択肢 1 を候補に残し、段階 1 へ進む |
-| 有効にできるが OS から読めない、またはファームウェアに項目がない | 選択肢 1 を外す。段階 1〜3 は進めてよいが、段階 4 の前で止め、残りの選択肢をオーナーが決める |
+| ファームウェアで有効にでき、Live 環境から `tpm2_getcap` で読める | 段階 1 へ進む。段階 4 の前にインストール済み Debian の Secure Boot と PCR を確認する |
+| 有効にできるが OS から読めない、またはファームウェアに項目がない | 段階 1〜3 は進めてよいが、段階 4 の前で止め、オーナーが次の経路を決める |
 | TPM がない、または 1.2 しかない | 上と同じ。加えて、[deployment candidates](deployment-candidates.md) の行に記録する |
 
 **前提 2：有線 NIC が 2 つあり、1 つはキーボード部にある。** キーボード部の NIC が

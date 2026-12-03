@@ -945,7 +945,7 @@ def test_the_command_answers_ready_on_a_protected_node(tmp_path):
     code, text = _cli(
         tmp_path,
         node,
-        answers=["management", "observation"],
+        answers=["invalid role", " management ", "observation"],
         texts=[SYNTHETIC_ASSET, "approval-synthetic-1"],
         confirms=[True, True, True, True],
         audit=audit,
@@ -1037,6 +1037,62 @@ def test_without_a_prompt_the_command_settles_nothing(tmp_path):
     )
     assert code == 2
     assert READY not in out.getvalue()
+
+
+def test_process_entrypoint_refuses_redirected_preflight_before_runtime_loading(
+    monkeypatch, capsys
+):
+    import io
+    import sys
+    from importlib import metadata
+
+    from azazel_nexus.cli import main
+
+    monkeypatch.setattr(sys, "argv", ["azazel-nexus", "hil-preflight"])
+    monkeypatch.setattr(sys, "stdin", io.StringIO("CONFIRM\n"))
+    monkeypatch.setattr(metadata, "distribution", lambda name: pytest.fail("loaded runtime"))
+
+    assert main() == 2
+    output = capsys.readouterr()
+    assert not output.out
+    assert "local interactive terminal" in output.err
+
+
+def test_process_entrypoint_selects_the_registered_runtime_adapter(monkeypatch):
+    import io
+    import sys
+    from importlib import metadata
+
+    from azazel_nexus.cli import main
+
+    def adapter(preflight, args, source, out, err):
+        assert args.command == "hil-preflight"
+        assert source is terminal
+        print("runtime adapter selected", file=out)
+        return 19
+
+    class Terminal(io.StringIO):
+        def isatty(self):
+            return True
+
+    entry_points = metadata.EntryPoints([
+        metadata.EntryPoint("hil-preflight", "azazel_nexus_runtime.commission_cli:run_hil_preflight",
+                            "azazel_nexus.operator")
+    ])
+
+    def distribution(name):
+        assert name == "azazel-nexus-runtime"
+        return type("RuntimeDistribution", (), {"entry_points": entry_points})()
+
+    terminal = Terminal()
+    output = Terminal()
+    monkeypatch.setattr(sys, "argv", ["azazel-nexus", "hil-preflight"])
+    monkeypatch.setattr(sys, "stdin", terminal)
+    monkeypatch.setattr(metadata, "distribution", distribution)
+    monkeypatch.setattr(metadata.EntryPoint, "load", lambda self: adapter)
+
+    assert main(out=output) == 19
+    assert output.getvalue() == "runtime adapter selected\n"
 
 
 # -- the document says what the code does ---------------------------------

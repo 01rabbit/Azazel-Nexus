@@ -27,6 +27,10 @@ azazel-nexus hil-preflight
 
 **Nothing else.** No operator, no timestamp, no identifier.
 
+Run the installed command in a local interactive terminal. Choose each role
+from the options shown. Type `CONFIRM` or `NO` when asked to confirm.
+The terminal hides the host label and approval ID as you enter them.
+
 A command line is read by everyone on the host — `ps`,
 `/proc/<pid>/cmdline`, the shell's history file — so a name passed as an
 argument is a name published to all three, by the operator, in the act of
@@ -142,14 +146,14 @@ function that writes raw identity, so the next caller cannot route around it.
 
 ## 9. How the node reads itself
 
-Every source is a file or a `stat`. Nothing is executed.
+The command reads files and kernel metadata without invoking external commands.
 
 | fact | source |
 | --- | --- |
 | LUKS | `dm/uuid` under `/sys/dev/block/<major>:<minor>`, which device-mapper sets to `CRYPT-LUKS…` |
 | TPM | the presence of a device under `/sys/class/tpm` — presence only; the TPM's identity is raw identity and is not read |
 | memory class | `/proc/meminfo`, through `resource_profile`, which already owns that reading |
-| interfaces | `azazel_nexus.inventory`, which already owns that reading |
+| interfaces | `azazel_nexus.inventory` for sysfs and the runtime's read-only Netlink reader for the kernel's permanent MAC |
 
 A LUKS check that shelled out to `cryptsetup` would report "not encrypted" on
 a host where the tool is merely absent — the wrong answer in the one direction

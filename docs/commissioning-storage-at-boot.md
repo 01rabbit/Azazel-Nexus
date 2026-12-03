@@ -1,26 +1,26 @@
-# Commissioning storage at boot — design proposal (#242)
+# Commissioning storage at boot (#242)
 
 Owner: [#242](https://github.com/01rabbit/Azazel-Nexus/issues/242) (blocks P6 of
 [#206](https://github.com/01rabbit/Azazel-Nexus/issues/206)).
-Status: **accepted** — the owner merged this proposal with the §5 defaults ([#245](https://github.com/01rabbit/Azazel-Nexus/pull/245), 2026-10-21). P0 is in [#246](https://github.com/01rabbit/Azazel-Nexus/pull/246); P1 was rehearsed on the VM on 2026-10-23 (mechanics only, not evidence: [activation rehearsal §0.1](hil-runbooks/activation-rehearsal.md#01-run-of-2026-10-23-mechanics-only)); P2 (TPM2, HG-08) is still owner-gated and pending.
+Status: **accepted**. The owner approved the original P1 design in
+[#245](https://github.com/01rabbit/Azazel-Nexus/pull/245). Its
+[VM rehearsal](hil-runbooks/activation-rehearsal.md#01-run-of-2026-10-23-mechanics-only)
+confirmed the passphrase boot mechanics. The owner selected TPM2 measured
+boot for first light. [§6](#6-debian-13-measured-boot-for-first-light) gives
+the procedure and HG-08 checks. Hardware acceptance is pending.
 
 ## 1. Problem
 
-The boot-time activation pass ([observe-baseline activation](activation-observe-baseline.md))
-calls `load_commissioning_evidence()`
-(`runtime/src/azazel_nexus_runtime/commissioning_input.py`). It reads the
-signed full proposal (`commissioning-proposal.expected.json`,
-`commissioning-proposal.json`, `commissioning-proposal.sig`) from
-`/etc/azazel/commissioning`, and `read_proposal_review_inputs`
-(`src/azazel_nexus/commissioning_draft.py`) refuses unless that directory is
-on a LUKS dm-crypt device. Nothing opens that volume before the pass: the
-[commissioning rehearsal](hil-runbooks/commissioning-rehearsal.md) says not to
-add it to `crypttab` or `fstab`. Every real boot pass therefore fails
-`authenticated_commissioning` and grants nothing.
+The [observe-baseline activation pass](activation-observe-baseline.md) needs
+the signed full proposal (`commissioning-proposal.expected.json`,
+`commissioning-proposal.json`, `commissioning-proposal.sig`) at
+`/etc/azazel/commissioning`. The original installer left the operator to open
+the volume manually, so the boot pass could run before the evidence was
+mounted.
 
-The refusal itself is correct and needs no change: a locked volume leaves a
-plain directory, `luks_backed` is false, and the pass refuses with
-`lease=None`.
+The production pass requires a dedicated LUKS-backed mount. A locked or
+failed volume leaves its backing directory visible and the pass refuses
+with `lease=None`, including on an encrypted root.
 
 ## 2. What the check needs
 
@@ -44,11 +44,10 @@ encrypted commissioning record. The binding key
 | 3 | operator unlocks, then reruns the controller | dependents already settled this boot; units would need manual starts; never a steady state; rejected |
 | 4 | crypttab entry **without a key file**, passphrase typed at boot (console, or `systemd-tty-ask-password-agent` over SSH), `nofail,timeout=` | nothing stored; untyped → boot continues locked and the pass refuses; **recommended phase 1** |
 
-Option 1 is a strict extension of option 4: phase 2 adds `tpm2-device=auto`
-and a TPM key slot to the same crypttab line and keeps the passphrase slot as
-the fallback.
+Phase 2 keeps the LUKS passphrase slot for operator recovery. The normal
+boot uses the TPM enrollment and has no interactive unlock prompt.
 
-## 4. Proposed design
+## 4. Original P0/P1 design
 
 - **Ordering.** The controller unit gains `After=etc-azazel-commissioning.mount`
   (and the secrets mount, §5 Q3). Only `After=`: a `Requires=`,
@@ -80,7 +79,7 @@ the fallback.
   btrfs subvolume) or the reader raises, no label is recorded rather than a
   guess or a third value.
 
-### Phases
+### Original delivery phases
 
 | phase | content |
 | --- | --- |
@@ -90,7 +89,8 @@ the fallback.
 
 ## 5. Owner decisions
 
-Recommended defaults in brackets.
+The 2026-10-21 defaults are recorded here for the P1 rehearsal. The later
+first-light TPM2 decision and PCR policy are in [§6](#6-debian-13-measured-boot-for-first-light).
 
 1. Production unlock factor? **[passphrase at boot until HG-08 passes, then
    TPM2 with the passphrase as fallback; TPM2 + PIN only where whole-device
@@ -119,3 +119,192 @@ loop device for a regular-file crypttab source by itself
 and with `nofail` the cryptsetup unit is only `WantedBy=cryptsetup.target`
 and the mount has no `RequiredBy=`; the explicit `After=` on the mount makes
 the design independent of the latter.
+
+## 6. Debian 13 measured boot for first light
+
+The owner selected TPM2 measured boot for the pilot. Use the installed Debian
+13 UEFI Secure Boot chain (firmware → Debian shim → Debian GRUB → Debian
+kernel and initrd). No extra Nexus service performs the unlock. Debian
+`systemd-cryptsetup` opens the dedicated LUKS2 volume, systemd mounts it, and
+the existing `azazel-activated.service` waits for the mount job to settle
+before its ordinary observe-baseline pass. The pass still verifies the signed
+commissioning evidence and current inventory against the activation approval.
+
+### 6.1 Check what the installed boot chain measures
+
+Run these checks on the approved installation in the isolated pilot area,
+before enrolling any key. Install `cryptsetup-bin`, `systemd-cryptsetup`,
+`tpm2-tools` and `mokutil` from the approved Debian package source. Check
+that Secure Boot is enabled and that Debian's cryptsetup and TPM tools can
+see the TPM:
+
+```sh
+mokutil --sb-state
+sudo systemd-cryptenroll --tpm2-device=list
+sudo tpm2_pcrread sha256:4,7,8,9
+sudo tpm2_eventlog /sys/kernel/security/tpm0/binary_bios_measurements
+```
+
+This policy uses SHA-256 PCR 4 for EFI executable measurements, PCR 7 for the
+Secure Boot policy, PCR 8 for GRUB commands including kernel arguments, and
+PCR 9 for files GRUB reads during boot, including the kernel and initrd. PCR
+4 and 7 alone do not cover the GRUB-loaded initrd. In the event log identify
+the kernel and initrd entries in PCR 9 and the kernel command in PCR 8.
+Compare all four PCRs across two boots of the same approved boot entry. Stop
+if measurements are missing, the expected values are unstable, or the boot
+chain differs. Do not replace the PCR policy with a weaker policy to get an
+unlock. Keep the raw event log, TPM identifiers and storage identifiers off
+shared evidence.
+
+PCR binding covers the measured boot inputs of this chain. It does not
+verify the entire root filesystem or replace Secure Boot and the normal
+commissioning signature, inventory and approval checks. Keep the Debian
+installation protected on encrypted storage.
+
+### 6.2 Enroll and install the mount entries
+
+After `packaging/install.sh`, prepare a dedicated physical LUKS2 volume with
+an operator-held passphrase and an ext4 filesystem.
+[The commissioning storage procedure](hil-runbooks/commissioning-rehearsal.md#3-storage-the-commissioning-tools-require)
+shows the same LUKS2 and filesystem setup using a lab-only loop file; on the
+pilot use the operator-confirmed spare partition. Reuse the existing volume
+if commissioning has already started. Do not format a volume containing
+evidence. Set the mounted directory to `root:azcommission` mode `0750`.
+Keep the binding key root-only on encrypted storage. If the secrets directory
+is on the same LUKS2 volume, use a mode `0700` root-only subdirectory and
+bind-mount it at `/var/lib/azazel/secrets` after the primary mount.
+
+Set `device` in the operator's shell to the verified
+`/dev/disk/by-uuid/<commissioning-LUKS-UUID>` path. Check the original
+passphrase independently of TPM and enroll the approved boot measurements:
+
+```sh
+sudo cryptsetup isLuks --type luks2 "$device"
+sudo cryptsetup open --type luks2 --test-passphrase --disable-external-tokens "$device"
+sudo systemd-cryptenroll "$device" --tpm2-device=auto \
+  --tpm2-pcrs=4:sha256+7:sha256+8:sha256+9:sha256
+```
+
+Use a local trusted console for the passphrase. Keep the original passphrase
+slot. Do not place a passphrase or volume key in a file, argument,
+environment variable, generated configuration, or transcript. The LUKS2
+header holds the TPM-sealed enrollment. Inspect `cryptsetup luksDump
+--dump-json-metadata "$device"` privately. Before enabling automatic unlock,
+verify there is exactly one `systemd-tpm2` token and that its PCR list is
+`[4,7,8,9]` in the `sha256` bank. If earlier TPM2 enrollments are present,
+use the approved replacement procedure in §6.3 after verifying the
+passphrase slot. Resolve any unrelated automatic-unlock token before
+continuing. Keep a recovery backup of the commissioning volume under the
+operator's control.
+
+Add one entry per path as root, replacing the UUID placeholder with the
+commissioning **LUKS header** UUID. The installer does not edit these host
+files.
+
+```text
+# /etc/crypttab
+azn-commissioning UUID=<commissioning-LUKS-UUID> none luks,tpm2-device=auto,headless=yes,password-cache=no,nofail,token-timeout=20s
+```
+
+```text
+# /etc/fstab
+/dev/mapper/azn-commissioning /etc/azazel/commissioning ext4 nodev,nosuid,noexec,nofail,x-systemd.device-timeout=60s,x-systemd.mount-timeout=30s 0 0
+```
+
+For the same-volume secrets layout, create `secrets` **inside the mounted
+volume** before storing the binding key there. Add this second mount and
+apply the existing [commissioning key initialization](core-reserve-measurement.md#commissioning-key-initialization-root-only)
+procedure through its final mount path. Keep the underlying mountpoints
+free of evidence and keys.
+
+```text
+# /etc/fstab (same-volume secrets layout)
+/etc/azazel/commissioning/secrets /var/lib/azazel/secrets none bind,nodev,nosuid,noexec,nofail,x-systemd.requires=/etc/azazel/commissioning,x-systemd.mount-timeout=30s 0 0
+```
+
+With `none` in crypttab, systemd can still look for files named
+`azn-commissioning.key` in `/etc/cryptsetup-keys.d/` and
+`/run/cryptsetup-keys.d/`. Verify both paths are absent, including symlinks.
+Keep this mapping out of the initrd and use no key slot that can open it
+without the enrolled TPM state or the operator's recovery passphrase.
+The `headless=yes,password-cache=no` settings prevent a boot prompt or a
+cached passphrase from substituting for a TPM refusal.
+
+Run `sudo systemctl daemon-reload` and check the generated
+`systemd-cryptsetup@azn\\x2dcommissioning.service` and
+`etc-azazel-commissioning.mount` (provide the unit names in single quotes to
+`systemctl cat`). The mount is wanted through normal boot and `nofail`
+keeps its failure from blocking activation. Use `findmnt --mountpoint`
+before commissioning writes its protected files. A later refusal of the
+dedicated mount also refuses the production evidence read, even if the
+underlying Debian root is itself encrypted.
+
+### 6.3 Recovery and authorized updates
+
+If the selected boot fails to unlock, keep it locked while investigating.
+Check the cryptsetup unit and mount, and read the activation result. For an
+unrecognized change, power down and inspect offline or boot an independently
+verified, operator-approved installation. Never enter the recovery passphrase
+into an unverified boot. Keep the isolate-and-recover procedure separate from
+ordinary boot.
+
+For an authorized kernel, initrd, GRUB, shim, firmware or Secure Boot policy
+update, first confirm the recovery passphrase and keep access to the previous
+approved boot entry. After updating, boot the reviewed new entry. Compare its
+measurements to the independently checked update and follow §6.1 before
+enrolling them. It is expected that a changed policy will leave the
+commissioning volume locked until the operator re-enrolls it. If the new boot
+cannot be verified, select the known-good entry or recover offline.
+
+Once the activation pass has finished with zero grants on a locked boot, the
+operator may use the local trusted console to unlock for inspection or
+recover signed inputs. This does not grant units for that boot. For access to
+the files, use the operator-verified commissioning device and prompt:
+
+```sh
+sudo cryptsetup open --type luks2 --disable-external-tokens "$device" azn-commissioning
+sudo systemctl start etc-azazel-commissioning.mount
+```
+
+If the secrets directory is configured as a bind mount, start
+`var-lib-azazel-secrets.mount` after mounting the volume when recovery
+requires its binding key.
+
+On the approved updated boot, replace only TPM2 enrollments. The combined
+enroll-and-wipe command installs the new enrollment before removing old TPM2
+slots. It retains the passphrase slot.
+
+```sh
+sudo systemd-cryptenroll "$device" --tpm2-device=auto \
+  --tpm2-pcrs=4:sha256+7:sha256+8:sha256+9:sha256 --wipe-slot=tpm2
+```
+
+Leave the activation service and governed units alone during recovery. Reboot
+normally and confirm the TPM auto-unlock and a fresh activation pass. If
+TPM2 is missing, disabled or replaced, keep automatic activation withheld
+until it is restored and the approved state can be enrolled. The passphrase
+still permits authorized access to the evidence for recovery.
+
+### 6.4 HG-08 acceptance
+
+Run distinct boots on the isolated target with the expected result recorded
+before each boot. In a refusal case which reaches Debian, wait for the
+mount result and confirm that the controller completes after the failed
+storage job. Confirm that the activation ledger records the refusal where
+the pass runs, no grants are published, and governed units remain stopped.
+Do not enter the recovery passphrase until that check is complete.
+
+| Case | Expected result |
+| --- | --- |
+| Approved boot with signed evidence and the other activation requirements satisfied | TPM unlocks without input, the dedicated mount appears before the pass, `authenticated_commissioning` and `inventory_binding` verify, and the pass grants only the approved units. |
+| Another Debian-signed kernel or a changed initrd in a separate controlled boot entry | The altered boot has a different collected measurement and no TPM unlock. An unauthorized kernel which Secure Boot itself refuses may stop before activation. Exercise the changed kernel that still boots to distinguish the PCR check. |
+| Changed kernel command or Secure Boot policy, or other boot media | The protected volume does not auto-unlock under that changed boot. If the installed OS does not run, verify refusal of the token from the alternate trusted test environment. |
+| TPM missing or disabled | No auto-unlock, boot proceeds after the bounded storage wait, and activation refuses. |
+| Mapping opened but the commissioning mount fails | The controller is not held back by a strong storage dependency. It refuses even when the directory on the underlying root is LUKS-backed. |
+| Mounted volume holds a missing or corrupted proposal or signature | Mount succeeds. Authenticated commissioning and activation fail closed. Preserve the original encrypted evidence; use a disposable encrypted copy to exercise this case. |
+| Operator recovery and approved update | A trusted manual recovery opens the volume without granting units on the refused boot. Re-enrollment is explicit. Only a subsequent approved boot auto-unlocks and proceeds through the normal activation checks. |
+
+Record the Debian, systemd and firmware versions, case, mount result,
+activation producer outcomes, granted unit count and ledger reference. Use
+VM cases for mechanics only. HG-08 requires a record from the real pilot
+and remains hardware-unverified until that record exists.

@@ -5,7 +5,8 @@ the target's interpreter on the target's architecture -- Debian 13's CPython
 3.13 on x86_64 for the deployment-baseline target -- because
 ``azazel-nexus-runtime`` carries a native extension (``_bootstrap_deadline``)
 that is compiled against that ABI. It refuses any other host rather than
-producing a wheel the target cannot load.
+producing a wheel the target cannot load. Its Python must use classic zlib:
+source-built wheels are pinned by archive hash, which zlib-ng can change.
 
 ``--target`` selects one of ``offline_bundle.TARGETS``; the default is the
 deployment baseline, ``debian-13-x86_64-cp313``. ``debian-13-aarch64-cp313``
