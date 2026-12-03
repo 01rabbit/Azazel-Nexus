@@ -501,6 +501,8 @@ def test_condition_path_exists_is_present_exactly_on_the_marker_units():
             assert markers == [f"{GRANT_MARKER_DIRECTORY}/{profile.unit}"], profile.unit
         elif profile.unit == "azazel-observation-watch.service":
             assert markers == [f"{GRANT_MARKER_DIRECTORY}/azazel-edge-core.service"]
+            assert _settings(profile.unit)["TimeoutStartSec"] == ["30s"]
+            assert _settings(profile.unit)["WatchdogSec"] == ["3s"]
         else:
             assert markers == [], profile.unit
     for unit in ("azazel-auditd.service", "azazel-commissiond.service"):
