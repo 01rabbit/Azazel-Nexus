@@ -1151,12 +1151,13 @@ def _mio_entry(harness: Harness) -> str:
         assert terminal["outcome"] == reply["result"]["outcome"]
     availability = [e for e in events if e["event_type"] == "mio.entry.availability"]
     assert len(availability) == 2
+    # The fixed word, no refusal text and no remote field (ADR-0014, ADR-0016).
     assert all(e["local"] == "local_unavailable" and "remote" not in e
-               and "unmeasured" in e["local_refusal"] for e in availability)
+               and "local_refusal" not in e for e in availability)
     assert not any(e["event_type"] in {"mio.local.readiness", "mio.remote.response"}
                    for e in events)
     assert all(not path.exists() for path in absent)
-    return "two deterministic handoffs; reasons and route chain checked; absent local/remote sockets, no provider dispatch"
+    return "two deterministic handoffs; reasons and route chain checked; no provider socket, no provider dispatch"
 
 
 def _knowledge_status(harness: Harness) -> str:
