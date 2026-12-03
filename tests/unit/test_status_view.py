@@ -351,7 +351,7 @@ SCENARIOS = {
 }
 
 
-def run_scenario(name, tmp_path, monkeypatch, *, json_flag=False):
+def run_scenario(name, tmp_path, monkeypatch, *, json_flag=False, commissioning="inaccessible"):
     """`(exit code, stdout, stderr)` of `status` in the named scenario.
 
     Every scene is a deployment-baseline (x86_64) node, whatever CPU runs the
@@ -366,6 +366,7 @@ def run_scenario(name, tmp_path, monkeypatch, *, json_flag=False):
     monkeypatch.setattr(edge_package, "PIN", edge_package.PINS["x86_64"])
     monkeypatch.setattr("azazel_nexus.observation_status.STATUS_PATH",
                         tmp_path / "runtime" / "azazel-observation" / "status.json")
+    monkeypatch.setattr("azazel_nexus.status_view.retained_inputs_status", lambda: commissioning)
     options = SCENARIOS[name](tmp_path, monkeypatch)
     out, err = io.StringIO(), io.StringIO()
     code = main(_argv(tmp_path, *options.get("extra", ()), edge_root=options.get("edge_root"),
@@ -388,8 +389,8 @@ def test_text_matches_the_pre_read_model_golden(name, tmp_path, monkeypatch):
 # -- the read model --------------------------------------------------------
 
 
-def _view(name, tmp_path, monkeypatch):
-    code, out, err = run_scenario(name, tmp_path, monkeypatch, json_flag=True)
+def _view(name, tmp_path, monkeypatch, **options):
+    code, out, err = run_scenario(name, tmp_path, monkeypatch, json_flag=True, **options)
     assert code == 0
     return json.loads(out), out, err
 
@@ -638,7 +639,7 @@ def _paths(value, prefix=""):
 @pytest.mark.parametrize("name", sorted(SCENARIOS))
 def test_every_key_in_the_view_is_on_the_allowlist(name, tmp_path, monkeypatch):
     view, _, _ = _view(name, tmp_path, monkeypatch)
-    assert view["schema"] == "azazel-nexus/status-view/3"
+    assert view["schema"] == "azazel-nexus/status-view/4"
     extra = sorted(set(_paths(view)) - ALLOWED)
     assert not extra, extra
 
@@ -733,7 +734,7 @@ def test_unknown_is_never_reported_as_healthy(tmp_path, monkeypatch):
     assert health["systemd units"]["reason_code"] == "service_manager_not_queried"
     assert health["audit"]["status"] == "unknown"
     assert health["audit"]["reason_code"] == "snapshot_absent_or_refused"
-    assert s["enforcement"]["reason_code"] == "no_commissioning_record"
+    assert s["enforcement"]["reason_code"] == "commissioning_storage_inaccessible"
 
 
 def test_stale_and_future_snapshots_carry_their_reason(tmp_path, monkeypatch):
@@ -872,7 +873,7 @@ def test_json_on_a_lab_host_keeps_stdout_parseable(tmp_path, monkeypatch):
     assert err == "LAB HOST\n" and "LAB HOST" not in raw
     assert view["lab_host"] is True
     steps = [a["lab_host_unavailable_step"] for a in view["sections"]["next_actions"]]
-    assert "commissioning" in steps
+    assert "commissioning" not in steps
     edge = view["sections"]["edge_core"]
     assert edge["status"] == "verified-ready" and edge["ready"] is True
     assert edge["probe"]["result"] == "loaded" and edge["probe"]["boot_id"] == "read"
@@ -1105,7 +1106,7 @@ def test_huge_counters_and_ages_stay_exact_or_say_so(tmp_path, monkeypatch):
 
 
 def test_a_lab_host_refused_step_carries_no_command(tmp_path, monkeypatch):
-    view, _, _ = _view("edge-ready-lab-host", tmp_path, monkeypatch)
+    view, _, _ = _view("edge-ready-lab-host", tmp_path, monkeypatch, commissioning="absent")
     actions = view["sections"]["next_actions"]
     refused = [a for a in actions if a["lab_host_unavailable_step"]]
     assert refused and all(a["command"] is None for a in refused)

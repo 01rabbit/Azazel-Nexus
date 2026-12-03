@@ -369,7 +369,8 @@ def test_no_line_anywhere_calls_an_absent_module_connected(tmp_path):
 def test_status_does_not_claim_enforcement_ready_on_an_uncommissioned_node(tmp_path):
     _, text = _run(["status"], tmp_path)
     assert "enforcement ready: no" in text
-    assert "no commissioning record exists on this node" in text
+    assert "commissioning: " in text
+    assert "no commissioning record exists on this node" not in text
 
 
 def test_status_never_prints_a_kernel_name(tmp_path):
@@ -1157,6 +1158,7 @@ def test_status_vm_lab_guidance_and_unknown_mio(tmp_path, monkeypatch):
     marker = tmp_path / "LAB-HOST"
     marker.touch()
     monkeypatch.setattr(lab_host, "LAB_HOST_MARKER", marker)
+    monkeypatch.setattr("azazel_nexus.status_view.retained_inputs_status", lambda: "absent")
     monkeypatch.setenv("AZAZEL_ROOT", str(tmp_path))
     code, text = _run(["status"], tmp_path)
     assert code == 0

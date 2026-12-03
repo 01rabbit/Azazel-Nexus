@@ -305,7 +305,7 @@ def test_an_unreadable_operator_leaf_does_not_stop_the_ui_reader(tmp_path, monke
 
 
 def _model(sections=None, access=None, observers=None, setup=None, schema=True):
-    view = {"schema": "azazel-nexus/status-view/3", "sections": sections or {},
+    view = {"schema": "azazel-nexus/status-view/4", "sections": sections or {},
             "as_of": "2026-09-21T04:01:00Z"} if schema else None
     return ui_model.project(view, origin={"kind": "live"}, served_at="t", access=access or {},
                             observers=observers or {}, setup=setup)

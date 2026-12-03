@@ -24,7 +24,7 @@ store on disk is never read. There is no remote consent row or input
 either: it left with the remote route (ADR-0014, PR3b).
 
 **Versioning (M23).** The section carries its own schema,
-`azazel-nexus/status-view/operator-view/3`, inside `status-view/3`. A field
+`azazel-nexus/status-view/operator-view/3`, inside `status-view/4`. A field
 added to it is additive (readers copy by allowlist and ignore what they do
 not list); a field removed or a word whose meaning changes is a new major
 version, which a reader of the old one refuses rather than misreads. `/2`

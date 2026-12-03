@@ -12,7 +12,7 @@
     "status": "known"
   },
   "lab_host": false,
-  "schema": "azazel-nexus/status-view/3",
+  "schema": "azazel-nexus/status-view/4",
   "sections": {
     "observation": {
       "available": false,
@@ -377,12 +377,12 @@
       "status": "read"
     },
     "enforcement": {
-      "commissioning_record": "absent",
+      "commissioning_record": "not_read",
       "edge_baseline_ready": false,
       "enforcement_ready": false,
       "missing_profiles": [],
       "observe_only": null,
-      "reason_code": "no_commissioning_record"
+      "reason_code": "commissioning_not_read"
     },
     "external_modules": [
       {
@@ -667,24 +667,6 @@
       "status": "recorded"
     },
     "next_actions": [
-      {
-        "command": "azazel-nexus commission",
-        "lab_host_unavailable_step": null,
-        "summary": "No operator has confirmed what this node is attached to. Commission it before anything is activated.",
-        "withheld": []
-      },
-      {
-        "command": null,
-        "lab_host_unavailable_step": null,
-        "summary": "if-1 cannot be commissioned as read: permanent_mac could not be read",
-        "withheld": []
-      },
-      {
-        "command": null,
-        "lab_host_unavailable_step": null,
-        "summary": "if-2 cannot be commissioned as read: permanent_mac could not be read",
-        "withheld": []
-      },
       {
         "command": null,
         "lab_host_unavailable_step": null,

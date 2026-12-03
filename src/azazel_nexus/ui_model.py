@@ -24,7 +24,7 @@ the answer say so; none is ever a healthy word.
 The browser receives one JSON document, schema `azazel-nexus/ui-model/1`,
 built here from:
 
-* the status read model (`status_view`, schema `azazel-nexus/status-view/3`),
+* the status read model (`status_view`, schema `azazel-nexus/status-view/4`),
   which is already an allowlist of what strict readers checked. Only the
   sections the screens use are copied (`UI_SECTIONS`); the interface list
   is not (NOC belongs to its own section, and interface identity stays on
