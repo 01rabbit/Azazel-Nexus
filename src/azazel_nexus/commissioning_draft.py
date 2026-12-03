@@ -145,9 +145,9 @@ def verify_draft_review(*, payload: bytes, signature: bytes, operator: str,
             confirmations.append((matches[0], role.role))
         gateway = []
         if record.gateway_topology is not None:
-            for role in GATEWAY_ROLES:
+            for role, composite in record.gateway_topology.paths().items():
                 matches = [readout for readout in current.commissionable
-                           if GatewayDraft.composite(readout) == getattr(record.gateway_topology, role)]
+                           if GatewayDraft.composite(readout) == composite]
                 if len(matches) != 1:
                     raise DraftRefused("gateway draft does not match current inventory")
                 gateway.append((matches[0], role))

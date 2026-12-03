@@ -15,7 +15,8 @@ PACKAGING = REPO_ROOT / "packaging"
 TMPFILES_RULE = PACKAGING / "tmpfiles.d" / "azazel-nexus-bootstrap.conf"
 EXPECTED_RULE = b"d /run/systemd/system.control :0755 :root :root - -\n"
 _ENTRYPOINTS = (
-    "az-activated", "az-commissiond", "az-observation-watch", "az-auditd", "az-auditd-loop", "az-watchdog",
+    "az-activated", "az-commissiond", "az-observation-watch", "az-gateway-observation-watch",
+    "az-auditd", "az-auditd-loop", "az-watchdog",
     "az-edge-probed", "az-edge-intaked", "az-incident-explaind",
     "az-mio-entryd", "az-mio-referenced", "az-knowledge-lited",
     "az-units-observe", "az-noc-observe", "az-ui",
@@ -90,6 +91,8 @@ def test_bootstrap_tmpfiles_rule_is_exact_and_does_not_clean_other_paths():
         b"d /etc/azazel/mio-profile 0700 root root - -",
         b"d /run/azazel-activation 0755 root root - -",
         b"d /run/azazel-observation 0755 azobserve azobserve - -",
+        b"d /run/azazel-gateway-observation 0755 azgatewaywatch azgatewaywatch - -",
+        b"d /run/azazel-gateway-observation/source 2750 azgatewaywatch azedgegateway - -",
     ]
 
 

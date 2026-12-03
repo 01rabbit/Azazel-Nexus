@@ -225,8 +225,11 @@ class GatewayDraft:
     def composite(readout: InterfaceReadout) -> Composite:
         return tuple(sorted((field, readout.fields.get(field)) for field in IDENTITY_FIELDS))
 
+    def paths(self) -> dict[str, Composite]:
+        return dict(wan=self.wan, protected_wired=self.protected_wired, protected_ap=self.protected_ap)
+
     def __post_init__(self):
-        composites = tuple(getattr(self, role) for role in GATEWAY_ROLES)
+        composites = tuple(self.paths().values())
         if self.bridge != "br0" or len(set(composites)) != len(GATEWAY_ROLES):
             raise CommissioningRefused("distinct gateway paths and the protected bridge are required")
         for composite in composites:
@@ -240,7 +243,7 @@ class GatewayDraft:
 
     def document(self):
         return {"bridge": self.bridge, **{
-            role: [list(pair) for pair in getattr(self, role)] for role in GATEWAY_ROLES
+            role: [list(pair) for pair in composite] for role, composite in self.paths().items()
         }}
 
 

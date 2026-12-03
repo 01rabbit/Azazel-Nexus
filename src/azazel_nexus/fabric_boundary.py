@@ -623,7 +623,8 @@ def project_hardware_inventory(*, readouts: Sequence[InterfaceReadout], platform
             paths.add(source["bus_path"])
             devices.append(StorageDeviceIdentity(device_key=f"storage-{len(devices) + 1}", **source))
         checked_platform = PlatformIdentity(**platform)
-        if (any(getattr(checked_platform, name) is None for name in
+        platform_fields = checked_platform.model_dump()
+        if (any(platform_fields[name] is None for name in
                 ("vendor", "product_name", "board_serial", "firmware_vendor", "firmware_version"))
                 and "platform-fields-unavailable" not in limitations):
             raise ValueError
@@ -818,25 +819,24 @@ class GatewayTopology:
     protected_ap: Any
     bridge: str = "br0"
 
+    def paths(self) -> dict[str, Any]:
+        return dict(wan=self.wan, protected_wired=self.protected_wired, protected_ap=self.protected_ap)
+
 
 def _validate_gateway_topology(gateway, inventory, topology_profile):
     from azazel_fabric.provisioning_contracts import InterfaceIdentitySelector
-    from .commissioning import GATEWAY_ROLES
-
     if type(gateway) is not GatewayTopology or gateway.bridge != "br0":
         raise ValueError
     occupied = {identify_interface(inventory.interfaces, assignment.selector).interface_key
                 for assignment in topology_profile.commissioned_assignments}
-    for role in GATEWAY_ROLES:
-        selector = getattr(gateway, role)
+    for role, selector in gateway.paths().items():
         if type(selector) is not InterfaceIdentitySelector:
             raise ValueError
         selector = InterfaceIdentitySelector.model_validate(selector.model_dump(mode="json"))
         identity = identify_interface(inventory.interfaces, selector)
-        if (identity.interface_key in occupied or any(
-                getattr(selector, key) != getattr(identity, key)
-                for key in InterfaceIdentitySelector.model_fields if key != "schema_version"
-        )):
+        selected_fields = selector.model_dump(exclude={"schema_version"})
+        if (identity.interface_key in occupied
+                or identity.model_dump(include=set(selected_fields)) != selected_fields):
             raise ValueError
         if role in ("protected_wired", "protected_ap") and (
                 bool(identity.wireless_phy) != (role == "protected_ap")
@@ -849,7 +849,7 @@ def project_gateway_topology(draft, *, inventory, topology_profile) -> GatewayTo
     """Carry the verified local draft choices into the full signing input."""
     if draft is None:
         return None
-    from .commissioning import GATEWAY_ROLES, GatewayDraft
+    from .commissioning import GatewayDraft
 
     try:
         from azazel_fabric.provisioning_contracts import InterfaceIdentitySelector
@@ -857,8 +857,8 @@ def project_gateway_topology(draft, *, inventory, topology_profile) -> GatewayTo
         if type(draft) is not GatewayDraft:
             raise ValueError
         gateway = GatewayTopology(**{
-            role: InterfaceIdentitySelector.model_validate(dict(getattr(draft, role)))
-            for role in GATEWAY_ROLES
+            role: InterfaceIdentitySelector.model_validate(dict(composite))
+            for role, composite in draft.paths().items()
         }, bridge=draft.bridge)
         _validate_gateway_topology(gateway, inventory, topology_profile)
         return gateway
@@ -867,12 +867,10 @@ def project_gateway_topology(draft, *, inventory, topology_profile) -> GatewayTo
 
 
 def gateway_topology_document(gateway, *, inventory, topology_profile) -> dict:
-    from .commissioning import GATEWAY_ROLES
-
     try:
         _validate_gateway_topology(gateway, inventory, topology_profile)
         return {"bridge": gateway.bridge, **{
-            role: getattr(gateway, role).model_dump(mode="json") for role in GATEWAY_ROLES
+            role: selector.model_dump(mode="json") for role, selector in gateway.paths().items()
         }}
     except (ImportError, ValueError, TypeError, AttributeError, IdentityUnavailable):
         raise CommissioningRecordUnavailable("gateway topology unavailable or inconsistent") from None
@@ -908,11 +906,12 @@ def assert_local_record_matches_full_proposal(*, document: dict, record: Any) ->
             matches = []
             for index, assignment in enumerate(remaining):
                 identity = identify_interface(context["inventory"].interfaces, assignment.selector)
+                identity_fields = identity.model_dump(include=set(IDENTITY_FIELDS))
                 confirmation = assignment.confirmation.model_dump(mode="json")
                 if (role.role == assignment.role
                         and role.confirmed_by == confirmation["operator_ref"]
                         and role.confirmed_at == confirmation["confirmed_at"]
-                        and all(fields.get(name) == getattr(identity, name) for name in IDENTITY_FIELDS)):
+                        and all(fields.get(name) == identity_fields[name] for name in IDENTITY_FIELDS)):
                     matches.append(index)
             if len(matches) != 1:
                 raise ValueError
