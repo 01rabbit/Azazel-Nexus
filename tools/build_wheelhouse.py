@@ -5,8 +5,7 @@ the target's interpreter on the target's architecture -- Debian 13's CPython
 3.13 on x86_64 for the deployment-baseline target -- because
 ``azazel-nexus-runtime`` carries a native extension (``_bootstrap_deadline``)
 that is compiled against that ABI. It refuses any other host rather than
-producing a wheel the target cannot load. Its Python must use classic zlib:
-source-built wheels are pinned by archive hash, which zlib-ng can change.
+producing a wheel the target cannot load.
 
 ``--target`` selects one of ``offline_bundle.TARGETS``; the default is the
 deployment baseline, ``debian-13-x86_64-cp313``. ``debian-13-aarch64-cp313``
@@ -24,9 +23,9 @@ Steps, each with no resolver latitude:
    whose sha256 is not in the lock. The source-built ``azazel-fabric`` and
    ``azazel-mio`` entries (``SOURCE_BUILDS``) are not downloaded from an index.
 2a. Build each source-built package from its immutable source pin: Fabric's
-   exact tag/commit pair (ADR-0004) or MIO's exact commit. A bare ``git clone``
-   must resolve the declared pin to that commit, then ``git archive`` of the
-   commit (modes normalised with ``tar.umask=0022``), and the same pinned
+   exact tag/commit pair (ADR-0004) or MIO's exact commit. A bare repository
+   must resolve the declared pin to that commit. Build from ``git archive``
+   of the commit (modes normalised with ``tar.umask=0022``) and the same pinned
    backend with ``--no-build-isolation --no-index``. The wheel must reproduce
    its target lock sha256 or the build is refused.
 3. Build both Nexus distributions from the deterministic source bundle
@@ -215,7 +214,13 @@ def _build_env(*, source_date_epoch: int = 315532800) -> dict[str, str]:
 def _git_env(*, source_date_epoch: int = 315532800) -> dict[str, str]:
     """The builder environment, with no user or system git configuration and no prompt."""
 
-    return {**_build_env(source_date_epoch=source_date_epoch),
+    transport = {
+        key: os.environ[key]
+        for key in ("HTTPS_PROXY", "https_proxy", "ALL_PROXY", "all_proxy",
+                    "NO_PROXY", "no_proxy", "SSL_CERT_FILE", "SSL_CERT_DIR")
+        if key in os.environ
+    }
+    return {**_build_env(source_date_epoch=source_date_epoch), **transport,
             "GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_GLOBAL": os.devnull,
             "GIT_TERMINAL_PROMPT": "0"}
 
@@ -263,16 +268,14 @@ def fetch_source_build(name: str, scratch: Path, *, source_checkout: Path | None
     """
 
     build = SOURCE_BUILDS[name]
-    tag = build.get("tag")
     git = ["git", "-c", "protocol.file.allow=never", "-c", "tar.umask=0022"]
     if source_checkout is None:
         repository = scratch / f"{name}.git"
-        if tag:
+        if "tag" in build:
             _run([*git, "clone", "--quiet", "--bare", "--", build["repository"], str(repository)],
                  env=_git_env())
         else:
-            # A reviewed PR head can remain fetchable by SHA after a squash
-            # merge even when no advertised branch or tag contains it.
+            # A committed source pin can outlive its original branch.
             _run([*git, "init", "--quiet", "--bare", str(repository)], env=_git_env())
             _run([*git, "-C", str(repository), "fetch", "--quiet", "--no-tags", "--depth=1",
                   "--", build["repository"], build["commit"]], env=_git_env())
@@ -284,6 +287,7 @@ def fetch_source_build(name: str, scratch: Path, *, source_checkout: Path | None
                      env=_git_env()).strip()
         if dirty:
             raise ValueError(f"{name} source checkout is dirty")
+    tag = build.get("tag")
     revision = ("HEAD^{commit}" if source_checkout is not None else
                 f"refs/tags/{tag}^{{commit}}" if tag else f"{build['commit']}^{{commit}}")
     resolved = _run([*git, "-C", str(repository), "rev-parse", "--verify", revision],
@@ -298,6 +302,16 @@ def fetch_source_build(name: str, scratch: Path, *, source_checkout: Path | None
     tree.mkdir()
     _extract_regular_tar(archive, tree, directories=True)
     return tree
+
+
+def build_source_wheel(name: str, scratch: Path, staging: Path, pip: list[str], *,
+                       source_checkout: Path | None = None) -> None:
+    """Build a wheel using the pinned source and deterministic builder environment."""
+
+    tree = fetch_source_build(name, scratch, source_checkout=source_checkout)
+    _run([*pip, "wheel", "--no-build-isolation", "--no-deps", "--no-index",
+          "-w", str(staging), str(tree)],
+         env=_build_env(source_date_epoch=SOURCE_BUILDS[name].get("source_date_epoch", 315532800)))
 
 
 def source_build_origin(filename: str, digest: str, lock: dict[str, list[str]],
@@ -372,11 +386,7 @@ def build_wheelhouse(root: Path, output: Path, *, python: str = sys.executable,
         downloaded = sorted(p.name for p in staging.iterdir())
         for name in sorted(SOURCE_BUILDS):
             source_checkout = mio_source if name == "azazel-mio" else None
-            _run([*pip, "wheel", "--no-build-isolation", "--no-deps", "--no-index",
-                  "-w", str(staging), str(fetch_source_build(
-                      name, scratch, source_checkout=source_checkout))],
-                 env=_build_env(source_date_epoch=SOURCE_BUILDS[name].get(
-                     "source_date_epoch", 315532800)))
+            build_source_wheel(name, scratch, staging, pip, source_checkout=source_checkout)
         from_source = sorted(set(p.name for p in staging.iterdir()) - set(downloaded))
 
         source_archive = scratch / "source.tar.gz"
