@@ -123,10 +123,14 @@ def _watch_is_live(pid: int, started_ticks: int) -> bool:
                 return False
             # Ask the kernel which process holds the opposing POSIX write
             # lock. Read-only observers cannot impersonate the watcher.
-            query = _RECORD_LOCK.pack(fcntl.F_RDLCK, os.SEEK_SET, 0, 0, 0)
-            answer = fcntl.fcntl(stream.fileno(), fcntl.F_GETLK, query)
-            lock_type, _, _, _, owner_pid = _RECORD_LOCK.unpack(answer)
-            return lock_type == fcntl.F_WRLCK and owner_pid == pid
+            def lock_owner(offset):
+                query = _RECORD_LOCK.pack(fcntl.F_RDLCK, os.SEEK_SET, offset, 1, 0)
+                answer = fcntl.fcntl(stream.fileno(), fcntl.F_GETLK, query)
+                lock_type, _, _, _, owner_pid = _RECORD_LOCK.unpack(answer)
+                return lock_type, owner_pid
+
+            return (lock_owner(0) == (fcntl.F_WRLCK, pid)
+                    and lock_owner(1)[0] == fcntl.F_UNLCK)
 
 
 def _edge_grant_marker():

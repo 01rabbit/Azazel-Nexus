@@ -17,7 +17,9 @@ The existing controller completes the ordinary signed pass as before. For a
 granted Edge unit, it also verifies the dependent watcher unit and writes a
 fixed root-private runtime credential derived from the same verified proposal.
 The credential covers only explicitly assigned observation selectors through
-Fabric's exact composite identity. It carries the current boot and the identity
+Fabric's composite selector and its uniquely matched identity. The watcher
+checks both tags so a new match on a previously unspecified selector field
+still withdraws on ambiguity. The credential carries the current boot and the identity
 of the just-written Edge grant marker. Its identity tags use a new random
 HMAC key for that boot handoff. No raw selector or persistent commissioning
 secret is copied into runtime storage. The ephemeral key is private to the
@@ -61,7 +63,9 @@ only the observation outcome and a fixed reason. A positive snapshot must
 match the current boot, grant marker and live watcher instance, and it
 expires within two seconds. The watcher holds a POSIX write lock on its
 protected boot-local attempt file while alive. Read-only consumers can verify
-the lock without changing their process-visibility restrictions. CLI and UI may show the current role state
+the lock without changing their process-visibility restrictions. During
+renewal a separate range refuses readers until the checked timestamp is
+published and the previous freshness deadline is confirmed. CLI and UI may show the current role state
 independently of Edge's installed package and underlying service liveness.
 They never expose a link name, address, slot, selector, runtime key or tag.
 The watcher emits a fixed local journal outcome on withdrawal. Intake records

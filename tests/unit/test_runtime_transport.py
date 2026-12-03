@@ -424,6 +424,7 @@ def test_every_installed_daemon_account_is_a_daemon_account():
 
     assert set(SYSTEM_ACCOUNTS) <= set(DAEMON_ACCOUNTS)
     assert set(SERVICE_ACCOUNTS) <= set(DAEMON_ACCOUNTS)
+    assert "azobserve" not in SERVICE_ACCOUNTS
 
 
 def test_every_unit_account_is_a_daemon_account():

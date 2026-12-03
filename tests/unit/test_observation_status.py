@@ -129,6 +129,7 @@ def test_authenticates_runtime_path_and_file(status_file):
 
 @pytest.mark.parametrize(("mode", "function", "is_live"), [
     ("r+", "lockf", True),
+    ("r+", "publishing", False),
     ("r", "flock", False),
 ])
 def test_only_watcher_owned_live_posix_write_lock_counts(status_file, mode, function, is_live):
@@ -138,10 +139,14 @@ def test_only_watcher_owned_live_posix_write_lock_counts(status_file, mode, func
     child_program = """
 import fcntl, os, sys
 with open(sys.argv[1], sys.argv[2]) as stream:
-    if sys.argv[3] == "lockf":
+    if sys.argv[3] == "flock":
+        fcntl.flock(stream.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+    else:
         stream.write(f"{os.getpid()} 400\\n")
         stream.flush()
-    getattr(fcntl, sys.argv[3])(stream.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+        fcntl.lockf(stream.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB, 1, 0)
+        if sys.argv[3] == "publishing":
+            fcntl.lockf(stream.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB, 1, 1)
     print(os.getpid(), flush=True)
     sys.stdin.read()
 """
@@ -151,7 +156,7 @@ with open(sys.argv[1], sys.argv[2]) as stream:
     ) as child:
         try:
             pid = int(child.stdout.readline())
-            if not is_live:
+            if function == "flock":
                 started.write_text(f"{pid} 400\n")
             assert status._watch_is_live(pid, 400) is is_live
             assert not status._watch_is_live(pid, 401)
