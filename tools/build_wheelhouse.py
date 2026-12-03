@@ -263,11 +263,19 @@ def fetch_source_build(name: str, scratch: Path, *, source_checkout: Path | None
     """
 
     build = SOURCE_BUILDS[name]
+    tag = build.get("tag")
     git = ["git", "-c", "protocol.file.allow=never", "-c", "tar.umask=0022"]
     if source_checkout is None:
         repository = scratch / f"{name}.git"
-        _run([*git, "clone", "--quiet", "--bare", "--", build["repository"], str(repository)],
-             env=_git_env())
+        if tag:
+            _run([*git, "clone", "--quiet", "--bare", "--", build["repository"], str(repository)],
+                 env=_git_env())
+        else:
+            # A reviewed PR head can remain fetchable by SHA after a squash
+            # merge even when no advertised branch or tag contains it.
+            _run([*git, "init", "--quiet", "--bare", str(repository)], env=_git_env())
+            _run([*git, "-C", str(repository), "fetch", "--quiet", "--no-tags", "--depth=1",
+                  "--", build["repository"], build["commit"]], env=_git_env())
     else:
         repository = source_checkout.resolve(strict=True)
         if not repository.is_dir():
@@ -276,7 +284,6 @@ def fetch_source_build(name: str, scratch: Path, *, source_checkout: Path | None
                      env=_git_env()).strip()
         if dirty:
             raise ValueError(f"{name} source checkout is dirty")
-    tag = build.get("tag")
     revision = ("HEAD^{commit}" if source_checkout is not None else
                 f"refs/tags/{tag}^{{commit}}" if tag else f"{build['commit']}^{{commit}}")
     resolved = _run([*git, "-C", str(repository), "rev-parse", "--verify", revision],
