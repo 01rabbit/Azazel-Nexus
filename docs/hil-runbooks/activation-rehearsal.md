@@ -302,10 +302,12 @@ the same module, `runtime/pyproject.toml`); `az-nexus-commission` is
      access ([integrated loop rehearsal §2–§4](integration-loop-rehearsal.md#2-build-the-edge-package-separate-x86_64-host)),
      and `azazel-edge-probe-preflight.service` ended with `Result=success` on
      the last boot. Needed for §8 N5.
-   - Either variant may also name `azazel-auditd-loop.service`, the loop's
-     audit writer ([ADR-0008](../adr/0008-lite-trust-operations.md)); without
-     it Knowledge Lite imports and trust changes are refused
-     (`audit_unavailable`), as they were before.
+   - For an integrated loop through audit, use Variant B and include
+     `azazel-auditd-loop.service`, the normal-path writer
+     ([ADR-0008](../adr/0008-lite-trust-operations.md)). The writer must be in
+     the policy, published generation and signed approval before the grant
+     boot. It also serves Knowledge Lite imports and trust changes. The
+     bootstrap helper `azazel-auditd.service` stays out of the policy.
 10. **Approval window.** The whole run (two positive boots, the negative boots
    and their restore boots) must fit in one approval's validity; §6.2 uses
    24 hours. An expired approval needs a new `request` and signature.
@@ -479,10 +481,14 @@ sudo stat -c '%U:%G %a %h' /etc/azazel/activation/policy.json
 sudo PYTHON -I -c 'from azazel_nexus.activation_policy import load_activation_policy as l; p = l(); print(",".join(p.units), p.max_lease_seconds)'
 ```
 
-Replace `LABEL` before running. Variant B puts `"azazel-edge-core.service"`
-first in `units`. Expected: `root:root 600 1`, and the loader prints the units
-and `259200`; a refusal raises `ApprovalRefused: protected activation policy
-refused` (check the newline, key order and the label).
+Replace `LABEL` before running. For Variant B, put
+`"azazel-edge-core.service"` first in `units`. For the integrated loop through audit,
+prefix the array with both `"azazel-auditd-loop.service"` and
+`"azazel-edge-core.service"`, in that order, before the five existing entries.
+The policy requires sorted units. Expected: `root:root 600 1`, and the loader
+prints the units and `259200`; a refusal raises
+`ApprovalRefused: protected activation policy refused` (check the newline, key
+order and the label).
 
 The example omits the optional `require_clock_synchronized` (#251 M-1,
 [design §10.1](../activation-observe-baseline.md#101-ordering-m-7-m-1-l-9)),
@@ -634,9 +640,9 @@ Expected:
 
 - `Result=success`, `ExecMainStatus=0`; the journal line
   `az-activated completed safely: granted=5, withheld=N, reasons=...`
-  (Variant B with launchable Edge: `granted=6`), where `withheld` counts the
-  other governed units and so depends on the installed set (the 2026-10-23 run
-  read `withheld=10`), and no
+  (Variant B with launchable Edge: `granted=6`; with the loop audit writer:
+  `granted=7`). `withheld` counts the other governed units and depends on the
+  installed set (the 2026-10-23 run read `withheld=10`). There is no
   `readiness notification unavailable`. `reasons` names only refusals of units
   outside the approval (for example `outside_lease_scope`, `wiring_absent`).
 - `/run/azazel-activation/granted/` (root `0755`) holds exactly the granted
@@ -669,6 +675,12 @@ oneshot probe may be `inactive` with `Result=success` after running),
 enable must survive the pass (the preflight does not reload the manager), so
 `journalctl` shows no `Job ... failed` for them; no `unmet
 condition` line for a granted unit; no pending jobs. Record the timestamps.
+
+For the integrated loop through audit, include `azazel-edge-core.service` and
+`azazel-auditd-loop.service` in both boots' checks. Verify that the audit writer
+is active on Boot B and has this boot's marker, then apply the [integrated loop
+checks](integration-loop-rehearsal.md#8-drive-the-loop).
+
 Take **snapshot S2**.
 
 ## 8. Negative runs
@@ -720,7 +732,7 @@ verified. For example N1 reads `authenticated_commissioning` and
 | **N3 tree altered** | keep a copy, then append one byte to `/var/lib/azazel/generations/<N>/tree/baseline.json` (assistant: `sudo cp -a … /root/azn-activation/baseline.json.orig`, `printf ' ' \| sudo tee -a … >/dev/null`) | the controller's own check withholds everything (`reasons=generation_unverified`); `operational_generation_publisher` `failed` | `sudo cp -a /root/azn-activation/baseline.json.orig …/baseline.json`, or revert to S2 |
 | **N3b drop-in** (design §3.2) | `sudo install -d -m 0755 /etc/systemd/system/azazel-edge-intaked.service.d` and a one-line `[Service]` file `azn-rehearsal.conf` in it; `daemon-reload` (assistant) | `operational_generation_publisher` `failed` (override refused); on the 2026-10-23 run the `systemd_loaded_units` producer failed as well | remove the directory, `daemon-reload` |
 | **N4 clock moved back** | `sudo timedatectl set-ntp false`; `sudo timedatectl set-time '<last pass time − 1 h>'`; reboot (assistant) | `trusted_clock` `failed` (clock below `time_floor − 300 s`); approval `not_attempted`. **要確認:** that the VM's RTC keeps the earlier time across a guest reboot and that nothing advances the clock before the pass (`journalctl -b \| grep -i 'time'`); if it is advanced, record N4 as *not exercisable on this VM* and do not touch systemd's own clock floor. On VMware Fusion (2026-10-23) it was not exercisable: the host synchronizes the guest's RTC at boot | `sudo timedatectl set-ntp true`, wait for `NTPSynchronized=yes` (`timedatectl show`), reboot. A VM that cannot sync by NTP: set the real time back with `sudo timedatectl set-time` from an independent source, or revert to S2 |
-| **N5 probe stale** (Variant B only) | `sudo systemctl mask azazel-edge-probe-preflight.service` (assistant); this boot has no probe result, the last one names another boot | **differs from the common one:** the five SUPPORTING units are granted (and start, if enabled); edge-core withheld `edge_not_ready: digest_matches,health_endpoint_healthy`, no marker for it, `masked` and not started; `observed_inputs.edge_evidence: not_launchable` | `sudo systemctl unmask azazel-edge-probe-preflight.service` |
+| **N5 probe stale** (Variant B only) | `sudo systemctl mask azazel-edge-probe-preflight.service` (assistant); this boot has no probe result, the last one names another boot | **differs from the common one:** the five SUPPORTING units and the loop audit writer if scoped are granted (and start, if enabled); edge-core withheld `edge_not_ready: digest_matches,health_endpoint_healthy`, no marker for it, `masked` and not started; `observed_inputs.edge_evidence: not_launchable` | `sudo systemctl unmask azazel-edge-probe-preflight.service` |
 | **N6 locked after a grant** | as N1, run on the boot after a granting boot if N1 was not | queued starts skipped (`unmet condition`) | reboot and unlock |
 | **N7 epoch raised** | see below (assistant, operator agrees) | `node_identity` and `epoch_high_water` `verified`, `activation_approval_loader` `failed` (the approval names the old epoch) | revert to S2 |
 | **N8 operator revoked** | `sudo PYTHON -I -m azazel_nexus.operator_enrollment revoke LABEL` (interactive: public key, fingerprint, `REVOKE LABEL`; assistant with the operator's go-ahead) | with one rehearsal operator who also signed the proposal, `authenticated_commissioning` fails first (the evidence's signer is revoked); `node_health` `operator_trust` fails if no other active key; record the producer statuses as observed | revert to S2 (or S0 at the end). Only without a revert is the revocation permanent: the label cannot be re-enrolled |
