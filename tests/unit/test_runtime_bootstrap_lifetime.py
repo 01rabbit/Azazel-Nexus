@@ -93,8 +93,15 @@ def test_lifetime_binding_adds_no_dependencies_or_lifecycle_changes_elsewhere():
         settings = _settings(profile.unit)
         if profile.unit == "azazel-edge-core.service":
             assert settings["BindsTo"] == ["azazel-observation-watch.service"]
+        elif profile.unit == "azazel-edge-gateway.service":
+            assert set(settings["BindsTo"]) == {
+                "azazel-gateway-observation-watch.service", "azazel-edge-gateway-source.service",
+            }
         else:
             assert "BindsTo" not in settings
         assert "Restart" not in settings
         assert "KillMode" not in settings
-        assert "NotifyAccess" not in settings
+        if profile.unit == "azazel-edge-gateway.service":
+            assert settings["NotifyAccess"] == ["main"]
+        else:
+            assert "NotifyAccess" not in settings

@@ -57,7 +57,7 @@ NOW = "2026-09-20T12:00:00Z"
 ACTOR = "operator@console"
 DIGEST = "sha256:" + "0" * 64
 
-EDGE_UNIT = next(d for d in CORE_UNITS if d.tier is UnitTier.EDGE_BASELINE)
+EDGE_UNIT = next(d for d in CORE_UNITS if d.name == "azazel-edge-core.service")
 ENFORCING = UnitDefinition(
     "azazel-enforced.service", UnitTier.ENFORCEMENT, "azenforce", "applies one intent"
 )
