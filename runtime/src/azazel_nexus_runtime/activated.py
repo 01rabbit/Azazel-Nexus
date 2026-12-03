@@ -71,9 +71,9 @@ from azazel_nexus.edge_package import (
     nothing_established,
 )
 from azazel_nexus.generation import GenerationStore
+from azazel_nexus.grant_marker import EDGE_GATEWAY_UNIT
 from azazel_nexus.hil_preflight import COMMISSIONING_DIR, luks_backing, read_boot_id
 from azazel_nexus.operator_store import load_operator_trust
-from azazel_nexus.observe_baseline import EDGE_GATEWAY_UNIT
 
 from .commissioning_input import load_commissioning_evidence
 from .node_config import load_declared_node

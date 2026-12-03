@@ -15,7 +15,7 @@ from azazel_nexus.fabric_boundary import (
     identify_interface, interface_composite as composite, restore_commissioning_inputs,
 )
 from azazel_nexus.boot_id import read_current_boot_id
-from azazel_nexus.observe_baseline import EDGE_GATEWAY_UNIT as GATEWAY_UNIT
+from azazel_nexus.grant_marker import EDGE_GATEWAY_UNIT as GATEWAY_UNIT
 
 from .activation_markers import inspect_grant_marker
 
