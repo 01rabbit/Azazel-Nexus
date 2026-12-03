@@ -59,6 +59,7 @@ from azazel_nexus.activation import (
 from azazel_nexus.layout import LAYOUT
 from azazel_nexus_runtime.launch_environment import BOOTSTRAP_UNSET_ENVIRONMENT
 from azazel_nexus_runtime.activation_markers import grant_marker_path
+from azazel_nexus_runtime.observation_ticket import EDGE_UNIT, TICKET_PATH, WATCH_UNIT
 
 __all__ = [
     "ALL_PROFILES",
@@ -209,10 +210,10 @@ class ServiceProfile:
         # to (an operator enables the socket, never the service): none of
         # them has an [Install] section; nothing else may lack one.
         no_install = (self.unit in OBSERVER_SERVICE_UNITS
-                      or self.unit == UI_UNIT)
+                      or self.unit in (UI_UNIT, WATCH_UNIT))
         if self.wanted_by != (() if no_install else ("multi-user.target",)):
             raise ValueError(
-                f"{self.unit}: only the operator observers and {UI_UNIT} "
+                f"{self.unit}: only dependent services and the operator observers "
                 "have no [Install] section")
         if not self.address_families:
             raise ValueError(
@@ -403,6 +404,7 @@ SYSTEM_BUS_UNITS = ("dbus.socket", "dbus.service")
 #: The accounts the installer creates. `root` is not among them: it exists.
 SYSTEM_ACCOUNTS = (
     "azcommission",
+    "azobserve",
     "azaudit",
     "azwatch",
     "azprobe",
@@ -647,8 +649,9 @@ PROFILES: tuple[ServiceProfile, ...] = (
         documentation="https://github.com/01rabbit/Azazel-Nexus/blob/main/docs/edge-package-verification.md",
         address_families=("AF_UNIX",),
         read_write_paths=("/var/lib/azazel/edge-core",),
-        after=(ACTIVATION_CONTROLLER_UNIT,),
+        after=(ACTIVATION_CONTROLLER_UNIT, WATCH_UNIT),
         requires=(ACTIVATION_CONTROLLER_UNIT,),
+        binds_to=(WATCH_UNIT,),
         conditions=_grant_condition("azazel-edge-core.service"),
         unit_type="exec",
         # It only connects to the intake socket, which lives under
@@ -921,7 +924,32 @@ def _edge_probe_preflight() -> ServiceProfile:
 #: does **not** govern: never in `activation.CORE_UNITS`, never masked or
 #: unmasked by a pass, and not admitted by any lease. Each is read-only with
 #: respect to activation -- it can only narrow what a pass grants.
-UNGOVERNED_PROFILES: tuple[ServiceProfile, ...] = (_edge_probe_preflight(),)
+def _observation_watch() -> ServiceProfile:
+    return ServiceProfile(
+        unit=WATCH_UNIT,
+        executable="/usr/libexec/azazel/az-observation-watch",
+        account="azobserve",
+        description="Azazel-Nexus commissioned observation lifetime",
+        documentation="https://github.com/01rabbit/Azazel-Nexus/blob/main/docs/adr/0017-live-observation-withdrawal.md",
+        address_families=("AF_UNIX", "AF_NETLINK"),
+        read_write_paths=("/run/azazel-observation",),
+        conditions=(("ConditionPathExists", grant_marker_path(EDGE_UNIT)),),
+        after=(ACTIVATION_CONTROLLER_UNIT,),
+        requires=(ACTIVATION_CONTROLLER_UNIT,),
+        wanted_by=(),
+        unit_type="notify",
+        extra=(
+            ("LoadCredential", f"observation-ticket:/{TICKET_PATH}"),
+            ("NotifyAccess", "main"),
+            ("TimeoutStartSec", "5s"),
+            ("WatchdogSec", "3s"),
+        ),
+        rationale="A read-only link watcher can withdraw only the Edge Core unit bound to its lifetime.",
+    )
+
+
+UNGOVERNED_PROFILES: tuple[ServiceProfile, ...] = (_edge_probe_preflight(), _observation_watch())
+
 
 #: The operator observers (U2): each runs once per period of its timer and
 #: writes one operator-readable snapshot. Ungoverned and not enabled by the

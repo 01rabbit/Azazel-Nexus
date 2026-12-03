@@ -895,6 +895,10 @@ def _run_once(
         if granted and not rolled_back:
             try:
                 markers = write_grant_markers(sorted(granted), root)
+                if EDGE_CORE_UNIT in markers:
+                    if producers.observation_handoff is None:
+                        raise _MarkersUnwritten("observation handoff unavailable")
+                    producers.observation_handoff(inputs.evidence, root)
             except Exception:  # noqa: BLE001 - a unit without a marker never starts
                 # The record must never stand between this failure and the remask.
                 try:

@@ -90,6 +90,10 @@ def loaded_as_declared(unit):
         "Requires": ["azazel-activated.service", "system.slice", "sysinit.target"],
         "After": ["azazel-activated.service", "basic.target", "system.slice"],
     }
+    if unit == "azazel-edge-core.service":
+        watch = "azazel-observation-watch.service"
+        loaded["After"].append(watch)
+        loaded["BindsTo"] = [watch]
     return loaded
 
 
@@ -244,6 +248,7 @@ class World:
                 self.healthy, (("state_capacity", "ok" if self.healthy else "failed"),)),
             raise_high_water=raise_high_water,
             operator_trust=lambda: self.trust,
+            observation_handoff=lambda evidence, root: None,
             edge_package_digest=lambda: installed_package_digest(package_root=self.edge_root),
             edge_state=lambda *, now: installed_baseline_state(
                 now=now, package_root=self.edge_root, probe_path=self.probe_path,
@@ -1478,3 +1483,18 @@ def test_an_issuer_reader_that_raises_authenticates_nothing(edge_world, floor_st
 def test_the_production_pass_reads_the_issuer_at_the_fixed_paths():
     producers = activation_pass.production_producers(commissioning_evidence=lambda: None)
     assert producers.edge_issuer is edge_package.installed_issuer_verification
+
+
+def test_edge_marker_with_no_observation_handoff_is_withdrawn(edge_world):
+    with pytest.raises(RuntimeError, match="activation grant markers could not be written"):
+        edge_world.run(observation_handoff=None)
+    assert edge_world.markers() == []
+
+
+def test_edge_handoff_receives_verified_evidence_and_new_marker(edge_world):
+    def handoff(evidence, root):
+        assert evidence == edge_world.evidence
+        assert root == edge_world.root
+        assert EDGE in edge_world.markers()
+
+    assert EDGE in edge_world.run(observation_handoff=handoff).granted

@@ -1,0 +1,41 @@
+# Generated from azazel_nexus_runtime.hardening. Do not edit by hand:
+# tests/unit/test_runtime_hardening.py compares this file against what
+# the declaration renders, and a hand edit is a difference.
+#
+# A read-only link watcher can withdraw only the Edge Core unit bound to its lifetime.
+
+[Unit]
+Description=Azazel-Nexus commissioned observation lifetime
+Documentation=https://github.com/01rabbit/Azazel-Nexus/blob/main/docs/adr/0017-live-observation-withdrawal.md
+After=azazel-activated.service
+ConditionPathExists=/run/azazel-activation/granted/azazel-edge-core.service
+Requires=azazel-activated.service
+
+[Service]
+Type=notify
+User=azobserve
+ExecStart=/usr/libexec/azazel/az-observation-watch
+LoadCredential=observation-ticket:/run/azazel-activation/observation-ticket
+NotifyAccess=main
+TimeoutStartSec=5s
+WatchdogSec=3s
+RestrictAddressFamilies=AF_UNIX AF_NETLINK
+ReadWritePaths=/run/azazel-observation
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictNamespaces=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+CapabilityBoundingSet=
+AmbientCapabilities=
+IPAddressDeny=any
+UMask=0027
