@@ -2,6 +2,7 @@
 
 from dataclasses import replace
 import json
+import os
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -470,3 +471,31 @@ def test_staged_run_once_never_loads_host_commissioning_evidence(monkeypatch, tm
     assert loads == []
     assert outcome.granted == ()
     assert all(path.is_relative_to(tmp_path) for path in paths["generation"] + [p.parent for p in paths["ledger"]])
+
+
+def test_real_signed_observation_handoff_can_resolve_the_admitted_interface(
+    evidence_inputs, monkeypatch, tmp_path
+):
+    from azazel_nexus_runtime import activation_markers, observation_ticket, observation_watch
+
+    _wire_loader(monkeypatch, evidence_inputs)
+    evidence = commissioning_input.load_commissioning_evidence()
+    monkeypatch.setattr(activation_markers, "_OWNER", os.getuid())
+    (tmp_path / observation_ticket.TICKET_PATH).parent.mkdir(parents=True)
+    activation_markers.write_grant_markers([observation_ticket.EDGE_UNIT], tmp_path)
+    monkeypatch.setattr(observation_ticket, "read_current_boot_id", lambda: "boot")
+    observation_ticket.write_observation_ticket(evidence, tmp_path)
+    monkeypatch.setattr(observation_watch, "CREDENTIAL", tmp_path / observation_ticket.TICKET_PATH)
+    ticket = observation_watch.read_ticket(observation_ticket.read_current_boot_id())
+
+    addresses = StableAddresses()
+    readouts = evidence_inputs.observation.interfaces
+    addresses.snapshot = {readout.kernel_name: (index, None)
+                          for index, readout in enumerate(readouts, start=1)}
+    monkeypatch.setattr(observation_watch, "_PermanentAddresses", lambda: addresses)
+    monkeypatch.setattr(observation_watch, "read_interfaces", lambda **_kwargs: readouts)
+
+    assert observation_watch.resolve_indexes(ticket) == frozenset({1})
+    monkeypatch.setattr(observation_watch, "read_interfaces", lambda **_kwargs: ())
+    with pytest.raises(observation_watch.WatchRefused, match="observation_identity_changed"):
+        observation_watch.resolve_indexes(ticket)
