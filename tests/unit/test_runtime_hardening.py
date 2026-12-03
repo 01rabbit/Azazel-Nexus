@@ -1037,9 +1037,9 @@ def test_only_the_controller_may_run_as_root(unit):
         replace(_profile(unit), account="root", address_families=("AF_UNIX",))
 
 
-def test_gateway_capture_sandbox_permits_suricata_interface_queries_only_on_source():
+def test_gateway_capture_uses_packet_socket_without_an_internet_address_family():
     settings = _settings("azazel-edge-gateway-source.service")
-    assert settings["RestrictAddressFamilies"] == ["AF_UNIX AF_NETLINK AF_PACKET AF_INET"]
+    assert settings["RestrictAddressFamilies"] == ["AF_UNIX AF_NETLINK AF_PACKET"]
     assert settings["CapabilityBoundingSet"] == settings["AmbientCapabilities"] == ["CAP_NET_RAW"]
     assert settings["IPAddressDeny"] == ["any"]
     assert "IPAddressAllow" not in settings
