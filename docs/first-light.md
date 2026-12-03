@@ -56,7 +56,7 @@ Gate A〜D を、どの段階にも適用する。
 | 1 導入 | Debian 13 / amd64、LUKS2、`nftables` を先に入れてから `packaging/install.sh`（旧 Deception Lite の残留検査に `nft` が要る。[ADR-0012](adr/0012-remove-deception.md)） | HG-01 の[手順](hil-runbooks/hg-01.md)の記録 | #115 |
 | 2 preflight | `azazel-nexus hil-preflight` | `HIL_PREFLIGHT_READY` | #115 |
 | 3 commissioning | operator が 2 つの有線 NIC の役割を確定する | HG-04 の[手順](hil-runbooks/hg-04.md)の記録（再起動の前後）と、§5 のドック取り外しの観測 | #115 |
-| 4 起動時の activation | 暗号化された commissioning の証拠を、起動時に読む方法を決めて実装する | 実際の再起動のあとで activation の pass が付与する | #242 |
+| 4 起動時の activation | [TPM2 測定済み起動](commissioning-storage-at-boot.md#6-debian-13-measured-boot-for-first-light)で commissioning の証拠を解錠する | 承認された起動で予定した unit だけを付与し、負の起動と復旧を HG-08 の手順で確認する | #242 |
 | 5 Edge Core | Azazel-Edge の packager で作った package を導入する | HG-07 の[手順](hil-runbooks/hg-07.md)の記録と `edge-baseline-ready` | #171 |
 | 5a 送信 0 の安全ゲート | §3.1 の隔離試験。観測用 NIC から 1 フレームも出ないことを、pilot 機ではない別のホストで数える | §3.1 のすべての場面で、別ホストの数えたフレーム数が 0 | #17, #478 |
 | 6 I0〜I3 | 隔離区画の中で、外から既知の通信を与える | alert → インシデント → 説明 → 表示 → 監査が、操作ログと `status` の出力で追える | #190 |
@@ -65,10 +65,11 @@ Gate A〜D を、どの段階にも適用する。
 **段階 0〜7 はすべて隔離区画で行う（§3.1）。** first light の中で、pilot 機を実際の
 ネットワークにつなぐことはない。
 
-段階 4 は first light の経路上にある。起動時に暗号化された証拠を読めない限り、実際の
-起動では activation が何も付与しない（#242）。#242 の選択肢 1（測定済みの起動のときだけ
-TPM2 で開く）が取れるかどうかは、段階 0 で TPM 2.0 が使えると確かめられるかで決まる
-（§5 の前提 1）。どの選択肢にするかはオーナー判断である。
+段階 4 では、オーナーが選んだ TPM2 による測定済み起動を使う。専用の commissioning
+マウントが使えない起動では、activation は何も付与しない。
+[操作手順](commissioning-storage-at-boot.md#6-debian-13-measured-boot-for-first-light)に従って
+PCR 測定を確認し、正負の起動と手動復旧を確認する。段階 0 で TPM 2.0 を使えないと分かった
+ときは、§5 の前提 1 の分岐に従う。
 
 ### 3.1 送信 0 の安全ゲート（段階 5a）
 
@@ -143,8 +144,8 @@ pilot 機について、まだ測っていない前提が 3 つある。どれ�
 
 | 段階 0 の結果 | 次にすること |
 | --- | --- |
-| ファームウェアで有効にでき、Live 環境から `tpm2_getcap` で読める | #242 の選択肢 1 を候補に残し、段階 1 へ進む |
-| 有効にできるが OS から読めない、またはファームウェアに項目がない | 選択肢 1 を外す。段階 1〜3 は進めてよいが、段階 4 の前で止め、残りの選択肢をオーナーが決める |
+| ファームウェアで有効にでき、Live 環境から `tpm2_getcap` で読める | 段階 1 へ進む。段階 4 の前にインストール済み Debian の Secure Boot と PCR を確認する |
+| 有効にできるが OS から読めない、またはファームウェアに項目がない | 段階 1〜3 は進めてよいが、段階 4 の前で止め、オーナーが次の経路を決める |
 | TPM がない、または 1.2 しかない | 上と同じ。加えて、[deployment candidates](deployment-candidates.md) の行に記録する |
 
 **前提 2：有線 NIC が 2 つあり、1 つはキーボード部にある。** キーボード部の NIC が

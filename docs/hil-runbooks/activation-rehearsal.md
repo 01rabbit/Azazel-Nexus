@@ -876,8 +876,9 @@ production approval.
 
 ## 12. Not covered on a VM
 
-- TPM2 unlock with a passphrase fallback and its negative boots (#242 P2,
-  HG-08, owner-gated).
+- TPM2 unlock, manual recovery and its negative boots are covered by the
+  [first-light measured-boot procedure](../commissioning-storage-at-boot.md#6-debian-13-measured-boot-for-first-light)
+  (#242 P2). A VM run does not satisfy HG-08.
 - A real dm-crypt device, `/var/lib/azazel/secrets` on the same device
   (design §5 decision 3), and an encrypted mission volume at `/data`.
 - Edge Core on its intended x86_64 hardware ([HG-07](hg-07.md)).
