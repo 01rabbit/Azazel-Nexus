@@ -599,10 +599,12 @@ class OperatorDecisions:
     def missing(self, *, commissionable: int) -> tuple[str, ...]:
         roles = {role.role for role in self.record.roles} if self.record else set()
         missing: list[str] = []
-        if "management" not in roles:
+        gateway = self.record.gateway_topology if self.gateway and self.record else None
+        protected_management = gateway is not None and gateway.scope.management_path == "protected_lan"
+        if "management" not in roles and not protected_management:
             missing.append("B-1")
         if self.gateway:
-            if self.record is None or self.record.gateway_topology is None:
+            if gateway is None:
                 missing.append("B-2")
         elif "observation" not in roles:
             missing.append("B-2")

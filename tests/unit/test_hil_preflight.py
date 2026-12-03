@@ -901,7 +901,7 @@ def _cli(tmp_path, node, *, answers, texts, confirms, audit=None, architecture="
     answered = iter(answers)
     confirmed = iter(confirms)
     written = iter(texts)
-    names = (*KERNEL_NAMES, "enp6s0", "wlan7") if gateway else KERNEL_NAMES
+    names = (*KERNEL_NAMES, "wlan7") if gateway else KERNEL_NAMES
     sysfs = _sysfs_tree(tmp_path, names)
     if gateway:
         phy = sysfs / names[-1] / "phy80211"
@@ -978,12 +978,12 @@ def test_gateway_preflight_requires_current_topology_before_persisting(tmp_path,
 
     def topology_reader(topology, readouts):
         assert topology.bridge == "br0"
-        assert len(readouts) == 4
+        assert len(readouts) == 3
         return topology_ok
 
     code, output = _cli(
         tmp_path, node,
-        answers=["management", "wan", "protected_wired", "protected_ap"],
+        answers=["wan", "protected_wired", "protected_ap"],
         texts=[SYNTHETIC_ASSET, "approval-synthetic-1"],
         confirms=[True, True, True, True],
         gateway=True,
@@ -992,7 +992,7 @@ def test_gateway_preflight_requires_current_topology_before_persisting(tmp_path,
     path = node["record_dir"] / "commissioning.json"
     if topology_ok:
         assert code == 0 and READY in output
-        assert "management=1, protected_ap=1, protected_wired=1, wan=1" in output
+        assert "protected_ap=1, protected_wired=1, wan=1" in output
         document = json.loads(path.read_text())
         assert document["schema"] == "azazel-nexus/hil-preflight-record/v2"
         topology = document["gateway_topology"]
