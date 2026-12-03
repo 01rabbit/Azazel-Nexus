@@ -87,13 +87,15 @@ if ! PYTHON=$(command -v "$PYTHON"); then
     exit 1
 fi
 STAGING_PATH=/usr/sbin:/usr/bin:/sbin:/bin
+# Installer helpers import modules from the verified source tree. Keep that
+# tree unchanged even if installation stops before the service-manager stage.
 python_fixed() {
-    /usr/bin/env -i PATH="$STAGING_PATH" LANG=C.UTF-8 LC_ALL=C.UTF-8 "$PYTHON" "$@"
+    /usr/bin/env -i PATH="$STAGING_PATH" LANG=C.UTF-8 LC_ALL=C.UTF-8 "$PYTHON" -B "$@"
 }
 python_stager() {
     if [ -n "${DESTDIR:-}" ]; then
         /usr/bin/env -i PATH="$STAGING_PATH" LANG=C.UTF-8 LC_ALL=C.UTF-8 \
-            DESTDIR="$DESTDIR" "$PYTHON" "$@"
+            DESTDIR="$DESTDIR" "$PYTHON" -B "$@"
     else
         python_fixed "$@"
     fi
