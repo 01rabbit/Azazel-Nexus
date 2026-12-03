@@ -2,7 +2,7 @@
 
 ## Gateway target and current implementation boundary
 
-The owner-directed [gateway correction #511](https://github.com/01rabbit/Azazel-Nexus/issues/511) distinguishes approved gateway transit capture from optional dedicated passive sensor capture. Only the latter requires zero transmission. The existing tables below describe the currently implemented passive-only admission path; they must not be read as the corrected product target. Until a separately reviewed transit admission path exists, retain the current fail-closed gates. Do not grant capture by simply omitting the observation selector. Transit admission must bind the commissioned WAN/protected paths, capture source and live identity, and withdraw on path loss; capture is not enforcement authority.
+Gateway admission requires a signed gateway topology, a generation covering the gateway unit, and an authenticated Edge package with the gateway capture capability. Passive capture retains its own unit, identity and withdrawal conditions. A node that carries both paths checks them independently. The capture grant confers no authority to apply incident responses. The passive tables below describe the dedicated sensor. [Gateway decision](adr/0018-gateway-observation.md) · [Hardware acceptance](hil-runbooks/gateway-transit.md)
 
 
 > **Deception removed (2026-12-02).** Deception Lite and the external AZ-06

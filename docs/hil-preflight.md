@@ -106,7 +106,7 @@ say by how much they differ.
 | | established by | items |
 | --- | --- | --- |
 | `A-1` … `A-11` | the node, read-only | memory class, architecture, distribution, kernel, capacity, free space, LUKS, TPM, wired and wireless inventory, connectivity |
-| `B-1` … `B-9` | the operator, explicitly | management and observation in the passive campaign, management and the three gateway paths in the gateway campaign, every remaining interface left unassigned, whether external communication is forbidden, who, when, the asset or anonymous host ID, approval for reboots, administrative rights |
+| `B-1` … `B-9` | the operator, explicitly | management and observation in the passive campaign, protected LAN administration, console recovery and the three gateway paths in the gateway campaign, every remaining interface left unassigned, whether external communication is forbidden, who, when, the asset or anonymous host ID, approval for reboots, administrative rights |
 
 **No role is inferred.** An interface with no answer is *unanswered*, which
 blocks; it is not *unassigned*, which is something an operator chose.
