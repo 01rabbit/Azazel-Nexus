@@ -10,6 +10,7 @@ pilot 機: [deployment candidates](deployment-candidates.md) §1 の `8 GiB pilo
 [実機受入手順](hardware-acceptance.md) · [integration loop](integration-loop.md) ·
 [runtime bootstrap のふりかえり](runtime-bootstrap-retrospective-2026-10-16.md)
 
+実機へ渡す候補の試験と独立した再演には[導入前の引き渡し](first-light-preparation.md)を使う。
 当日の担当・実測値・証跡・進行判定は、試行ごとに [first light 実施票](first-light-worksheet.md) に記入する。
 
 ## 1. 何を「first light」と呼ぶか
