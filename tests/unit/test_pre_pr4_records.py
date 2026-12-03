@@ -116,7 +116,7 @@ def test_status_reads_the_old_records_and_shows_no_local_route(root, reader):
     out, err = _status(argv)
     _shown_nothing_retired(out + err)
     view = json.loads(out)
-    assert view["schema"] == "azazel-nexus/status-view/3"
+    assert view["schema"] == "azazel-nexus/status-view/4"
     if reader == "operator":
         # The route ledger is readable here; its last record is accepted.
         assert view["sections"]["mio"]["reading"]["reasons"] == OLD_READING

@@ -16,6 +16,7 @@
   // gen: every login/logout/refusal/poll bumps it, so a response that arrives late never repaints.
   var state = { labels: null, csrf: null, loginToken: null, model: null,
     lastOk: null, timer: null, announced: "", failing: false, open: {}, gen: 0, fail: null, epoch: 0, hseq: 0, handoff: null,
+    observationWindow: null, observationTimer: null,
     socLayout: false, incidentFilter: "all", incidentSort: "severity", selectedIncident: null };
 
   var LOGIN_ERRORS = {
@@ -601,6 +602,10 @@
     add(grid, operatorViewCard(section("operator_view")));
     var edge = section("edge_core") || {};
     var enf = section("enforcement") || {};
+    var observation = section("observation");
+    var commissioning = enf.commissioning_record;
+    if (commissioning === "verified_observation" &&
+        (!observation || observation.status !== "ready" || !observationCurrent())) { commissioning = "not_read"; }
     var edgeStatus = statusWithAccess(edge.status, edge.reason_code, null);
     add(grid, card("防御状態（Edge）", edgeStatus.status, {
       reason: edgeStatus.reason, time: edge.probe && edge.probe.observed_at
@@ -609,13 +614,12 @@
         ["Edge パッケージ・probe 検証", edge.ready],
         ["執行の準備（enforcement ready）", enf.enforcement_ready],
         ["Edge 基準の準備（edge-baseline-ready）", enf.edge_baseline_ready],
-        ["commissioning 記録", enf.commissioning_record],
+        ["commissioning の確認状態", badge(commissioning)],
         ["probe 結果", edge.probe ? edge.probe.result : null],
         ["セキュリティ上の指摘", (edge.findings || []).filter(function (f) { return f.security; }).length + " 件"]
       ])]
     }));
-    var observation = section("observation");
-    if (observation && state.fail && observation.status === "ready") {
+    if (observation && observation.status === "ready" && !observationCurrent()) {
       observation = { status: "unavailable", reason_code: "observation_status_stale" };
     }
     add(grid, observation ? card("観測インターフェース（評価時点）", observation.status, {
@@ -1384,6 +1388,7 @@
   function discardView() {
     state.gen++;
     state.epoch++; state.handoff = null;
+    clearObservationFreshness();
     state.model = null;
     state.lastOk = null;
     state.fail = null;
@@ -1434,6 +1439,36 @@
 
   function stopPolling() { if (state.timer) { clearTimeout(state.timer); state.timer = null; } }
 
+  function elapsedSince(start) {
+    return Math.max(Date.now() - start.wall, performance.now() - start.monotonic);
+  }
+
+  function observationCurrent() {
+    var reading = state.observationWindow;
+    return reading && !document.hidden && !state.fail && elapsedSince(reading.start) < reading.budget;
+  }
+
+  function clearObservationFreshness() {
+    if (state.observationTimer !== null) { clearTimeout(state.observationTimer); }
+    state.observationTimer = null;
+    state.observationWindow = null;
+  }
+
+  function armObservationFreshness(start) {
+    clearObservationFreshness();
+    var observation = section("observation");
+    var budget = observation && observation.valid_for_ms;
+    if (!observation || observation.status !== "ready" || document.hidden ||
+        !Number.isInteger(budget) || budget > 2000 || budget <= elapsedSince(start)) { return; }
+    // The request began before the server read its clock. Charging the entire
+    // request time avoids extending readiness while the response was in flight.
+    state.observationWindow = { start: start, budget: budget };
+    state.observationTimer = setTimeout(function () {
+      clearObservationFreshness();
+      if (state.model) { render(); }
+    }, budget - elapsedSince(start));
+  }
+
   function validModel(d) {
     return d !== null && typeof d === "object" && !Array.isArray(d) && d.schema === UI_MODEL_SCHEMA &&
       d.sections !== null && typeof d.sections === "object" && d.pending !== null && typeof d.pending === "object";
@@ -1441,6 +1476,7 @@
 
   function fail(gen, kind, status) {
     if (gen !== state.gen) { return; }
+    clearObservationFreshness();
     state.fail = { kind: kind, status: status };
     state.failing = true;
     if (state.model) { render(); }
@@ -1452,6 +1488,7 @@
   function poll() {
     stopPolling();
     var gen = ++state.gen;
+    var started = { wall: Date.now(), monotonic: performance.now() };
     request("GET", "/api/view", null, null, VIEW_TIMEOUT_MS).then(function (r) {
       if (gen !== state.gen) { return; }
       try {
@@ -1463,6 +1500,7 @@
           state.lastOk = Date.now();
           state.failing = false;
           state.fail = null;
+          armObservationFreshness(started);
           $("tabs").hidden = false;
           $("panels").hidden = false;
           render();
@@ -1492,6 +1530,12 @@
 
   function wire() {
     var names = Object.keys(SCREENS);
+    document.addEventListener("visibilitychange", function () {
+      if (!state.model) { return; }
+      clearObservationFreshness();
+      render();
+      if (!document.hidden) { poll(); }
+    });
     names.forEach(function (name, index) {
       var tab = $("tab-" + name);
       tab.addEventListener("click", function () { selectTab(name, false); });

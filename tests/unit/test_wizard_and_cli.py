@@ -369,7 +369,8 @@ def test_no_line_anywhere_calls_an_absent_module_connected(tmp_path):
 def test_status_does_not_claim_enforcement_ready_on_an_uncommissioned_node(tmp_path):
     _, text = _run(["status"], tmp_path)
     assert "enforcement ready: no" in text
-    assert "no commissioning record exists on this node" in text
+    assert "commissioning: " in text
+    assert "no commissioning record exists on this node" not in text
 
 
 def test_status_never_prints_a_kernel_name(tmp_path):
@@ -699,6 +700,9 @@ def _verified_package(tmp_path):
     root.mkdir()
     payload = archive({"bin/azazel-edge-core": elf_stub(PIN.architecture),
                        "config/redirect_policy.yaml": POLICY})
+    # Pin the synthetic archive's gzip OS byte for text goldens. CPython
+    # 3.13 writes 255 here, while the older Linux zlib path writes 3.
+    payload = payload[:9] + b"\x03" + payload[10:]
     (root / PIN.artifact_name).write_bytes(payload)
     (root / PIN.manifest_name).write_text(
         json.dumps(
@@ -1157,6 +1161,7 @@ def test_status_vm_lab_guidance_and_unknown_mio(tmp_path, monkeypatch):
     marker = tmp_path / "LAB-HOST"
     marker.touch()
     monkeypatch.setattr(lab_host, "LAB_HOST_MARKER", marker)
+    monkeypatch.setattr("azazel_nexus.status_view.retained_inputs_status", lambda: "absent")
     monkeypatch.setenv("AZAZEL_ROOT", str(tmp_path))
     code, text = _run(["status"], tmp_path)
     assert code == 0

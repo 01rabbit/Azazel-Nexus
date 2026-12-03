@@ -19,6 +19,7 @@ from .operator_trust import ApprovalRefused
 STATUS_SCHEMA = "azazel-nexus/observation-status/1"
 STATUS_PATH = Path("/run/azazel-observation/status.json")
 MAX_READY_AGE_NS = 2_000_000_000
+MAX_READY_AGE_MS = MAX_READY_AGE_NS // 1_000_000
 _FIELDS = {
     "schema", "state", "reason", "boot_id", "observed_boottime_ns",
     "grant_marker", "watch_pid", "watch_started_ticks",
@@ -42,6 +43,7 @@ class ObservationState:
     status: str
     reason_code: str
     ready_epoch: tuple[int, int, int, int, int] | None = None
+    valid_for_ms: int | None = None
 
     @property
     def available(self) -> bool:
@@ -188,9 +190,12 @@ def observation_state() -> ObservationState:
         if (type(watch_pid) is not int or type(watch_ticks) is not int
                 or watch_pid < 1 or watch_ticks < 1 or not _watch_is_live(watch_pid, watch_ticks)):
             return _UNAVAILABLE
-        if read_boottime_ns() - observed > MAX_READY_AGE_NS:
+        remaining = MAX_READY_AGE_NS - (read_boottime_ns() - observed)
+        if remaining < 0:
             return ObservationState("unavailable", "observation_status_stale")
-        return ObservationState(state, reason, (watch_pid, watch_ticks, *marker_identity))
+        return ObservationState(
+            state, reason, (watch_pid, watch_ticks, *marker_identity), remaining // 1_000_000
+        )
     except (ApprovalRefused, BootIdRefused, KeyError, OSError, ValueError, RecursionError):
         return _UNAVAILABLE
 

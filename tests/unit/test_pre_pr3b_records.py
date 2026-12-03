@@ -118,7 +118,7 @@ def test_status_reads_the_old_records_and_shows_no_remote_dimension(root, reader
         # The route ledger is readable here; its last record is accepted.
         assert mio["reading"]["state"] == "CORE"
         assert mio["reading"]["reasons"] == THIS_BUILD
-    assert view["schema"] == "azazel-nexus/status-view/3"
+    assert view["schema"] == "azazel-nexus/status-view/4"
     snapshot = view["sections"]["mio_status"]["snapshot"]
     assert snapshot is not None and snapshot["recorded"] is True
     # Read as the older build's version, which the copy keeps (ADR-0007 D6),

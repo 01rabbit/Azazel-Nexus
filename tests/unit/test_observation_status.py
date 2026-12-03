@@ -40,6 +40,7 @@ def snapshot(monkeypatch):
 def test_only_current_ready_state_exposes_a_private_queue_epoch(snapshot):
     state = status.observation_state()
     assert state.available
+    assert state.valid_for_ms == 0
     assert state.ready_epoch == (WATCH_PID, WATCH_TICKS, *MARKER)
     assert status.public_section(state) == {
         "available": True, "status": "ready", "reason_code": "unique_signed_observation_match",
@@ -47,6 +48,8 @@ def test_only_current_ready_state_exposes_a_private_queue_epoch(snapshot):
     assert status.read_public_section({**status.public_section(state), "boot_id": BOOT}) == (
         status.public_section(state)
     )
+    snapshot["observed_boottime_ns"] = NOW - 500_000_000
+    assert status.observation_state().valid_for_ms == 1500
 
 
 @pytest.mark.parametrize(("field", "value"), [

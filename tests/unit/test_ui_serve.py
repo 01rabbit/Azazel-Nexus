@@ -290,6 +290,44 @@ def test_static_files_are_the_packaged_bytes(ui):
 # -- login, CSRF, Origin -------------------------------------------------------------
 
 
+def test_positive_observation_lifetime_is_not_reissued_from_the_view_cache(tmp_path):
+    class ObservationSource(ui_serve.FixtureSource):
+        kind = "live"
+        reads = 0
+
+        def read(self):
+            self.reads += 1
+            result = super().read()
+            view = result["view"]
+            sections = dict(view["sections"])
+            if self.reads == 1:
+                sections["observation"] = {
+                    "available": True, "status": "ready",
+                    "reason_code": "unique_signed_observation_match", "valid_for_ms": 500,
+                }
+                sections["enforcement"] = dict(sections["enforcement"],
+                                               commissioning_record="verified_observation")
+            result["view"] = dict(view, sections=sections)
+            return result
+
+    source = ObservationSource(DEMO)
+    harness = Harness(tmp_path, source=source)
+    try:
+        sid, _ = harness.login()
+        first = harness.view(sid).json()["sections"]
+        assert first["observation"]["valid_for_ms"] == 500
+        assert first["enforcement"]["commissioning_record"] == "verified_observation"
+        harness.clock.advance(1.5)  # still inside the ordinary two-second cache
+        second = harness.view(sid).json()["sections"]
+        assert source.reads == 2
+        assert second["observation"]["available"] is False
+        assert second["enforcement"]["commissioning_record"] == "not_read"
+        harness.view(sid)
+        assert source.reads == 2  # non-ready responses can still be cached
+    finally:
+        harness.close()
+
+
 def test_the_view_needs_a_session_and_login_issues_a_strict_cookie(ui):
     assert ui.request("GET", "/api/view").status == 401
     token = ui.login_token()
@@ -776,7 +814,7 @@ def test_the_mio_liveness_words_are_labelled_and_never_healthy(tmp_path, monkeyp
             tsv._absent(root, patch)
             tsv._mio_snapshot(root, written_at=written_at)
             mio = tsv._mio_view(root, patch)
-            model = ui_model.project({"schema": "azazel-nexus/status-view/3",
+            model = ui_model.project({"schema": "azazel-nexus/status-view/4",
                                       "sections": {"mio": mio}},
                                      origin={"kind": "fixture"}, served_at="t")
             assert model["sections"]["mio"]["liveness"] == mio["liveness"]
@@ -797,7 +835,7 @@ def test_a_future_observation_reaches_the_page_without_a_period(tmp_path, monkey
 
     tsv._absent(tmp_path, monkeypatch)
     mio = tsv._mio_view(tmp_path, monkeypatch, observed_at="2026-09-21T04:05:00+00:00")
-    model = ui_model.project({"schema": "azazel-nexus/status-view/3", "sections": {"mio": mio}},
+    model = ui_model.project({"schema": "azazel-nexus/status-view/4", "sections": {"mio": mio}},
                              origin={"kind": "fixture"}, served_at="t")
     assert model["sections"]["mio"]["age_s"] is None
     assert model["sections"]["mio"]["reason_code"] == "observed_at_in_future"
@@ -1244,7 +1282,7 @@ def test_the_live_source_runs_the_real_status_command(tmp_path, monkeypatch):
     """No stand-in: the CLI's own `status --json` and `setup --json`."""
     monkeypatch.setenv("AZAZEL_ROOT", str(tmp_path))
     read = ui_serve.LiveSource().read()
-    assert read["view"]["schema"] == "azazel-nexus/status-view/3"
+    assert read["view"]["schema"] == "azazel-nexus/status-view/4"
     assert read["setup"]["schema"] == "azazel-nexus/setup/1"
     model = ui_model.project(read["view"], origin=read["origin"], served_at="t",
                              setup=read["setup"], access=read["access"])

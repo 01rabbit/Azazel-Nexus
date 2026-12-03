@@ -197,8 +197,8 @@
       ]
     },
     "status.read_model": {
-      "sha256": "d1105d80e9f6b0fb9bf43392eb763df0a7ad7c9b236018b6c5896fb9c1f43eb1",
-      "covers": "status --json の read model（status-view/3）（test_status_view の golden 10 場面）。float の時刻は除外し、その path を記録",
+      "sha256": "5dfd6495c5a34048fe857ea77c93f4a7c38a60d44f24bb0180451ae3ce00a83e",
+      "covers": "status --json の read model（status-view/4）（test_status_view の golden 10 場面）。float の時刻は除外し、その path を記録",
       "history": [
         {
           "date": "2026-10-29",
@@ -259,6 +259,18 @@
           "sha256": "d1105d80e9f6b0fb9bf43392eb763df0a7ad7c9b236018b6c5896fb9c1f43eb1",
           "commit_note": "#478 add boot-bound observation readiness to status",
           "reason": "Add the observation status, availability flag and fixed reason. Removing the new section from each scene reproduces the previous digest."
+        },
+        {
+          "date": "2026-12-03",
+          "sha256": "c97a43a6a00849d26274e782342bcfb78e52fbc1a9e9c572881a0c8bd9017c35",
+          "commit_note": "#478 distinguish observation commissioning and unread roles in status-view/4",
+          "reason": "Expose the evidence actually read and derive commissioning guidance from classified inputs without inferring roles or absence. Earlier snapshot schemas are refused."
+        },
+        {
+          "date": "2026-12-03",
+          "sha256": "5dfd6495c5a34048fe857ea77c93f4a7c38a60d44f24bb0180451ae3ce00a83e",
+          "commit_note": "#509 bound the UI observation badge by the remaining lifetime",
+          "reason": "Add observation.valid_for_ms to carry only the sanitized remaining validity. All pinned scenes have no live observation and report null."
         }
       ]
     }

@@ -45,8 +45,19 @@ LITE/FULL from RAM. The recorded ceiling is not a grant or admission; entryd rec
 profile is selected or its reader fails. Status does not
 query systemd, and audit-chain health is unknown without an explicit `--ledger`.
 
+Commissioning status uses a fresh authenticated observation snapshot to report
+`verified_observation`. This confirms the signed observation assignment only.
+Without that snapshot an operator can see whether the mounted protected store
+has unverified signed inputs, a legacy file, or no retained inputs. An
+unreadable or unmounted store is `inaccessible`. The UI uses the sanitized
+observation snapshot and otherwise reports `not_read` for commissioning.
+The UI expires a positive observation when its remaining lifetime runs out,
+including while a poll is in flight, and refreshes after a tab becomes visible.
+Individual roles stay `role_not_verified` when no verified role map is
+available. Edge package readiness and enforcement readiness are separate.
+
 `azazel-nexus status --json` prints the read model the text screen is rendered
-from, schema `azazel-nexus/status-view/3` (`src/azazel_nexus/status_view.py`),
+from, schema `azazel-nexus/status-view/4` (`src/azazel_nexus/status_view.py`),
 instead of the text. It reads exactly what `status` reads, through the same
 strict snapshot readers, and is built by allowlist: each section carries a
 `status` word, a `reason_code` for anything unknown, unmeasured, refused or
