@@ -516,6 +516,27 @@ def _cmd_commission_review(args, out, permanent_mac_reader, proposal_reader=None
     return 0
 
 
+def _installed_hil_preflight(args, source: TextIO, out: TextIO, err: TextIO) -> int:
+    if not (source.isatty() and out.isatty()):
+        print("HIL preflight requires a local interactive terminal.", file=err)
+        return 2
+
+    from importlib import metadata
+
+    # Only the installed runtime distribution can supply the adapter.
+    # CORE status and help never look for or load it.
+    try:
+        adapters = metadata.distribution("azazel-nexus-runtime").entry_points.select(
+            group="azazel_nexus.operator", name="hil-preflight"
+        )
+        (adapter,) = adapters
+        runner = adapter.load()
+    except (metadata.PackageNotFoundError, ValueError, ImportError, AttributeError):
+        print("HIL preflight requires the installed Nexus runtime adapter.", file=err)
+        return 2
+    return runner(_cmd_hil_preflight, args, source, out, err)
+
+
 def _cmd_hil_preflight(
     args: argparse.Namespace,
     out: TextIO,
@@ -553,9 +574,11 @@ def _cmd_hil_preflight(
 
     answers: list[Answer] = []
 
-    def recording_ask(handle: str, choices: Sequence[str]) -> str:
-        answer = ask(handle, choices)
-        answers.append(Answer(handle, None if answer == "skip" else answer))
+    def recording_ask(prompt: str, choices: Sequence[str]) -> str:
+        answer = ask(prompt, choices).strip()
+        if answer in choices:
+            handle = prompt.split(maxsplit=1)[0]
+            answers.append(Answer(handle, None if answer == "skip" else answer))
         return answer
 
     # The narrower set: `describe_for_operator` carries the serial and the
@@ -1035,6 +1058,9 @@ def main(
         return _cmd_commission_review(args, stream, permanent_mac_reader, commissioning_proposal_reader)
 
     if args.command == "hil-preflight":
+        if (argv is None and ask is None and confirm is None and text is None
+                and permanent_mac_reader is no_permanent_mac):
+            return _installed_hil_preflight(args, sys.stdin, stream, error_stream)
         return _cmd_hil_preflight(
             args, stream, ask, confirm, text, permanent_mac_reader
         )
