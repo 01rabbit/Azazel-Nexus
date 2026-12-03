@@ -193,11 +193,13 @@ def _wire_loader(monkeypatch, inputs, *, initial=None, changes=None, observation
         _sequence(initial.get("key", inputs.binding_key), changes.get("key")),
     )
     retained_pair = (inputs.expected, inputs.payload, inputs.signature)
-    monkeypatch.setattr(
-        commissioning_input,
-        "read_proposal_review_inputs",
-        _sequence(initial.get("retained", retained_pair), changes.get("retained")),
-    )
+    read_retained = _sequence(initial.get("retained", retained_pair), changes.get("retained"))
+
+    def read_proposal(*, require_mountpoint):
+        assert require_mountpoint is True
+        return read_retained()
+
+    monkeypatch.setattr(commissioning_input, "read_proposal_review_inputs", read_proposal)
     collected = iter(observations or (inputs.observation, inputs.observation))
     monkeypatch.setattr(
         commissioning_input,
@@ -238,6 +240,7 @@ def test_loader_verifies_and_returns_full_retained_proposal(evidence_inputs, mon
     [
         "revoked",
         "bad-key",
+        "bad-signature",
         "changed-trust",
         "changed-key",
         "changed-draft",
@@ -260,6 +263,8 @@ def test_loader_refuses_untrusted_or_changed_runtime_inputs(
         initial["trust"] = OperatorTrust(
             {OPERATOR: bytes(SigningKey.generate().verify_key)}
         )
+    elif failure == "bad-signature":
+        initial["retained"] = (evidence_inputs.expected, evidence_inputs.payload, b"x" * 64)
     elif failure == "changed-trust":
         changes["trust"] = OperatorTrust(
             {OPERATOR: bytes(evidence_inputs.operator_key.verify_key)}, frozenset({OPERATOR})

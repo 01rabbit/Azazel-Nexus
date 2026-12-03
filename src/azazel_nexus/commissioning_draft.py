@@ -367,15 +367,22 @@ def retain_proposal_context(*, inventory, resource_profile, topology_profile,
             os.close(directory_fd)
 
 
-def read_proposal_review_inputs() -> tuple[bytes, bytes, bytes]:
+def read_proposal_review_inputs(*, require_mountpoint: bool = False) -> tuple[bytes, bytes, bytes]:
     """Read retained expectations, signing view and detached signature only.
 
     Missing expectations are never reconstructed from existing exported bytes.
+    Boot readers require a separate filesystem mounted at the fixed path. An
+    encrypted parent filesystem can otherwise expose stale underlying files
+    when the commissioning mount fails.
     """
     directory_fd = None
     try:
         directory_fd = os.open(COMMISSIONING_DIR, os.O_RDONLY | os.O_DIRECTORY |
                                os.O_NOFOLLOW | os.O_CLOEXEC)
+        if require_mountpoint and os.fstat(directory_fd).st_dev == os.stat(
+            "..", dir_fd=directory_fd,
+        ).st_dev:
+            raise DraftRefused("dedicated commissioning mount is required")
         _check_protection(directory_fd)
         fcntl.flock(directory_fd, fcntl.LOCK_SH | fcntl.LOCK_NB)
         expected = _read_private(directory_fd, _PROPOSAL_FILES[0], maximum=MAX_APPROVAL_BYTES)

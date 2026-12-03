@@ -33,7 +33,7 @@
 
 **期待結果と分岐。** 全項目に実測値または確認結果が入り、次に進める段階が決まる。
 
-- TPM 2.0 を有効にでき、Live から読める場合は [#242](https://github.com/01rabbit/Azazel-Nexus/issues/242) の選択肢 1 が候補に残る。Live から読めない場合、設定項目がない場合、または TPM がないか 1.2 の場合は候補から外し、段階 4 の前にオーナー判断を記録する。TPM なし・1.2 の結果は [deployment candidates](deployment-candidates.md) の該当行にも記録する。段階 1〜3 の継続は各段階の開始条件による。
+- TPM 2.0 を有効にでき、Live から読める場合は [#242](https://github.com/01rabbit/Azazel-Nexus/issues/242) に従って段階 4 の測定を行う。Live から読めない場合、設定項目がない場合、または TPM がないか 1.2 の場合は段階 4 の前で止め、オーナー判断を記録する。TPM なし・1.2 の結果は [deployment candidates](deployment-candidates.md) の該当行にも記録する。段階 1〜3 の継続は各段階の開始条件による。
 - 有線 NIC を 2 つ認識し、両方の bus と driver を記録できれば段階 1 に進める。1 つしか認識しなければ停止し、オーナー判断を待つ。ME との共用先が不明なら、非共用を確認できた NIC だけを段階 3 の observation 候補にする。どちらも確認できなければ段階 3 の前で止める。
 - AMT の無効化を記録したうえで、送信 0 は段階 5a の独立 capture で判定する。規定外の結果が出た場合は停止して記録する。
 
@@ -87,20 +87,22 @@
 ## 段階 4 — 起動時の activation
 
 - 担当（解錠する operator／記録者）＿＿＿＿
-- 開始条件：段階 3 の commissioning 記録を確認し、オーナーが pilot の解錠方式を決定している。決定と承認の参照先 ＿＿＿＿
-- 解錠方式と手順の版 ＿＿＿＿。方式が未決定なら停止して記録する。TPM2 を採る場合は段階 0 の確認結果とオーナー判断、HG-08 の扱いを記録する。
+- 開始条件：段階 3 の commissioning 記録、段階 0 の TPM 2.0 確認、導入済み Debian の Secure Boot と PCR 測定を確認する。
+- [TPM2 の登録・復旧手順](commissioning-storage-at-boot.md#6-debian-13-measured-boot-for-first-light)の版・承認の参照先 ＿＿＿＿
 - 実機再起動の参照 ID・時刻 ＿＿＿＿／マウントと解錠の結果 ＿＿＿＿
 - activation の結果（`authenticated_commissioning`、`inventory_binding`、付与された unit、未付与理由）＿＿＿＿／ledger・操作ログの参照先 ＿＿＿＿
-- 期待結果は下表の2ケースで事前に宣言する。有人パスフレーズ解除が HG-08 通過前の暫定既定案である。失敗側は独立の起動試行として実施し、ロックされた状態で段階5へ進めない。
+- 各試行の期待結果を実行前に記録する。負の試行は別の起動で行い、拒否の観測が終わるまで手動解錠しない。壊した証拠を使う試行では、元の暗号化された証拠を保全する。
 
 | 起動試行 | 期待結果 | 実測・ledger 参照 | 判定 |
 | --- | --- | --- | --- |
-| 未解除・300秒の入力待ち期限切れ | controller が起動し、再マスク・拒否を記録する。付与はゼロ | | |
-| 承認された解錠方式で再起動 | controller が署名済みの証拠と現在の inventory を検証し、予定した unit だけを付与する | | |
+| 承認された起動 | TPM2 が入力を求めずに解錠する。controller が証拠と現在の inventory を検証し、予定した unit だけを付与する | | |
+| 測定対象が変わった起動・TPM なし | 自動解錠を拒否し、controller が再マスク・拒否を記録する。付与はゼロ | | |
+| 専用マウント失敗・証拠破損 | いずれも controller が拒否を記録する。付与はゼロ | | |
+| 承認済みの復旧・更新後の再起動 | 安全なコンソールで手動復旧しても同じ起動では付与しない。再登録後、承認された次の起動で自動解錠する | | |
 
 - 判定（合格／不合格／未実施）＿＿＿＿／確認者 ＿＿＿＿
 
-[第一段階の解錠設計](commissioning-storage-at-boot.md) · [起動時 activation のリハーサル手順（VM は実機証跡に使わない）](hil-runbooks/activation-rehearsal.md) · [#242](https://github.com/01rabbit/Azazel-Nexus/issues/242)
+[HG-08](hardware-gates.md#hg-08--commissioning-storage-unlocks-only-on-approved-boot) · [起動時 activation の VM リハーサル](hil-runbooks/activation-rehearsal.md) · [#242](https://github.com/01rabbit/Azazel-Nexus/issues/242)
 
 ## 段階 5 — Edge Core
 
