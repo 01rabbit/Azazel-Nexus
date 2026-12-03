@@ -830,6 +830,32 @@ jobs:
             exit 1
           fi
 
+  # The repository owner can require this exact check name on main (#485).
+  pinned-wheel-tests:
+    name: M.I.O. and Fabric pinned wheel tests
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      # Ubuntu 24.04's system Python uses classic zlib. zlib-ng produces
+      # different compressed wheel bytes and cannot reproduce the locks.
+      - name: Install Python venv support
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y python3-venv python3-dev
+
+      - name: Install test distributions and verified wheels
+        run: |
+          /usr/bin/python3 -m venv "$RUNNER_TEMP/nexus-wheel-tests"
+          python="$RUNNER_TEMP/nexus-wheel-tests/bin/python"
+          "$python" -m pip install -e '.[dev]' -e ./runtime
+          "$python" tools/install_ci_wheels.py
+
+      - name: Run the M.I.O. and Fabric dependent test files
+        run: |
+          "$RUNNER_TEMP/nexus-wheel-tests/bin/python" tools/run_pinned_wheel_tests.py
+
   # The residue check's live half (ADR-0012) against a real systemd and a
   # real kernel ruleset. The Debian 13 jobs run in containers without
   # systemd; the runner host has both. Nothing here installs Nexus: an
