@@ -30,6 +30,10 @@ issue は `deferred-after-first-light` のラベルを付けて閉じてある�
 - 外部の Knowledge ノード、外部連携ブローカー
 - Deception（Deception Lite と外部の AZ-06）。2026-12-02 にリポジトリから削除した。I4 と HG-06 も無くなった
 
+範囲外にしたものは、捨てたのではない。first light の後の目標は、M.I.O. の助言（オンプレミスの
+AI モデルを含む）、Knowledge、Edge、Deception が連動するループである。M.I.O. が助言することは
+製品の前提である。旧い実装は撤去し、新しく設計し直す（[ADR-0015](adr/0015-after-first-light-linked-loop.md)）。
+
 ## 2. 進め方の規則
 
 [runtime bootstrap のふりかえり](runtime-bootstrap-retrospective-2026-10-16.md) §4 の
