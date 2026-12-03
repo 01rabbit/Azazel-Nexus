@@ -160,15 +160,16 @@ pilot 機について、まだ測っていない前提が 3 つある。どれ�
 `COMMISSIONING_REQUIRED` に戻る。** [commissioning](commissioning.md) §3 の照合規則
 （一致が 0 件なら `COMMISSIONING_REQUIRED`）から予想した振る舞いで、実機ではまだ
 観測していない。付け直したときに composite identity が元と一致するかどうかも
-分かっていない。段階 3 で commissioning を済ませたあと、外す、付け直す、を一度ずつ
-行い、そのたびに `azazel-nexus status` を記録する。
+分かっていない。[ADR-0017](adr/0017-live-observation-withdrawal.md) で、外したことを
+検出した boot の間は observation を再開しない。段階 3 で commissioning を済ませたあと、
+外す、付け直す、を一度ずつ行い、そのたびに `azazel-nexus status` を記録する。
 
 | 段階 3 の観測 | 次にすること |
 | --- | --- |
 | 外している間、その役割の能力が `COMMISSIONING_REQUIRED` になり、何も付与されない | 仮説どおり。付け直したあとの観測（下の 2 行）に進む |
-| 付け直すと composite identity がちょうど 1 件と一致し、役割が戻る | §3 の規則で許される振る舞いである。記録して段階 4 へ進む。運用はドッキングしたままとする |
-| 付け直すと composite identity が一致せず、operator が確定し直すまで `COMMISSIONING_REQUIRED` のまま | これも §3 の規則どおり。ドックの抜き差しのたびに commissioning が要ることを記録し、運用はドッキングしたままとして段階 4 へ進む |
-| 外している間も役割が残る、別の NIC に役割が移る、または一致しないのに役割が戻る | 止める。役割が推測で付いたことになり、fail-open である。新しい issue にし、first light はそこで止まる |
+| 付け直して composite identity がちょうど 1 件と一致する | 同じ boot では `COMMISSIONING_REQUIRED` のまま。ドッキングした状態で次の承認済み activation を行い、付与を確認してから段階 4 へ進む |
+| 付け直して composite identity が一致しない、または曖昧である | `COMMISSIONING_REQUIRED` のまま。operator が commissioning を確定し直し、承認済み activation を行ってから段階 4 へ進む |
+| 外している間も役割が残る、別の NIC に役割が移る、または付け直しただけで同じ boot に役割が戻る | 止める。fail-open の観測として新しい issue にし、first light はそこで止まる |
 
 どの表でも、ここにない結果が出たときは止めて記録する。
 
