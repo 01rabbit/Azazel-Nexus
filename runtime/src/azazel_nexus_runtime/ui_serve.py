@@ -614,18 +614,23 @@ class UiApp:
                 return self._view_cache[1]
             try:
                 read = self.source.read()
-                document = browser_json(project(
+                model = project(
                     read["view"], origin=read["origin"], served_at=_now_iso(now),
                     setup=read["setup"], setup_reason=read["setup_reason"],
                     access=read["access"], read_reason=read["read_reason"],
                     observers=read.get("observers"),
-                    capabilities=self._capabilities()))
+                    capabilities=self._capabilities())
+                document = browser_json(model)
             except Exception:  # noqa: BLE001 - shown as a fixed code
-                document = browser_json(project(
+                model = project(
                     None, origin={"kind": self.source.kind}, served_at=_now_iso(now),
                     read_reason="internal_error",
-                    capabilities=self._capabilities()))
-            self._view_cache = (now, document)
+                    capabilities=self._capabilities())
+                document = browser_json(model)
+            observation = model["sections"].get("observation", {})
+            # Ready lifetimes are measured for each response. Reusing a
+            # positive model would give its old lifetime to a new request.
+            self._view_cache = None if observation.get("available") is True else (now, document)
             return document
 
 
