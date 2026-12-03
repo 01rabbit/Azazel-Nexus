@@ -50,7 +50,9 @@ must agree with a live controller grant for the next ordinary admission.
 
 Edge is bound to the watcher's lifetime through systemd `BindsTo=` and
 `After=`. The watcher exits on loss, and systemd then stops only its bound
-consumer. A watchdog bounds the effect of a stalled monitor. Legacy unit
+consumer. The watcher has a 30-second startup budget for the installed
+entrypoint checks and first observation. Edge waits for READY. After READY
+a three-second systemd watchdog bounds the effect of a stalled monitor. Legacy unit
 grant markers remain evidence of the boot decision. They are not live
 observation permission. Intake independently requires a fresh positive
 projection for new observations and checks that queued input remains under

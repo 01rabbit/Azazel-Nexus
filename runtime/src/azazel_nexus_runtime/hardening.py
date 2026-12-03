@@ -941,7 +941,9 @@ def _observation_watch() -> ServiceProfile:
         extra=(
             ("LoadCredential", f"observation-ticket:/{TICKET_PATH}"),
             ("NotifyAccess", "main"),
-            ("TimeoutStartSec", "5s"),
+            # Includes installed entrypoint and Python import checks during
+            # the other loop services' startup. Edge waits for this unit's READY.
+            ("TimeoutStartSec", "30s"),
             ("WatchdogSec", "3s"),
         ),
         rationale="A read-only link watcher can withdraw only the Edge Core unit bound to its lifetime.",
