@@ -18,6 +18,7 @@ import tempfile
 import threading
 import time
 from collections import Counter, deque
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -34,6 +35,7 @@ from azazel_nexus.edge_intake import (
     canonical,
     parse_edge_line,
 )
+from azazel_nexus.observation_status import ObservationState, observation_state
 from azazel_nexus.store_dirs import store_directory
 
 from .principal import peer_credentials
@@ -571,13 +573,20 @@ class IncidentLedger(DailySegments):
             os.close(fd)
 
 
+@dataclass(frozen=True)
+class _QueuedObservation:
+    record: EvidenceRecord
+    ready_epoch: tuple[int, ...]
+
+
 class _Arrival:
     """One accepted Edge connection, in accept order (#327)."""
 
-    __slots__ = ("since", "received_at", "record", "done", "gating")
+    __slots__ = ("since", "received_at", "ready_epoch", "record", "done", "gating")
 
-    def __init__(self, since, received_at):
+    def __init__(self, since, received_at, ready_epoch):
         self.since, self.received_at = since, received_at
+        self.ready_epoch = ready_epoch
         self.record, self.done, self.gating = None, False, True
 
 
@@ -601,6 +610,7 @@ class IntakeServer:
         monotonic=time.monotonic,
         reorder_wait=REORDER_WAIT_S,
         ui_status_path: Path | None = None,
+        observation_reader=observation_state,
     ):
         self.path, self.state, self.status_path = path, state, status_path
         # The read-only UI's byte-identical copy (ADR-0007); optional.
@@ -613,7 +623,9 @@ class IntakeServer:
         self.clock = clock
         self.max_connections, self.read_deadline = max_connections, read_deadline
         self.pending = queue.Queue(maxsize=queue_size)
+        self.observation_reader = observation_reader
         self.refused = Counter()
+        self._last_observation_diagnostic: dict[str, float] = {}
         self.accepted = 0
         self.last_accepted_at = None
         # Tracked with or without stored evidence, so a full evidence day does
@@ -629,6 +641,38 @@ class IntakeServer:
         # Edge's latest forward counts, as Edge reported them; None until the
         # first report this run.
         self.edge_forward = None
+
+    def _ready_epoch(self, expected=None) -> tuple[int, ...] | None:
+        try:
+            state = self.observation_reader()
+        except Exception:  # noqa: BLE001 - a failed check cannot admit input
+            state = ObservationState("unavailable", "observation_watch_unavailable")
+        if not state.available:
+            reason = state.reason_code
+        elif state.ready_epoch is None:
+            reason = "observation_watch_unavailable"
+        elif expected is not None and state.ready_epoch != expected:
+            reason = "observation_epoch_changed"
+        else:
+            return state.ready_epoch
+        self._refuse_observation(reason)
+        return None
+
+    def _refuse_observation(self, reason: str) -> None:
+        # Journal the fixed control reason, not the queued event or epoch. Per
+        # reason rate limiting bounds journal writes even under a producer flood.
+        with self.lock:
+            self.refused["observation_unavailable"] += 1
+            now = self.monotonic()
+            last = self._last_observation_diagnostic.get(reason)
+            if last is not None and now - last < STATUS_INTERVAL_S:
+                return
+            self._last_observation_diagnostic[reason] = now
+        try:
+            print(f"az-edge-intaked: observation_unavailable ({reason})", file=sys.stderr)
+        except OSError:
+            # The refusal counter remains available even if journaling fails.
+            pass
 
     def forward_stats(self, stats: ForwardStats):
         """Keep Edge's latest report; it is neither evidence nor an event."""
@@ -726,9 +770,13 @@ class IntakeServer:
             self._open_storage()
         while not self.finished.is_set() or not self.pending.empty():
             try:
-                record = self.pending.get(timeout=0.1)
+                queued = self.pending.get(timeout=0.1)
             except queue.Empty:
-                record = None
+                queued = None
+            record = queued.record if queued is not None else None
+            if queued is not None and self._ready_epoch(queued.ready_epoch) is None:
+                self.pending.task_done()
+                queued = record = None
             if not self.storage_failed:
                 try:
                     transitions = []
@@ -771,7 +819,7 @@ class IntakeServer:
                     self.refuse("storage_failed")
             elif record is not None:
                 self.refuse("storage_failed")
-            if record is not None:
+            if queued is not None:
                 self.pending.task_done()
             if time.monotonic() >= next_status:
                 try:
@@ -892,11 +940,15 @@ class IntakeServer:
                     if not data:
                         try:
                             event = parse_edge_line(bytes(buffer[:-1]))
+                            if self._ready_epoch(arrival.ready_epoch) is None:
+                                return ""
                             if type(event) is ForwardStats:
                                 self.forward_stats(event)
                                 return ""
-                            arrival.record = EvidenceRecord.receive(
-                                event, lambda: arrival.received_at)
+                            arrival.record = _QueuedObservation(
+                                EvidenceRecord.receive(event, lambda: arrival.received_at),
+                                arrival.ready_epoch,
+                            )
                         except EdgeEventRefused as exc:
                             return exc.code
                         return ""
@@ -929,8 +981,12 @@ class IntakeServer:
                                 self.refuse("peer_refused")
                                 incoming.close()
                                 continue
+                            epoch = self._ready_epoch()
+                            if epoch is None:
+                                incoming.close()
+                                continue
                             incoming.setblocking(False)
-                            arrival = _Arrival(time.monotonic(), self.clock())
+                            arrival = _Arrival(time.monotonic(), self.clock(), epoch)
                             # Edge sends each line on its own connection and closes
                             # at once; finishing complete ones here keeps a burst
                             # from exhausting reader slots before the next select.
@@ -993,7 +1049,7 @@ class IntakeServer:
         return 0
 
 
-def main(argv=None):
+def _serve(observation_reader):
     """Resolve installation-owned identity before opening the receive socket."""
     from .runtime_paths import (
         edge_intake_state_dir,
@@ -1004,8 +1060,6 @@ def main(argv=None):
     )
     from .systemd_notify import runtime_ready_callback
 
-    if sys.argv[1:] if argv is None else argv:
-        raise SystemExit("az-edge-intaked takes no arguments")
     try:
         uid = pwd.getpwnam("azedge").pw_uid
         gid = grp.getgrnam("azedge").gr_gid
@@ -1022,8 +1076,15 @@ def main(argv=None):
         ui_status_path=ui_copy_path("edge_intake_status"),
         edge_uid=uid,
         expected_gid=gid,
+        observation_reader=observation_reader,
     )
     return server.serve(stop=stopped.is_set, ready=runtime_ready_callback())
+
+
+def main(argv=None):
+    if sys.argv[1:] if argv is None else argv:
+        raise SystemExit("az-edge-intaked takes no arguments")
+    return _serve(observation_state)
 
 
 if __name__ == "__main__":  # pragma: no cover

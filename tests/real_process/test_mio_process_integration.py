@@ -200,7 +200,8 @@ for leaf, account, verb, arguments in calls:
 @pytest.mark.parametrize("real_producer", [False, True], ids=["synthetic-reader", "knowledge-builder"])
 @pytest.mark.skipif(sys.platform != "linux", reason="SO_PEERCRED is required")
 def test_edge_intake_normal_process_reaches_explainer_mio_and_knowledge(request, monkeypatch, real_producer):
-    """One producer-shaped alert follows both production daemon entrypoints."""
+    """One producer-shaped alert follows the daemon processes with fixture readiness."""
+    from tools.e2e_harness import EDGE_INTAKE_FIXTURE_COMMAND
     package_installed = importlib.util.find_spec("azazel_mio") is not None
     import test_knowledge_lited as knowledge_tests
     from test_knowledge_lookup import _producer_manifest, admit_rows
@@ -278,7 +279,8 @@ def test_edge_intake_normal_process_reaches_explainer_mio_and_knowledge(request,
         if real_producer:
             launch_specs += (("azaudit", (), "azazel_nexus_runtime.auditd"),)
         for account, extra_groups, module in launch_specs:
-            script = f"from {module} import main; raise SystemExit(main())"
+            script = (EDGE_INTAKE_FIXTURE_COMMAND if account == "azintake" else
+                      f"from {module} import main; raise SystemExit(main())")
             children.append(subprocess.Popen(
                 [sys.executable, "-B", "-c", script], cwd=ROOT, env=env,
                 stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,

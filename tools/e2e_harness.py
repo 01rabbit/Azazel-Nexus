@@ -230,16 +230,28 @@ def account_credentials(account: str) -> dict:
     return {"user": entry.pw_uid, "group": entry.pw_gid, "extra_groups": sorted(groups)}
 
 
+# These software fixtures supply readiness explicitly. The installed entry
+# point always reads the protected watcher state instead.
+EDGE_INTAKE_FIXTURE_COMMAND = (
+    "from azazel_nexus.observation_status import ObservationState; "
+    "from azazel_nexus_runtime.edge_intaked import _serve; "
+    "ready = ObservationState('ready', 'unique_signed_observation_match', "
+    "ready_epoch=(1, 2, 3, 4, 5)); "
+    "raise SystemExit(_serve(lambda: ready))"
+)
+
+
 class Daemon:
     """One daemon as a real subprocess, stopped in bounded time."""
 
     def __init__(self, harness: Harness, module: str, socket_name: str, *,
                  account: str | None = None, ready_path: Path | None = None,
-                 deadline: float | None = None) -> None:
+                 deadline: float | None = None, fixture_observation_ready: bool = False) -> None:
         self.harness = harness
         self.module = module
         self.account, self.deadline = account, deadline
         self.ready_path = ready_path
+        self.fixture_observation_ready = fixture_observation_ready
         # Each daemon binds inside its own leaf directory (runtime_paths).
         self.path = (
             harness.root / "var/lib/azazel/run" / socket_name / f"{socket_name}.sock"
@@ -248,7 +260,9 @@ class Daemon:
 
     def __enter__(self) -> "Daemon":
         command = [sys.executable, "-m", f"azazel_nexus_runtime.{self.module}"]
-        if self.account and self.module in {"auditd", "knowledge_lited", "mio_entryd"}:
+        if self.module == "edge_intaked" and self.fixture_observation_ready:
+            command = [sys.executable, "-c", EDGE_INTAKE_FIXTURE_COMMAND]
+        elif self.account and self.module in {"auditd", "knowledge_lited", "mio_entryd"}:
             # Their mains expose a stop predicate. Exercise orderly serve-loop
             # cleanup without adding a signal/configuration hook to the product.
             command = [sys.executable, "-c",

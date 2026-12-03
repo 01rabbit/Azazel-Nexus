@@ -11,8 +11,9 @@ container, and temporary service accounts. The 500 ms case launches the
 production `knowledge_lited` and `mio_entryd` mains (`mio_locald` left with
 the local model path, [ADR-0016](../../docs/adr/0016-remove-local-model-path.md)); an
 `azexplain` peer sends the public `mio.advise` request through entryd. The
-normal-entry case additionally starts production `edge_intaked` and
-`incident_explaind`: it sends one bounded producer-shaped alert as `azedge`
+normal-entry case also runs the intake and explainer processes. The intake
+fixture supplies observation readiness explicitly. It sends one bounded
+producer-shaped alert as `azedge`
 through the public `edge-intake` socket, waits for the persisted explanation,
 and checks the MIO reply's own fast-assistance Knowledge status and T1110 ref
 separately from the explainer's independent Knowledge query and persisted
