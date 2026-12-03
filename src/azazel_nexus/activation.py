@@ -398,6 +398,7 @@ class EdgeBaselineState:
     observed_at: Optional[str] = None
     package_version: Optional[str] = None
     package_digest: Optional[str] = None
+    gateway_package_authenticated: bool = False
 
     @property
     def launchable(self) -> bool:
@@ -989,6 +990,9 @@ class ActivationController:
                 )
             if not self._edge.launchable:
                 return "edge_not_ready: " + ",".join(self._edge.missing_for_launch())
+            if (definition.name == "azazel-edge-gateway.service"
+                    and self._edge.gateway_package_authenticated is not True):
+                return "gateway_package_unverified: authenticated gateway support required"
             return None
 
         # ENFORCEMENT adds a complete commissioning record to all of the above.

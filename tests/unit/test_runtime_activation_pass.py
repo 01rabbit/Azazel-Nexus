@@ -1530,7 +1530,7 @@ def test_capture_handoffs_are_route_local_on_gateway_commissioned_node(
                 raise ValueError("private handoff detail")
         return write
 
-    outcome = world.run(observation_handoff=handoff(EDGE),
+    outcome = world.run(observation_handoff=handoff(EDGE), gateway_package=lambda *_: True,
                         gateway_observation_handoff=handoff(EDGE_GATEWAY_UNIT))
     assert calls == [EDGE, EDGE_GATEWAY_UNIT]
     expected = sorted(unit for unit in scope if unit != refused)
@@ -1562,10 +1562,32 @@ def test_gateway_only_scope_requires_the_shared_signed_edge_package(tmp_path, mo
     _owned_by_the_test(monkeypatch)
     scope = tuple(sorted(SCOPE + (EDGE_GATEWAY_UNIT,)))
     world = World(tmp_path, units=scope, gateway_topology=SimpleNamespace(bridge="br0"))
-    outcome = world.run(observation_handoff=_raises())
+    checks = []
+
+    def gateway_package(digest, components):
+        checks.append((digest, components))
+        return True
+
+    outcome = world.run(observation_handoff=_raises(), gateway_package=gateway_package)
+    assert checks == [(world.package_digest, world.components)]
     assert sorted(outcome.granted) == list(scope)
     assert world.markers() == list(scope)
 
     outcome = world.run(edge_package_digest=lambda: DIGEST)
     assert outcome.granted == ()
     assert world.markers() is None
+
+
+def test_missing_gateway_capability_withholds_only_gateway_before_handoff(tmp_path, monkeypatch):
+    monkeypatch.setattr(activation_markers, "_OWNER", os.getuid())
+    monkeypatch.setattr(activated, "_collect_input_status", lambda _root: {})
+    _owned_by_the_test(monkeypatch)
+    scope = tuple(sorted(EDGE_SCOPE + (EDGE_GATEWAY_UNIT,)))
+    world = World(tmp_path, units=scope, gateway_topology=SimpleNamespace(bridge="br0"))
+    calls = []
+    outcome = world.run(gateway_observation_handoff=lambda *_: calls.append(True))
+    assert not calls
+    assert sorted(outcome.granted) == list(EDGE_SCOPE)
+    assert world.markers() == list(EDGE_SCOPE)
+    verdict, = (row for row in outcome.verdicts if row.unit == EDGE_GATEWAY_UNIT)
+    assert verdict.reason.startswith("gateway_package_unverified")

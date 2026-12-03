@@ -780,3 +780,38 @@ def test_the_production_traversal_refuses_a_link_or_file_partway(tmp_path, seed,
 def _trust_without_creating(tmp_path: Path):
     return edge_issuer._load_issuer_trust_at(tmp_path / "etc-edge-issuer",
                                              tmp_path / "state-edge-issuer")
+
+
+@pytest.mark.parametrize("damage", [
+    None, "legacy", "unsigned", "manifest_changed", "generation_archive", "generation_component",
+    "extracted_component", "revoked",
+])
+def test_gateway_capability_authenticates_the_generation_package(tmp_path, seed, owner, damage):
+    from azazel_nexus.edge_package import (
+        GATEWAY_OBSERVATION_CAPABILITY, verify_gateway_package,
+    )
+
+    root = tmp_path / "edge"
+    capability = {"capabilities": [GATEWAY_OBSERVATION_CAPABILITY]}
+    digest, components = write_package(root, manifest_overrides=(
+        {} if damage in {"legacy", "manifest_changed"} else capability
+    ))
+    if damage != "unsigned":
+        _sign_manifest(root, seed)
+    if damage == "manifest_changed":
+        manifest = _manifest_path(root)
+        manifest.write_text(json.dumps(json.loads(manifest.read_text()) | capability))
+    trust = _trust(tmp_path, anchor=_anchor(seed), revocations=(
+        _revocations(seed, digests=(digest,)) if damage == "revoked" else None
+    ))
+    if damage == "generation_archive":
+        digest = "sha256:" + "1" * 64
+    if damage == "generation_component":
+        components["bin/azazel-edge-core"] = "sha256:" + "1" * 64
+    if damage == "extracted_component":
+        (root / "bin/azazel-edge-core").write_bytes(elf_stub() + b"changed")
+    assert verify_gateway_package(
+        digest, components, package_root=root, owner_uid=os.getuid(), trust=trust,
+    ) is (damage is None)
+    if damage == "legacy":
+        assert installed_package_digest(package_root=root, trust=trust) == digest

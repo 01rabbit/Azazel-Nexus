@@ -1196,6 +1196,34 @@ def installed_package_components(
     return digest, dict(sorted(extracted.items()))
 
 
+GATEWAY_OBSERVATION_CAPABILITY = "gateway_observation_v1"
+
+
+def verify_gateway_package(
+    package_digest: str, components: dict[str, str], *,
+    package_root: Path = EDGE_PACKAGE_ROOT, pin: Optional[EdgePin] = None,
+    owner_uid: int = 0, trust: Optional[IssuerTrust] = None,
+) -> bool:
+    """Authenticate gateway support on the exact generation-bound Edge package."""
+    pin, host = _host_pin_or_refuse(pin)
+    manifest_path = package_root / pin.manifest_name
+    artifact_path = package_root / pin.artifact_name
+    _, package, manifest, data = _read_package(package_root, manifest_path, artifact_path, pin, host)
+    if (not package.held or manifest is None or data is None
+            or manifest.get("capabilities") != [GATEWAY_OBSERVATION_CAPABILITY]
+            or manifest.get("digest") != package_digest):
+        return False
+    version, digest, issuer = _issuer_gate(
+        manifest, manifest_path, _version_finding(manifest, pin),
+        _digest_finding(artifact_path, manifest, data), pin,
+        load_issuer_trust() if trust is None else trust,
+    )
+    return (version.held and digest.held and issuer.issuer_authenticated
+            and _manifest_components(manifest) == components
+            and _archive_components(data) == components
+            and measure_extracted_components(package_root=package_root, owner_uid=owner_uid) == components)
+
+
 def installed_package_digest(
     *, package_root: Path = EDGE_PACKAGE_ROOT, pin: Optional[EdgePin] = None,
     trust: Optional[IssuerTrust] = None,

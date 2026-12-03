@@ -49,7 +49,7 @@ still decide every grant; Edge evidence can only narrow it.
 from __future__ import annotations
 
 from pathlib import Path
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta, timezone
 from typing import Callable, Optional
 
@@ -186,6 +186,9 @@ class PassProducers:
     #: Verify the fixed watcher and write its private ticket after Edge's marker.
     observation_handoff: Optional[Callable[[CommissioningEvidence, Path], None]] = None
     gateway_observation_handoff: Optional[Callable[[CommissioningEvidence, Path], None]] = None
+    #: Check the issuer-signed gateway capability against the generation's
+    #: verified archive and measured components before making a gateway grant.
+    gateway_package: Optional[Callable[[str, dict[str, str]], bool]] = None
 
 
 @dataclass
@@ -398,7 +401,7 @@ def collect_pass_inputs(*, producers: PassProducers, generations, ledger, now: s
             # A unit file changed during measurement is a different baseline.
             if producers.unit_files(scope) != measured:
                 raise _Refused("installed unit files changed during measurement")
-            pinned[:] = [package_digest]
+            pinned[:] = [package_digest, components]
             result.edge_package_binding = binding
             if edge_in_scope and producers.edge_issuer is not None:
                 try:
@@ -489,10 +492,19 @@ def collect_pass_inputs(*, producers: PassProducers, generations, ledger, now: s
             # The signed pin only when the installed package was derived equal
             # to it; then the probe must also have observed that package.
             signed = (pinned[0] if result.edge_package_binding == "bound"
-                      and len(pinned) == 1 else None)
+                      and pinned else None)
             state = bound_to_signed_package(state, signed)
             result.edge_evidence = "launchable" if state.launchable else "not_launchable"
             result.edge_missing = state.missing_for_launch()
+            gateway_package = False
+            if (state.launchable and EDGE_GATEWAY_UNIT in active_policy.units
+                    and result.evidence.gateway_topology is not None
+                    and producers.gateway_package is not None):
+                try:
+                    gateway_package = producers.gateway_package(signed, pinned[1]) is True
+                except Exception:  # noqa: BLE001 - gateway support unverified
+                    pass
+            state = replace(state, gateway_package_authenticated=gateway_package)
         result.edge = state
     return result
 
@@ -513,6 +525,7 @@ def production_producers(*, commissioning_evidence: Callable[[], CommissioningEv
         installed_issuer_verification,
         installed_package_digest,
         measure_extracted_components,
+        verify_gateway_package,
     )
 
     from .activation_clock_sync import require_clock_synchronized
@@ -555,4 +568,5 @@ def production_producers(*, commissioning_evidence: Callable[[], CommissioningEv
         # Read only when the policy requires it: the fixed timesyncd marker.
         clock_synchronized=require_clock_synchronized,
         edge_issuer=installed_issuer_verification,
+        gateway_package=verify_gateway_package,
     )

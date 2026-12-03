@@ -278,7 +278,8 @@ def test_the_five_checks_are_the_five_the_baseline_state_holds():
 
     fields = tuple(EdgeBaselineState.__dataclass_fields__)
     assert fields[:len(CHECKS)] == CHECKS
-    assert fields[len(CHECKS):] == ("observed_at", "package_version", "package_digest")
+    assert fields[len(CHECKS):] == ("observed_at", "package_version", "package_digest",
+                                     "gateway_package_authenticated")
 
 
 def test_all_five_passing_is_verified_ready(tmp_path):

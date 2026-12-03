@@ -821,6 +821,9 @@ def _run_once(
             "production activation granted a capture route without launchable Edge "
             "evidence bound to the signed package",
         )
+    if EDGE_GATEWAY_UNIT in granted and (
+            edge is None or edge.gateway_package_authenticated is not True):
+        _narrow_now(manager, root, "gateway granted without authenticated package support")
     if granted:
         # The grant batch has been reloaded. What the manager now holds for
         # the guarded units is what a start job will use, so it is checked
