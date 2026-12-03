@@ -94,6 +94,53 @@ and `azazel-edge-core-0.1.0-x86_64.tar.gz` from Azazel-Edge's packager, as in
 
 `CHECKOUT` below is the reviewed checkout's absolute path.
 
+### Gateway prerequisites from offline Debian media
+
+Use the separately transferred Debian 13 amd64 gateway prerequisite media
+whose outer SHA-256 was supplied by the release custodian. It carries Debian's
+unchanged signed `InRelease`, amd64 index, package pool and dependencies.
+The Nexus wheel bundle and its manifest remain separate.
+
+Use the local console on the clean isolated gateway. Before installing these
+packages, persistently mask the Debian `hostapd.service`,
+`hostapd@.service`, `suricata.service` and `nftables.service` units so their
+package maintainer scripts cannot start the corresponding default services.
+Use the `dnsmasq-base` package, which supplies the executable without a
+default daemon service. Keep WAN isolated and the recovery console available.
+
+Verify the transferred archive digest, extract as root with
+`tar --no-same-owner -xf gateway-prereqs-debian13-amd64.tar -C /opt/azn-gateway-debian`
+into a root-owned directory and use a dedicated APT source file:
+
+```text
+deb [arch=amd64 signed-by=/usr/share/keyrings/debian-archive-keyring.pgp] file:/opt/azn-gateway-debian/repo trixie main
+```
+
+With the reviewed Debian archive keyring installed, restrict both the index
+update and package install to that source. The following assumes the source
+above is saved in `/etc/apt/azazel-gateway.list` and runs as root.
+
+```sh
+install -d -m 0755 /var/lib/apt/azazel-gateway-lists
+apt_gateway() {
+    apt-get -o Dir::Etc::sourcelist=/etc/apt/azazel-gateway.list \
+        -o Dir::Etc::sourceparts=- \
+        -o Dir::State::lists=/var/lib/apt/azazel-gateway-lists \
+        -o Acquire::Languages=none "$@"
+}
+apt_gateway update
+apt_gateway -s --no-install-recommends install dnsmasq-base hostapd iproute2 iw nftables suricata
+apt_gateway --no-install-recommends install dnsmasq-base hostapd iproute2 iw nftables suricata
+```
+
+Check that the daemon units are still masked and inactive. Keep them masked
+until the isolated topology and its ingress rules have been reviewed. Use
+`--installer-option=--gateway` with `offline_bundle.py install --run-installer`
+to verify the native packages and binaries before staging Nexus wrappers or
+units. For an already verified extraction, pass `--gateway` to
+`packaging/install.sh`. The installed `hil-preflight --gateway` rechecks the
+same prerequisites. Proceed with the [gateway transit runbook](gateway-transit.md).
+
 ## 3. Install refusals
 
 ### 3.1 Not as root
@@ -170,6 +217,7 @@ stat -c '%U %a' /opt/azazel-nexus/venv
 Expect every governed operational unit `masked` and inactive — the
 installer masks `azazel-commissiond.service`, `azazel-auditd.service`,
 `azazel-auditd-loop.service`, `azazel-watchdog.service`, `azazel-edge-core.service`,
+`azazel-edge-gateway.service`,
 `azazel-edge-probed.service`, `azazel-incident-explaind.service`,
 `azazel-edge-intaked.service`,
 `azazel-mio-entryd.service`, `azazel-mio-referenced.service` and
