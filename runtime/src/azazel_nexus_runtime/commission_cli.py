@@ -12,6 +12,8 @@ import json
 import sys
 
 from azazel_nexus.cli import main as library_main
+from azazel_nexus.hil_preflight import BLOCKED
+from azazel_nexus.wizard import WizardAbandoned
 
 from .hardware_inventory import HardwareUnavailable, collect_hardware_observations
 from .netlink import NetlinkMalformed, NetlinkUnavailable, PermanentAddresses, read_links
@@ -21,6 +23,55 @@ from .resource_assessment import assess_resources
 class _PermanentAddresses(PermanentAddresses):
     def __init__(self):
         super().__init__(lambda: read_links())
+
+
+def run_hil_preflight(preflight, args, source, out, err) -> int:
+    """Supply terminal input and kernel permanent addresses to the preflight."""
+    import termios
+
+    addresses = _PermanentAddresses()
+
+    def read(prompt):
+        print(prompt, end="", file=out, flush=True)
+        line = source.readline()
+        if not line.endswith("\n"):
+            raise EOFError
+        return line.strip()
+
+    def ask(prompt, choices):
+        return read(prompt + " [" + ", ".join(choices) + "]: ")
+
+    def confirm(prompt):
+        for _ in range(3):
+            answer = read(prompt + "\nType CONFIRM or NO: ")
+            if answer == "NO":
+                return False
+            if answer == "CONFIRM":
+                if not addresses.unchanged():
+                    raise NetlinkUnavailable("link inventory changed during preflight")
+                return True
+        raise WizardAbandoned
+
+    def text(prompt):
+        fd = source.fileno()
+        original = termios.tcgetattr(fd)
+        hidden = original.copy()
+        hidden[3] &= ~(termios.ECHO | termios.ECHONL)
+        termios.tcsetattr(fd, termios.TCSAFLUSH, hidden)
+        try:
+            return read(prompt + " (input hidden): ")
+        finally:
+            termios.tcsetattr(fd, termios.TCSAFLUSH, original)
+            print(file=out, flush=True)
+
+    try:
+        return preflight(args, out, ask, confirm, text, addresses)
+    except (NetlinkUnavailable, NetlinkMalformed, OSError, termios.error,
+            EOFError, KeyboardInterrupt, UnicodeError, WizardAbandoned):
+        print(BLOCKED, file=out)
+        print("Preflight stopped because terminal input or kernel link evidence "
+              "was unavailable, interrupted, or changed.", file=err)
+        return 2
 
 
 def main(argv=None) -> int:

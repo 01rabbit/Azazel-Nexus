@@ -23,7 +23,7 @@ def load_commissioning_evidence() -> CommissioningEvidence:
         node = load_declared_node()
         trust = load_operator_trust()
         key = load_commissioning_binding_key()
-        expected, payload, signature = read_proposal_review_inputs()
+        expected, payload, signature = read_proposal_review_inputs(require_mountpoint=True)
         # Protected retained bytes supply only the key lookup label. The same
         # label must pass canonical reconstruction and enrolled-key verification.
         operator = json.loads(expected)["operator"]
@@ -47,7 +47,7 @@ def load_commissioning_evidence() -> CommissioningEvidence:
             raise ApprovalRefused("hardware snapshot changed")
         if (load_declared_node() != node or load_operator_trust() != trust
                 or load_commissioning_binding_key() != key
-                or read_proposal_review_inputs() != (expected, payload, signature)):
+                or read_proposal_review_inputs(require_mountpoint=True) != (expected, payload, signature)):
             raise ApprovalRefused("protected evidence inputs changed")
         return evidence
     except (ApprovalRefused, DraftRefused, CommissioningRecordUnavailable,

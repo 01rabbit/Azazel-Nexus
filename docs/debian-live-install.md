@@ -849,49 +849,21 @@ those systems are otherwise supported.
 
 ### Commissioning storage at boot
 
-The installer does not create, open or mount the commissioning LUKS volume and
-writes nothing to `crypttab` or `fstab`. For the boot-time activation pass to
-read the commissioning evidence, the operator adds both entries
-([commissioning storage at boot](commissioning-storage-at-boot.md), #242).
-The passphrase is typed at boot; a key file and `systemd-creds` with the host
-key are not supported:
+For first light, configure the dedicated LUKS2 commissioning volume with
+Debian 13's UEFI Secure Boot chain, TPM2 PCR enrollment and the manual
+recovery passphrase. Follow the
+[enrollment, mount and recovery procedure](commissioning-storage-at-boot.md#6-debian-13-measured-boot-for-first-light)
+before the first observe-baseline activation boot. On Debian 13 the
+`crypttab` generator is in the separate `systemd-cryptsetup` package.
+The installer does not open the volume, enroll tokens, or edit `crypttab`
+and `fstab`; these are operator steps for the verified commissioning device.
 
-```text
-# /etc/crypttab -- "none": no key file
-azn-commissioning  <device>  none  nofail,timeout=300
-```
-
-```text
-# /etc/fstab
-/dev/mapper/azn-commissioning  /etc/azazel/commissioning  ext4  nodev,nosuid,noexec,nofail,x-systemd.device-timeout=300s  0  0
-```
-
-On Debian 13 the `crypttab` generator ships in the separate `systemd-cryptsetup`
-package (`apt-get install systemd-cryptsetup`); with `cryptsetup-bin` alone
-`/etc/crypttab` is ignored and the mount only waits for a device that never
-appears (VM-confirmed, mechanics only;
-[activation rehearsal](hil-runbooks/activation-rehearsal.md)).
-
-`x-systemd.device-timeout=300s` matches the crypttab `timeout=300`: without it
-the mount job waits for the mapped device only for the default start timeout
-(90 s), and could fail before the prompt ends and not be retried after a later
-unlock.
-
-`azazel-activated.service` is ordered `After=etc-azazel-commissioning.mount`
-and `After=var-lib-azazel-secrets.mount` and has no `Requires=`, `Wants=`,
-`BindsTo=` or `RequiresMountsFor=` on either. A volume left locked, absent or
-failed therefore does not stop the controller: it still remasks, and its pass
-refuses because `/etc/azazel/commissioning` is not LUKS-backed. While a mount
-job is still pending, the controller waits for it, up to that 300 s timeout,
-before it starts. `After=` on a mount that does not exist has no effect. That
-an untyped passphrase leaves the volume locked after 300 s and the boot
-continues is the intended behaviour and is **not yet verified**; the P1 VM
-rehearsal checks it. When `/var/lib/azazel/secrets` shares the device, its
-`fstab` line also carries `nofail` and the same device timeout. The volume
-must be plain LUKS (not LVM on LUKS): `luks_backed` in
-`src/azazel_nexus/hil_preflight.py` reads `dm/uuid` of the directory's own
-device (`st_dev`) and accepts only a `CRYPT-LUKS` prefix, which an LVM volume
-on top of LUKS does not carry.
+`azazel-activated.service` is ordered after the commissioning and secrets
+mount jobs. It still runs when either job fails. The production evidence
+loader requires a dedicated mount at `/etc/azazel/commissioning` on the
+immediate LUKS device. An underlying directory on encrypted Debian root
+cannot substitute for that mount. The pass also checks the protected
+binding key, the signed evidence and the current inventory.
 
 The controller is also ordered `After=data.mount`, under the same
 ordering-only rule (#251 M-7): its pass measures the free space of `/data`

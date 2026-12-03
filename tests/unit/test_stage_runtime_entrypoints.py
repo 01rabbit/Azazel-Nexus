@@ -343,8 +343,8 @@ def test_installer_selected_python_preflight_profile_and_stager_are_isolated():
     installer = (ROOT / "packaging" / "install.sh").read_text(encoding="utf-8")
     assert "python_fixed()" in installer
     assert "python_stager()" in installer
-    assert '/usr/bin/env -i PATH="$STAGING_PATH" LANG=C.UTF-8 LC_ALL=C.UTF-8 "$PYTHON" "$@"' in installer
-    assert 'DESTDIR="$DESTDIR" "$PYTHON" "$@"' in installer
+    assert '/usr/bin/env -i PATH="$STAGING_PATH" LANG=C.UTF-8 LC_ALL=C.UTF-8 "$PYTHON" -B "$@"' in installer
+    assert 'DESTDIR="$DESTDIR" "$PYTHON" -B "$@"' in installer
     assert "if ! python_fixed -IS -c" in installer
     assert 'python_fixed --version' in installer
     assert 'python_fixed -IS "$PROFILE_FIELDS"' in installer

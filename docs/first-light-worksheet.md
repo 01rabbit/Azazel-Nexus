@@ -18,12 +18,13 @@
 
 担当は実機の運用者。継続可否の判断が必要な場合はオーナーが担当する（[#478](https://github.com/01rabbit/Azazel-Nexus/issues/478)）。
 
-**開始条件と手順。** オーナーが承認した pilot 機と Debian Live 環境を隔離区画に用意する。導入前に読み取りで済む確認を先に実施し、AMT の無効化など状態を変える操作の前に共通の実行前確認と復旧準備を済ませる。測定値と分岐を記録し、製造番号・恒久 MAC・TPM 識別子・資産番号を採取ログや記入欄に転記しない。[first-light §4–5](first-light.md#4-受入検査段階-0) · [インベントリの機密性](inventory-confidentiality.md)
+**開始条件と手順。** オーナーが承認した pilot 機と Debian Live 環境を隔離区画に用意する。役割を割り当てる前の起動は[観測用リンクの準備手順](hil-runbooks/observation-link-preparation.md#before-roles-are-known)に従う。導入前に読み取りで済む確認を先に実施し、AMT の無効化など状態を変える操作の前に共通の実行前確認と復旧準備を済ませる。測定値と分岐を記録し、製造番号・恒久 MAC・TPM 識別子・資産番号を採取ログや記入欄に転記しない。[first-light §4–5](first-light.md#4-受入検査段階-0) · [インベントリの機密性](inventory-confidentiality.md)
 
 | 項目 | 確認内容 | 観測・結果（記入欄） |
 | --- | --- | --- |
 | ファームウェア | BIOS のバージョン、Secure Boot を有効にできるか、TPM 2.0 と VT-d の有効状態。Debian Live の `tpm2_getcap` で TPM 2.0 を読めるか | |
 | Intel AMT | MEBx で AMT を無効にして状態を確認し、どの有線 NIC が ME と共用かを記録する | |
+| ファームウェアのネットワーク機能 | 観測候補のポートについて、UEFI ネットワークスタック、IPv4／IPv6 の PXE または HTTP Boot、ネットワークへの起動フォールバックの設定を確認する。項目なし・ポート単位の指定不可も記録する | |
 | RAM | Debian Live の `MemTotal` を単位とともに記録する | |
 | 有線 NIC | 認識数と各 NIC の driver・bus を確認する。キーボード部の接続が内部 USB かを記録する | |
 | SSD | SMART の健全性と残り寿命を確認する | |
@@ -32,7 +33,7 @@
 
 **期待結果と分岐。** 全項目に実測値または確認結果が入り、次に進める段階が決まる。
 
-- TPM 2.0 を有効にでき、Live から読める場合は [#242](https://github.com/01rabbit/Azazel-Nexus/issues/242) の選択肢 1 が候補に残る。Live から読めない場合、設定項目がない場合、または TPM がないか 1.2 の場合は候補から外し、段階 4 の前にオーナー判断を記録する。TPM なし・1.2 の結果は [deployment candidates](deployment-candidates.md) の該当行にも記録する。段階 1〜3 の継続は各段階の開始条件による。
+- TPM 2.0 を有効にでき、Live から読める場合は [#242](https://github.com/01rabbit/Azazel-Nexus/issues/242) に従って段階 4 の測定を行う。Live から読めない場合、設定項目がない場合、または TPM がないか 1.2 の場合は段階 4 の前で止め、オーナー判断を記録する。TPM なし・1.2 の結果は [deployment candidates](deployment-candidates.md) の該当行にも記録する。段階 1〜3 の継続は各段階の開始条件による。
 - 有線 NIC を 2 つ認識し、両方の bus と driver を記録できれば段階 1 に進める。1 つしか認識しなければ停止し、オーナー判断を待つ。ME との共用先が不明なら、非共用を確認できた NIC だけを段階 3 の observation 候補にする。どちらも確認できなければ段階 3 の前で止める。
 - AMT の無効化を記録したうえで、送信 0 は段階 5a の独立 capture で判定する。規定外の結果が出た場合は停止して記録する。
 
@@ -86,20 +87,22 @@
 ## 段階 4 — 起動時の activation
 
 - 担当（解錠する operator／記録者）＿＿＿＿
-- 開始条件：段階 3 の commissioning 記録を確認し、オーナーが pilot の解錠方式を決定している。決定と承認の参照先 ＿＿＿＿
-- 解錠方式と手順の版 ＿＿＿＿。方式が未決定なら停止して記録する。TPM2 を採る場合は段階 0 の確認結果とオーナー判断、HG-08 の扱いを記録する。
+- 開始条件：段階 3 の commissioning 記録、段階 0 の TPM 2.0 確認、導入済み Debian の Secure Boot と PCR 測定を確認する。
+- [TPM2 の登録・復旧手順](commissioning-storage-at-boot.md#6-debian-13-measured-boot-for-first-light)の版・承認の参照先 ＿＿＿＿
 - 実機再起動の参照 ID・時刻 ＿＿＿＿／マウントと解錠の結果 ＿＿＿＿
 - activation の結果（`authenticated_commissioning`、`inventory_binding`、付与された unit、未付与理由）＿＿＿＿／ledger・操作ログの参照先 ＿＿＿＿
-- 期待結果は下表の2ケースで事前に宣言する。有人パスフレーズ解除が HG-08 通過前の暫定既定案である。失敗側は独立の起動試行として実施し、ロックされた状態で段階5へ進めない。
+- 各試行の期待結果を実行前に記録する。負の試行は別の起動で行い、拒否の観測が終わるまで手動解錠しない。壊した証拠を使う試行では、元の暗号化された証拠を保全する。
 
 | 起動試行 | 期待結果 | 実測・ledger 参照 | 判定 |
 | --- | --- | --- | --- |
-| 未解除・300秒の入力待ち期限切れ | controller が起動し、再マスク・拒否を記録する。付与はゼロ | | |
-| 承認された解錠方式で再起動 | controller が署名済みの証拠と現在の inventory を検証し、予定した unit だけを付与する | | |
+| 承認された起動 | TPM2 が入力を求めずに解錠する。controller が証拠と現在の inventory を検証し、予定した unit だけを付与する | | |
+| 測定対象が変わった起動・TPM なし | 自動解錠を拒否し、controller が再マスク・拒否を記録する。付与はゼロ | | |
+| 専用マウント失敗・証拠破損 | いずれも controller が拒否を記録する。付与はゼロ | | |
+| 承認済みの復旧・更新後の再起動 | 安全なコンソールで手動復旧しても同じ起動では付与しない。再登録後、承認された次の起動で自動解錠する | | |
 
 - 判定（合格／不合格／未実施）＿＿＿＿／確認者 ＿＿＿＿
 
-[第一段階の解錠設計](commissioning-storage-at-boot.md) · [起動時 activation のリハーサル手順（VM は実機証跡に使わない）](hil-runbooks/activation-rehearsal.md) · [#242](https://github.com/01rabbit/Azazel-Nexus/issues/242)
+[HG-08](hardware-gates.md#hg-08--commissioning-storage-unlocks-only-on-approved-boot) · [起動時 activation の VM リハーサル](hil-runbooks/activation-rehearsal.md) · [#242](https://github.com/01rabbit/Azazel-Nexus/issues/242)
 
 ## 段階 5 — Edge Core
 
@@ -117,6 +120,8 @@
 - 開始条件：隔離区画の配線と上流未接続、観測用 NIC の割当、別 capture ホストを確認する。場面 1 を観測するため、pilot の電源投入前に capture を開始する。
 - 配線図の参照先 ＿＿＿＿／capture ホストと観測用 NIC の匿名参照 ＿＿＿＿／capture 開始時刻 ＿＿＿＿
 - 各場面で、別 capture ホストが数えた pilot の観測用 NIC の送信フレーム数と capture の完全性を記録する。pilot 自身のカウンターは参考値として添付できる。
+- 観測前に、隔離区画のテスト送信機を pilot の代わりに同じ観測経路に接続し、既知のテストフレームで capture と送信方向の判別を確認する。逆方向のフレームも見える構成では、両方向のフレームが混同されないことを確認する。pilot を接続して試験を開始する前にテスト送信機を外す。測定終了後にも同じ経路で確認し、確認用フレームは測定区間の外で記録する。確認時刻・観測方向・送信数と検出数・証跡参照 ＿＿＿＿
+- capture ごとに、記録プロセスの開始・終了、capture 側のドロップ数、使用する場合は TAP やミラーポートの欠落を判定する情報を確認する。確認用フレームの欠落、方向不明、中断、ドロップを観測した場合や必要な情報が欠ける場合は、当該 capture を不完全とする。生の capture は保護領域に置き、ここには匿名参照のみ記入する。
 
 | 場面 | 開始・終了時刻 | 別ホストが観測した pilot 発フレーム数 | capture の完全性と証跡参照 | 判定 |
 | --- | --- | --- | --- | --- |
@@ -128,6 +133,7 @@
 | SO-10 の 10 分間の負荷試験 |  |  |  |  |
 
 - 終了条件：全 6 場面の capture が完全で、どの場面も 0 フレーム。1 フレーム以上、capture 欠落、未実施のいずれかがあれば停止して記録し、段階 6 には進まない。原因を直したあとの再試験は場面 1 から行う。観測役の NIC を変更する場合は段階 3 からやり直す。
+- OS 起動前に送信を観測したら、時刻・方向・フレーム分類と対応する起動記録を保全する。オーナーと対応を決め、機種が対応していれば観測ポートの UEFI ネットワーク起動とフォールバックの無効化を検討する。変更後は新しい試行で、観測ポートを接続したまま、同じ経路の確認用フレームで capture を検証し、対象プロトコルを除外せず全 6 場面を再測定する。
 - 総合判定（合格／不合格／未実施）＿＿＿＿／確認者 ＿＿＿＿／停止時の記録参照 ＿＿＿＿
 
 [First light §3.1](first-light.md#31-送信-0-の安全ゲート段階-5a) · [SO-10 実機試験](service-objectives.md#so-10-field-exercise--hardware-only)
@@ -154,7 +160,7 @@
 | --- | --- | --- | --- |
 | [SO-01](service-objectives.md#so-01-field-exercise--hardware-only) | 実機の連続 10 回の cold boot。各回の解錠完了から probe 決定と監査の永続化までの時間、最大値、未完了の試行。全試行が 120 秒以内か確認する。 |  |  |
 | [HG-02](hil-runbooks/hg-02.md) | 実機の権限境界の観測と、各拒否試験の結果。 |  |  |
-| [HG-05](core-reserve-measurement.md#5-the-procedure) | 8 GiB class の run と Core reserve の最大値、負荷条件、採取・検証の結果。 |  |  |
+| [HG-05](core-reserve-measurement.md#5-the-procedure) | 8 GiB class の負荷条件、異なる boot で採取した 3 回以上の attested run、各 run の最大値とその最大値、campaign の検証結果。 |  |  |
 
 - 終了条件：各手順の結果と参照先を記録し、失敗・未完了の試行を含めて保全する。HG-05 の測定結果は 8 GiB class の記録に使う。
 - 総合判定（合格／不合格／未実施）＿＿＿＿／確認者 ＿＿＿＿／停止時の記録参照 ＿＿＿＿
