@@ -101,3 +101,19 @@ def test_ticket_covers_only_signed_observation_roles(tmp_path, monkeypatch):
     assert ticket.bindings == (watch.Binding((0,), "1" * 64, "1" * 64),)
     with pytest.raises(ValueError, match="ticket shape refused"):
         watch.read_ticket("another-boot")
+
+
+def test_delayed_publish_does_not_refresh_an_expired_epoch(monkeypatch, tmp_path):
+    ticket = watch.Ticket(b"key", (), MarkerIdentity(1, 2, 3))
+    clock = iter((1_500_000_000, 3_100_000_000))
+    published = []
+    locks = []
+    monkeypatch.setattr(watch, "read_boottime_ns", lambda: next(clock))
+    monkeypatch.setattr(watch, "_publish", lambda *args, **kw: published.append(kw["observed"]))
+    monkeypatch.setattr(watch.fcntl, "lockf", lambda *args: locks.append(args))
+
+    with pytest.raises(watch.WatchRefused, match="observation_watch_unavailable"):
+        watch._renew(tmp_path / "status", "boot", ticket, 10, 9, 1_000_000_000)
+
+    assert published == [1_500_000_000]
+    assert locks == [(9, watch.fcntl.LOCK_EX | watch.fcntl.LOCK_NB, 1, 1)]

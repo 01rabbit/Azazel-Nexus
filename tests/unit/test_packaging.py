@@ -33,13 +33,15 @@ EXPECTED_BOOTSTRAP_TMPFILES = (
     b"d /run/azazel-nexus-bootstrap :0700 :root :root - -\n"
     b"d /etc/azazel/mio-profile 0700 root root - -\n"
     b"d /run/azazel-activation 0755 root root - -\n"
+    b"d /run/azazel-observation 0755 azobserve azobserve - -\n"
 )
 
 GOVERNED = tuple(d.name for d in CORE_UNITS)
 #: Installed and enabled beside the controller, and governed by nothing:
 #: the read-only Edge probe preflight (#206 P5).
 PROBE_PREFLIGHT = "azazel-edge-probe-preflight.service"
-ALL_UNITS = GOVERNED + (ACTIVATION_CONTROLLER_UNIT, PROBE_PREFLIGHT)
+OBSERVATION_WATCH = "azazel-observation-watch.service"
+ALL_UNITS = GOVERNED + (ACTIVATION_CONTROLLER_UNIT, PROBE_PREFLIGHT, OBSERVATION_WATCH)
 #: The operator observers (U2): not governed, never masked or enabled.
 OBSERVER_FILES = ("azazel-units-observe.service", "azazel-units-observe.timer",
                   "azazel-noc-observe.service", "azazel-noc-observe.timer")
@@ -103,7 +105,7 @@ def test_no_unit_file_exists_for_a_component_this_slice_does_not_install():
     assert present == sorted(ALL_UNITS + OBSERVER_FILES + UI_FILES), (
         f"the packaged units are {present}; the controller governs "
         f"{sorted(GOVERNED)} plus {ACTIVATION_CONTROLLER_UNIT}, "
-        f"{PROBE_PREFLIGHT}, the "
+        f"{PROBE_PREFLIGHT}, {OBSERVATION_WATCH}, the "
         f"operator observers {OBSERVER_FILES} and the read-only UI {UI_FILES}"
     )
 

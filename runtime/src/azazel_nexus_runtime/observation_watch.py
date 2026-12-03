@@ -16,7 +16,7 @@ from azazel_nexus.bootstrap_deadline import read_boottime_ns
 from azazel_nexus.fabric_boundary import project_inventory
 from azazel_nexus.boot_id import BootIdRefused, read_current_boot_id
 from azazel_nexus.inventory import read_interfaces
-from azazel_nexus.observation_status import process_start_ticks
+from azazel_nexus.observation_status import MAX_READY_AGE_NS, process_start_ticks
 
 from .activation_markers import MarkerIdentity, inspect_grant_marker
 from .netlink import PermanentAddresses as _PermanentAddresses
@@ -136,9 +136,10 @@ def check_events(connection: socket.socket, selected: frozenset[int], timeout: f
 
 
 def _publish(path: Path, boot_id: str, state: str, reason: str,
-             ticket: Ticket | None = None, process_ticks: int | None = None) -> None:
+             *, ticket: Ticket | None = None, process_ticks: int | None = None,
+             observed: int | None = None) -> None:
     document = dict(schema=SCHEMA, state=state, reason=reason, boot_id=boot_id,
-                    observed_boottime_ns=read_boottime_ns(),
+                    observed_boottime_ns=read_boottime_ns() if observed is None else observed,
                     grant_marker=None if ticket is None else list(ticket.marker),
                     watch_pid=None if ticket is None else os.getpid(),
                     watch_started_ticks=process_ticks)
@@ -153,17 +154,36 @@ def _watch(boot_id: str, *, path: Path) -> None:
     with os.fdopen(fd, "w", encoding="ascii") as witness:
         # A POSIX write lock needs a writable fd. Snapshot readers have only
         # read permission, so they cannot impersonate the live watcher.
-        fcntl.lockf(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        fcntl.lockf(fd, fcntl.LOCK_EX | fcntl.LOCK_NB, 1, 0)
         process_ticks = process_start_ticks(os.getpid())
         if process_ticks is None:
             raise WatchRefused("observation_watch_unavailable")
         witness.write(f"{os.getpid()} {process_ticks}\n")
         witness.flush()
         os.fchmod(fd, 0o644)
-        _observe(read_ticket(boot_id), boot_id, process_ticks, path)
+        _observe(read_ticket(boot_id), boot_id, process_ticks, path, fd)
 
 
-def _observe(ticket: Ticket, boot_id: str, process_ticks: int, path: Path) -> None:
+def _renew(path: Path, boot_id: str, ticket: Ticket, process_ticks: int,
+           witness_fd: int, previous: int | None) -> int:
+    # Byte 0 is the lifetime lock. Readers refuse byte 1 while a snapshot is
+    # being replaced, so an update crossing the previous expiry cannot reopen
+    # the epoch before the watcher notices and exits with both locks held.
+    fcntl.lockf(witness_fd, fcntl.LOCK_EX | fcntl.LOCK_NB, 1, 1)
+    sampled = read_boottime_ns()
+    if previous is not None and sampled - previous >= MAX_READY_AGE_NS:
+        raise WatchRefused("observation_watch_unavailable")
+    _publish(path, boot_id, "ready", "unique_signed_observation_match",
+             ticket=ticket, process_ticks=process_ticks, observed=sampled)
+    expires_from = sampled if previous is None else previous
+    if read_boottime_ns() - expires_from >= MAX_READY_AGE_NS:
+        raise WatchRefused("observation_watch_unavailable")
+    fcntl.lockf(witness_fd, fcntl.LOCK_UN, 1, 1)
+    return sampled
+
+
+def _observe(ticket: Ticket, boot_id: str, process_ticks: int, path: Path,
+             witness_fd: int) -> None:
     with socket.socket(socket.AF_NETLINK, socket.SOCK_RAW, socket.NETLINK_ROUTE) as links:
         links.bind((0, _RTMGRP_LINK))
         selected = resolve_indexes(ticket)
@@ -175,12 +195,8 @@ def _observe(ticket: Ticket, boot_id: str, process_ticks: int, path: Path) -> No
             if resolve_indexes(ticket) != selected:
                 raise WatchRefused("observation_identity_changed")
             check_events(links, selected, 0)
-            sampled = read_boottime_ns()
-            if last_positive is not None and sampled - last_positive >= 2_000_000_000:
-                raise WatchRefused("observation_watch_unavailable")
-            _publish(path, boot_id, "ready", "unique_signed_observation_match",
-                     ticket, process_ticks)
-            last_positive = sampled
+            last_positive = _renew(path, boot_id, ticket, process_ticks, witness_fd,
+                                   last_positive)
             if not admitted:
                 notify_ready()
                 admitted = True
