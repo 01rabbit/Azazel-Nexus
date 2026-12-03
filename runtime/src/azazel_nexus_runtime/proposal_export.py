@@ -6,7 +6,7 @@ from uuid import uuid4
 
 from azazel_nexus.commissioning_approval import commissioning_proposal_payload
 from azazel_nexus.commissioning_draft import (
-    DraftInputRefused, DraftRefused, _decode_draft, retain_proposal_context, read_draft_review_inputs,
+    DraftInputRefused, DraftRefused, draft_gateway_topology, retain_proposal_context, read_draft_review_inputs,
 )
 from azazel_nexus.fabric_boundary import (
     CommissioningRecordUnavailable, project_hardware_inventory,
@@ -45,7 +45,7 @@ def run(operator: str, addresses) -> int:
         reason = "signed draft unreadable or protection refused"
         payload, signature = read_draft_review_inputs()
         reason = "signed draft signature or current binding refused"
-        draft_topology = _decode_draft(payload).gateway_topology
+        draft_topology = draft_gateway_topology(payload)
         hardware_options = {"gateway": True} if draft_topology is not None else {}
         reason = "hardware inventory unavailable or refused"
         observed = collect_hardware_observations(permanent_mac_reader=addresses, **hardware_options)

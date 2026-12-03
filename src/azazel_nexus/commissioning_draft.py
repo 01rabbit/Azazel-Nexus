@@ -117,6 +117,11 @@ def _decode_draft(payload: bytes) -> CommissioningRecord:
         raise DraftRefused("invalid commissioning draft") from None
 
 
+def draft_gateway_topology(payload: bytes) -> GatewayDraft | None:
+    """Read the draft's inventory scope; signature verification is separate."""
+    return _decode_draft(payload).gateway_topology
+
+
 def verify_draft_review(*, payload: bytes, signature: bytes, operator: str,
                         trust: OperatorTrust, current: Proposal) -> None:
     """Verify operator review against a fresh local proposal, not admission.

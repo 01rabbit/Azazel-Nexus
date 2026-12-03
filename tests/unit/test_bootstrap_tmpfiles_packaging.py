@@ -93,6 +93,7 @@ def test_bootstrap_tmpfiles_rule_is_exact_and_does_not_clean_other_paths():
         b"d /run/azazel-observation 0755 azobserve azobserve - -",
         b"d /run/azazel-gateway-observation 0755 azgatewaywatch azgatewaywatch - -",
         b"d /run/azazel-gateway-observation/source 2750 azgatewaywatch azedgegateway - -",
+        b"d /run/azazel-gateway-source-proof 2755 azgatewaycapture azgatewaycapture - -",
     ]
 
 
