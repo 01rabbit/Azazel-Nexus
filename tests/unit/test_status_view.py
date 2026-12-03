@@ -405,6 +405,7 @@ def test_observation_readiness_is_independent_from_the_edge_package(tmp_path, mo
     assert view["sections"]["enforcement"]["edge_baseline_ready"] is True
     assert view["sections"]["observation"] == {
         "available": False, "status": "unavailable", "reason_code": "observation_status_stale",
+        "valid_for_ms": None,
     }
 
 
@@ -420,6 +421,7 @@ ALLOWED = {
     "sections",
     "sections.observation", "sections.observation.available",
     "sections.observation.status", "sections.observation.reason_code",
+    "sections.observation.valid_for_ms",
     # profile
     "sections.profile", *(f"sections.profile.{k}" for k in (
         "status", "reason_code", "profile", "usable_mib", "source", "source.kind",

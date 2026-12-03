@@ -22,6 +22,7 @@ const gate = { hold: false, pending: [], leaks: [], // leaks: save buttons creat
 const gatedCrypto = { subtle: { digest: (alg, data) => nodeCrypto.webcrypto.subtle.digest(alg, data)
   .then(buf => gate.hold ? new Promise(r => gate.pending.push(() => r(buf))) : buf) } };
 const sandbox = { Node: N, document: doc, window: { scrollY: 0, scrollTo() {}, crypto: gatedCrypto }, crypto: gatedCrypto, TextEncoder, console,
+  performance: { now: () => clock - 1e12 },
   Blob: class { constructor(parts, o) { this.parts = parts; this.type = o && o.type; } },
   URL: { createObjectURL: b => { saved.push(b); return "blob:x"; }, revokeObjectURL() {} },
   setTimeout: (f, ms) => { const t = { f, at: clock + ms, id: timers.length + 1 }; timers.push(t); return t.id; },

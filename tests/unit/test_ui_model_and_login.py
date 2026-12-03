@@ -71,11 +71,12 @@ def test_observation_is_allowlisted_and_invalid_ready_is_pending():
     view = _demo()
     view["sections"]["observation"] = {
         "available": True, "status": "ready", "reason_code": "unique_signed_observation_match",
-        "watch_pid": 123, "boot_id": "not public",
+        "watch_pid": 123, "boot_id": "not public", "valid_for_ms": 1150,
     }
     model = ui_model.project(view, origin={"kind": "fixture"}, served_at="t")
     assert model["sections"]["observation"] == {
         "available": True, "status": "ready", "reason_code": "unique_signed_observation_match",
+        "valid_for_ms": 1150,
     }
     view["sections"]["observation"]["available"] = False
     model = ui_model.project(view, origin={"kind": "fixture"}, served_at="t")
