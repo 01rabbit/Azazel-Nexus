@@ -1,5 +1,10 @@
 # Azazel-Nexus
 
+## Product topology correction (target contract)
+
+Nexus inherits Edge's WAN-to-protected wired LAN and wireless AP gateway, with protected services downstream. Transit capture is the baseline target; a separate silent passive sensor is optional. The current implementation remains passive-only for the I0–I3 rehearsal until [#511](https://github.com/01rabbit/Azazel-Nexus/issues/511) is implemented and tested. Do not interpret this target as a gateway capability already available or as permission to bypass existing admission. One AP-capable USB Wi-Fi adapter is the planned CF-20 addition; independent test capture is not a mandatory product NIC.
+
+
 **Azazel-Nexus** is the architecture and implementation space for a field-deployable Azazel system: a rugged Linux PC that can observe a network boundary, make deterministic defensive decisions locally, enforce approved actions, and explain what it did.
 
 The system is designed around a simple operational rule:
