@@ -24,11 +24,9 @@ from .lite_import import AS_OF, TECHNIQUE_ID, as_of_text, read_knowledge_refs, s
 from .local_advisory import (
     DELIVERY_TEXTS,
     HANDOFF_NOTICE,
-    MACHINE_FIELDS,
     MIO_ASSISTANCE_STATES,
     REFERENCE_BANNERS,
     read_archived_fast_assistance,
-    read_delivered,
     read_fast_assistance,
     read_frame,
     read_reference,
@@ -519,71 +517,14 @@ class Selection:
             del self.explained[next(iter(self.explained))]
 
 
-def validate_slow_analysis(value):
-    """Validate bounded slow-analysis metadata without optional runtime imports.
-
-    Public CORE contract: return None on success, raise ValueError on refusal.
-
-    CORE cannot import the optional runtime. Unlike runtime normalization,
-    malformed wire metadata refuses the reply instead of becoming closed.
-    Valid slow output is not the incident fast conclusion and is not stored here.
-    """
-    try:
-        if (type(value) is not dict or len(json.dumps(value, allow_nan=False).encode()) > 128 * 1024
-                or set(value) - {'state', 'usage', 'generation_id', 'frame_id', 'trace_id',
-                                 'assistance', 'calls', 'origin', 'result_handle', 'budget_version', 'generation_budget'}
-                or value['state'] not in {'closed', 'degraded', 'queued', 'queue_full',
-                                          'complete', 'timeout', 'cancelled', 'superseded', 'stale'}
-                or value['usage'] not in {'known', 'unknown'}):
-            raise ValueError("mio_reply_refused")
-        if 'result_handle' in value and (type(value['result_handle']) is not str
-                or re.fullmatch(r'[0-9a-f]{64}', value['result_handle']) is None):
-            raise ValueError("mio_reply_refused")
-        if 'assistance' in value:
-            result = value['assistance']
-            if (type(result) is not dict or result.get('schema_version') != 'mio.assistance.v1'
-                    or result.get('frame_id') != value['frame_id']
-                    or result.get('trace_id') != value['trace_id']
-                    or value['frame_id'] != value['trace_id'] + ':frame'
-                    or result.get('generation_method') not in {'model', 'static_reference'}):
-                raise ValueError("mio_reply_refused")
-        calls = value.get('calls', [])
-        if type(calls) is not list or len(calls) > 16:
-            raise ValueError("mio_reply_refused")
-        for call in calls:
-            if type(call) is not dict or set(call) != {'usage', 'timings'}:
-                raise ValueError("mio_reply_refused")
-            if call['usage'] is not None and (type(call['usage']) is not dict
-                    or set(call['usage']) != {'tokens_in', 'tokens_out'}
-                    or any(type(v) is not int or v < 0 for v in call['usage'].values())):
-                raise ValueError("mio_reply_refused")
-            if type(call['timings']) is not dict or any(type(v) not in (int, float)
-                    or not math.isfinite(v) or v < 0 for v in call['timings'].values()):
-                raise ValueError("mio_reply_refused")
-        if value['usage'] == 'known' and (not calls or any(c['usage'] is None for c in calls)):
-            raise ValueError("mio_reply_refused")
-        if 'budget_version' in value or 'generation_budget' in value:
-            from .generation_budget import read_budget
-            if type(value.get('budget_version')) is not int or value['budget_version'] != 1:
-                raise ValueError('mio_reply_refused')
-            read_budget(value.get('generation_budget'), state=value['state'], usage=value['usage'])
-            meta = value['generation_budget']
-            sent = [task for task in meta['tasks'] if task['dispatched']]
-            if len(calls) != len(sent) or any(call['usage'] != task['actual_usage'] for call,task in zip(calls,sent)):
-                raise ValueError('mio_reply_refused')
-            if value['state'] == 'complete':
-                from .generation_budget import validate_model_assistance
-                validate_model_assistance(value.get('assistance'),value['frame_id'],value['trace_id'])
-        return
-    except (ValueError, TypeError, KeyError, OverflowError, RecursionError):
-        raise ValueError("mio_reply_refused") from None
-
-
 def read_mio_reply(reply):
-    """Closed entryd reply, with separately validated advice/reference body."""
-    if type(reply) is dict and "slow_analysis" in reply:
-        validate_slow_analysis(reply["slow_analysis"])
-        reply = {key: value for key, value in reply.items() if key != "slow_analysis"}
+    """Closed entryd reply, with a separately validated reference body.
+
+    Entry answers with the deterministic handoff only. A reply that names the
+    local route or carries a slow analysis is refused: neither exists in this
+    build (ADR-0016), and the same package ships entry and this reader. An
+    older build's *records* with them are read by `read_record`, not here.
+    """
     fast = None
     if type(reply) is dict and "fast_assistance" in reply:
         fast = read_fast_assistance(reply["fast_assistance"])
@@ -607,36 +548,19 @@ def read_mio_reply(reply):
         _int(reply["ledger_seq"], 2**63-1)
         return finish({"route": reply["route"], "outcome": "refused", "reason": "mio_gated", "text": None,
                        "content_kind": "none"})
-    if reply["route"] not in {"local", "deterministic handoff"} or reply["outcome"] not in {o.value for o in RequestOutcome}:
+    if reply["route"] != "deterministic handoff" or reply["outcome"] not in {o.value for o in RequestOutcome}:
         raise ValueError("mio_reply_refused")
     _text(reply["reason"], 2048)
     _int(reply["ledger_seq"], 2**63-1)
-    advice = None
-    if set(reply) == base and reply["route"] == "local" and reply["outcome"] != "answered":
-        return finish({"route": "local", "outcome": reply["outcome"], "reason": "mio_local_non_advisory",
-                       "text": None, "content_kind": "none"})
-    if reply["route"] == "local":
-        body_keys = {"advice", "fields", "knowledge", *MACHINE_FIELDS}
-        if not set(reply) <= base | body_keys:
-            raise ValueError("mio_reply_refused")
-        body = read_delivered({k: v for k, v in reply.items() if k in body_keys})
-        advice = body["advice"]
-        provenance = generation_provenance(body)
-    else:
-        if "handoff" in reply:
-            return finish(_read_handoff(reply, base))
-        # The pre-handoff shape carries no fixed notice, so a reference in it
-        # could not be recorded with its label: it is refused, not guessed.
-        # Only the bare "no reference" form of that shape is still read.
-        if set(reply) != base | {"reference_status"} or reply["reference_status"] != "unavailable":
-            raise ValueError("mio_reply_refused")
-    reason = "mio_handoff" if reply["route"] == "deterministic handoff" else reply["reason"]
-    kind = "ai_advice" if reply["route"] == "local" else "none"
-    result = {"route": reply["route"], "outcome": reply["outcome"], "reason": reason, "text": advice,
-              "content_kind": kind}
-    if advice is not None:
-        result[PROVENANCE_FIELD] = provenance
-    return finish(result)
+    if "handoff" in reply:
+        return finish(_read_handoff(reply, base))
+    # The pre-handoff shape carries no fixed notice, so a reference in it
+    # could not be recorded with its label: it is refused, not guessed.
+    # Only the bare "no reference" form of that shape is still read.
+    if set(reply) != base | {"reference_status"} or reply["reference_status"] != "unavailable":
+        raise ValueError("mio_reply_refused")
+    return finish({"route": reply["route"], "outcome": reply["outcome"], "reason": "mio_handoff",
+                   "text": None, "content_kind": "none"})
 
 
 #: How a local-route answer was produced, recorded beside `content_kind`
@@ -649,32 +573,6 @@ GENERATION_METHODS = {"model": "local_model_inference", "embedding": "embedding_
 #: The record's `mio` key for it is `PROVENANCE_FIELD`. Optional: records
 #: written before it read, and a reader derives nothing from its absence.
 _MODEL_REF = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,127}", re.ASCII)
-
-
-def generation_provenance(body):
-    """How a delivery `read_delivered` already checked was made, and what it said.
-
-    Kept bounded, and only what the delivery's validated machine fields state:
-    the method and retrieval, the admitted model's id when a model produced
-    the text or ranked the candidates (None for keyword matching, which uses
-    no model), the ranking's state, the candidate and the alternatives by id,
-    and a model's own explanation fields when a model wrote them (each
-    checked by `read_explanation` before delivery). No situation quotes, no
-    playbook guidance, no frame. The delivery names no model generation (the
-    admission ledger's generation and the model digest are not in it), so
-    none is recorded, and a projection says so.
-    """
-    p = body["provenance"]
-    source = p["source"]
-    explanation = None
-    if source == "model":
-        explanation = {k: body["fields"]["model_" + k] for k in EXPLANATION_KEYS}
-    return {"method": GENERATION_METHODS[source], "retrieval": p["retrieval"],
-            "model_ref": None if source == "keyword" else p["model_id"],
-            "state": p["state"],
-            "candidate": {k: body["candidate"][k] for k in ("option_id", "kind")},
-            "alternatives": [o["option_id"] for o in body["alternatives"]],
-            "explanation": explanation}
 
 
 _OPTION_ID = re.compile(r"[a-z0-9][a-z0-9_-]{2,63}", re.ASCII)
@@ -717,10 +615,11 @@ def _read_provenance(m):
 
 
 _REASON_WORD = re.compile(r"[a-z][a-z0-9_]{0,63}")
-#: The routes an entry's handoff may name as failed: the local model only.
-#: There is no remote route (ADR-0014, PR3b); this reads the live reply of
-#: this build's entry service, never an older build's record.
-_HANDOFF_FAILURE_ROUTES = {"local"}
+#: The routes an entry's handoff may name as failed: none. There is no AI
+#: route -- remote left with ADR-0014 (PR3b), local with ADR-0016 (PR4) --
+#: so this build's entry reports no failed attempt. This reads the live reply
+#: of this build's entry service, never an older build's record.
+_HANDOFF_FAILURE_ROUTES = frozenset()
 
 
 def _read_handoff(reply, base):
@@ -736,7 +635,8 @@ def _read_handoff(reply, base):
     _shape(handoff, ("kind", "notice", "ai_attempts", "failures"))
     if handoff["notice"] not in HANDOFF_NOTICE.values():
         raise ValueError("mio_reply_refused")
-    _int(handoff["ai_attempts"], 2)
+    # No AI route exists, so no attempt was made (ADR-0016).
+    _int(handoff["ai_attempts"], 0)
     failures = handoff["failures"]
     if type(failures) is not list or len(failures) > handoff["ai_attempts"]:
         raise ValueError("mio_reply_refused")
@@ -1446,58 +1346,6 @@ def public_slow_analysis(slow, incident_id, now):
     return result
 
 
-def slow_analysis_projection(value):
-    """Project only a labelled, bounded advisory; never expose retrieval handles."""
-    if type(value) is not dict or value.get("state") not in SLOW_RESULT_STATES:
-        raise ValueError("slow_result_refused")
-    state = value["state"]
-    public_budget = None
-    if 'generation_budget' in value or 'budget_version' in value:
-        from .generation_budget import read_budget
-        if value.get('budget_version') != 1:
-            raise ValueError('slow_result_refused')
-        meta = read_budget(value.get('generation_budget'), state=state, usage=value.get('usage'))
-        if state=='complete':
-            from .generation_budget import validate_model_assistance
-            validate_model_assistance(value.get('assistance'),value.get('frame_id'),value.get('trace_id'))
-        public_budget = {'version':1, 'outcome':meta['outcome'], 'coverage':meta['coverage'],
-            'cleanup_state':meta['cleanup']['state'], 'superseded':meta['superseded'],
-            'omitted_units':meta['upstream_selection']['omitted_units']+sum(t['selection']['omitted_units'] for t in meta['tasks']),
-            'reasons':list(meta['reasons']), 'coordinator_disposition':meta.get('coordinator_disposition'),
-            'dispatch':[{'task':t['task'], 'dispatched':t['dispatched']} for t in meta['tasks']],
-            'fence_state':'unknown'}
-    elif state == 'complete':
-        return {'state':'degraded','usage':'unknown','budget':{
-            'version':0,'outcome':'legacy_unverified','coverage':'unknown',
-            'cleanup_state':'not_needed','superseded':False,'omitted_units':0}}
-    if state != "complete":
-        return {"state": state, "usage": "unknown", **({"budget":public_budget} if public_budget else {})}
-    if value.get("usage") not in {"known", "unknown"}:
-        raise ValueError("slow_result_refused")
-    assistance = value.get("assistance")
-    if (type(assistance) is not dict or assistance.get("schema_version") != "mio.assistance.v1"
-            or assistance.get("generation_method") != "model"
-            or type(assistance.get("hypotheses")) is not list
-            or len(assistance["hypotheses"]) > 4):
-        raise ValueError("slow_result_refused")
-    hypotheses = []
-    for item in assistance["hypotheses"]:
-        if (type(item) is not dict or item.get("verification") != "model_proposed_unverified"
-                or type(item.get("statement")) is not str or not 0 < len(item["statement"]) <= 480):
-            raise ValueError("slow_result_refused")
-        hypotheses.append(_public_model_text(item["statement"]))
-    arrays = {}
-    for key, maximum in (("unknowns", 24), ("next_checks", 8)):
-        values = assistance.get(key)
-        if (type(values) is not list or len(values) > maximum
-                or any(type(item) is not str or not 0 < len(item) <= 480 for item in values)):
-            raise ValueError("slow_result_refused")
-        arrays[key] = [_public_model_text(item) for item in values[:8]]
-    return {"state": "complete", "usage": value.get("usage", "unknown"),
-            "verification": "model_proposed_unverified", "hypotheses": hypotheses,
-            **arrays, **({"budget":public_budget} if public_budget else {})}
-
-
 def _summary_banners():
     return frozenset(private_text(b[:280], 280) for b in REFERENCE_BANNERS)
 
@@ -1776,6 +1624,8 @@ def read_recent_incidents(raw):
                                 return None
                 elif set(slow) != {"state", "usage"} or slow["usage"] != "unknown":
                     return None
+                # An older build's slow analysis (ADR-0016): accepted, not shown.
+                e.pop("slow_analysis")
         if v["incidents"] != sorted(v["incidents"], key=lambda r: (r["last_seen"], r["first_seen"], r["incident_id"]), reverse=True):
             return None
         return v

@@ -4,7 +4,7 @@
 #
 # Serves verified playbook references for the deterministic handoff.
 # It runs no model, holds no model path, starts no process and has no network namespace.
-# Model execution stays with the model host and its own wiring and admission, which this unit neither needs nor satisfies.
+# There is no model host in this build (ADR-0016).
 
 [Unit]
 Description=Azazel-Nexus M.I.O. playbook reference service

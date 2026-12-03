@@ -1,7 +1,7 @@
 """What a pre-first-light install of a removed component could have left on a host.
 
-Three components were removed on 2026-12-02 and are installed and granted by
-nothing in this build:
+Four components were removed and are installed and granted by nothing in
+this build:
 
 - Deception Lite (ADR-0012): its units, wrappers, AppArmor profiles, account,
   network namespace, firewall table and grant markers;
@@ -12,7 +12,13 @@ nothing in this build:
   directory and the two socket directories, and their grant markers;
 - the remote inference transport (ADR-0014): `azazel-mio-remoted`, its
   wrapper, the `azremote` account and group, its Provider Registry directory
-  and its socket directory, and its grant marker.
+  and its socket directory, and its grant marker;
+- the local model path (ADR-0016): the artifact fetcher
+  `azazel-model-fetchd` and the local model host `azazel-mio-locald`, their
+  wrappers (with locald's identity pre-start and the pinned `llama-server`),
+  the `azfetch` and `azmio` accounts and groups, the fetcher's commissioning
+  and hand-off directories, the model trees and the admission evidence
+  store, the two socket directories, and their grant markers.
 
 A unit may still be loaded or running after its file was deleted. Nothing in
 this build manages any of it, so such a host is refused rather than left
@@ -24,8 +30,8 @@ half-managed:
   the `inet azazel_decoy` table in the kernel's ruleset. A live check that
   cannot be made refuses on every host.
 - the activation pass reports the node unhealthy (`activation_health`,
-  checks `retired_deception`, `retired_knowledge_context` and
-  `retired_remote_inference`), so nothing is
+  checks `retired_deception`, `retired_knowledge_context`,
+  `retired_remote_inference` and `retired_model_path`), so nothing is
   granted. At boot it checks the files, the running units' cgroups, the
   kernel's interfaces and profiles, and whether a firewall configuration
   would load the old table. It does not start tools: the live ruleset was
@@ -41,9 +47,12 @@ Detection only. Nothing here stops, deletes or moves anything; the operator
 retires the residue by the procedures in `docs/operations.md`. Audit
 evidence is **not** residue: the decoy's evidence and refusal logs under the
 intake's state directory, the broker's and the observation service's
-ledgers under `var/lib/azazel/state/`, and the remote opt-in records (the
+ledgers under `var/lib/azazel/state/`, the remote opt-in records (the
 route ledger's rows and entryd's `remote-consent` store under
-`var/lib/azazel/state/mio`), are kept where they are; this build never
+`var/lib/azazel/state/mio`), the fetcher's refusal records under
+`var/lib/azazel/fetch/partial`, locald's ledger under `var/lib/azazel/mio`
+and the explainer's generation results and journal under its own state,
+are kept where they are; this build never
 removes them, and they never block.
 
 Each finding is one of the fixed labels below, never text read from the
@@ -63,10 +72,11 @@ from pathlib import Path
 from typing import Callable, Optional
 
 __all__ = [
-    "DECEPTION", "KNOWLEDGE_CONTEXT", "REMOTE_INFERENCE", "COMPONENTS", "LEGACY_UNITS",
-    "Retired",
+    "DECEPTION", "KNOWLEDGE_CONTEXT", "REMOTE_INFERENCE", "MODEL_PATH", "COMPONENTS",
+    "LEGACY_UNITS", "Retired",
     "residue", "residue_of", "require_none", "require_no_deception",
-    "require_no_knowledge_context", "require_no_remote_inference", "main",
+    "require_no_knowledge_context", "require_no_remote_inference",
+    "require_no_model_path", "main",
 ]
 
 #: Where a unit file, a mask link or a drop-in directory for one could be.
@@ -255,7 +265,34 @@ REMOTE_INFERENCE = Retired(
     groups=("azremote",),
 )
 
-COMPONENTS = (DECEPTION, KNOWLEDGE_CONTEXT, REMOTE_INFERENCE)
+#: The local model path (ADR-0016): fetch, import, admission and inference.
+#: Its audit evidence -- the fetcher's refusal records in `fetch/partial`,
+#: locald's ledger in `var/lib/azazel/mio`, the explainer's generation
+#: results and private journal -- is not residue: it is kept and never blocks.
+MODEL_PATH = Retired(
+    check="retired_model_path",
+    units=("azazel-model-fetchd.service", "azazel-mio-locald.service"),
+    paths=(
+        "usr/libexec/azazel/az-model-fetchd",
+        "usr/libexec/azazel/az-mio-locald",
+        "usr/libexec/azazel/az-mio-identity",
+        "usr/libexec/azazel/llama-server",
+        # The fetcher's commissioning bundle (source registry, client
+        # identity) and its unverified hand-off directory.
+        "var/lib/azazel/fetch/commission",
+        "var/lib/azazel/fetch/ready",
+        # Model trees and the protected admission approval store.
+        "var/lib/azazel/models",
+        "etc/azazel/model-admission",
+        # The two socket leaves.
+        "var/lib/azazel/run/fetch",
+        "var/lib/azazel/run/mio",
+    ),
+    accounts=("azfetch", "azmio"),
+    groups=("azfetch", "azmio"),
+)
+
+COMPONENTS = (DECEPTION, KNOWLEDGE_CONTEXT, REMOTE_INFERENCE, MODEL_PATH)
 #: Every legacy unit of every removed component, for the live check.
 LEGACY_UNITS = tuple(unit for component in COMPONENTS for unit in component.units)
 
@@ -343,6 +380,13 @@ def require_no_remote_inference(root: Path = Path("/")) -> None:
 
     if residue_of(REMOTE_INFERENCE, root):
         raise RuntimeError("retired remote inference residue present")
+
+
+def require_no_model_path(root: Path = Path("/")) -> None:
+    """Raise when local model path residue is present (health check)."""
+
+    if residue_of(MODEL_PATH, root):
+        raise RuntimeError("retired local model path residue present")
 
 
 def main(argv: Optional[list[str]] = None) -> int:

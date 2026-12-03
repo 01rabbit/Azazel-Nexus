@@ -7,7 +7,7 @@ M.I.O.: recorded ceiling: unknown; capability state: unknown; source: entryd rou
 
 CLI baseline capability state: CORE (fixed CORE component set; no live provider assessment)
     continuing: arbiter_interface, audit, deterministic_explanations, evaluators, evidence, operator_plane
-    not available: extended_knowledge, knowledge_lite, local_cognition
+    not available: extended_knowledge, knowledge_lite
 
 enforcement ready: no
 edge-baseline-ready: no
@@ -59,7 +59,7 @@ integration:
     freshness [knowledge_lite]: unavailable
         trust_unreadable | freshness: absent
     cognition_route [mio]: CORE ONLY; local M.I.O. control-plane-only
-        the control plane is implemented and the functional layer is not: the Core reserve is unmeasured (HG-05), so the resource gate refuses every local model provider and none is ever admitted (Nexus#68). This is an embedded feature that cannot supply its capability, which is not the same fact as an external peer being absent | no local model provider is declared; deterministic explanations continue unchanged | resource: envelope 'core'; headroom undecidable because the Core reserve is unmeasured for Nexus (docs/hardware-gates.md HG-05). The envelope is a hardware class and never evidence that a capability fits | trust: no provider is running, so there is no health window to report; an absent provider is not an unhealthy one
+        the control plane is implemented and the functional layer is not: this build has no AI provider: local model inference was removed (ADR-0016), and the advice designed after first light (ADR-0015) is not built yet (Nexus#478). This is an embedded feature that cannot supply its capability, which is not the same fact as an external peer being absent | no local model provider is declared; deterministic explanations continue unchanged | resource: envelope 'core'; headroom undecidable because the Core reserve is unmeasured for Nexus (docs/hardware-gates.md HG-05). The envelope is a hardware class and never evidence that a capability fits | trust: no provider is running, so there is no health window to report; an absent provider is not an unhealthy one
     knowledge_supplier [knowledge]: none
         nothing is supplying this capability; AZ-04 peer is a capability extension and its absence is unavailable, not a defect
     edge [edge_core]: absent
@@ -89,9 +89,7 @@ operator snapshots (each written by its own daemon or observer):
     an observer that is not enabled writes nothing: its line says never read (azazel-nexus setup, step operator-observers)
 
 operator view: partial (inputs_not_all_read)
-    provider: not admitted; refusing gates: admission_switched_off_in_build, core_reserve_unmeasured, admission_record_unread
-    admission build switch: off
-    catalog: absent
+    provider: unavailable (no_provider_in_build)
     inputs not read or not usable here: mio_entry_record
 
 next:

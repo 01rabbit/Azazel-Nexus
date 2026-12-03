@@ -25,12 +25,7 @@ import json
 import pytest
 
 from azazel_nexus.capability import CapabilityState
-from azazel_nexus.cognition import (
-    AdmissionGate,
-    CognitionReading,
-    CognitionState,
-    ProviderAdmission,
-)
+from azazel_nexus.cognition import CognitionReading, CognitionState
 from azazel_nexus.integration import (
     AXES,
     MISSING,
@@ -48,21 +43,12 @@ from azazel_nexus.functional_readiness import (
 )
 from azazel_nexus.lite_service import LiteReading, LiteReasonCode, LiteState
 
-REFUSED = ProviderAdmission(
-    provider="local-model",
-    admitted=False,
-    failed_gate=AdmissionGate.RESOURCE_TOPOLOGY,
-    reason="the Core reserve is unmeasured",
-)
-
-
 def a_cognition(**overrides) -> CognitionReading:
     fields = {
         "state": CognitionState.CORE_ONLY,
         "resource_reason": "envelope 'lite'; headroom undecidable",
-        "asset_reason": "1 declared provider, none admitted",
+        "asset_reason": "no local model provider is declared",
         "trust_health_reason": "no provider is running",
-        "admissions": (REFUSED,),
     }
     fields.update(overrides)
     return CognitionReading(**fields)
@@ -154,10 +140,6 @@ def test_the_embedded_cache_gets_its_own_freshness_row() -> None:
         ({"edge": EdgePresence.UNKNOWN}, {("edge", "edge_core")}),
         ({"knowledge": a_knowledge(LiteState.QUARANTINED)}, {("freshness", "knowledge_lite")}),
         ({"knowledge_peer": True}, {("knowledge_supplier", "knowledge")}),
-        (
-            {"cognition": a_cognition(state=CognitionState.LOCAL)},
-            {("cognition_route", "mio")},
-        ),
     ],
 )
 def test_one_input_moves_one_axis(override: dict, moved: set, functional) -> None:
@@ -168,6 +150,19 @@ def test_one_input_moves_one_axis(override: dict, moved: set, functional) -> Non
     after = _values(a_view(**override))
     changed = {key for key in before if before[key] != after[key]}
     assert changed == moved, f"expected {moved} to move, got {changed}"
+
+
+def test_a_cognition_reading_moves_only_the_cognition_reason(functional) -> None:
+    """The cognition state has one word now (`CORE ONLY`, ADR-0016), so a
+    changed reading moves the row's reason and nothing else."""
+
+    functional(*("knowledge_lite", "mio"))
+    before = {(row.axis, row.subject): (row.value, row.reason) for row in a_view().rows}
+    after = {(row.axis, row.subject): (row.value, row.reason)
+             for row in a_view(cognition=a_cognition(asset_reason="a different reason")).rows}
+    changed = {key for key in before if before[key] != after[key]}
+    assert changed == {("cognition_route", "mio")}
+    assert before[("cognition_route", "mio")][0] == after[("cognition_route", "mio")][0]
 
 
 def test_an_available_knowledge_cache_moves_both_its_freshness_and_its_supplier(functional) -> None:
@@ -279,10 +274,8 @@ def test_an_available_cache_adds_its_own_continuation(functional) -> None:
     assert "Knowledge Lite advice" not in a_view().continues
 
 
-def test_a_local_provider_adds_its_own_continuation(functional) -> None:
-    functional(*("mio",))
-    local = a_view(cognition=a_cognition(state=CognitionState.LOCAL))
-    assert "local M.I.O. explanations" in local.continues
+def test_no_cognition_reading_adds_a_continuation() -> None:
+    """There is no local provider to continue (ADR-0016)."""
     assert "local M.I.O. explanations" not in a_view().continues
 
 
@@ -422,7 +415,7 @@ def test_a_functional_feature_holding_an_artifact_does_supply_it() -> None:
 def test_the_mio_row_says_the_local_side_is_control_plane_only() -> None:
     row = a_view().row("cognition_route", "mio")
     assert f"local M.I.O. {CONTROL_PLANE_ONLY}" in row.value
-    assert "HG-05" in row.reason
+    assert "no AI provider" in row.reason and "ADR-0016" in row.reason
 
 
 def test_control_plane_only_is_not_any_of_the_other_words() -> None:

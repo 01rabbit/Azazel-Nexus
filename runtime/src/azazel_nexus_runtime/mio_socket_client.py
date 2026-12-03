@@ -1,7 +1,7 @@
-"""Bounded AF_UNIX probes and local advisory payload exchange.
+"""Bounded AF_UNIX exchange with the model-free reference service.
 
-These probes confer no admission. Fixed uncommissioned identifiers cannot
-activate a commissioned model. Reply text is never
+There is no locald client: locald was removed with ADR-0016, and the fast
+assessment runs in the entry service's own process. Reply text is never
 copied to the route ledger. Framing follows the existing bootstrap clients;
 server ownership and kernel credentials follow repin_confirmation._exchange.
 """
@@ -9,23 +9,22 @@ server ownership and kernel credentials follow repin_confirmation._exchange.
 from __future__ import annotations
 
 import grp
-import hashlib
 import json
 import pwd
 import socket
 import time
 
-from azazel_nexus import model_admission
-from azazel_nexus.advisory_response import AdvisoryRefused
-from azazel_nexus.audit import AuditUnavailable
-from azazel_nexus.local_advisory import read_delivered, read_fast_assistance, read_reference
+from azazel_nexus.local_advisory import read_reference
 
 from .bootstrap_audit_client import _pairs, _read_exact, _set_remaining_timeout
 from .mio_fast_degraded import fast_assessment_degraded
-from .principal import SocketMisconfigured, peer_credentials, verify_socket
+from .principal import peer_credentials, verify_socket
 from .runtime_paths import socket_group, socket_path
 from .protocol import Refusal
 from .transport import _HEADER, MAX_FRAME_BYTES
+
+__all__ = ["PROBE_MAX_S", "ReferenceSocketClient", "ServiceRefused", "_exchange",
+           "fast_assessment_degraded"]
 
 _REFUSALS = frozenset(r.value for r in Refusal)
 
@@ -86,185 +85,11 @@ def _exchange(
     return response["result"]
 
 
-#: The longest a readiness probe may take. A request that probes passes a
-#: smaller bound: probe time comes out of that request's one deadline.
+#: The longest a readiness observation may take. A request that observes
+#: passes a smaller bound: observation time comes out of its one deadline.
+#: There is no locald probe any more (ADR-0016); the bound still sizes the
+#: capability sample the entry service takes.
 PROBE_MAX_S = 0.5
-
-
-def _probe(leaf: str, deadline_s: float = PROBE_MAX_S) -> str:
-    try:
-        # Only the local model host is probed: the remote inference transport
-        # was removed (ADR-0014).
-        if leaf != "mio":
-            raise ValueError("unknown provider leaf")
-        reply = _exchange("mio", "azmio", "model.activate", {
-            "model_id": "uncommissioned", "runtime_id": "uncommissioned",
-        }, deadline_s=deadline_s)
-        if reply.get("readiness") == "refused":
-            return "local_not_admitted"
-        return "local_no_admission_evidence"
-    except (OSError, KeyError, ValueError, AuditUnavailable, SocketMisconfigured):
-        # Includes absent accounts/socket, refused connection, malformed frame,
-        # deadline and explicit protocol refusal. Never report exception text.
-        return "local_unavailable"
-
-
-def _reply_metadata(reply: dict) -> dict:
-    validated = read_delivered(reply)
-    return {k: v for k, v in validated.items() if k not in {"advice", "fields"}}
-
-
-#: Delivered provenance sources that involved a local model (see
-#: `local_advisory._DELIVERY_BANNERS`). `keyword` is deterministic matching.
-MODEL_SOURCES = frozenset({"model", "embedding"})
-
-
-class LocalSocketClient:
-    def observe(self, *, deadline_s: float = PROBE_MAX_S) -> str:
-        return _probe("mio", min(PROBE_MAX_S, deadline_s))
-
-    def generation_result(self, receipt, *, deadline_s=PROBE_MAX_S, caller_epoch=None):
-        """Poll original binding, validating budget v1 via the shared CORE reader.
-
-        Legacy receipts remain retrievable; only the projection may label their
-        complete result as old and budget-unverified.
-        """
-        stale = {"state": "stale", "usage": "unknown"}
-        self.last_generation_metadata = None
-        try:
-            from .mio_generation import read_slow_analysis
-            receipt = read_slow_analysis(receipt)
-            arguments = {key: receipt[key] for key in
-                         ('result_handle', 'generation_id', 'trace_id')}
-            verb = 'mio.local.generation.result'
-            if caller_epoch is not None:
-                arguments['caller_epoch'] = caller_epoch
-            reply = _exchange("mio", "azmio", verb, arguments,
-                              deadline_s=min(PROBE_MAX_S, deadline_s))
-            if caller_epoch is not None:
-                self.last_generation_metadata = reply.pop('generation_metadata', None)
-            value = read_slow_analysis(reply['slow_analysis'])
-            if reply.get('outcome') != 'generation_result':
-                return stale
-            if value.get('state') == 'stale':
-                return stale
-            if any(value.get(key) != receipt.get(key) for key in
-                   ('result_handle', 'generation_id', 'trace_id', 'frame_id')):
-                return stale
-            return value
-        except Exception:
-            return stale
-
-    def assess(self, frame, *, deadline_s: float, caller_epoch=None) -> dict:
-        """Call model-free assessment without asserting a verified context.
-
-        Only the caller's situation frame crosses the socket. locald does not
-        query Full Node Context (`full_node_context_status: not_queried`).
-        """
-        self.last_slow_analysis = {"state": "closed", "usage": "unknown"}
-        self.last_generation_metadata = None
-        if type(deadline_s) not in {int, float} or deadline_s <= 0:
-            return fast_assessment_degraded("timeout")
-        milliseconds = max(0, min(60_000, int(deadline_s * 1000)))
-        try:
-            arguments = {"deadline_ms": milliseconds}
-            verb = 'mio.local.assess'
-            if caller_epoch is not None:
-                arguments['caller_epoch'] = caller_epoch
-            result = _exchange("mio", "azmio", verb,
-                               arguments, payload=frame,
-                               deadline_s=deadline_s)
-            if caller_epoch is not None:
-                self.last_generation_metadata = result.pop('generation_metadata', None)
-        except TimeoutError:
-            return fast_assessment_degraded("timeout")
-        except ServiceRefused:
-            return fast_assessment_degraded("rejected")
-        except (OSError, KeyError, SocketMisconfigured):
-            return fast_assessment_degraded("unavailable")
-        except ValueError:
-            return fast_assessment_degraded("rejected")
-        except Exception:
-            return fast_assessment_degraded("unavailable")
-        try:
-            if (type(result) is not dict or result.get("outcome") != "assessed"
-                    or type(result.get("fast_assistance")) is not dict):
-                raise ValueError("invalid_fast_assessment")
-            fast = read_fast_assistance(result["fast_assistance"])
-            from .mio_generation import read_slow_analysis
-            self.last_slow_analysis = read_slow_analysis(result.get('slow_analysis'))
-            return fast
-        except Exception:
-            return fast_assessment_degraded("rejected")
-
-
-    def handle(self, request, *, audit=None) -> dict:
-        if getattr(getattr(request, "verb", None), "name", None) != "mio.local.infer":
-            return {"readiness": "refused", "reason": self.observe()}
-        try:
-            reply = _exchange(
-                "mio", "azmio", "mio.local.infer", request.arguments,
-                payload=request.payload, deadline_s=request.arguments["deadline_ms"] / 1000,
-            )
-            if reply.get("outcome") == "advisory":
-                body = read_delivered(reply)
-                if body["provenance"]["source"] not in MODEL_SOURCES:
-                    # Model-free retrieval (locald withdrew between the
-                    # admission read and this request, or its embedding
-                    # failed): not a model's output, so it is not delivered
-                    # as AI advice. The attempt ends as not advice and the
-                    # deterministic handoff serves the verified reference
-                    # under its own label.
-                    return {"outcome": "not_advice", "refusal": "not_model_output"}
-                if audit is not None:
-                    audit({"event_type": "mio.local.advisory.read",
-                           "digest": "sha256:" + hashlib.sha256(json.dumps(body).encode()).hexdigest(),
-                           "text_characters": len(body["advice"]), "field_count": len(body["fields"])})
-                return {**body, "outcome": "advisory", "refusal": None}
-            if reply.get("outcome") == "not_advice":
-                return {"outcome": "not_advice", "refusal": "not_advice"}
-            if reply.get("outcome") == "timed_out":
-                return {"outcome": "timed_out", "refusal": "deadline"}
-            return {"outcome": "failed", "refusal": "local_refused"}
-        except AdvisoryRefused:
-            return {"outcome": "not_advice", "refusal": "not_advice"}
-        except TimeoutError:
-            return {"outcome": "timed_out", "refusal": "deadline"}
-        except (OSError, KeyError, ValueError, SocketMisconfigured):
-            return {"outcome": "failed", "refusal": "local_unavailable"}
-
-
-#: Locald's read-only admission verb (`mio_locald.ADMISSION_VERB`).
-ADMISSION_VERB_NAME = "mio.local.admission"
-
-
-class LocalAdmissionReader:
-    """Whether locald now holds an admitted local model; fail-closed.
-
-    Read-only and bounded: one exchange with locald's own socket, at most
-    `PROBE_MAX_S` and at most the share of the request's deadline it is
-    given. Anything other than exactly `{"admitted": true}` from the
-    authenticated `azmio` peer -- no socket, a refusal, a malformed or
-    oversized reply, a timeout -- reads False, and so does every call while
-    `LOCAL_MODEL_ADMISSION_ENABLED` is off, without touching the socket.
-    True permits only *selecting* LOCAL; it is not an admission of its own.
-    """
-
-    @staticmethod
-    def enabled() -> bool:
-        return model_admission.LOCAL_MODEL_ADMISSION_ENABLED is True
-
-    def __call__(self, *, deadline_s: float = PROBE_MAX_S) -> bool:
-        if not self.enabled():
-            return False
-        if type(deadline_s) not in {int, float} or not deadline_s > 0:
-            return False
-        try:
-            reply = _exchange("mio", "azmio", ADMISSION_VERB_NAME, {},
-                              deadline_s=min(PROBE_MAX_S, deadline_s))
-        except Exception:  # noqa: BLE001 - an unreadable admission is no admission
-            return False
-        return set(reply) == {"admitted"} and reply["admitted"] is True
 
 
 class ReferenceSocketClient:

@@ -14,8 +14,7 @@
 起動はリハーサル専用の手動起動（[統合ループ手順書 §6](integration-loop-rehearsal.md#6-rehearsal-only-start-alternative-to-activation)）
 で行う。通常の activation 経路は commissioning（LUKS 上の commissioning 記憶域と、
 恒久 MAC を読める NIC）を必要とし、コンテナでは成立しないため、このスクリプトは
-承認・lease・generation・Mission Pack を一切作らない。`LOCAL_MODEL_ADMISSION_ENABLED`
-などの実機ゲートにも触れない。この試験で使う鍵（Lite の失効署名鍵）はノードの
+承認・lease・generation・Mission Pack を一切作らない。実機ゲートにも触れない。この試験で使う鍵（Lite の失効署名鍵）はノードの
 `/run/azn-vmit`（tmpfs、root 0700）に `azn-vmit-lab` の名で生成し、終了時に上書き消去する。
 
 Status: **container rehearsal run on 2026-10-28** on aarch64 (colima, native) and
@@ -73,8 +72,7 @@ before the scenarios.
   `/etc/azazel-lab/LAB-HOST` ([knowledge-lite-consumer §9](../knowledge-lite-consumer.md#9-the-fixture-contract-and-where-it-came-from)),
   so the run writes the marker right before the pin (check `lab-marker`) and
   never removes it: the node is a lab node from then on, and activation
-  health, the bootstrap overlay, commissioning approval and model admission
-  refuse it. The install-time check
+  health, the bootstrap overlay and commissioning approval refuse it. The install-time check
   `no-lab-marker` still requires a fresh node without one. Not re-run since
   this change. The pin and the import run as library calls here; the import
   does not use `knowledge.import` because this run starts `knowledge-lited`
@@ -96,9 +94,9 @@ before the scenarios.
   stimulus so each one opens a new incident. Without `--edge-package` the
   stimulus is Edge's own fixture lines replayed to intake as `azedge`, and the
   Edge Core checks are `skip`.
-- **No model.** Model admission stays closed, so every frame is a
-  deterministic handoff; `azazel-mio-locald.service` is never started, and
-  altering its replies is `skip` (nobody reads them).
+- **No model.** This build has no AI provider
+  ([ADR-0016](../adr/0016-remove-local-model-path.md)), so every frame is a
+  deterministic handoff.
 - **No Mission Pack.** A pack cannot be ACTIVE without commissioning on LUKS
   storage and a measured Core reserve (HG-05); referenced therefore answers
   with the fixed word `no_pack`, and pack expiry is `skip`.
@@ -114,14 +112,14 @@ before the scenarios.
   starts the same controller once in that boot (`after-restart.rosetta-pass`).
   Seccomp filters are not enforced under Rosetta either. That run says nothing
   about `MemoryDenyWriteExecute` or `SystemCallFilter` on x86_64
-  ([§17 of the admission runbook](mio-admission.md#17-vm-rehearsal-never-evidence)).
+  ([the VM rehearsal rules](vm-rehearsal.md)).
 
 ## 3. Preparing the node
 
 ### 3.1 Container (aarch64, Apple Silicon)
 
 A privileged Debian trixie container with systemd as PID 1, as in
-[§17 of the admission runbook](mio-admission.md#17-vm-rehearsal-never-evidence)
+[the VM rehearsal rules](vm-rehearsal.md)
 (image `az-nexus-systemd:trixie`, which adds systemd to Debian trixie):
 
 ```sh

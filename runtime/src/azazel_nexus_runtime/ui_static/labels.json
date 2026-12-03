@@ -572,7 +572,8 @@
     "catalog_unreadable": "catalog を読めない（入出力の失敗）",
     "section_version_unsupported": "この画面が対応していない版の節（誤読を避けて表示しない）",
     "integrity_not_reverified": "導入時に digest を確認した記録はあるが、この画面では再検証していない",
-    "incident_list_ahead_of_intake": "一覧の未解決の件数が受信側の総数より多い（終了の反映遅れの可能性。「なし」とは言わない）"
+    "incident_list_ahead_of_intake": "一覧の未解決の件数が受信側の総数より多い（終了の反映遅れの可能性。「なし」とは言わない）",
+    "no_provider_in_build": "このビルドには AI の提供元が無い（ADR-0016）"
   },
   "sections": {
     "overview": "概況（4 つの問い）",
@@ -759,7 +760,10 @@
     "not shown: the model store was not read by this account. Run azazel-nexus status as root on the terminal": "表示しない：このアカウントではモデルの保存場所を読んでいない。端末で root として azazel-nexus status を実行する",
     "not shown: the profile or the remote consent was not read by this account. Run azazel-nexus status as root on the terminal": "表示しない：このアカウントでは上限またはリモート利用の同意を読んでいない。端末で root として azazel-nexus status を実行する",
     "the catalog was refused; nothing from it is shown, and it is not shown as absent": "catalog は拒否された。中身は表示せず、「提示されていない」とも表示しない",
-    "not available: the catalog was refused. Inspect it on the terminal before any import": "利用できない：catalog が拒否された。導入の前に端末で確認する"
+    "not available: the catalog was refused. Inspect it on the terminal before any import": "利用できない：catalog が拒否された。導入の前に端末で確認する",
+    "M.I.O. answers with the deterministic handoff; this build has no AI provider (ADR-0016)": "M.I.O. は決定論的な引き渡しで答える。このビルドには AI の提供元が無い（ADR-0016）",
+    "this build has no AI provider: local model inference, with its fetch, import and admission, was removed (ADR-0016). The deterministic handoff answers, and the profile does not change that": "このビルドには AI の提供元が無い。ローカルモデルの推論は、取得・導入・承認とともに撤去された（ADR-0016）。決定論的な引き渡しが答え、上限（profile）を変えてもそれは変わらない",
+    "displayed": "表示のみ"
   },
   "summary": {
     "basis": {
@@ -804,7 +808,7 @@
       "recent": "インシデント一覧"
     },
     "ov_section": {
-      "cognition": "M.I.O.（提供元の承認）",
+      "cognition": "M.I.O.（提供元）",
       "resources": "資源",
       "catalog": "モデル catalog",
       "import": "オフライン導入"

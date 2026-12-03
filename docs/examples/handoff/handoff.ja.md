@@ -51,22 +51,26 @@
 ## 5. AI の見解（推測。事実ではない）
 
 状態: あり
-- モデルの識別: なし（`model_identity_not_included_in_package`）
+- モデルの識別: なし（`model_identity_not_recorded_in_explanation_ledger`）
 - 現在の M.I.O. 経路の能力: なし（理由: `snapshot_unavailable`）
 - 外部（リモート）AI: インシデント説明では使っていない
 - 注意: 説明器はローカル経路の回答をすべて「AI の助言」と区分する。生成方式は説明器が記録したもの（`recorded`）を使い、記録の無い旧い記録だけ本文の固定文（banner）から判定する（`fixed_banner`）。判定できない本文は伏せる。
 
-### 2026-10-29T03:14:30Z — 経路 `local`（説明器の区分では AI の助言: AI advice \(local model\)）
+### 2026-10-29T03:14:30Z — 経路 `deterministic handoff`（AI の出力ではない: deterministic handoff notice \(not AI\)）
 
-生成方式: `deterministic_keyword_matching`（根拠 `recorded`）、本文: `shown`
+生成方式: `not_recorded`（根拠 `none`）、本文: `none`
 
-> 決定論的な照合による候補の提示です。結論ではありません。重要な判断は担当者が根拠を確認してから行ってください。
+> No AI answer is available for this request, so it was handed to the deterministic path. This notice and any attached playbook reference are fixed or verified material, not an AI answer. Edge's deterministic control plane remains the decision and enforcement authority.
 
-### 2026-10-29T03:16:00Z — 経路 `local`（説明器の区分では AI の助言: AI advice \(local model\)）
+失敗・制限の記録: `mio_handoff`
 
-生成方式: `deterministic_keyword_matching`（根拠 `recorded`）、本文: `shown`
+### 2026-10-29T03:16:00Z — 経路 `deterministic handoff`（AI の出力ではない: deterministic handoff notice \(not AI\)）
 
-> 決定論的な照合による候補の提示です。結論ではありません。重要な判断は担当者が根拠を確認してから行ってください。
+生成方式: `not_recorded`（根拠 `none`）、本文: `none`
+
+> No AI answer is available for this request, so it was handed to the deterministic path. This notice and any attached playbook reference are fixed or verified material, not an AI answer. Edge's deterministic control plane remains the decision and enforcement authority.
+
+失敗・制限の記録: `mio_handoff`
 
 ### 決定論の案内（モデル生成ではない・model_calls 0）
 
@@ -110,7 +114,7 @@ Edge の判断、説明台帳の記録、M.I.O. 高速評価とは別の時間�
 - 証拠の中身（生データ）は含めていない。必要なら digest で現地に依頼する（`evidence_content_not_included`）
 - 業務影響はノードでは評価していない。担当者が直接伝える（`business_impact_not_assessed`）
 - 送信元アドレス・ルール番号・宛先ポートは伏せている（`source_address_withheld`）
-- AI の見解は推測であり検証されていない（`ai_advice_unverified`）
+- AI の回答はない（決定論的経路または利用不可）（`no_ai_answer`）
 - 発生当時に時計が同期していた証拠はない（`occurrence_time_unverified`）
 - 一部の証拠は保存されていない（容量上限）（`evidence_not_stored`）
 - 引用した Knowledge の世代は現在の世代と異なる（`knowledge_superseded`）

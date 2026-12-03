@@ -259,7 +259,7 @@ activation. Each tuple records:
 | `toolchain_digest` | compiler/build toolchain identity used for the payload |
 | `os_abi` | distribution ABI and kernel series the tuple was tested against |
 | `architecture` | the kernel name of the deployment-baseline profile's CPU (`x86_64`), read from `platform_profile.REVIEWED_PROFILES`; an `aarch64` tuple is accepted only as `purpose` `lab-software-verification` and never admits ([ADR-0006](adr/0006-tested-tuple-fabric-and-arm-lab.md)); other values are rejected |
-| `cpu_features` | required instruction-set features (model admission in particular) |
+| `cpu_features` | required instruction-set features |
 | `fabric_version` | exact Fabric release pin |
 | `fabric_features` | required Fabric feature IDs from the feature-to-minimum-version matrix |
 | `schema_features` | required contract features beyond the version floor |

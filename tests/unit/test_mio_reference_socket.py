@@ -30,8 +30,6 @@ from azazel_nexus_runtime.transport import read_frame, send_frame
 from test_mission_pack import NOW
 from test_playbook_selection import activate
 
-from azazel_nexus import model_admission
-from azazel_nexus.activation import LOCAL_MODEL_PROVIDER
 from azazel_nexus.local_advisory import HANDOFF_NOTICE, read_reference
 from azazel_nexus.route_ledger import RouteChain
 from azazel_nexus.routing import Route
@@ -50,7 +48,7 @@ def root(monkeypatch):
         base = Path(directory)
         monkeypatch.setenv("AZAZEL_ROOT", directory)
         monkeypatch.setattr(runtime_paths, "ROOT", base)
-        for leaf in ("mio-entry", "mio-advise", "mio", "mio-reference"):
+        for leaf in ("mio-entry", "mio-advise", "mio-reference"):
             runtime_paths.socket_path(leaf).parent.mkdir(parents=True)
         runtime_paths.mio_state_dir().mkdir(parents=True)
         runtime_paths.mio_reference_state_dir().mkdir(parents=True)
@@ -59,7 +57,7 @@ def root(monkeypatch):
         def getpwnam(name):
             # Only the socket owners the client verifies; the explainer and
             # arbiter accounts stay absent, so this caller is neither.
-            if name in {"azmioref", "azmio", "azmioentry"}:
+            if name in {"azmioref", "azmioentry"}:
                 return SimpleNamespace(pw_uid=os.getuid())
             if name in {"azexplain", "azarbiter"}:
                 raise KeyError(name)
@@ -120,12 +118,15 @@ def route_events():
     return [item.event for item in chain]
 
 
-def test_no_model_admission_on_this_node():
-    """The precondition, read from the code, not assumed."""
+def test_no_model_on_this_node():
+    """The precondition, read from the code, not assumed: no wiring, no model
+    host (ADR-0016)."""
     from azazel_nexus_runtime.activated import wired_capabilities
 
-    assert model_admission.LOCAL_MODEL_ADMISSION_ENABLED is False
-    assert LOCAL_MODEL_PROVIDER not in wired_capabilities()
+    from azazel_nexus.activation import CORE_UNITS
+
+    assert wired_capabilities() == frozenset()
+    assert "azazel-mio-locald.service" not in {unit.name for unit in CORE_UNITS}
 
 
 def test_verified_playbook_reference_with_no_model(root, selection_node, monkeypatch):
@@ -133,7 +134,6 @@ def test_verified_playbook_reference_with_no_model(root, selection_node, monkeyp
     monkeypatch.setattr(mio_playbooks, "selection_context", lambda config, pack_root: ctx)
     monkeypatch.setattr(referenced, "mission_pack_root", lambda: ctx.root)
     with Daemon(referenced.main), Daemon(entry.main):
-        assert not runtime_paths.socket_path("mio").exists(), "no model host runs"
         reply = advise()
     assert reply["route"] == Route.DETERMINISTIC_HANDOFF.value
     assert reply["reference_status"] == "attached"
@@ -197,7 +197,5 @@ def test_the_activation_library_grants_the_reference_without_model_wiring(tmp_pa
     outcome = controller.activate(now=ACTIVATION_NOW, actor=ACTOR, lease=_lease(), wired=())
     assert "azazel-mio-referenced.service" in outcome.granted
     assert "azazel-mio-entryd.service" in outcome.granted
-    assert "azazel-mio-locald.service" in outcome.withheld
-    assert units.state("azazel-mio-locald.service") is UnitState.MASKED
-    verdict = next(v for v in outcome.verdicts if v.unit == "azazel-mio-locald.service")
-    assert verdict.reason.startswith("wiring_absent") and LOCAL_MODEL_PROVIDER in verdict.reason
+    assert units.state("azazel-mio-referenced.service") is UnitState.ENABLED
+    assert not any(v.reason.startswith("wiring_absent") for v in outcome.verdicts)

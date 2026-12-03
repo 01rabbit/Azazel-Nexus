@@ -23,19 +23,17 @@ import pytest
 
 from azazel_nexus.audit import AuditLedger
 from azazel_nexus.edge_intake import IncidentTracker
-from azazel_nexus.fabric_boundary import FABRIC_PIN, project_edge_evidence, project_explanation
+from azazel_nexus.fabric_boundary import FABRIC_PIN, project_explanation
 from azazel_nexus.incident_explain import (
     EVIDENCE_RETENTION_DAYS,
     FABRIC_RECORD_FIELD,
     build_frame,
     explanation_summary,
     pending_entry,
-    read_mio_reply,
     read_pending,
     read_record,
     record_evidence,
 )
-from azazel_nexus.local_advisory import build_options, delivered_document
 from azazel_nexus_runtime import incident_explaind as daemon
 from test_edge_intake import record as evidence_record
 
@@ -76,31 +74,27 @@ ANSWER = {"reason": 'Investigate "host-1" activity.', "check_1": "Review the log
           "missing": "The event time is needed."}
 
 
+#: Local-route replies and their read `mio`, written by 6d0acdf's own writer
+#: and reader. This build's entry has no local route (ADR-0016) and its reply
+#: reader refuses one; an older build's records that carry them are still
+#: read by `read_record`, and these are what those records were made from.
+_PRE_PR4 = json.loads((Path(__file__).resolve().parents[1]
+                       / "fixtures/pre-pr4-mio/local-replies.json").read_text())
+
+
+def _key(source, answer):
+    return source if answer is ANSWER or answer == ANSWER else source + "-other"
+
+
 def _local(source, model_id="model-a1", answer=ANSWER):
-    """An answered local reply whose delivery was made by `source`."""
-    if source == "model":
-        # A model's own text: the shared pipeline, with a model that answers.
-        from types import SimpleNamespace
+    """An answered local reply whose delivery was made by `source` (pre-PR4)."""
+    assert model_id == "model-a1"
+    return json.loads(json.dumps(_PRE_PR4[_key(source, answer)]["reply"]))
 
-        from test_closed_choice import deliver
 
-        frame = {"request_id": "test", "privacy_class": "P2-mission",
-                 "question": "SSH host-1 T1110.003",
-                 "context": [{"kind": "auth_log", "text": "Password spray against host-1"}]}
-        body, _ = deliver(frame, (.8,), SimpleNamespace(
-            infer=lambda *_, **__: SimpleNamespace(text=json.dumps(answer))), model_id=model_id)
-        assert body["explanation_source"] == "model"
-    else:
-        from test_incident_explain import transition
-
-        frame = build_frame(transition(), 1)
-        options = build_options(frame)
-        body = delivered_document(frame, (), options,
-                                  {"option_id": "other_suspicious", "kind": "other_suspicious"},
-                                  list(options), None, model_id,
-                                  retrieval="keyword" if source == "keyword" else "embedding",
-                                  provenance=source)
-    return {"route": "local", "outcome": "answered", "reason": "local", "ledger_seq": 1, **body}
+def _old_mio(source, answer=ANSWER):
+    """What the pre-PR4 reader made of `_local(source)`: an older build's `mio`."""
+    return json.loads(json.dumps(_PRE_PR4[_key(source, answer)]["mio"]))
 
 
 def _record(**extra):
@@ -274,7 +268,7 @@ def test_a_record_whose_retention_disagrees_with_its_instants_is_refused(mutate)
     ("keyword", "deterministic_keyword_matching", None),
 ])
 def test_a_local_answer_records_how_it_was_made(source, method, model_ref):
-    m = read_mio_reply(_local(source))
+    m = _old_mio(source)
     # `content_kind` stays what every reader expects of an answered local reply.
     assert m["content_kind"] == "ai_advice"
     p = m["provenance"]
@@ -314,13 +308,13 @@ def test_a_local_answer_records_how_it_was_made(source, method, model_ref):
     ("model", {"explanation": {**ANSWER, "reason": "\x1b[2J"}}),
 ])
 def test_a_method_the_text_does_not_bear_out_is_refused(source, change):
-    m = read_mio_reply(_local(source))
+    m = _old_mio(source)
     with pytest.raises(ValueError):
         read_record(_record(mio={**m, "provenance": {**m["provenance"], **change}}))
 
 
 def test_a_provenance_missing_a_key_is_refused():
-    m = read_mio_reply(_local("model"))
+    m = _old_mio("model")
     for key in m["provenance"]:
         partial = {k: v for k, v in m["provenance"].items() if k != key}
         with pytest.raises(ValueError):
@@ -328,7 +322,7 @@ def test_a_provenance_missing_a_key_is_refused():
 
 
 def test_only_a_local_answer_has_a_method():
-    m = read_mio_reply(_local("keyword"))
+    m = _old_mio("keyword")
     handoff = {"route": "unavailable", "outcome": "unavailable", "reason": "mio_unavailable",
                "text": None, "provenance": m["provenance"]}
     with pytest.raises(ValueError):
@@ -445,50 +439,21 @@ def test_records_rotate_with_the_day_and_keep_their_pointers(tmp_path):
     assert _cited(one) == _pointers([first]) and _cited(two) == _pointers([first, latest])
 
 
-def test_a_local_answer_keeps_its_method_in_the_ledger_and_not_in_recent(tmp_path):
+def test_the_explainer_refuses_a_local_reply_and_records_why(tmp_path):
+    """This build's entry has no local route (ADR-0016): a reply naming one is
+    refused whole, and the record says so rather than showing it."""
     e = _explainer(tmp_path, lambda: 200.0, mio=lambda _: _local("embedding"))
     _, (opened,) = _incident()
     _append(e, opened)
     e.poll()
     (record,) = _records(e)
-    p = record["mio"]["provenance"]
-    assert (p["method"], p["model_ref"]) == ("embedding_matching", "model-a1")
+    assert record["mio"]["reason"] == "mio_reply_refused"
+    assert "provenance" not in record["mio"]
     recent = (tmp_path / "recent.json").read_text()
     assert "model-a1" not in recent and "embedding_matching" not in recent
 
 
 # -- with the pinned Fabric ----------------------------------------------------
-
-
-def test_the_claim_set_cites_the_records_intake_stored(tmp_path):
-    _pinned_fabric()
-    (first, latest), (opened, updated) = _incident(0.0, 100.0)
-    e = _explainer(tmp_path, lambda: 200.0, mio=lambda _: _local("model"))
-    _append(e, opened)
-    _append(e, updated)
-    e.poll()
-    e.monotonic = lambda: 61
-    e.poll()
-    for stored, evidence in zip(_records(e), ([first], [first, latest])):
-        view = stored[FABRIC_RECORD_FIELD]
-        edge, mio = view["claim_set"]["claims"][:2]
-        assert edge["input_refs"] == [r.digest for r in evidence]
-        assert "evidence_refs_not_carried" not in edge["limitations"]
-        # Each pointer is Fabric's EvidenceRef of the record intake stored,
-        # but for the trace: the incident's id, not Edge's own trace id.
-        expected = [{**project_edge_evidence(r).view.model_dump(mode="json"),
-                     "trace_id": stored["incident_id"]} for r in evidence]
-        assert view["evidence_refs"] == expected
-        assert (mio["source"], mio["model_ref"], mio["model_generation"]) == (
-            "local_model", "model-a1", None)
-        assert mio["input_refs"] == edge["input_refs"]
-        assert "generation_method=local_model_inference" in mio["limitations"]
-        assert "model_generation_not_delivered" in mio["limitations"]
-        # The model's own explanation, citing the candidate it explains.
-        said = view["claim_set"]["claims"][2]
-        assert said["claim_id"] == stored["incident_id"] + ":mio:explanation"
-        assert said["input_refs"] == edge["input_refs"] + [mio["claim_id"]]
-        assert "Review the account." in said["statement"]
 
 
 @pytest.mark.parametrize("source, claim_source, model_ref, explained", [
@@ -501,7 +466,7 @@ def test_each_method_projects_with_its_own_source(source, claim_source, model_re
     from azazel_fabric.mio_contracts import ClaimSet
 
     body = _local(source)
-    record = read_record(_record(mio=read_mio_reply(body)))
+    record = read_record(_record(mio=_old_mio(source)))
     projection = project_explanation(record)
     assert projection.available, projection.reason
     edge, mio, *said = projection.view.claim_set.claims
@@ -523,7 +488,7 @@ def test_two_answers_that_differ_only_in_what_they_said_project_differently():
     """R392-01: the same model, method and banner; different explanations."""
     _pinned_fabric()
     other = {**ANSWER, "check_2": "Check the account history."}
-    one, two = (read_record(_record(mio=read_mio_reply(_local("model", answer=a))))
+    one, two = (read_record(_record(mio=_old_mio("model", answer=a)))
                 for a in (ANSWER, other))
     assert one["mio"]["text"] == two["mio"]["text"]
     first, second = (project_explanation(r).view.claim_set.claims for r in (one, two))
@@ -535,7 +500,7 @@ def test_two_answers_that_differ_only_in_what_they_said_project_differently():
 def _projected():
     (first, latest), (_, updated) = _incident(0.0, 100.0, stored=False)
     evidence = record_evidence(pending_entry(updated)["evidence"], 20 * DAY)
-    record = read_record(_record(mio=read_mio_reply(_local("model")), evidence=evidence))
+    record = read_record(_record(mio=_old_mio("model"), evidence=evidence))
     projection = project_explanation(record)
     assert projection.available, projection.reason
     return record, projection.view.as_ledger()
@@ -578,15 +543,14 @@ def test_a_projection_that_lost_its_evidence_or_provenance_is_refused(drift):
 
 
 def test_a_full_day_keeps_the_pointers_and_the_method_without_the_projection(tmp_path):
-    """#380's fallback is unchanged: the plain record still carries both."""
+    """#380's fallback is unchanged: the plain record still carries the pointers."""
     _pinned_fabric()
     from azazel_nexus.edge_intake import canonical
 
     _, (opened,) = _incident()
 
     def run(path, segment_bytes):
-        e = _explainer(path, lambda: 200.0, mio=lambda _: _local("model"),
-                       store_limits={"segment_bytes": segment_bytes})
+        e = _explainer(path, lambda: 200.0, store_limits={"segment_bytes": segment_bytes})
         _append(e, opened)
         e.poll()
         return e, [x for p in e.store.directory.glob("*.jsonl") for x in p.read_bytes().splitlines()]
@@ -598,7 +562,7 @@ def test_a_full_day_keeps_the_pointers_and_the_method_without_the_projection(tmp
     e, (kept,) = run(tmp_path / "tight", (plain_size + projected_size) // 2)
     kept = json.loads(kept)
     assert FABRIC_RECORD_FIELD not in kept
-    assert kept["evidence"] == plain["evidence"] and kept["mio"]["provenance"]
+    assert kept["evidence"] == plain["evidence"] and kept["mio"] == plain["mio"]
     assert not e.refused["explanation_segment_full"]
     # A day too full for the record itself still refuses it, as before.
     e, lines = run(tmp_path / "full", plain_size - 1)

@@ -297,12 +297,14 @@ def test_success_writes_nothing(ui):
 
 
 GOLDEN = {
-    "root": {"handoff.json": "017534868eee91e94d215105f691a71d5e49bc2514ffc5ae6e0c49e3f04640b5",
-             "handoff.ja.md": "214ab83ac9227ca332d7cc45fd9163ef95fadf728eb9c5b7fffce8d6b059aa6a",
-             "manifest.json": "013962ad82aa2b0fa977c9e7744349ab8207eb2ccf347f0a4c257324fce8b450"},
-    "operator": {"handoff.json": "855986ea4f837658c6c9490d8c45ededd8d06a5672299e13cf6b29f456ab580f",
-                 "handoff.ja.md": "8bb7e6dc5b657665b8409ee5949bd2d9aadda9aca73ab5619f23e6780ca0463e",
-                 "manifest.json": "6e5609d30726f0bcc5e0f61ef9f27a04b54129c68637d92557e57cb890a65cbb"},
+    # Regenerated for PR4 (ADR-0016): the example's M.I.O. reply is the
+    # deterministic handoff notice, not a local-route answer.
+    "root": {"handoff.json": "12e97b229a70e7d819a7a641dec401db203f6947d6c9acd3161f3d3439eb00b7",
+             "handoff.ja.md": "e195f7d40d92641b20b6115e4693cdf98b544b9449df86934324336586c5c503",
+             "manifest.json": "975681380ff8a83bee05abcd00e867f59b644aeda71eb8f1a0e155329441cdfa"},
+    "operator": {"handoff.json": "c232e9dc7eee5e4a0f2eacb0c550d85cead34c94abc43d857bc6973d8c795aa3",
+                 "handoff.ja.md": "68c06aa55fa7ffa35d62e47bcb8751e4ba2689cb46d3016f43c8b2fb6c0cb6f7",
+                 "manifest.json": "422f6db5e4d3653cca4e8794e76d4b6032fb350d3a41a31f48716b50c97a8cb3"},
 }
 
 

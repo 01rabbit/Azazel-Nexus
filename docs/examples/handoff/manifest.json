@@ -1,16 +1,16 @@
 {
   "files": [
     {
-      "bytes": 17956,
+      "bytes": 18306,
       "media_type": "application/json",
       "name": "handoff.json",
-      "sha256": "19abe4f5d2d72b3c167da599255f9b44f9d7b84bd1a2311dd8d396e09cccd8a1"
+      "sha256": "bd2d39e18d6cef09c745ea75a974bef2d1c346bfbaaa48de685a6df528daba69"
     },
     {
-      "bytes": 8796,
+      "bytes": 9087,
       "media_type": "text/markdown; charset=utf-8",
       "name": "handoff.ja.md",
-      "sha256": "aa333c5e743d0230fb649694b3b8795ef18b9486bdd346668a6368f573b052a4"
+      "sha256": "40d984f8015fcdeb6cb88c50ab6d84e2d8a88fb4004a525a6eac1baea0c98abe"
     }
   ],
   "generated_at": "2026-10-29T05:14:00Z",

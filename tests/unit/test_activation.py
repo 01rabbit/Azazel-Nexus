@@ -22,8 +22,6 @@ import pytest
 
 from azazel_nexus.activation import (
     ACTIVATION_CONTROLLER_UNIT,
-    ARTIFACT_TRANSPORT,
-    LOCAL_MODEL_PROVIDER,
     ActivationLease,
     EdgeBaselineState,
     CORE_UNITS,
@@ -874,7 +872,7 @@ def test_wiring_another_capability_does_not_satisfy_this_one(tmp_path):
 
     controller, _, _, _ = _controller(tmp_path, CORE_UNITS + (UNWIRED,))
     outcome = controller.activate(
-        now=NOW, actor=ACTOR, lease=_lease(), wired=[ARTIFACT_TRANSPORT]
+        now=NOW, actor=ACTOR, lease=_lease(), wired=["another_capability"]
     )
 
     assert UNWIRED.name in outcome.withheld
@@ -917,23 +915,21 @@ def test_the_withholding_is_recorded_like_any_other(tmp_path):
     assert "wiring_absent" in withheld[0]["reason"]
 
 
-def test_the_fetch_service_is_the_unit_this_build_does_not_wire(tmp_path):
-    """Not a generic mechanism with no user. The one unit it applies to."""
+def test_no_unit_in_this_build_needs_wiring(tmp_path):
+    """The fetcher and locald were the units that did (ADR-0016).
 
-    needing = {d.name: d.wiring for d in CORE_UNITS if d.wiring is not None}
-    assert needing == {
-        "azazel-model-fetchd.service": ARTIFACT_TRANSPORT,
-        "azazel-mio-locald.service": LOCAL_MODEL_PROVIDER,
-    }, "the transport capabilities are separate; none implies another"
-    assert len(set(needing.values())) == len(needing), (
-        "two units share a capability, so wiring one would grant the other"
-    )
+    The mechanism stays, exercised above with a synthetic unit, so a later
+    unit that needs a capability states it the same way.
+    """
 
-    controller, units, _, _ = _controller(tmp_path)
+    assert {d.name for d in CORE_UNITS if d.wiring is not None} == set()
+    names = {d.name for d in CORE_UNITS}
+    assert "azazel-model-fetchd.service" not in names
+    assert "azazel-mio-locald.service" not in names
+
+    controller, _, _, _ = _controller(tmp_path)
     outcome = controller.activate(now=NOW, actor=ACTOR, lease=_lease())
-    for unit in needing:
-        assert unit in outcome.withheld
-        assert units.state(unit) is UnitState.MASKED
+    assert not any(v.reason.startswith("wiring_absent") for v in outcome.verdicts)
 
 
 def test_a_wiring_requirement_must_be_a_name(tmp_path):

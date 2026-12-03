@@ -33,18 +33,17 @@ symbols and expected values named here against the code.
 
 | Evidence class | What exists for #343 | What it does not show |
 | --- | --- | --- |
-| mock | `tests/unit/test_mio_router_deadline.py`, `tests/unit/test_mio_reference.py`: the single deadline, `MAX_AI_ATTEMPTS`, every handoff cause, the reply shapes | anything about a kernel, systemd or a real clock under load |
+| mock | `tests/unit/test_mio_router.py`, `tests/unit/test_mio_reference.py`: the single deadline, the handoff, the reply shapes | anything about a kernel, systemd or a real clock under load |
 | real process | `tests/unit/test_mio_reference_socket.py`: the daemons over real Unix sockets, peer credentials included | the systemd sandbox, the installed accounts |
 | Linux service integration | a systemd container rehearsal (PR #343 description) | the target's kernel, systemd version and load; it is not hardware evidence |
 | target hardware | **none** — this runbook | — |
 
-This runbook produces target-hardware observations only. It does not admit a
-model, does not exercise an AI answer and does not close HG-05: local model
-admission stays closed (`LOCAL_MODEL_ADMISSION_ENABLED` is `False`, the loader
-answers `ADMISSION_DISABLED`). **Never enable admission, start
-`azazel-mio-locald.service`, set `AZAZEL_ROOT`
-or patch code to make a step run.** A step that cannot run is `not-run` with
-its reason.
+This runbook produces target-hardware observations only. It does not exercise
+an AI answer and does not close HG-05: this build has no AI provider (the
+local model path was removed by
+[ADR-0016](../adr/0016-remove-local-model-path.md)). **Never set
+`AZAZEL_ROOT` or patch code to make a step run.** A step that cannot run is
+`not-run` with its reason.
 
 ## 1. Preconditions
 
@@ -221,26 +220,22 @@ print("handoffs", len(out), "max_ms", max((o[0] for o in out), default=None))
 [print(round(o[0], 1), *o[1:]) for o in out[-30:]]'
 ```
 
-On a node where no AI provider is admitted (every node today), each request
-must show `mio.route.handoff` with cause `selected` and `ai_attempts` 0: the
-selection itself is the deterministic handoff, and no AI is called. In every
-case `ai_attempts` must be 0, 1 or 2 and the request must end in
-`mio.entry.handoff`. More than two attempts, or a request without a handoff
-or an answer, is a failure.
+This build has no AI provider, so each request must show `mio.route.handoff`
+with cause `selected` and `ai_attempts` 0: the selection itself is the
+deterministic handoff, and no AI is called. The request must end in
+`mio.entry.handoff`. Any other cause, a non-zero attempt count, or a request
+without a handoff, is a failure.
 
-The causes `ai_attempts_exhausted`, `ai_attempts_ended`, `fallback`,
-`no_permitted_fallback` and `deadline_budget_insufficient` need an admitted
-AI route, so the "two AI failures, then the deterministic terminal" path is
-**not reachable on hardware** while admission is closed. Record it as
-`not-run` (reason: no AI route admitted); its evidence remains the mock and
-real-process tests of §0. Stopping a model that was never started proves
-nothing, and enabling one to make it fail is forbidden (§0).
+The causes of the old route model (the AI attempts, their exhaustion and the
+fallback) left with the local model path
+([ADR-0016](../adr/0016-remove-local-model-path.md)); an older node's ledger
+may still hold them, and they are verified with the chain and not read.
 
 ## 7. The request deadline under load
 
 The explainer asks with `deadline_ms` 500 (`ADVISE_DEADLINE_MS`, equal to
 `REFERENCE_DEADLINE_MS`) and waits 250 ms longer (`ADVISE_CALLER_MARGIN_MS`).
-Inside it, `HANDOFF_RESERVE_MS` (200), `MIN_AI_ATTEMPT_MS` (100),
+Inside it, `HANDOFF_RESERVE_MS` (200),
 `LEDGER_ALLOWANCE_MS` (50), `MIN_REFERENCE_FETCH_MS` (50) and
 `ENTRY_DELIVERY_RESERVE_MS` (30) divide it. **These are software budgets
 written in the code, not measurements**, and no value here is a hardware

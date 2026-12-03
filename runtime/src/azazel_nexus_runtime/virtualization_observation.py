@@ -8,7 +8,7 @@ show that flag, so the sensor reads ``unobservable`` there, never ``clear``
 import re
 from pathlib import Path
 
-from azazel_nexus.model_paths import bounded_read
+from azazel_nexus.bounded_file import bounded_read
 from azazel_nexus.virtualization import UNOBSERVABLE
 
 _FILES = {

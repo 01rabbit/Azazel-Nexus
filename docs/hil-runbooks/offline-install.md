@@ -171,8 +171,7 @@ Expect every governed operational unit `masked` and inactive — the
 installer masks `azazel-commissiond.service`, `azazel-auditd.service`,
 `azazel-auditd-loop.service`, `azazel-watchdog.service`, `azazel-edge-core.service`,
 `azazel-edge-probed.service`, `azazel-incident-explaind.service`,
-`azazel-edge-intaked.service`, `azazel-model-fetchd.service`,
-`azazel-mio-locald.service`,
+`azazel-edge-intaked.service`,
 `azazel-mio-entryd.service`, `azazel-mio-referenced.service` and
 `azazel-knowledge-lited.service`
 — and only

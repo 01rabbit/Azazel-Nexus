@@ -1144,38 +1144,9 @@ def _ai(explanations, explanation_code, row, mio, labels, hide, recent_fresh=Non
                      "hypotheses": [], "unknowns": [], "next_checks": []}
     if recent_fresh is not None and recent_fresh["freshness"] != "fresh":
         slow_advisory["reason_code"] = "recent_snapshot_stale"
-    elif row is not None:
-        slow = row["explanation"].get("slow_analysis")
-        if type(slow) is dict:
-            from .incident_explain import public_slow_analysis
-            slow = public_slow_analysis(slow, row["incident_id"], now)
-            for key in ("reason_code", "reason_ja", "recovery"):
-                if key in slow:
-                    slow_advisory[key] = slow[key]
-        if type(slow) is dict and slow.get("state") != "complete":
-            slow_advisory["state"] = slow["state"]
-            if "budget" in slow:
-                slow_advisory["budget"] = dict(slow["budget"])
-        if type(slow) is dict and slow.get("state") == "complete":
-            # `read_recent_incidents` already checked this closed, sanitized
-            # projection. Keep it separate from the immutable explanation
-            # record and from the deterministic/fast assessment.
-            slow_advisory = {
-                "status": "available", "reason_code": None,
-                "authority": "advisory_only_not_fact",
-                "verification": slow["verification"], "usage": slow["usage"],
-                "hypotheses": list(slow["hypotheses"]),
-                "unknowns": list(slow["unknowns"]),
-                "next_checks": list(slow["next_checks"]),
-                "binding": slow["binding"],
-                "provenance_summary": {
-                    "unknowns": [{"origin": item["origin"], "status": item["status"]}
-                                 for item in slow["binding"]["unknowns"]],
-                    "verified_current_sources": len(slow["binding"]["evidence_refs"]),
-                },
-            }
-            if "budget" in slow:
-                slow_advisory["budget"] = dict(slow["budget"])
+    # No slow analysis exists in this build (ADR-0016). The block keeps its
+    # shape and stays unavailable; an older build's slow analysis is dropped
+    # by the strict recent reader and never reaches here.
     if slow_advisory["status"] == "unavailable":
         from .incident_explain import SLOW_WITHHOLD_REASONS
         slow_advisory["reason_ja"] = SLOW_WITHHOLD_REASONS[slow_advisory["reason_code"]]

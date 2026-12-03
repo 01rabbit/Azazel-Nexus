@@ -612,7 +612,7 @@ def _paths(value, prefix=""):
 @pytest.mark.parametrize("name", sorted(SCENARIOS))
 def test_every_key_in_the_view_is_on_the_allowlist(name, tmp_path, monkeypatch):
     view, _, _ = _view(name, tmp_path, monkeypatch)
-    assert view["schema"] == "azazel-nexus/status-view/2"
+    assert view["schema"] == "azazel-nexus/status-view/3"
     extra = sorted(set(_paths(view)) - ALLOWED)
     assert not extra, extra
 
@@ -1549,7 +1549,11 @@ def test_without_a_snapshot_a_recent_record_still_counts(tmp_path, monkeypatch):
     assert mio["liveness"]["evidence"] == "route_ledger_record"
 
 
-def test_recent_view_preserves_checked_slow_projection():
+def test_an_older_slow_analysis_is_accepted_and_not_shown():
+    # The slow lane left with ADR-0016. An older build's checked slow
+    # projection is still read (and still refused when malformed), and the
+    # view drops it.
+    from azazel_nexus.incident_explain import read_recent_incidents
     from azazel_nexus.status_view import _recent_extra
     recent = _recent(NOW - 2)
     slow = {'state': 'degraded', 'usage': 'unknown', 'budget': {
@@ -1560,15 +1564,18 @@ def test_recent_view_preserves_checked_slow_projection():
                      {'task': 'identify_evidence_gaps', 'dispatched': False},
                      {'task': 'recommend', 'dispatched': False}]}}
     recent['incidents'][0]['explanation']['slow_analysis'] = slow
+    read = read_recent_incidents(json.dumps(recent).encode())
+    assert read is not None
+    assert 'slow_analysis' not in read['incidents'][0]['explanation']
     snapshot = {}
-    _recent_extra(recent, snapshot)
-    from azazel_nexus.incident_explain import SLOW_WITHHOLD_REASONS
-    assert snapshot['incidents'][0]['explanation']['slow_analysis'] == {
-        **slow, 'reason_code': 'no_current_slow_result',
-        'reason_ja': SLOW_WITHHOLD_REASONS['no_current_slow_result']}
+    _recent_extra(read, snapshot)
+    assert 'slow_analysis' not in snapshot['incidents'][0]['explanation']
     slow['budget']['reasons'].append('private payload')
-    with pytest.raises(Exception):
-        _recent_extra(recent, {})
+    try:
+        refused = read_recent_incidents(json.dumps(recent).encode())
+    except ValueError:
+        refused = None
+    assert refused is None
 
 
 def _recent_fast(fast):

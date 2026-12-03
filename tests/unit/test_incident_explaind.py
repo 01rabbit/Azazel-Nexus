@@ -80,195 +80,6 @@ def test_resume_and_pending_survive_restart(tmp_path):
     assert status["cursor_lag"] >= 0
 
 
-def test_slow_result_receipt_is_durable_before_poll_and_projected_once(tmp_path):
-    t = transition()
-    seq = 1
-    trace = f"mio-{t['incident_id'][4:]}-{seq}"
-    queued = {"state": "queued", "usage": "unknown", "generation_id": "generation-1",
-              "frame_id": trace + ":frame", "trace_id": trace, "result_handle": "a" * 64}
-    from azazel_nexus.incident_explain import read_mio_reply
-    assert read_mio_reply({**handoff(), "slow_analysis": queued})["route"] == "deterministic handoff"
-
-    def complete(receipt, *, deadline_s):
-        assert deadline_s == .05
-        return {**receipt, "state": "complete", "usage": "known",
-                "calls": [{"usage": {"tokens_in": 1, "tokens_out": 2}, "timings": {}}],
-                "assistance": {
-            "schema_version": "mio.assistance.v1", "frame_id": receipt["frame_id"],
-            "trace_id": receipt["trace_id"], "generation_method": "model",
-            "hypotheses": [{"verification": "model_proposed_unverified",
-                            "statement": "Observed symptoms may reflect a benign change."}],
-            "unknowns": ["The approved change record is not present."],
-            "next_checks": ["Check the authorized change record."]}}
-
-    e = make(tmp_path, mio=lambda _: {**handoff(), "slow_analysis": queued}, mio_result=complete)
-    append(e, t)
-    e.poll()
-    events = e.generation_store.events()
-    assert [event["event_type"] for event in events] == [
-        "mio.generation.receipt", "mio.generation.result"]
-    assert events[0]["result_handle"] == "a" * 64
-    assert events[1]["state"] == "complete"
-    assert daemon.Explainer._generation_binding(events[0]) == daemon.Explainer._generation_binding(events[1])
-    row = e.recent[0]["explanation"]["slow_analysis"]
-    assert row['state'] == 'degraded'
-    assert row['budget']['outcome'] == 'legacy_unverified'
-    assert 'hypotheses' not in row
-    encoded = (tmp_path / "recent.json").read_text()
-    assert all(secret not in encoded for secret in ("a" * 64, "generation-1", trace, ":frame"))
-
-    restarted = make(tmp_path, mio_result=lambda *_a, **_k: pytest.fail("terminal result polled twice"))
-    assert restarted.recent[0]["explanation"]["slow_analysis"] == {
-        **row, "recovery": {"status": "unavailable_after_restart", "unknowns": []}}
-    assert [event["event_type"] for event in restarted.generation_store.events()] == [
-        "mio.generation.receipt", "mio.generation.result"]
-
-
-@pytest.mark.parametrize("polled", [
-    {"state": "stale", "usage": "unknown"},
-    {"state": "complete", "usage": "unknown", "trace_id": "mio-ffffffffffffffff-1"},
-], ids=["revoked-or-expired", "binding-mismatch"])
-def test_mismatched_or_revoked_slow_result_persists_status_only(tmp_path, polled):
-    t = transition()
-    trace = f"mio-{t['incident_id'][4:]}-1"
-    queued = {"state": "queued", "usage": "unknown", "generation_id": "generation-1",
-              "frame_id": trace + ":frame", "trace_id": trace, "result_handle": "8" * 64}
-    e = make(tmp_path, mio=lambda _: {**handoff(), "slow_analysis": queued},
-             mio_result=lambda _receipt, **_kw: polled)
-    append(e, t)
-    e.poll()
-    events = e.generation_store.events()
-    result, = [event for event in events if event["event_type"] == "mio.generation.result"]
-    assert result["state"] == "stale" and "assistance" not in result
-    projection = e.recent[0]["explanation"]["slow_analysis"]
-    assert projection == {"state": "stale", "usage": "unknown"}
-    encoded = (tmp_path / "recent.json").read_text()
-    assert all(secret not in encoded for secret in ("8" * 64, "generation-1", trace, ":frame"))
-
-
-def test_generation_terminal_stays_in_receipt_segment_across_midnight_and_retention(tmp_path):
-    incident = "inc-0123456789abcdef"
-    midnight = datetime(2026, 11, 2, tzinfo=UTC).timestamp()
-    before_midnight = midnight - 1
-    trace = "mio-0123456789abcdef-1"
-    store = daemon.GenerationResultStore(tmp_path)
-    store.monotonic = lambda: 0
-    store.prepare(before_midnight)
-    receipt = {"event_type": "mio.generation.receipt", "incident_id": incident,
-               "incident_sequence": 1, "request_id": incident + ":1",
-               "frame_id": trace + ":frame", "trace_id": trace,
-               "generation_id": "generation-1", "result_handle": "e" * 64,
-               "recorded_at": before_midnight}
-    store.append_event(receipt)
-    result = {**receipt, "event_type": "mio.generation.result", "state": "stale",
-              "usage": "unknown", "recorded_at": midnight + 1}
-    store.append_event(result, segment_at=receipt["recorded_at"])
-    segment = store.path_at(before_midnight)
-    assert segment != store.path_at(midnight + 1)
-    assert list(store.directory.glob("*.jsonl")) == [segment]
-    assert [event["event_type"] for event in store.events()] == [
-        "mio.generation.receipt", "mio.generation.result"]
-
-    # Once the ordinary 14-day retention window advances, the receipt and its
-    # terminal event retire together as a whole daily segment.
-    store.monotonic = lambda: 15 * 86400
-    later = before_midnight + 15 * 86400
-    trace2 = "mio-0123456789abcdef-2"
-    receipt2 = {**receipt, "incident_sequence": 2, "request_id": incident + ":2",
-                "frame_id": trace2 + ":frame", "trace_id": trace2,
-                "result_handle": "f" * 64, "recorded_at": later}
-    store.append_event(receipt2)
-    assert not segment.exists()
-    assert [event["result_handle"] for event in store.events()] == ["f" * 64]
-    with pytest.raises(ValueError, match="receipt_segment_missing"):
-        store.append_event(result, segment_at=receipt["recorded_at"])
-
-
-def test_torn_generation_result_tail_disables_only_slow_lane_on_restart(tmp_path):
-    e = make(tmp_path)
-    t = transition()
-    append(e, t)
-    e.poll()
-    trace = f"mio-{t['incident_id'][4:]}-1"
-    receipt = {"event_type": "mio.generation.receipt", "incident_id": t["incident_id"],
-               "incident_sequence": 1, "request_id": f"{t['incident_id']}:1",
-               "frame_id": trace + ":frame", "trace_id": trace,
-               "generation_id": "generation-1", "result_handle": "9" * 64,
-               "recorded_at": 0}
-    e.generation_store.append_event(receipt)
-    path = e.generation_store.path_at(0)
-    with path.open("ab") as stream:
-        stream.write(b'{"event_type":"mio.generation.result"')
-        stream.flush()
-        os.fsync(stream.fileno())
-    damaged = path.read_bytes()
-
-    restarted = make(tmp_path, mio_result=lambda *_a, **_k: pytest.fail("torn receipt was polled"))
-    assert restarted._generation_store_failed is True
-    assert restarted.storage_failed is False
-    assert restarted.snapshot()["slow_result_store"] == "unavailable"
-    from azazel_nexus.incident_explain import read_explainer_status
-    assert read_explainer_status(json.dumps(restarted.snapshot()).encode()) == restarted.snapshot()
-    assert restarted._generation_receipts == {}
-    restarted.poll()
-    assert restarted.storage_failed is False
-    assert path.read_bytes() == damaged
-    assert restarted.snapshot()["refused"]["storage_failed"] == 1
-
-
-def test_new_edge_sequence_invalidates_completed_slow_projection(tmp_path):
-    t = transition()
-    e = make(tmp_path)
-    e.recent = [daemon.build_recent_incident(t)]
-    trace = f"mio-{t['incident_id'][4:]}-1"
-    receipt = {"event_type": "mio.generation.receipt", "incident_id": t["incident_id"],
-               "incident_sequence": 1, "request_id": f"{t['incident_id']}:1",
-               "frame_id": trace + ":frame", "trace_id": trace,
-               "generation_id": "generation-1", "result_handle": "b" * 64,
-               "recorded_at": 0}
-    e._append_generation_event(receipt)
-    e._generation_receipts["b" * 64] = daemon.read_generation_event(receipt)
-    e._generation_current[t["incident_id"]] = "b" * 64
-    complete = {"state": "complete", "usage": "known", "assistance": {
-        "schema_version": "mio.assistance.v1", "frame_id": trace + ":frame",
-        "trace_id": trace, "generation_method": "model", "hypotheses": [],
-        "unknowns": [], "next_checks": []}}
-    e._record_generation_terminal(e._generation_receipts["b" * 64], complete)
-
-    changed = {**t, "event_type": "edge.incident.updated", "count": t["count"] + 1,
-               "last_update": t["last_update"] + 1}
-    e.observe_transition(changed, sequence=2)
-    assert e._generation_terminal["b" * 64]["state"] == "complete"  # original result stays immutable
-    assert e._generation_value("b" * 64)["state"] == "superseded"
-    assert len(e._generation_superseded) == 1
-    assert e.recent[0]["explanation"]["slow_analysis"] == {
-        "state": "superseded", "usage": "unknown"}
-
-
-def test_intake_reset_supersedes_pending_slow_result(tmp_path):
-    e = make(tmp_path)
-    t = transition()
-    e.recent = [daemon.build_recent_incident(t)]
-    trace = f"mio-{t['incident_id'][4:]}-1"
-    receipt = {"event_type": "mio.generation.receipt", "incident_id": t["incident_id"],
-               "incident_sequence": 1, "request_id": f"{t['incident_id']}:1",
-               "frame_id": trace + ":frame", "trace_id": trace,
-               "generation_id": "generation-1", "result_handle": "d" * 64,
-               "recorded_at": 0}
-    assert e._append_generation_event(receipt)
-    e._generation_receipts["d" * 64] = daemon.read_generation_event(receipt)
-    e._generation_current[t["incident_id"]] = "d" * 64
-    e._set_generation_projection(e._generation_receipts["d" * 64],
-                                 {"state": "queued", "usage": "unknown"})
-    append(e, {"event_type": "edge.incident.reset", "at": 1, "reason": "intake_started"})
-    e.poll()
-    assert 'd' * 64 not in e._generation_terminal  # no invented result before runtime termination
-    assert 'd' * 64 in e._generation_superseded
-    assert e._generation_value('d' * 64)['state'] == 'superseded'
-    assert e.recent[0]["explanation"]["slow_analysis"] == {
-        "state": "superseded", "usage": "unknown"}
-
-
 def test_chain_break_stops_linked_chain_across_days(tmp_path):
     e = make(tmp_path)
     path = append(e)
@@ -369,7 +180,7 @@ def test_registration_and_only_allowed_connections():
     tree = ast.parse(text)
     exchanges = [n for n in ast.walk(tree) if isinstance(n, ast.Call) and isinstance(n.func, ast.Name) and n.func.id == "_exchange"]
     assert {n.args[0].value for n in exchanges} == {"mio-advise", "audit-submit"}
-    assert len(exchanges) == 3  # advise, generation poll, audit submit
+    assert len(exchanges) == 2  # advise, audit submit (no generation poll: ADR-0016)
     assert 'lookup_context(ids, deadline_s=KNOWLEDGE_MAX_S)' in text
     assert not any(isinstance(n, ast.Attribute) and n.attr == "connect" for n in ast.walk(tree))
     assert not any(word in text for word in ("subprocess", "dbus", "systemctl", 'socket_path("edge'))
@@ -529,8 +340,7 @@ def test_explainer_reaches_only_its_own_listeners_not_operator_sockets():
         assert writers == (["azazel-auditd-loop.service", unit]
                            if name == "audit-submit" else [unit])
     assert auditd.SUBMIT_REGISTRY.names() == ("audit.append",)
-    assert mio_entryd.ADVISE_REGISTRY.names() == (
-        "mio.advise", "mio.generation.result")
+    assert mio_entryd.ADVISE_REGISTRY.names() == ("mio.advise",)
 
 
 @pytest.mark.parametrize("resume", [False, True])
@@ -937,27 +747,6 @@ def test_audit_client_uses_shared_authenticated_bounded_transport(monkeypatch):
     monkeypatch.setattr(daemon, "_exchange", lambda *a, **kw: {"sequence": True, "event_hash": "SECRET"})
     with pytest.raises(ValueError):
         daemon.append_audit(event)
-
-
-def test_recent_summary_uses_validated_advice_and_frame_filter(tmp_path):
-    from azazel_nexus.local_advisory import delivered_document, build_options
-    from azazel_nexus.incident_explain import private_text, read_recent_incidents
-    e = make(tmp_path)
-    def mio(frame):
-        options = build_options(frame)
-        body = delivered_document(frame, (), options,
-                                  {"option_id": "other_suspicious", "kind": "other_suspicious"},
-                                  list(options), None, "deterministic")
-        return {"route": "local", "outcome": "answered", "reason": "local", "ledger_seq": 1, **body}
-    e.mio = mio
-    append(e)
-    e.poll()
-    value = records(e)[0]
-    row = read_recent_incidents((tmp_path / "recent.json").read_bytes())["incidents"][0]
-    assert row["explanation"]["state"] == "explained"
-    assert row["explanation"]["summary"] == private_text(value["mio"]["text"][:280], 280)
-    assert len(row["explanation"]["summary"]) <= 280
-    assert "192.0.2.1" not in json.dumps(row)
 
 
 def test_legacy_i2_cursor_migrates_audit_comparison_state(tmp_path):
@@ -1521,27 +1310,8 @@ def test_window_stays_within_bound_when_a_settle_overflows(tmp_path):
     assert restarted.cursor["offset"] == e.cursor["offset"]
 
 
-def test_window_stays_within_bound_when_a_slow_projection_overflows(tmp_path):
-    from azazel_nexus.incident_explain import RECENT_BYTES
-    settled = _settled_row(**_slow_kwargs())
-    # The projection (degraded with its budget) is larger than the plain degraded form it is cut to.
-    assert "budget" in settled["explanation"]["slow_analysis"]
-    rows = _fit_rows(19, RECENT_BYTES + 1, [settled])
-    e = _window(tmp_path, rows, **_slow_kwargs())
-    append(e)
-    e.poll()
-    e.monotonic = lambda: 61
-    e.poll()
-    row = [r for r in e.recent if r["incident_id"] == settled["incident_id"]][0]
-    assert row["explanation"]["slow_analysis"] == {"state": "degraded", "usage": "unknown"}
-    rest = lambda r: {k: v for k, v in r["explanation"].items() if k != "slow_analysis"}
-    assert rest(row) == rest(settled)                # the fast explanation stays
-    assert e.refused["status_write_failed"] == 1 and not e.storage_failed
-    assert len(_bound_ok(tmp_path)["incidents"]) == 20
-
-
 def test_window_stays_within_bound_settling_incidents_one_at_a_time_with_large_rows_preloaded(tmp_path):
-    """Four reader-maximal rows are preloaded; the settled rows are real (a few KB), not maximal.
+    """Five reader-maximal rows are preloaded (four, before the slow analysis left the row, ADR-0016); the settled rows are real (a few KB), not maximal.
 
     A maximal row cannot be produced by the real settle path, so this fixes the behaviour
     for the largest rows the path can make: from some n on, settled rows show as degraded.
@@ -1550,7 +1320,7 @@ def test_window_stays_within_bound_settling_incidents_one_at_a_time_with_large_r
     25 bytes or more longer, more with a trace); that case is covered by the section 5 tests below (settle_minimum_still_over_reduces_the_oldest).
     """
     from azazel_nexus.incident_explain import RECENT_BYTES, CODES
-    maximal = _loose_rows(4, RECENT_BYTES - 16000)     # reader-bounded large rows, 30 KB left over
+    maximal = _loose_rows(5, RECENT_BYTES - 16000)     # reader-bounded large rows, 30 KB left over
     e = _window(tmp_path, maximal, guidance=_generic_guidance)
     shrunk = []
     for n in range(10):
@@ -1565,7 +1335,9 @@ def test_window_stays_within_bound_settling_incidents_one_at_a_time_with_large_r
         shrunk.append(row["explanation"].get("failure_codes") == ["status_write_failed"])
     assert not shrunk[0] and shrunk[-1]
     assert shrunk == sorted(shrunk)                  # once shrinking starts it continues
-    assert e.refused["status_write_failed"] == sum(shrunk)
+    # At least one per shrunk settle; a preloaded row may give way too now that
+    # no row has a slow analysis to reduce first (ADR-0016).
+    assert e.refused["status_write_failed"] >= sum(shrunk)
     assert set(e.refused) <= CODES
     assert len(records(e)) == 10
     assert len((tmp_path / "state" / "cursor.json").read_bytes()) <= RECENT_BYTES * 2
@@ -1668,23 +1440,12 @@ def test_window_stays_within_bound_s5_one_over_reduces_the_oldest(tmp_path):
     oldest = min((r for r in e.recent if r["incident_id"] != _Y), key=_key)["incident_id"]
     assert _changed(e, before) == [oldest]
     row = [r for r in e.recent if r["incident_id"] == oldest][0]
-    assert row["explanation"]["slow_analysis"] == {"state": "degraded", "usage": "unknown"}
+    assert row["explanation"] == GONE
     assert e.refused["status_write_failed"] == 1 and "transition_refused" not in e.refused
     assert not e.storage_failed
     assert len(_bound_ok(tmp_path)["incidents"]) == 20
     assert (tmp_path / "state" / "cursor.json").stat().st_size > 0
     _no_new_codes(e)
-
-
-def test_window_stays_within_bound_s5_a_large_oldest_row_gives_up_its_slow_first(tmp_path):
-    e, before = _insert(tmp_path, 1, olds=[_old(0)])
-    assert _changed(e, before) == [f"inc-{0:016x}"]
-    row = [r for r in e.recent if r["incident_id"] == f"inc-{0:016x}"][0]
-    assert row["explanation"]["slow_analysis"] == {"state": "degraded", "usage": "unknown"}
-    rest = lambda r: {k: v for k, v in r["explanation"].items() if k != "slow_analysis"}
-    assert rest(row) == rest(_old(0))
-    assert row["explanation"]["state"] == "explained"
-    assert e.refused["status_write_failed"] == 1
 
 
 def test_window_stays_within_bound_s5_reductions_chain_from_the_oldest(tmp_path):
@@ -1710,34 +1471,6 @@ def test_window_stays_within_bound_s5_rows_that_would_grow_are_skipped(tmp_path)
     oldest_fit = min((r for r in e.recent if r["incident_id"] not in skipped | {_Y}), key=_key)["incident_id"]
     assert _changed(e, before) == [oldest_fit]
     assert [r for r in e.recent if r["incident_id"] == old["incident_id"]][0]["explanation"]["state"] == "pending"
-
-
-def test_window_stays_within_bound_s5_pending_rows_with_slow_are_untouched(tmp_path):
-    from azazel_nexus.incident_explain import RECENT_BYTES
-    pending = _pending_row(transition(incident_id=_Y))
-    pending["last_seen"] = 0                         # the oldest row: the first one a reduction would pick
-    pending["explanation"]["slow_analysis"] = {"state": "queued", "usage": "unknown"}
-    assert pending["explanation"]["state"] == "pending"
-    rows = [pending] + _fit_rows(19, RECENT_BYTES, [pending])
-    _window(tmp_path, rows)                          # cursor.json as the reader accepts it (written_at 0)
-    e = make(tmp_path)                               # restored: fits with written_at 0
-    e.clock = lambda: 1061.0                         # "written_at": 1061.0 is 5 bytes longer: bound + 5
-    e.monotonic = lambda: 100
-    before = {r["incident_id"]: _jb(r) for r in e.recent}
-    assert before[pending["incident_id"]] == _jb(pending)
-    e.status()
-    assert e.refused["status_write_failed"] == 1     # one pass, however many rows it reduced
-    assert _jb([r for r in e.recent if r["incident_id"] == pending["incident_id"]][0]) == before[
-        pending["incident_id"]]                      # (a) byte for byte
-    others = [r for r in e.recent if r["incident_id"] != pending["incident_id"]]
-    oldest = min(others, key=_key)["incident_id"]    # (b) the oldest non-pending row took the reduction
-    assert _changed(e, before) == [oldest]
-    assert [r for r in e.recent if r["incident_id"] == oldest][0]["explanation"]["slow_analysis"] == {
-        "state": "degraded", "usage": "unknown"}
-    assert len(_bound_ok(tmp_path)["incidents"]) == 20
-    e.monotonic = lambda: 200
-    e.poll()                                         # (c) a later pass that fits adds nothing
-    assert e.refused["status_write_failed"] == 1
 
 
 def test_window_stays_within_bound_s5_twenty_minimum_rows_fit_well_under_the_bound():
@@ -1789,7 +1522,6 @@ def test_window_stays_within_bound_s5_restore_reduces_a_reader_valid_window_the_
     from azazel_nexus.incident_explain import RECENT_BYTES
     pending = _pending_row(transition(incident_id=_Y))
     pending["last_seen"] = 0
-    pending["explanation"]["slow_analysis"] = {"state": "queued", "usage": "unknown"}
     # A path citation ("/") is kept by the reader but withheld by the builder ("" and "withheld"
     # instead of "/" and "shown"): 2 bytes more. The file is made exactly RECENT_BYTES long.
     rows = [pending] + _fit_rows(19, RECENT_BYTES, [pending])
@@ -1818,8 +1550,7 @@ def test_window_stays_within_bound_s5_restore_reduces_a_reader_valid_window_the_
     e = make(tmp_path)                               # restore
     assert not e.storage_failed
     assert e.refused["status_write_failed"] == 1
-    assert [r for r in e.recent if r["incident_id"] == victim][0]["explanation"]["slow_analysis"] == {
-        "state": "degraded", "usage": "unknown"}
+    assert [r for r in e.recent if r["incident_id"] == victim][0]["explanation"] == GONE
     assert [r for r in e.recent if r["incident_id"] == pending["incident_id"]][0] == pending
     assert path.stat().st_size > 0 and daemon.decode_checkpoint(path.read_bytes())
     e.monotonic = lambda: 100
@@ -1846,7 +1577,7 @@ def test_window_stays_within_bound_s5_ties_break_on_incident_id(tmp_path):
         append(e, transition(incident_id=_Y))
         e.poll()
         reduced = sorted(r["incident_id"] for r in e.recent
-                         if r["explanation"].get("slow_analysis") == {"state": "degraded", "usage": "unknown"})
+                         if r["explanation"] == GONE)
         assert reduced == [f"inc-{1:016x}"]            # (1, 0, inc-1) < (1, 0, inc-100) < (1, 1, inc-0)
         raws.append((base / "recent.json").read_bytes())
     assert raws[0] == raws[1]
@@ -1862,7 +1593,7 @@ def test_window_stays_within_bound_s5_reset_closing_reduces_the_oldest(tmp_path)
     e.poll()
     assert not e.storage_failed and all(r["state"] == "closed" for r in e.recent)
     row = [r for r in e.recent if r["incident_id"] == oldest][0]
-    assert row["explanation"]["slow_analysis"] == {"state": "degraded", "usage": "unknown"}
+    assert row["explanation"] == GONE
     assert e.refused["status_write_failed"] == 1
     assert len(_bound_ok(tmp_path)["incidents"]) == 20
 
@@ -1886,7 +1617,7 @@ def test_window_stays_within_bound_s5_unavailable_reduces_the_oldest(tmp_path):
 
 
 def test_window_stays_within_bound_s5_settle_minimum_still_over_reduces_the_oldest(tmp_path):
-    maximal = _loose_rows(4, _RECENT_BYTES - 16000)
+    maximal = _loose_rows(5, _RECENT_BYTES - 16000)
     e = _window(tmp_path, maximal, guidance=_generic_guidance)
     for n in range(11):
         append(e, transition(incident_id=f"inc-{0xa00 + n:016x}"))
@@ -1899,9 +1630,8 @@ def test_window_stays_within_bound_s5_settle_minimum_still_over_reduces_the_olde
     assert len({r["incident_id"] for r in records(e)}) == 11
     assert e.refused["status_write_failed"] >= 1
     assert (tmp_path / "state" / "cursor.json").stat().st_size > 0
-    reduced = [r for r in e.recent if r["explanation"].get("failure_codes") == ["status_write_failed"]
-               or r["explanation"].get("slow_analysis") == {"state": "degraded", "usage": "unknown"}]
-    assert reduced and len(e.recent) == 15
+    reduced = [r for r in e.recent if r["explanation"].get("failure_codes") == ["status_write_failed"]]
+    assert reduced and len(e.recent) == 16
     assert min(e.recent, key=_key)["incident_id"] in {r["incident_id"] for r in reduced}  # the oldest gave way
     _no_new_codes(e)
     assert json.loads((tmp_path / "status.json").read_text())["storage_failed"] is False
@@ -1931,8 +1661,7 @@ def test_window_stays_within_bound_s5_status_reduces_a_restored_window(tmp_path,
     e.status()                                      # no exception
     assert e.refused["status_write_failed"] == 1
     oldest = min(e.recent, key=_key)["incident_id"]
-    assert [r for r in e.recent if r["incident_id"] == oldest][0]["explanation"]["slow_analysis"] == {
-        "state": "degraded", "usage": "unknown"}
+    assert [r for r in e.recent if r["incident_id"] == oldest][0]["explanation"] == GONE
     assert len(_bound_ok(tmp_path)["incidents"]) == 20
     assert json.loads((tmp_path / "status.json").read_text())["refused"]["status_write_failed"] == 1
     monkeypatch.setattr(daemon, "POLL_SECONDS", 0.02)
@@ -1989,7 +1718,7 @@ def test_window_stays_within_bound_s5_handoff_shows_the_ledger_text_of_a_reduced
     seed = make_at()
     seed.prepare()
     x = json.loads(json.dumps(seed.recent[0]))
-    assert x["incident_id"] == x_id and x["explanation"]["state"] == "explained"
+    assert x["incident_id"] == x_id and x["explanation"]["state"] == "notice_shown"
     y = transition(incident_id=_Y, first_seen=example.OPENED + 110, last_seen=example.OPENED + 110)
     pending = _pending_row(y)
     over = len(json.dumps(clock())) - 1             # written_at prints longer than the checkpoint's 0
@@ -2008,15 +1737,16 @@ def test_window_stays_within_bound_s5_handoff_shows_the_ledger_text_of_a_reduced
     e.prepare()
     append(e, y, day="2026-10-29")
     e.poll()
-    assert e.refused == {"status_write_failed": 1} and not e.storage_failed
+    assert e.refused["status_write_failed"] == 1 and not e.storage_failed
+    assert set(e.refused) == {"mio_handoff", "status_write_failed"}  # the example is a handoff
     row = [r for r in e.recent if r["incident_id"] == x_id][0]
     assert row["explanation"] == GONE and any(r["incident_id"] == _Y for r in e.recent)
     root_pkg = build_package(x_id, now=example.GENERATED, principal="root", root=root)
     ai = root_pkg["ai_assessment"]
-    assert ai["source"] == "explanation_ledger" and ai["explanations"][0]["text"]
+    assert ai["source"] == "explanation_ledger" and ai["explanations"][0]["notice"]
     assert "status_write_failed" not in ai["explanations"][0]["failure_codes"]
     ledger = [rec for rec in records(e) if rec["incident_id"] == x_id]    # the ledger kept the record
-    assert ledger and ai["explanations"][0]["text"] == ledger[0]["mio"]["text"]
+    assert ledger and ai["explanations"][0]["notice"] == ledger[0]["mio"]["notice"]
     ui_pkg = build_package(x_id, now=example.GENERATED, principal="ui", root=root)
     ui_ai = ui_pkg["ai_assessment"]
     assert ui_ai["source"] == "recent_snapshot"

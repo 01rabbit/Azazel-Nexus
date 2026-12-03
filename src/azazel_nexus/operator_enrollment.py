@@ -4,7 +4,7 @@ Run with ``python -m azazel_nexus.operator_enrollment enroll|revoke LABEL``.
 No production key is generated. The protected directory must already exist.
 When the ``azmission-read`` group exists, the directory is kept
 root:azmission-read 0750 and the store written root:azmission-read 0640 so
-azazel-mio-locald can read public keys for admission; otherwise 0600 is kept.
+its readers can read public keys; otherwise 0600 is kept.
 """
 
 import argparse
@@ -49,9 +49,8 @@ def _updated(current, *, action, operator, public_key_hex, confirmation):
     return OperatorTrust(keys, frozenset(revoked))
 
 
-# Mission/locald readers (azazel-mio-locald runs as azmio with this supplementary
-# group) need the public keys and revocations for local model admission. The
-# store holds no secrets; it stays root-owned and never group/other-writable.
+# Mission Pack readers (this supplementary group) need the public keys and
+# revocations. The store holds no secrets; it stays root-owned and never group/other-writable.
 READER_GROUP = "azmission-read"
 TRUST_DIRECTORY = "/etc/azazel/operator-trust"
 

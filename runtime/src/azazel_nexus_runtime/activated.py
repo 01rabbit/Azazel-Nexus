@@ -47,12 +47,11 @@ import re
 import sys
 import time
 from dataclasses import dataclass
-from datetime import UTC, datetime, timezone
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Optional, Sequence
 
 from azazel_nexus.activation import (
-    ARTIFACT_TRANSPORT,
     CORE_UNITS,
     ActivationController,
     ActivationLease,
@@ -75,7 +74,6 @@ from azazel_nexus.hil_preflight import COMMISSIONING_DIR, luks_backing, read_boo
 from azazel_nexus.operator_store import load_operator_trust
 
 from .commissioning_input import load_commissioning_evidence
-from .model_fetch import ENDPOINT_FOR
 from .node_config import load_declared_node
 from .activation_markers import GRANTABLE_UNITS, reset_grant_markers, write_grant_markers
 from .activation_budget import PassBudgetExpired, bind_remaining, check_budget
@@ -98,91 +96,21 @@ __all__ = [
 ]
 
 
-# One process-local entry: retain only metadata and a boolean, never key material.
-_fetch_validation_cache: tuple[tuple, bool] | None = None
-
-
-def _fetch_commissioned(directory: Path) -> bool:
-    from .model_fetch import FETCH_COMMISSIONING_FILES, load_fetch_commissioning
-
-    global _fetch_validation_cache
-
-    def snapshot():
-        result = []
-        for name in FETCH_COMMISSIONING_FILES:
-            path = directory.absolute() / name
-            # Include the link itself as well as its target: a dangling optional
-            # client identity must not look like an absent one on a cache hit.
-            for reader in (path.lstat, path.stat):
-                try:
-                    info = reader()
-                    result.append((str(path), info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns))
-                except FileNotFoundError:
-                    result.append((str(path), None, None, None))
-        return tuple(result)
-
-    try:
-        before = snapshot()
-        cached = _fetch_validation_cache
-        if cached is not None and cached[0] == before:
-            return cached[1]
-        valid = False
-        try:
-            load_fetch_commissioning(directory)
-            valid = True
-        except Exception:  # noqa: BLE001 - incomplete validation is not wiring evidence
-            valid = False
-        if snapshot() != before:
-            _fetch_validation_cache = None
-            return False
-        _fetch_validation_cache = (before, valid)
-        return valid
-    except OSError:
-        _fetch_validation_cache = None
-        return False
-
-
 def wired_capabilities() -> frozenset:
-    """What this **installed distribution** can actually serve.
+    """What this **installed distribution** can actually serve: nothing extra.
 
     The library decides whether a unit may be granted and cannot answer this:
     what is wired is a fact about the runtime distribution, which the library
-    is forbidden to import. So it is read here, from the thing itself, and
-    passed in as evidence.
+    is forbidden to import. So it is answered here and passed in as evidence.
 
-    Artifact transport requires a nonempty legacy endpoint table or fully
-    loadable fetch commissioning. Merely having a signed registry is insufficient.
-    A fresh node has neither and keeps the unit withheld. Local model wiring
-    requires independently verified embedding evidence. Wiring never supplies
-    a lease or health; those come from the pass's own producers (#206).
+    No unit in this build needs a wiring capability. The two that did -- the
+    artifact fetcher (`artifact_transport`) and locald
+    (`local_model_provider`) -- left with the local model path (ADR-0016), and
+    neither was ever wired on any node. Wiring never supplies a lease or
+    health; those come from the pass's own producers (#206).
     """
 
-    wired = set()
-    from .runtime_paths import fetch_commission_dir
-
-    commissioned = _fetch_commissioned(fetch_commission_dir())
-    if ENDPOINT_FOR or commissioned:
-        wired.add(ARTIFACT_TRANSPORT)
-    from azazel_nexus.activation import LOCAL_MODEL_PROVIDER
-
-    from .model_admission_evidence import (
-        MAX_SNAPSHOT_RETRIES,
-        Admitted,
-        decide_embedding_admission,
-        fingerprint,
-    )
-
-    for _ in range(MAX_SNAPSHOT_RETRIES):
-        reading = decide_embedding_admission(now=datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ"))
-        try:
-            if type(reading.embedding) is not Admitted:
-                break
-            if reading.snapshot and fingerprint(reading.watch_paths) == reading.snapshot:
-                wired.add(LOCAL_MODEL_PROVIDER)
-                break
-        finally:
-            reading.close()
-    return frozenset(wired)
+    return frozenset()
 
 
 class RollbackFailed(Exception):

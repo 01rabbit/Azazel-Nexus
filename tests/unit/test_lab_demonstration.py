@@ -64,21 +64,17 @@ def test_marker_is_absolute_and_removal_grants_nothing(marker, monkeypatch):
     assert lab_host.is_lab_host()
     marker.unlink()
     assert not lab_host.is_lab_host()
-    from azazel_nexus.model_admission import LOCAL_MODEL_ADMISSION_ENABLED
-    assert LOCAL_MODEL_ADMISSION_ENABLED is False
     marker.symlink_to(marker.parent / "absent")
     assert lab_host.is_lab_host()
 
 
-@pytest.mark.parametrize("command", ["hil-preflight", "commission-review", "commission", "model-import-fetched"])
+@pytest.mark.parametrize("command", ["hil-preflight", "commission-review", "commission"])
 def test_library_cli_marker_refusal_before_inventory(marker, command, capsys):
     from azazel_nexus.cli import main
 
     arguments = [command]
     if command in {"commission", "commission-review"}:
         arguments += ["--operator", "lab"]
-    elif command == "model-import-fetched":
-        arguments += ["lab-model"]
     if command == "commission":
         arguments += ["--at", "2026-10-19T00:00:00Z"]
     assert main(arguments) == 2
@@ -103,7 +99,6 @@ def test_setup_json_stays_parseable_on_a_lab_host(marker, capsys):
 
 @pytest.mark.parametrize("module,arguments", [
     ("hil_capture", ["hg-01"]), ("core_reserve_probe", []),
-    ("model_admission_cli", ["request", "--role", "embedding"]),
 ])
 def test_runtime_cli_marker_refusals(marker, module, arguments, capsys):
     from importlib import import_module
@@ -211,15 +206,25 @@ def test_fixture_provisioning_has_working_real_lite_import(tmp_path):
     assert not (tmp_path / "etc/azazel/model-admission").exists()
 
 
-def test_relocation_preserves_prefix_and_every_write_inside_root(tmp_path):
-    source = (ROOT / "packaging/systemd/azazel-mio-locald.service").read_text()
-    source = source.replace("ExecStartPre=+/usr/libexec/azazel/az-mio-identity\n", "")
+@pytest.mark.parametrize("name", ["azazel-mio-entryd", "azazel-knowledge-lited"])
+def test_relocation_preserves_prefix_and_every_write_inside_root(tmp_path, name):
+    source = (ROOT / "packaging/systemd" / (name + ".service")).read_text()
     props = unit_relocation.parse_service(source)
-    moved = unit_relocation.relocate(props, tmp_path, "azazel-mio-locald", prefix="azazel-lab-demo-")
-    assert dict(moved)["RuntimeDirectory"] == "azazel-lab-demo-azazel-mio-locald"
+    moved = unit_relocation.relocate(props, tmp_path, name, prefix="azazel-lab-demo-")
+    assert dict(moved)["RuntimeDirectory"] == "azazel-lab-demo-" + name
     for key, value in moved:
         if key in unit_relocation.PATH_KEYS:
             assert Path(value.lstrip("-+")).is_relative_to(tmp_path)
+
+
+def test_the_lab_starts_no_retired_unit():
+    # locald and the model fetcher left with ADR-0016: the lab composes only
+    # Knowledge Lite and the entry service, and cannot break or relocate locald.
+    assert services.UNITS == ("azazel-knowledge-lited", "azazel-mio-entryd")
+    with pytest.raises(ValueError, match="unknown smoke unit"):
+        unit_relocation.build_command("azazel-mio-locald", (), prefix="azazel-lab-demo-")
+    with pytest.raises(SystemExit):
+        cli.main(["break", "locald"])
 
 
 @pytest.mark.parametrize("escape", ["/var/lib/azazel", "/tmp/escape", "/run/lab/../escape"])
@@ -473,7 +478,7 @@ def test_embedding_refuses_before_worker_or_files(tmp_path, monkeypatch, capsys,
     assert cli.main(args) == 2
     refusal = json.loads(capsys.readouterr().out.splitlines()[-1])
     assert refusal["state"] == "refused"
-    assert "tests/e2e_local_inference/harness.py" in refusal["message"]
+    assert "no inference path (ADR-0016)" in refusal["message"]
     assert "Production admission remains closed" in refusal["message"]
     assert "not an admission" in refusal["message"]
     with pytest.raises(LabRefused, match="Production admission remains closed"):
@@ -481,47 +486,18 @@ def test_embedding_refuses_before_worker_or_files(tmp_path, monkeypatch, capsys,
     assert not list(tmp_path.iterdir())
 
 
-def test_real_embedding_retriever_composition_uses_library_and_cache(tmp_path):
-    from azazel_nexus_lab.inprocess import DATA, load_frame, reference
-    from azazel_nexus_runtime.mio_embedding import EmbeddingRetriever, document_text
+def test_the_lab_names_no_retired_model_module():
+    # Model admission, the runtime pins and the embedding retriever left with
+    # ADR-0016; the lab may not bring any of them back.
+    from importlib.util import find_spec
 
-    from azazel_nexus.reasoning_playbook import read_library
-
-    library = read_library(DATA.read_bytes())
-    chosen = next(i for i, entry in enumerate(library.entries) if "ssh" in entry.id)
-    class Server:
-        calls = 0
-        def start(self, **kwargs):
-            pass
-        def embed(self, texts, **kwargs):
-            self.calls += 1
-            if len(texts) == 1:
-                return [[1., 0.]]
-            return [[1., 0.] if text == document_text(library.entries[chosen]) else [0., 1.] for text in texts]
-    server = Server()
-    retriever = EmbeddingRetriever(server, model_digest="sha256:" + "a" * 64, cache_dir=tmp_path)
-    frame = load_frame(ROOT / "lab/src/azazel_nexus_lab/scenarios/ssh-brute-force.json")
-    result = reference(frame, retriever=retriever)
-    assert result["retrieval"] == "embedding"
-    assert result["document"]["candidate"]["option_id"] == library.entries[chosen].id
-    assert result["document"]["provenance"]["retrieval"] == "embedding"
-    calls = server.calls
-    reference(frame, retriever=retriever)
-    assert server.calls == calls + 1
-    assert list(tmp_path.glob("*.json"))
-
-
-def test_lab_does_not_edit_production_admission_or_digest_pins():
-    from azazel_nexus.model_admission import LOCAL_MODEL_ADMISSION_ENABLED
-    from azazel_nexus.model_runtime import LLAMA_RUNTIME_DIGESTS
-
-    assert LOCAL_MODEL_ADMISSION_ENABLED is False
-    assert LLAMA_RUNTIME_DIGESTS == {
-        "aarch64": "sha256:eca8b1abbd8f7a5b121d2d0b7486829fc191736206cacf8556e878175c4ca8a6",
-        "x86_64": "sha256:e1671cd4167b39b29fe34bb906f62d610b289aed19301445c4844764467fb701",
-    }
-    for name in ("model_admission.py", "model_runtime.py"):
-        assert "azazel_nexus_lab" not in (ROOT / "src/azazel_nexus" / name).read_text()
+    for name in ("azazel_nexus.model_admission", "azazel_nexus.model_runtime",
+                 "azazel_nexus_runtime.mio_embedding", "azazel_nexus_runtime.mio_supervisor",
+                 "azazel_nexus_runtime.model_admission_cli"):
+        assert find_spec(name) is None, name
+    for path in (ROOT / "lab/src/azazel_nexus_lab").glob("*.py"):
+        text = path.read_text()
+        assert "locald" not in text and "model_" not in text, path.name
 
 
 def test_bench_schema_refused_by_production_reserve():
@@ -602,36 +578,9 @@ def test_recovery_observes_refusal_and_restores_each_break(tmp_path, monkeypatch
     monkeypatch.setattr(cli, "worker", lambda *args: {"exit_code": 0, "stdout": "{}"})
     monkeypatch.setattr(cli, "audit", lambda root: (_ for _ in ()).throw(ValueError("refused")))
     result = bench.recoveries(tmp_path)
-    assert [row["target"] for row in result] == ["knowledge-trust", "locald", "audit-tamper"]
-    assert [row["state"] for row in result] == ["stable_refused", "stable_handoff_or_refusal", "stable_refused"]
+    assert [row["target"] for row in result] == ["knowledge-trust", "audit-tamper"]
+    assert [row["state"] for row in result] == ["stable_refused", "stable_refused"]
     assert all(path.read_bytes() == b"original" for path in paths)
-
-
-def test_recovery_ignores_the_advancing_route_ledger_position(tmp_path, monkeypatch, file_owners):
-    # entryd's reply carries ledger_seq, which advances on every request. The
-    # VM run timed out because otherwise identical handoffs never compared equal.
-    import itertools
-
-    from azazel_nexus_lab import bench
-
-    for relative in ("var/lib/azazel/lite-trust/trust.json", "var/lib/azazel/state/mio/route.jsonl"):
-        (tmp_path / relative).parent.mkdir(parents=True, exist_ok=True)
-        (tmp_path / relative).write_bytes(b"original")
-    sequence = itertools.count(1)
-    monkeypatch.setattr(services, "stop", lambda root: None)
-    monkeypatch.setattr(services, "prepare", lambda root: {})
-    monkeypatch.setattr(services, "start", lambda *args: [])
-    monkeypatch.setattr(cli, "masked_snapshot", dict)
-    monkeypatch.setattr(services, "run", lambda argv: "")
-    monkeypatch.setattr(cli, "worker", lambda *args: {"exit_code": 0, "stdout": json.dumps(
-        {"ledger_seq": next(sequence), "outcome": "refused", "reference_status": "unavailable"})})
-    monkeypatch.setattr(cli, "audit", lambda root: (_ for _ in ()).throw(ValueError("refused")))
-    monkeypatch.setattr(bench.time, "sleep", lambda seconds: None)
-    result = bench.recoveries(tmp_path)
-    locald = result[1]
-    assert locald["state"] == "stable_handoff_or_refusal"
-    assert len(locald["observations"]) == 3
-    assert "ledger_seq" in locald["observations"][0]["stdout"]
 
 
 def test_ask_freezes_frame_before_service_and_inprocess(tmp_path, monkeypatch, capsys, private_os):

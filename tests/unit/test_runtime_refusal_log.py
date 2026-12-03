@@ -215,7 +215,7 @@ def test_bounds_must_be_positive(tmp_path):
 
 def test_every_daemon_sink_is_bounded(tmp_path, monkeypatch):
     monkeypatch.setattr(runtime_paths, "ROOT", tmp_path)
-    for service in ("audit", "knowledge", "commission", "watchdog", "fetch"):
+    for service in ("audit", "knowledge", "commission", "watchdog"):
         sink = runtime_paths.audit_sink(service)
         assert isinstance(sink, BoundedRefusalLog)
         assert sink.path.name == "refusals.jsonl"

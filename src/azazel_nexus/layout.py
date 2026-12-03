@@ -279,40 +279,9 @@ LAYOUT = (
         "/var/lib/azazel/bootstrap-generations", 0o700,
         "bootstrap-only trees, isolated from operational generation selection",
     ),
-    PathSpec(
-        "/var/lib/azazel/fetch",
-        0o750,
-        "the artifact fetcher's staging area, and the only path that service "
-        "may write. Group-readable because what lands here is promoted by a "
-        "different account: a fetcher that could also promote would be a "
-        "fetcher whose output nothing else had to agree about",
-        group="azfetch",
-    ),
-    PathSpec("/etc/azazel/model-admission", 0o750, "protected embedding approval store", group="azmio"),
-    PathSpec("/etc/azazel/model-admission/evidence", 0o750, "attested combined campaign bundle", group="azmio"),
-    PathSpec("/etc/azazel/model-admission/evidence/artifacts", 0o750, "attested campaign artifacts", group="azmio"),
-    PathSpec("/var/lib/azazel/models", 0o750, "root importer model trees", group="azmio"),
-    PathSpec("/var/lib/azazel/fetch/commission", 0o750, "root-written fetch commissioning", group="azfetch"),
-    PathSpec("/var/lib/azazel/fetch/partial", 0o750, "fetch partials and refusal records", owner="azfetch", group="azfetch"),
-    PathSpec("/var/lib/azazel/fetch/ready", 0o750, "complete unverified fetch handoffs", owner="azfetch", group="azfetch"),
-    PathSpec("/var/lib/azazel/run/fetch", 0o2710, "fetch socket leaf with operator group inheritance", owner="azfetch", group="azazel-operator"),
-    PathSpec("/var/lib/azazel/run/mio", 0o2710,
-             "local model runtime host socket leaf; entryd reaches it through the operator group",
-             owner="azmio", group="azazel-operator"),
-    PathSpec("/var/lib/azazel/models/staging", 0o2750,
-             "root-owned model staging; inherit the runtime read group", group="azmio"),
-    PathSpec("/var/lib/azazel/models/store", 0o2750,
-             "root-owned promoted weights; locald may read, never write", group="azmio"),
-    PathSpec(
-        "/var/lib/azazel/mio",
-        0o750,
-        "the local model runtime host's own directory: the models it may read "
-        "and the only path it may write. Separate from the fetcher's staging "
-        "because the account that may reach the network and the account that "
-        "may run a program are not the same account, and a directory both "
-        "could write is a path from a fetched byte to an executed one",
-        owner="azmio", group="azmio",
-    ),
+    # No fetch, model, model-admission or locald paths: the local model path
+    # was removed (ADR-0016). An older install's are refused as residue
+    # (`retired_residue.MODEL_PATH`); their audit evidence is kept.
     PathSpec(
         "/var/lib/azazel/lite-trust",
         0o2750,

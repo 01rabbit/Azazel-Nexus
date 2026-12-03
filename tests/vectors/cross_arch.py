@@ -930,75 +930,33 @@ def platform_profile_selection(ctx: Context):
 # -- M.I.O. route decision ------------------------------------------------------
 
 
-def _predictions(**by_route):
-    from azazel_nexus.route_evidence import Observation, Outcome, SizeClass, predict
-    from azazel_nexus.routing import Route
-
-    built = {}
-    for name, (elapsed, count, answered) in by_route.items():
-        observations = [
-            Observation(candidate=name, at="2026-09-21T11:59:00Z", elapsed_ms=elapsed + i,
-                        outcome=Outcome.ANSWERED if i < answered else Outcome.FAILED,
-                        request_size=SizeClass.SMALL, response_size=SizeClass.SMALL,
-                        queue_depth=0, cold_start=False)
-            for i in range(count)
-        ]
-        built[Route(name)] = predict(observations, candidate=name, as_of="2026-09-21T12:00:00Z")
-    return built
-
-
 def mio_route(ctx: Context):
-    """Selection, the one fallback and the terminal words, local route only.
+    """The handoff selection, the terminal words and the reply mapping.
 
     The remote admission vectors and the remote cases left with the remote
-    route (PR3b); the history entry in `digests.json` says so.
+    route (PR3b); the local cases, the predictions and the fallback with the
+    local route (PR4, ADR-0016). The history entries in `digests.json` say so.
     """
     from azazel_nexus.mio_profile import MioProfile
-    from azazel_nexus.route_selection import (
-        TerminalEvent,
-        fallback_once,
-        outcome_for,
-        select,
-    )
-    from azazel_nexus.routing import Route
+    from azazel_nexus.route_selection import TerminalEvent, outcome_for, select
     from azazel_nexus.sanitizer import PrivacyClass
     from azazel_nexus_runtime.mio_router import terminal_for
 
-    hg05 = "the Core reserve is unmeasured (HG-05), so no local provider is admitted"
-    cases = {
-        "nothing_permitted": dict(local=False, predictions={}),
-        "local_unpredictable": dict(local=True, predictions=_predictions(local=(300, 5, 5))),
-        "local_selected": dict(local=True, predictions=_predictions(local=(300, 20, 20))),
-        "local_misses_deadline": dict(local=True,
-                                      predictions=_predictions(local=(1500, 20, 20))),
-        "local_below_success_floor": dict(local=True,
-                                          predictions=_predictions(local=(300, 20, 17))),
-    }
-    selections = {}
-    for name, case in cases.items():
-        selection = select(profile=MioProfile.FASTEST_PERMITTED,
-                           privacy_class=PrivacyClass.P0_PUBLIC,
-                           local_admitted=case["local"], local_refusal=hg05,
-                           predictions=case["predictions"], deadline_ms=1000)
-        fallbacks = []
-        for spent in (False, True):
-            for narrowed in ((), (Route.LOCAL,), (Route.DETERMINISTIC_HANDOFF,)):
-                fallbacks.append(fallback_once(selection=selection, failed=Route.LOCAL,
-                                               already_spent=spent,
-                                               still_permitted=narrowed).as_event())
-        selections[name] = {
-            "selection": selection.as_event(),
-            "predictions": {route.value: p.as_event()
-                            for route, p in sorted(case["predictions"].items(),
-                                                   key=lambda kv: kv[0].value)},
-            "fallbacks": fallbacks,
+    selections = {
+        profile.value: {
+            privacy.value: select(profile=profile, privacy_class=privacy,
+                                  deadline_ms=1000).as_event()
+            for privacy in PrivacyClass
         }
+        for profile in MioProfile
+    }
     outcomes = {event.value: {str(available): outcome_for(event, fallback_available=available).value
                               for available in (False, True)}
                 for event in TerminalEvent}
     replies = [{"outcome": "advisory"}, {"outcome": "timed_out"}, {"outcome": "tls_failed"},
                {"outcome": "not_advice"}, {"outcome": "not_sent", "refusal": "malformed_payload"},
-               {"outcome": "not_sent", "refusal": "something_else"}, {"outcome": "ready"}, {}]
+               {"outcome": "not_sent", "refusal": "something_else"}, {"outcome": "ready"},
+               {"outcome": "handoff"}, {}]
     terminals = [{"reply": reply, "terminal": terminal_for(reply).value} for reply in replies]
     return {"selections": selections, "outcomes": outcomes, "terminals": terminals}
 

@@ -1,8 +1,8 @@
 """Verified reasoning playbooks for a process that holds no model.
 
-Shared by the model-free reference service (`mio_referenced`) and the local
-runtime host (`mio_locald`). Importing it loads no runtime, admission,
-embedding or Knowledge code: selecting verified prose is not running a model.
+Used by the model-free reference service (`mio_referenced`). Importing it
+loads no runtime, admission, embedding or Knowledge code: selecting verified
+prose is not running a model.
 """
 
 from __future__ import annotations

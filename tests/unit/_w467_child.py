@@ -28,7 +28,6 @@ sys.path.insert(0, HERE)
 ROOTS = {
     "auditd": ["r/var/lib/azazel/state/audit"],
     "mio-entryd": ["r/var/lib/azazel/state/mio"],
-    "mio-locald": ["r/var/lib/azazel/mio"],
     "mio-referenced": ["r/var/lib/azazel/state/mio-reference"],
 }
 
@@ -208,9 +207,10 @@ def _entryd() -> None:
     def init(self, *args, **kwargs):
         original(self, *args, **kwargs)
 
-        def assess(frame, *, deadline_s, **kw):
+        def assess(frame, budget_s):
+            # The shared core, run in the entry service (locald left with ADR-0016).
             from azazel_nexus.local_advisory import request_event
-            op("peer-call:locald.assess", root="r/var/lib/azazel/state/mio",
+            op("peer-call:core.assess", root="r/var/lib/azazel/state/mio",
                request_id=frame.get("request_id"), digest=request_event(frame)["digest"])
             return fast_assessment_degraded("unavailable")
 
@@ -224,7 +224,7 @@ def _entryd() -> None:
             # A capability change on demand: the periodic tick records it.
             return "local_not_admitted" if os.path.exists("flip") else "local_unavailable"
 
-        self.local.assess, self.reference.reference = assess, reference
+        self._shared_fast_assistance, self.reference.reference = assess, reference
         self.local.observe = observe
 
     entry.MioEntryService.__init__ = init
@@ -237,8 +237,7 @@ def main(daemon: str) -> None:
     if daemon == "mio-entryd":
         _entryd()
     else:
-        module = {"auditd": "auditd", "mio-locald": "mio_locald",
-                  "mio-referenced": "mio_referenced"}[daemon]
+        module = {"auditd": "auditd", "mio-referenced": "mio_referenced"}[daemon]
         import importlib
 
         runtime = importlib.import_module("azazel_nexus_runtime." + module)

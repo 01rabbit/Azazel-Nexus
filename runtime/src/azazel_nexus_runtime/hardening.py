@@ -136,8 +136,7 @@ UI_LOGIN_DIRECTORY = "/var/lib/azazel/run/ui-login"
 #: Keys no profile may put in `ServiceProfile.extra`: every shared key, and the
 #: identity, capability, address-family, system-call and path settings the
 #: declaration renders from its own fields. Not
-#: `ReadOnlyPaths=`: it narrows, and `azazel-mio-locald.service` states it
-#: in `extra` on purpose.
+#: `ReadOnlyPaths=`: it narrows, and a profile may state it in `extra`.
 _RESERVED_EXTRA_KEYS = frozenset({key for key, _ in SHARED_HARDENING}) | {
     "User", "Group", "SupplementaryGroups", "DynamicUser", "ExecStart",
     "CapabilityBoundingSet", "AmbientCapabilities", "SystemCallFilter",
@@ -175,8 +174,7 @@ class ServiceProfile:
     #: Empty (the default) for a unit that owns nothing under /run. systemd
     #: chowns a runtime directory to the unit's user and removes it on stop,
     #: which a unit that owns nothing there has no business doing. A unit that
-    #: does own something there names its own leaf (`azazel/mio`,
-    #: `azazel/fetch`, ...), never the bare `azazel` (#206 P6): when that
+    #: does own something there names its own leaf, never the bare `azazel` (#206 P6): when that
     #: name was shared, the controller -- which sends READY and exits within
     #: milliseconds -- removed `/run/azazel` exactly as the granted loop units
     #: ordered after it set up their execution directories, and they failed
@@ -186,32 +184,10 @@ class ServiceProfile:
     runtime_directory_mode: str = "0750"
     extra: tuple[tuple[str, str], ...] = ()
     rationale: str = ""
-    #: Whether this unit is the artifact fetch service.
-    #:
-    #: Exactly one profile sets it, and setting it is the only way an
-    #: internet address family may appear below. It is a field rather than a
-    #: list of exempt unit names because a unit that wanted egress has to be
-    #: *declared* as the fetcher -- and `test_runtime_hardening.py` asserts
-    #: that at most one profile is, so a second would be a diff a reviewer
-    #: sees rather than a set that grew.
-    #:
-    #: It does **not** open the address range. `IPAddressDeny=any` still
-    #: applies; the addresses a fetcher may reach arrive as a commissioning
-    #: drop-in built from the Source Registry, so shipping this unit ships a
-    #: service that can reach nothing.
-    is_artifact_fetcher: bool = False
-    #: Whether this unit is the local model runtime host.
-    #:
-    #: Same containment discipline as `is_artifact_fetcher`, for the opposite
-    #: hazard. The fetcher may reach the network and may not run a program;
-    #: this one may run a program -- from `model_runtime.RUNTIMES`, which is
-    #: pinned -- and may reach nothing.
-    #:
-    #: Setting it **requires** the resource ceilings below, because a process
-    #: this node did not write is a process whose appetite this node did not
-    #: choose. A host declared without them cannot be built, so the ceilings
-    #: cannot be dropped in a refactor that keeps the flag.
-    is_model_host: bool = False
+    #: No unit is a network-reaching service or a model host any more: the
+    #: artifact fetcher and the local model host left with ADR-0016, and the
+    #: `is_artifact_fetcher` and `is_model_host` fields with them. No unit is
+    #: allowed an internet address family (checked below).
     #: Extra systemd unit conditions, rendered in declaration order.
     conditions: tuple[tuple[str, str], ...] = ()
     default_dependencies: bool = True
@@ -244,41 +220,16 @@ class ServiceProfile:
                 "is required to be reachable at all, and a unit whose families "
                 "are unstated inherits whatever systemd's default is"
             )
-        # The remote inference transport, the other network-reaching kind,
-        # was removed on 2026-12-02 (ADR-0014).
-        reaches_network = self.is_artifact_fetcher
-        forbidden = {"AF_PACKET"} | (
-            set() if reaches_network else {"AF_INET", "AF_INET6"}
-        )
-        overlap = sorted(set(self.address_families) & forbidden)
+        # No unit may open an internet socket. The two kinds that once could
+        # -- the remote inference transport (ADR-0014) and the artifact
+        # fetcher (ADR-0016) -- were removed.
+        overlap = sorted(set(self.address_families) & {"AF_PACKET", "AF_INET", "AF_INET6"})
         if overlap:
             raise ValueError(
                 f"{self.unit} would be allowed {overlap}. Nothing in this "
-                "product listens on a network, and a daemon that could open "
-                "an internet socket makes `IPAddressDeny=any` the only thing "
-                "standing between it and one"
-            )
-        if reaches_network and not (
-            set(self.address_families) & {"AF_INET", "AF_INET6"}
-        ):
-            raise ValueError(
-                f"{self.unit} is declared a network-reaching service and is "
-                "allowed no internet address family. An exemption nothing uses "
-                "is a hole held open for nothing"
-            )
-        roles = [
-            name
-            for name, held in (
-                ("artifact fetcher", self.is_artifact_fetcher),
-                ("model host", self.is_model_host),
-            )
-            if held
-        ]
-        if len(roles) > 1:
-            raise ValueError(
-                f"{self.unit} would hold {roles} at once. Pulling public bytes "
-                "in and running a program are two acts with two blast radii; a "
-                "unit holding both is a node where one compromise is two"
+                "product listens on a network or fetches from one, and a "
+                "daemon that could open an internet socket makes "
+                "`IPAddressDeny=any` the only thing standing between it and one"
             )
         # No unit holds CAP_SYS_ADMIN or CAP_NET_ADMIN: nothing in this
         # product creates a namespace or changes the host's network.
@@ -298,47 +249,6 @@ class ServiceProfile:
                 f"{self.unit} states {restated} in extra; those come only "
                 "from the declaration's own fields and the shared hardening"
             )
-        if self.is_model_host:
-            settings = dict(self.extra)
-            # What a unit file can state without a measurement: a share of
-            # the CPU, a process ceiling, a file-size ceiling, and no network
-            # stack at all.
-            missing = [
-                key
-                for key in ("CPUQuota", "TasksMax", "LimitFSIZE", "PrivateNetwork")
-                if key not in settings
-            ]
-            if missing:
-                raise ValueError(
-                    f"{self.unit} hosts a model runtime and declares no "
-                    f"{missing}. An unbounded provider decides how much of "
-                    "this node the deterministic path gets"
-                )
-            if settings["PrivateNetwork"] != "yes":
-                raise ValueError(
-                    f"{self.unit} hosts a model runtime and is not on a "
-                    "private network namespace. A model that can open a "
-                    "connection is a model that can carry what it was shown"
-                )
-            # MemoryMax is an aggregate safety ceiling, never evidence of
-            # fit. Admission still derives qualified provider needs from HG-05.
-            # `RuntimeMaxSec` bounds how long the **unit** runs. The deadline
-            # this product needs bounds one inference. Putting the inference
-            # deadline on the host would terminate a healthy long-running
-            # service on a timer and call it a failure -- a restart loop
-            # indistinguishable, from the journal, from a provider that keeps
-            # dying.
-            forbidden = [
-                key for key in ("RuntimeMaxSec",) if key in settings
-            ]
-            if forbidden:
-                raise ValueError(
-                    f"{self.unit} states {forbidden} in its unit file. Those "
-                    "are per-provider bounds derived from a measurement this "
-                    "node does not have, and a static value for either is an "
-                    "invented one. They belong to the scope one provider runs "
-                    "in, not to the host"
-                )
         declared = {spec.path for spec in LAYOUT} | {
             "/etc/systemd/system", "/run/systemd/system.control",
             "/run/azazel-nexus-bootstrap", "/run/azazel-activation",
@@ -398,14 +308,12 @@ class ServiceProfile:
             raise ValueError(
                 f"{self.unit} is after and requires {UI_SOCKET} only, has no "
                 "grant marker and no [Install] section")
-        if self.is_artifact_fetcher or self.is_model_host:
-            raise ValueError(f"{self.unit} holds no network role")
 
 
 #: The governed units that start only with this boot's grant marker (#206
-#: §5): the six loop units, and the three other `Requires=` dependents of the
-#: controller (watchdog, fetch and the local model host), for which no
-#: pass writes a marker, so the controller's READY can never release a stale
+#: §5): the loop units, and the watchdog -- the other `Requires=` dependent
+#: of the controller (the fetcher and the local model host were the others
+#: until ADR-0016) -- for which no pass writes a marker, so the controller's READY can never release a stale
 #: queued start of theirs. Not auditd or commissiond: the supporting-only
 #: bootstrap starts those and writes no marker; they stay masked on the
 #: ordinary path and are bound to the controller (`BindsTo=`).
@@ -417,9 +325,7 @@ GRANT_MARKER_UNITS = (
     "azazel-incident-explaind.service",
     "azazel-knowledge-lited.service",
     "azazel-mio-entryd.service",
-    "azazel-mio-locald.service",
     "azazel-mio-referenced.service",
-    "azazel-model-fetchd.service",
     "azazel-watchdog.service",
 )
 
@@ -503,8 +409,6 @@ SYSTEM_ACCOUNTS = (
     "azintake",
     "azexplain",
     "azedge",
-    "azfetch",
-    "azmio",
     "azmioentry",
     "azmioref",
     "azknowledge",
@@ -584,107 +488,6 @@ PROFILES: tuple[ServiceProfile, ...] = (
             "and isolating that here is what leaves the rest unprivileged. "
             "Read-only route netlink rechecks full commissioning evidence; "
             "no network-admin capability or internet address family is granted."
-        ),
-    ),
-    ServiceProfile(
-        unit="azazel-model-fetchd.service",
-        executable="/usr/libexec/azazel/az-model-fetchd",
-        account="azfetch",
-        description="Azazel-Nexus artifact fetch service",
-        documentation="https://github.com/01rabbit/Azazel-Nexus/blob/main/docs/source-registry.md",
-        address_families=("AF_UNIX", "AF_INET", "AF_INET6"),
-        # Its staging tree and its own socket leaf (installer-owned
-        # azfetch:azazel-operator 2710), never the whole run tree: partials,
-        # ready handoffs and refusals all live under /var/lib/azazel/fetch,
-        # and fetch.sock is the only thing it creates under run.
-        read_write_paths=("/var/lib/azazel/fetch", "/var/lib/azazel/run/fetch"),
-        after=(ACTIVATION_CONTROLLER_UNIT,),
-        requires=(ACTIVATION_CONTROLLER_UNIT,),
-        conditions=_grant_condition("azazel-model-fetchd.service"),
-        is_artifact_fetcher=True,
-        # Its own runtime directory, not the one shared with the operator
-        # plane: the socket this service answers on is reachable only by
-        # whatever is commissioned to ask for a fetch.
-        runtime_directory="azazel/fetch",
-        runtime_directory_mode="0750",
-        extra=(
-            # A transfer that fails repeatedly must not fill the journal with
-            # the same refusal, and a journal nobody can read is a journal
-            # nobody reads.
-            ("LogRateLimitIntervalSec", "30"),
-            ("LogRateLimitBurst", "50"),
-            ("LogExtraFields", "AZ_SERVICE=model-fetch"),
-        ),
-        rationale=(
-            "The only unit in this product allowed an internet address "
-            "family, and the only one that needs one: it fetches model "
-            "artifacts whose digest was declared before the connection was "
-            "made. It is not root, it writes one directory, and it still "
-            "carries IPAddressDeny=any -- the addresses it may reach arrive "
-            "as a commissioning drop-in built from the signed Source "
-            "Registry, so this unit as shipped can reach nothing. Adding a "
-            "real endpoint is a change to commissioned data that is reviewed "
-            "and signed, never a change to this file."
-        ),
-    ),
-    ServiceProfile(
-        unit="azazel-mio-locald.service",
-        executable="/usr/libexec/azazel/az-mio-locald",
-        account="azmio",
-        description="Azazel-Nexus local model runtime host",
-        documentation="https://github.com/01rabbit/Azazel-Nexus/blob/main/docs/mio-local-runtime.md",
-        address_families=("AF_UNIX",),
-        # Its own socket leaf, never the whole run tree: the installer owns
-        # /var/lib/azazel/run/mio as azmio:azazel-operator 2710, and nothing
-        # else under /var/lib/azazel/run -- including the legacy unattested
-        # core-reserve.json -- is this service's to write.
-        read_write_paths=("/var/lib/azazel/mio", "/var/lib/azazel/run/mio"),
-        after=(ACTIVATION_CONTROLLER_UNIT,),
-        requires=(ACTIVATION_CONTROLLER_UNIT,),
-        conditions=_grant_condition("azazel-mio-locald.service"),
-        is_model_host=True,
-        supplementary_groups=("azknowledge-read", "azmission-read"),
-        # Its own runtime directory. The socket that could start a process is
-        # not the socket everything else answers on.
-        runtime_directory="azazel/mio",
-        runtime_directory_mode="0750",
-        extra=(
-            ("ExecStartPre", "+/usr/libexec/azazel/az-mio-identity"),
-            # Fixed host safety limits; measured admission remains independent.
-            ("ReadOnlyPaths", "-/etc/azazel/model-admission"),
-            ("ReadOnlyPaths", "-/etc/azazel/operator-trust"),
-            ("ReadOnlyPaths", "-/var/lib/azazel/models"),
-            ("ReadOnlyPaths", "-/etc/azazel/mission-pack.json"),
-            ("ReadOnlyPaths", "-/data/azazel/mission-packs"),
-            # Two bounded 120s startups plus verification; not an inference deadline.
-            ("TimeoutStartSec", "300s"),
-            # Aggregate safety ceiling for daemon + both children, not HG-05 evidence.
-            ("MemoryMax", "4G"),
-            ("MemorySwapMax", "0"),
-            ("CPUQuota", "40%"),
-            ("TasksMax", "64"),
-            ("LimitFSIZE", "16777216"),
-            # On top of IPAddressDeny=any, which every unit here carries.
-            # `IPAddressDeny` is a filter; this is no network stack at all.
-            ("PrivateNetwork", "yes"),
-            # A provider that fails in a loop must not fill the journal with
-            # the same refusal, and a journal nobody can read is a journal
-            # nobody reads.
-            ("LogRateLimitIntervalSec", "30"),
-            ("LogRateLimitBurst", "50"),
-            ("LogExtraFields", "AZ_SERVICE=mio-local"),
-        ),
-        rationale=(
-            "The only unit that could ever start a model process, and it "
-            "starts none until HG-05 and operator approval pass. Exactly one "
-            "runtime is pinned in model_runtime.py. It is not root, it writes one "
-            "directory, it has no network namespace at all, and it runs under "
-            "its own account -- never the fetcher's. azfetch may reach the "
-            "network and may not run a program; azmio may run one program "
-            "from a fixed list and may reach nothing. Adding a runtime is a "
-            "reviewed change to this package, never commissioned data: an "
-            "endpoint is a fact about a deployment, and a binary is a thing "
-            "that executes."
         ),
     ),
     ServiceProfile(
@@ -1035,9 +838,8 @@ PROFILES: tuple[ServiceProfile, ...] = (
         rationale=(
             "Serves verified playbook references for the deterministic handoff. "
             "It runs no model, holds no model path, starts no process and has "
-            "no network namespace. Model execution stays with the model host "
-            "and its own wiring and admission, which this unit neither needs "
-            "nor satisfies."
+            "no network namespace. There is no model host in this build "
+            "(ADR-0016)."
         ),
     ),
     ServiceProfile(

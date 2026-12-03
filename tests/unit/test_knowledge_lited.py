@@ -9,7 +9,7 @@ import threading
 from pathlib import Path
 
 import pytest
-from azazel_nexus import model_paths
+from azazel_nexus import bounded_file
 from azazel_nexus_runtime import knowledge_clock_floor
 from azazel_nexus_runtime import knowledge_lited as daemon
 from azazel_nexus_runtime.knowledge_clock_floor import ClockFloor
@@ -129,7 +129,7 @@ def test_corrupt_admitted_bundle_is_quarantined(node):
 
 @pytest.mark.parametrize("which", ["trust", "store"])
 def test_unreadable_storage_still_answers(node, monkeypatch, which, private_os):
-    private_os(model_paths)
+    private_os(bounded_file)
     service, root, trust, _ = node
     admit(node)
     original = os.open
@@ -140,7 +140,7 @@ def test_unreadable_storage_still_answers(node, monkeypatch, which, private_os):
             raise PermissionError("must not leak this path")
         return original(path, *args, **kwargs)
 
-    monkeypatch.setattr(model_paths.os, "open", denied)
+    monkeypatch.setattr(bounded_file.os, "open", denied)
     assert service.handle(None) == status_refused("unavailable", f"{which}_unreadable", None, "absent")
 
 
@@ -187,7 +187,7 @@ def test_main_wiring_and_no_arguments(node, monkeypatch):
     floor = captured["handler"].__self__.clock_floor
     assert type(floor) is ClockFloor
     assert floor.directory == root.parents[3] / "var/lib/azazel/state/knowledge"
-    assert resolved == [{"service_accounts": ("azmioentry", "azarbiter", "azmio", "azexplain")}]
+    assert resolved == [{"service_accounts": ("azmioentry", "azarbiter", "azexplain")}]
     monkeypatch.setattr(sys, "argv", ["az-knowledge-lited", "--path"])
     with pytest.raises(SystemExit, match="takes no arguments"):
         daemon.main()

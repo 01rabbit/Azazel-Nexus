@@ -100,10 +100,9 @@ def test_azui_is_a_daemon_account_but_never_a_default_service():
 def test_every_daemon_server_is_found():
     found = {stem for stem, *_ in _server_sites()}
     # The daemons the U4 review named, plus every other socket server today.
-    assert {"model_fetchd", "auditd", "watchdog", "commissiond"} <= found
+    assert {"auditd", "watchdog", "commissiond"} <= found
     assert found == {"auditd", "commissiond", "knowledge_lited", "mio_entryd",
-                     "mio_locald", "mio_referenced",
-                     "model_fetchd", "watchdog"}
+                     "mio_referenced", "watchdog"}
 
 
 def test_azui_is_refused_every_verb_at_every_daemon(accounts):
@@ -147,10 +146,9 @@ def test_legitimate_service_callers_are_still_services(accounts):
 
     # incident_explaind -> auditd's audit-submit listener.
     assert admitted("auditd", "audit-submit", "azexplain", "audit.append")
-    # The specification's service accounts keep audit.append and model.fetch.
+    # The specification's service accounts keep audit.append.
     for account in ("azarbiter", "azwatch", "azcommission", "azaudit"):
         assert admitted("auditd", "main", account, "audit.append")
-        assert admitted("model_fetchd", "main", account, "model.fetch")
     assert admitted("knowledge_lited", "main", "azexplain", "knowledge.status")
 
 

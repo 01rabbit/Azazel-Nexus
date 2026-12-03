@@ -28,7 +28,6 @@ from .commissioning_draft import (
 )
 from .operator_store import load_operator_trust
 from .operator_trust import ApprovalRefused
-from .compatibility import TestedTupleSet
 from .edge_package import (
     EDGE_PACKAGE_ROOT,
     PROBE_STATE_PATH,
@@ -118,7 +117,6 @@ def _capability_report() -> CapabilityReport:
         lost=(
             "extended_knowledge",
             "knowledge_lite",
-            "local_cognition",
         ),
     )
 
@@ -254,9 +252,7 @@ def _integration_view(
     return build_view(
         capability=report.capabilities.state,
         knowledge=_as_lite_reading(knowledge),
-        cognition=read_cognition(
-            [], profile=profile, tested=TestedTupleSet(), host=None
-        ),
+        cognition=read_cognition(profile=profile),
         edge=edge.presence,
     )
 
@@ -723,7 +719,7 @@ def main(
     status_parser = sub.add_parser("status", help="everything above, as it currently stands")
     status_parser.add_argument(
         "--json", action="store_true",
-        help="print the read model (schema azazel-nexus/status-view/2) instead of the text",
+        help="print the read model (schema azazel-nexus/status-view/3) instead of the text",
     )
     sub.add_parser("health", help="units and the audit chain")
     sub.add_parser(
@@ -762,10 +758,6 @@ def main(
         help=("explicit installed symlink path (repeat in sorted unique order; "
               "does not discover links)"),
     )
-
-    fetched = sub.add_parser("model-import-fetched", help="root verifies and promotes a completed fetch")
-    fetched.add_argument("model_id")
-    fetched.add_argument("--acknowledge-license", action="store_true")
 
     wizard = sub.add_parser("commission", help="assign roles, with confirmation")
     wizard.add_argument("--operator", required=True)
@@ -820,7 +812,7 @@ def main(
             # Machine-readable output must stay parseable; the marker then
             # goes to stderr instead of preceding the document.
             print("LAB HOST", file=error_stream if getattr(args, "json", False) else stream)
-        if args.command in {"hil-preflight", "commission-review", "commission", "model-import-fetched"}:
+        if args.command in {"hil-preflight", "commission-review", "commission"}:
             print("refused: LAB_HOST_MARKER", file=error_stream)
             return 2
 
@@ -844,11 +836,6 @@ def main(
     if args.command == "pack":
         from .mission_pack_cli import run as run_pack
         return run_pack(args, now=_now(), out=stream)
-
-    if args.command == "model-import-fetched":
-        from .model_fetched_cli import import_fetched
-        return import_fetched(args.model_id, license_acknowledged=args.acknowledge_license,
-                              now=_now(), out=stream)
 
     if args.command in {"bootstrap-selection-initialize", "bootstrap-selection-recover"}:
         from .bootstrap_selection_cli import run_publication

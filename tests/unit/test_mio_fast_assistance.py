@@ -1,5 +1,6 @@
 from types import SimpleNamespace
 import copy
+import sys
 import json
 import time
 from datetime import datetime, timedelta, timezone
@@ -73,97 +74,12 @@ def test_adapter_binds_explainer_incident_and_only_validated_refs():
     assert refs == list(expected_refs)
 
 
-def test_locald_fast_assess_converts_adapter_exception_to_degradation(monkeypatch):
-    from azazel_nexus_runtime import mio_locald as locald
-    from azazel_nexus_runtime import mio_fast_assistance
-    request = SimpleNamespace(verb=locald.FAST_ASSESS_VERB,
-                              arguments={"deadline_ms": 500},
-                              payload={"request_id": "boundary-failure",
-                                       "privacy_class": "P2-mission",
-                                       "question": "T1110", "context": []})
-    monkeypatch.setattr(mio_fast_assistance, "fast_assistance",
-                        lambda *a, **k: (_ for _ in ()).throw(RuntimeError("private failure")))
-    service = locald.LocalRuntimeService()
-    first = service.handle(request)
-    second = service.handle(request)
-    for reply in (first, second):
-        fast = read_fast_assistance(reply["fast_assistance"])
-        assert reply["outcome"] == "assessed"
-        assert fast["state"] == "dependency_unavailable"
-        assert fast["dependency_outcome"]["knowledge"] == "unavailable"
-
-
-def test_local_socket_assess_preserves_failure_classes(monkeypatch):
-    from azazel_nexus_runtime import mio_socket_client as client
-    frame = {"test": "frame"}
-    cases = ((TimeoutError(), "timeout"),
-             (client.ServiceRefused("principal_denied"), "rejected"),
-             (OSError("socket absent"), "unavailable"),
-             (ValueError("malformed"), "rejected"))
-    for error, expected in cases:
-        def fail(*args, _error=error, **kwargs):
-            raise _error
-        monkeypatch.setattr(client, "_exchange", fail)
-        result = client.LocalSocketClient().assess(frame, deadline_s=0.2)
-        assert result["dependency_outcome"]["knowledge"] == expected
-    monkeypatch.setattr(client, "_exchange", lambda *a, **k: {
-        "outcome": "assessed", "fast_assistance": {"malformed": True}})
-    result = client.LocalSocketClient().assess(frame, deadline_s=0.2)
-    assert result["dependency_outcome"]["knowledge"] == "rejected"
-
-
-def test_local_socket_assess_sends_only_the_ordinary_frame(monkeypatch):
-    from azazel_nexus_runtime import mio_socket_client as client
-
-    frame = _lite_frame()
-    observed = {}
-    monkeypatch.setattr(
-        client, "_exchange",
-        lambda *args, **kwargs: observed.update(kwargs) or {},
-    )
-    result = client.LocalSocketClient().assess(
-        frame, deadline_s=0.2,
-    )
-    assert observed["payload"] == frame
-    assert result["dependency_outcome"]["knowledge"] == "rejected"
-
-
-def test_locald_passes_core_only_time_left_after_its_delivery_reserve(monkeypatch):
-    from azazel_nexus_runtime import mio_locald
-
-    observed = []
-    monkeypatch.setattr(adapter, "fast_assistance",
-                        lambda frame, *, deadline_s, **kwargs:
-                        observed.append(deadline_s) or {"assessment": "bounded"})
-    frame = read_frame({"request_id": "delivery-reserve", "privacy_class": "P3-restricted",
-                        "question": "T1110", "context": []})
-    service = mio_locald.LocalRuntimeService()
-    reply = service.handle(SimpleNamespace(
-        verb=mio_locald.FAST_ASSESS_VERB, arguments={"deadline_ms": 45}, payload=frame,
-    ))
-
-    assert len(observed) == 1
-    assert 0.024 < observed[0] <= 0.025
-    assert reply["outcome"] == "assessed"
-    assert reply["fast_assistance"] == {"assessment": "bounded"}
-
-
-def test_zero_locald_budget_returns_timeout_without_calling_shared_core(monkeypatch):
-    from azazel_nexus_runtime import mio_locald
-
+def test_zero_budget_returns_timeout_without_calling_shared_core(monkeypatch):
     monkeypatch.setattr(adapter.AssistantCore, "explain",
                         lambda *a, **k: pytest.fail("shared core called with zero budget"))
     frame = read_frame({"request_id": "zero-budget", "privacy_class": "P2-mission",
                         "question": "SSH host-1 T1110.003", "context": []})
-    service = mio_locald.LocalRuntimeService()
-    reply = service.handle(SimpleNamespace(
-        verb=mio_locald.FAST_ASSESS_VERB,
-        arguments={"deadline_ms": int(mio_locald.DELIVERY_RESERVE_S * 1000)},
-        payload=frame,
-    ))
-
-    fast = read_fast_assistance(reply["fast_assistance"])
-    assert reply["outcome"] == "assessed"
+    fast = read_fast_assistance(adapter.fast_assistance(frame, deadline_s=0))
     assert fast["knowledge"] == []
     assert fast["dependency_outcome"]["knowledge"] == "timeout"
 
@@ -221,7 +137,6 @@ def test_500ms_entry_service_calls_fast_lane_with_bounded_reply(tmp_path, monkey
     target = entry.MioEntryService()
     target.reference = SimpleNamespace(reference=lambda *args, **kwargs:
                                        (None, "reference_service_unavailable"))
-    monkeypatch.setattr(target.local, "observe", lambda **_: "fixture")
     checked = []
     order = []
     route = target.router.handle
@@ -242,7 +157,8 @@ def test_500ms_entry_service_calls_fast_lane_with_bounded_reply(tmp_path, monkey
         checked.append((frame, deadline_s))
         return payload
 
-    monkeypatch.setattr(target.local, "assess", assess)
+    monkeypatch.setitem(sys.modules, "azazel_nexus_runtime.mio_fast_assistance",
+                        SimpleNamespace(fast_assistance=assess))
     request = SimpleNamespace(verb=entry.ADVISE_VERB, arguments={"deadline_ms": 500},
                               payload={"request_id": "integration", "privacy_class": "P2-mission",
                                        "question": "SSH host-1 T1110.003",
@@ -254,7 +170,6 @@ def test_500ms_entry_service_calls_fast_lane_with_bounded_reply(tmp_path, monkey
     assert reply["fast_assistance"] == payload
     assert checked and checked[0][0] == request.payload and checked[0][1] > 0
     assert checked[0][1] <= entry.FAST_ASSESS_MAX_S
-    assert checked[0][1] <= 0.045
     assert elapsed < 0.5
     assert order == ["fast_assessment", "deep_route"]
 
@@ -299,16 +214,14 @@ def test_real_mio_output_reaches_the_incident_row_without_a_full_node_projection
 @pytest.mark.parametrize(('lite', 'expected'), [
     ('none', 'unavailable'), ('empty', 'unavailable'), ('available', 'available'),
 ])
-def test_locald_never_asks_the_broker_and_lite_is_its_own(monkeypatch, lite, expected):
-    """ADR-0010: locald is no broker client; Full Node Context is `not_queried`."""
-    from azazel_nexus_runtime import mio_locald
-    assert not hasattr(mio_locald, 'request_context')
+def test_the_core_never_asks_a_broker_and_lite_is_its_own(lite, expected):
+    """ADR-0010: no broker client; Full Node Context is `not_queried`."""
+    assert not hasattr(adapter, 'request_context')
     lookup = {'none': None, 'empty': lambda *a, **k: (),
               'available': lambda *a, **k: (_lite_ref(),)}[lite]
     source = {**_lite_frame(), 'privacy_class': 'P0-public'}
-    reply = mio_locald.LocalRuntimeService(knowledge_lookup=lookup).handle(SimpleNamespace(
-        verb=mio_locald.FAST_ASSESS_VERB, arguments={'deadline_ms': 1000}, payload=source))
-    result = read_fast_assistance(reply['fast_assistance'])
+    result = read_fast_assistance(adapter.fast_assistance(
+        source, deadline_s=1.0, knowledge_lookup=lookup))
     assert result['full_node_context_status'] == 'not_queried'
     assert len(result['knowledge']) == (1 if lite == 'available' else 0)
     if lite == 'available':
@@ -316,25 +229,12 @@ def test_locald_never_asks_the_broker_and_lite_is_its_own(monkeypatch, lite, exp
     assert 'fabric_knowledge_context_advisory' not in result
 
 
-def test_not_queried_survives_socket_reader(monkeypatch):
-    from azazel_nexus_runtime import mio_locald, mio_socket_client
-    source = {**_lite_frame(), 'privacy_class': 'P0-public'}
-    reply = mio_locald.LocalRuntimeService().handle(SimpleNamespace(
-        verb=mio_locald.FAST_ASSESS_VERB, arguments={'deadline_ms': 1000}, payload=source))
-    monkeypatch.setattr(mio_socket_client, '_exchange', lambda *a, **k: reply)
-    result = mio_socket_client.LocalSocketClient().assess(source, deadline_s=.5)
-    assert result['full_node_context_status'] == 'not_queried'
-
-
-@pytest.mark.parametrize(('privacy', 'deadline_ms'), [
-    ('P3-restricted', 1000), ('P0-public', 44),
+@pytest.mark.parametrize(('privacy', 'deadline_s'), [
+    ('P3-restricted', 1.0), ('P0-public', 0.019),
 ])
-def test_full_node_not_queried_only_when_no_request_is_made(monkeypatch, privacy, deadline_ms):
-    from azazel_nexus_runtime import mio_locald
+def test_full_node_not_queried_only_when_no_request_is_made(privacy, deadline_s):
     source = {**_lite_frame(), 'privacy_class': privacy}
-    reply = mio_locald.LocalRuntimeService().handle(SimpleNamespace(
-        verb=mio_locald.FAST_ASSESS_VERB, arguments={'deadline_ms': deadline_ms}, payload=source))
-    result = read_fast_assistance(reply['fast_assistance'])
+    result = read_fast_assistance(adapter.fast_assistance(source, deadline_s=deadline_s))
     assert result['full_node_context_status'] == 'not_queried'
     assert result['dependency_outcome']['knowledge'] == 'not_queried'
 
@@ -461,19 +361,16 @@ def test_all_local_refs_are_validated_before_bounded_prefix():
     assert result['dependency_outcome']['knowledge'] == 'unavailable'
 
 
-def test_normal_locald_fast_assess_injects_authenticated_lookup():
-    from azazel_nexus_runtime import mio_locald
+def test_an_injected_lookup_is_bounded_and_its_refs_are_bound():
     source = _lite_frame()
     calls = []
     def lookup(ids, *, deadline_s):
         calls.append((ids, deadline_s))
         return (_lite_ref(),)
-    service = mio_locald.LocalRuntimeService(knowledge_lookup=lookup)
-    reply = service.handle(SimpleNamespace(verb=mio_locald.FAST_ASSESS_VERB,
-                           arguments={'deadline_ms': 500}, payload=source))
-    fast = read_fast_assistance(reply['fast_assistance'])
+    fast = read_fast_assistance(adapter.fast_assistance(
+        source, deadline_s=0.5, knowledge_lookup=lookup))
     assert calls[0][0] == ('T1110',)
-    assert calls[0][1] <= mio_locald.KNOWLEDGE_MAX_S
+    assert calls[0][1] <= 0.25
     assert fast['knowledge'][0]['citation'] == 'T1110'
     forged = copy.deepcopy(fast)
     forged['knowledge'][0]['citation'] = 'unrelated'
@@ -481,80 +378,12 @@ def test_normal_locald_fast_assess_injects_authenticated_lookup():
         read_fast_assistance(forged)
 
 
-def test_normal_locald_assessment_does_not_request_context(monkeypatch):
-    """ADR-0010: the ordinary P0 assessment asks the broker nothing."""
-    from azazel_nexus_runtime import mio_locald
-
-    source = {"request_id": "p0-normal", "privacy_class": "P0-public",
-              "question": "synthetic public question", "context": []}
-    observed = {}
-    from azazel_nexus_runtime import mio_fast_assistance
-    fast_calls = []
-    clock = [20.0]
-    monkeypatch.setattr(mio_locald.time, "monotonic", lambda: clock[0])
-    monkeypatch.setattr(
-        mio_fast_assistance,
-        "fast_assistance",
-        lambda frame, **kwargs: (
-            observed.update(kwargs), fast_calls.append(kwargs),
-            {"outcome": "synthetic"},
-        )[-1],
-    )
-    service = mio_locald.LocalRuntimeService()
-    reply = service.handle(SimpleNamespace(
-        verb=mio_locald.FAST_ASSESS_VERB,
-        arguments={"deadline_ms": 500},
-        payload={"frame": source},
-    ))
-    assert "fabric_knowledge_context_response" not in observed
-    assert observed["full_node_context_status"] is mio_locald.FullNodeContextStatus.NOT_QUERIED
-    # No broker wait: the core gets the whole budget less the delivery reserve.
-    assert fast_calls[0]["deadline_s"] == pytest.approx(0.5 - mio_locald.DELIVERY_RESERVE_S)
-    assert reply["fast_assistance"] == {"outcome": "synthetic"}
-
-
-def test_normal_locald_rejects_caller_supplied_fabric_response(monkeypatch):
-    from azazel_nexus_runtime import mio_locald, mio_fast_assistance
-
-    monkeypatch.setattr(
-        mio_fast_assistance, "fast_assistance",
-        lambda *a, **k: pytest.fail("unverified caller response reached MIO"),
-    )
-    reply = mio_locald.LocalRuntimeService().handle(SimpleNamespace(
-        verb=mio_locald.FAST_ASSESS_VERB,
-        arguments={"deadline_ms": 500},
-        payload={"frame": _lite_frame(),
-                 "fabric_knowledge_context_response": {"authority": "advisory_only"}},
-    ))
-    assert reply == {"outcome": "failed", "refusal": "malformed_frame"}
-
-
-def test_locald_rejects_unknown_keys_in_wrapped_assessment_payload(monkeypatch):
-    from azazel_nexus_runtime import mio_locald, mio_fast_assistance
-
-    monkeypatch.setattr(
-        mio_fast_assistance, "fast_assistance",
-        lambda *a, **k: pytest.fail("malformed assessment payload reached MIO"),
-    )
-    reply = mio_locald.LocalRuntimeService().handle(SimpleNamespace(
-        verb=mio_locald.FAST_ASSESS_VERB,
-        arguments={"deadline_ms": 500},
-        payload={"frame": _lite_frame(),
-                 "fabric_knowledge_context_response": {}, "extra": "refuse"},
-    ))
-    assert reply == {"outcome": "failed", "refusal": "malformed_frame"}
-
-
-def test_normal_locald_fast_assess_skips_lookup_without_a_budget(monkeypatch):
-    from azazel_nexus_runtime import mio_locald
+def test_an_injected_lookup_is_skipped_without_a_budget(monkeypatch):
     monkeypatch.setattr(adapter.time, 'monotonic', lambda: 10.0)
     calls = []
-    service = mio_locald.LocalRuntimeService(
-        knowledge_lookup=lambda *args, **kwargs: calls.append((args, kwargs)))
-    reply = service.handle(SimpleNamespace(
-        verb=mio_locald.FAST_ASSESS_VERB,
-        arguments={'deadline_ms': 47}, payload=_lite_frame()))
-    fast = read_fast_assistance(reply['fast_assistance'])
+    fast = read_fast_assistance(adapter.fast_assistance(
+        _lite_frame(), deadline_s=0.045,
+        knowledge_lookup=lambda *args, **kwargs: calls.append((args, kwargs))))
     assert calls == []
     assert fast['dependency_outcome']['knowledge'] == 'not_queried'
     assert fast['knowledge'] == []

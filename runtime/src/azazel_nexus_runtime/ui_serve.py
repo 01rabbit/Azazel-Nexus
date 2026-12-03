@@ -5,7 +5,7 @@ What it is
 A small HTTP server on Python's standard library that serves six read-only
 screens (the four answers, incidents, NOC, Knowledge, details, setup and
 recovery) from the status read model (`azazel-nexus status --json`, schema
-`azazel-nexus/status-view/2`) and the setup guide (`azazel-nexus setup
+`azazel-nexus/status-view/3`) and the setup guide (`azazel-nexus setup
 --json`). The status read model is read with `--snapshot-reader ui`: the
 operator snapshots come from the byte-identical copies each writer puts in
 its `run/ui-read` leaf, whose group is `azui` (ADR-0007). `azui` joins no

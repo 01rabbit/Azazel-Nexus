@@ -85,18 +85,14 @@ def test_the_runtime_exists_as_its_own_distribution():
     )
 
 
-#: The three modules in the runtime distribution permitted to reach the network,
-#: for artifact fetching, remote inference and commissioned Knowledge advisory.
+#: The runtime modules permitted to reach the network: none.
 #:
-#: This list is the record of a boundary that moved. Until Nexus#105 the scan
-#: below asserted that **nothing** here could reach an internet address
-#: family; the artifact fetch service needed to, so the assertion is now
-#: "nothing except the named transports". Naming the exemption in the suite is the point: a
-#: guarantee that quietly weakened and left no trace is one nobody can audit
-#: afterwards, and "the test still passes" would have been true either way.
-#:
-#: Adding another name here is a deliberate act with a reviewer attached.
-EGRESS_EXEMPT = {"artifact_egress.py"}
+#: This list is the record of a boundary that moved twice. Until Nexus#105
+#: nothing here could reach an internet address family; the artifact fetch
+#: service then needed to, and its egress client was named here. The fetcher
+#: left with the local model path (ADR-0016), and the list is empty again.
+#: Adding a name here is a deliberate act with a reviewer attached.
+EGRESS_EXEMPT: set[str] = set()
 
 
 #: The runtime modules permitted to **listen** on an internet address family.
@@ -506,12 +502,13 @@ def test_the_exemption_names_a_module_that_exists_and_uses_it():
         )
 
 
-def test_exactly_the_one_egress_module_is_exempt():
+def test_no_egress_module_is_exempt():
     """The count is asserted, so widening is a diff a reviewer sees rather
     than a set that grew. The Knowledge Context transport left with its
-    broker (ADR-0013), the inference transport with remote M.I.O. (ADR-0014)."""
+    broker (ADR-0013), the inference transport with remote M.I.O. (ADR-0014)
+    and the artifact egress client with the fetcher (ADR-0016)."""
 
-    assert EGRESS_EXEMPT == {"artifact_egress.py"}
+    assert EGRESS_EXEMPT == set()
 
 
 def test_the_runtime_uses_only_the_librarys_public_names():
@@ -554,8 +551,6 @@ EXPECTED_SCRIPTS = (
     # The model-free playbook reference for the deterministic handoff.
     "az-mio-referenced",
     "az-knowledge-lited",
-    "az-mio-locald",
-    "az-model-fetchd",
     "az-watchdog",
 )
 
@@ -580,7 +575,7 @@ EXPECTED_SCRIPTS = (
 # no node runs it by itself.
 OPERATOR_TOOLS = (
     "az-core-reserve-probe", "az-nexus-commission", "az-nexus-bootstrap",
-    "az-hil-readiness", "az-hil-capture", "az-nexus-model-admission",
+    "az-hil-readiness", "az-hil-capture",
     "az-activation", "az-nexus-noc",
 )
 
@@ -639,8 +634,7 @@ def test_the_runtime_declares_exactly_the_daemons_the_units_name():
     from azazel_nexus_runtime.hardening import OBSERVER_PROFILES
 
     assert sorted(_declared_scripts()) == sorted(
-        EXPECTED_SCRIPTS + OPERATOR_TOOLS + OBSERVER_SCRIPTS + UNGOVERNED_DAEMONS
-        + ("az-mio-identity",))
+        EXPECTED_SCRIPTS + OPERATOR_TOOLS + OBSERVER_SCRIPTS + UNGOVERNED_DAEMONS)
     units = _governed_units()
     for script in EXPECTED_SCRIPTS:
         assert f"azazel-{script[3:]}.service" in units, (
@@ -657,7 +651,7 @@ def test_every_governed_unit_has_an_executable_to_start():
     """The other direction, which nothing checked.
 
     The check above runs script -> unit, so a unit added without its console
-    script passed. `azazel-model-fetchd.service` was added that way: the unit,
+    script passed. `azazel-model-fetchd.service` (removed by ADR-0016) was added that way: the unit,
     the profile, the preset line and the installer's required-binary list all
     named `az-model-fetchd`, and nothing produced it. `install.sh` refuses to
     install when a unit's `ExecStart` is missing, so the product could not be
@@ -693,8 +687,8 @@ def test_the_installer_requires_exactly_the_unit_backed_executables():
     assert match, "the installer no longer checks that the unit executables exist"
     required = set(match.group(1).split())
     assert required == {_script_for(unit) for unit in _governed_units()
-                        if unit not in NOT_STAGED_UNITS} | {"az-mio-identity",
-                                                            *OBSERVER_SCRIPTS, *UNGOVERNED_DAEMONS}, (
+                        if unit not in NOT_STAGED_UNITS} | {*OBSERVER_SCRIPTS,
+                                                            *UNGOVERNED_DAEMONS}, (
         "the installer's required binaries and the governed units disagree"
     )
 
@@ -767,11 +761,13 @@ def test_an_entry_point_with_no_module_yet_is_matched_by_an_installer_that_refus
         )
 
 
-def test_identity_helper_is_the_only_privileged_prestart():
+def test_no_unit_has_a_privileged_prestart():
+    # The one there was, locald's root identity helper `az-mio-identity`, left
+    # with locald (ADR-0016).
     from azazel_nexus_runtime.hardening import PROFILES
 
     prestarts = [(p.unit, value) for p in PROFILES for key, value in p.extra if key == "ExecStartPre"]
-    assert prestarts == [("azazel-mio-locald.service", "+/usr/libexec/azazel/az-mio-identity")]
+    assert prestarts == []
 
 
 #: Modules allowed to start a process with `posix_spawn`: none since the

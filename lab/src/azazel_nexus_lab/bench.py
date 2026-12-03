@@ -91,15 +91,13 @@ def recoveries(root, *, timeout=15):
     results = []
     for target, relative in (
         ("knowledge-trust", "var/lib/azazel/lite-trust/trust.json"),
-        ("locald", None), ("audit-tamper", "var/lib/azazel/state/mio/route.jsonl"),
+        ("audit-tamper", "var/lib/azazel/state/mio/route.jsonl"),
     ):
         # Stop writers before capturing a ledger that will later be restored.
         services.stop(root)
-        path = root / relative if relative else None
-        saved = None
-        if path is not None:
-            with lab_file(root, target) as stream:
-                saved = stream.read()
+        path = root / relative
+        with lab_file(root, target) as stream:
+            saved = stream.read()
         services.start(root, services.prepare(root))
         try:
             began = time.monotonic()
@@ -116,18 +114,12 @@ def recoveries(root, *, timeout=15):
                     except (AuditChainBroken, ValueError, KeyError):
                         reading = {"state": "refused"}
                 else:
-                    reply = worker(root, "knowledge-status") if target == "knowledge-trust" else worker(root, "ask", SCENARIO)
+                    reply = worker(root, "knowledge-status")
                     reading = {"exit_code": reply["exit_code"], "stdout": reply["stdout"], "state": "transport_failure"}
                     if reply["exit_code"] == 0:
                         body = json.loads(reply["stdout"])
-                        if target == "knowledge-trust":
-                            reading["state"] = "answered" if body.get("state") in {"available", "stale"} else "refused"
-                        else:
-                            reading["state"] = "answered" if body.get("outcome") == "answered" else "handoff_or_refusal"
-                        # The route ledger position advances on every request by
-                        # design; identical replies differ only in ledger_seq.
-                        reading["reply"] = {key: value for key, value in body.items()
-                                            if key != "ledger_seq"}
+                        reading["state"] = "answered" if body.get("state") in {"available", "stale"} else "refused"
+                        reading["reply"] = body
                 observations.append(reading)
                 compared = {key: value for key, value in reading.items() if key != "stdout"}
                 stable = stable + 1 if compared == previous else 1
@@ -143,10 +135,9 @@ def recoveries(root, *, timeout=15):
         finally:
             services.stop(root)
             try:
-                if path is not None:
-                    with lab_file(root, target, write=True) as stream:
-                        stream.write(saved)
-                        stream.truncate()
+                with lab_file(root, target, write=True) as stream:
+                    stream.write(saved)
+                    stream.truncate()
             finally:
                 # A refused restore must not also leave the lab stopped.
                 services.start(root, services.prepare(root))
@@ -194,7 +185,7 @@ def run_bench(root, args):
                 "banner": BANNER, "performance_label": LABEL,
                 "started_at": datetime.now(UTC).isoformat(), "platform": platform.platform(),
                 "build_identity": build_identity(),
-                "parameters": vars(args) | {"model": str(args.model) if args.model else None},
+                "parameters": vars(args),
                 "startup": startup, "memory_before": service_memory(root)}
     document["entryd"] = [roundtrips(root, args.requests, c) for c in (1, 2, 4)]
     document["keyword"] = distribution([reference(frame)["latency_ms"] for _ in range(args.requests)])

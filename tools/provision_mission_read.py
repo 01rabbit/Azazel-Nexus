@@ -18,9 +18,9 @@ def migrate_operator_trust(root: Path, gid: int | None, *, accounts: bool = True
                            owner: int = 0) -> bool:
     """Give an EXISTING operator trust store to the reader group; never create it.
 
-    The store holds operator public keys and revocations only. azazel-mio-locald
-    (azmio, supplementary azmission-read) must read it for model admission, so
-    the directory becomes root:azmission-read 0750 and operators.json 0640. Every
+    The store holds operator public keys and revocations only. Its readers
+    hold the supplementary group azmission-read (azazel-mio-locald did, until
+    ADR-0016), so the directory becomes root:azmission-read 0750 and operators.json 0640. Every
     descriptor is checked before anything changes; any unsafe object refuses the
     whole migration. ``owner`` is a test seam for unprivileged temp trees.
     """

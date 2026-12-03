@@ -31,7 +31,6 @@ BOOTSTRAP_TMPFILES = PACKAGING / "tmpfiles.d" / "azazel-nexus-bootstrap.conf"
 EXPECTED_BOOTSTRAP_TMPFILES = (
     b"d /run/systemd/system.control :0755 :root :root - -\n"
     b"d /run/azazel-nexus-bootstrap :0700 :root :root - -\n"
-    b"d /run/azazel-mio-identity 0750 root azmio - -\n"
     b"d /etc/azazel/mio-profile 0700 root root - -\n"
     b"d /run/azazel-activation 0755 root root - -\n"
 )
@@ -374,10 +373,8 @@ def test_service_socket_directories_are_setgid_for_operator_group_inheritance():
         "/var/lib/azazel/run/edge-intake",
         "/var/lib/azazel/run/edge-intake-status",
         "/var/lib/azazel/run/incident-explain-status",
-        "/var/lib/azazel/run/fetch",
         "/var/lib/azazel/run/mio-entry",
         "/var/lib/azazel/run/mio-advise",
-        "/var/lib/azazel/run/mio",
         "/var/lib/azazel/run/mio-reference",
         "/var/lib/azazel/run/knowledge",
         "/var/lib/azazel/run/knowledge-read",
@@ -432,7 +429,7 @@ def test_every_declared_daemon_socket_has_an_installed_daemon_owned_leaf():
 
     expected_owner = {
         "audit": "azaudit", "audit-submit": "azaudit", "commission": "azcommission", "watchdog": "azwatch",
-        "fetch": "azfetch", "mio-entry": "azmioentry", "mio-advise": "azmioentry", "mio": "azmio",
+        "mio-entry": "azmioentry", "mio-advise": "azmioentry",
         "mio-reference": "azmioref",
         "knowledge": "azknowledge", "knowledge-read": "azknowledge", "edge-intake": "azintake",
     }

@@ -80,7 +80,7 @@
 
 **このインシデントに対する担当者の確認・承認の記録はない。** Nexus にその記録種別がないため `operator_actions.incident_scoped` は `unavailable`（`no_operator_action_record_type_for_incidents`）。並ぶのは期間内のノード操作で、このインシデントへの操作ではない。
 
-**AI の区分について。** 説明器は、ローカル経路が答えた記録をすべて `ai_advice` と区分する。生成方式（`local_model_inference`／`embedding_matching`／`deterministic_keyword_matching`）は、説明器が回答とともに記録したもの（説明 ledger の `mio.provenance`、#392）を書き、`generation_method_basis: recorded` とする。その記録が無い旧い記録だけ、本文が製品の固定文（banner）ならその banner から判定して `fixed_banner` とする。固定文でない本文は伏せ、生成方式は `not_recorded`。recent snapshot の要約（ASCII に縮めた 280 字）は、日本語の banner がどれも同じ語になるなど複数の固定文で一致するものがあり、そのときは生成方式を決めず本文も出さない（`text_state: ambiguous_summary`）。モデルの識別は、説明 ledger には記録されるようになったがパッケージには載せない（`model_identity_not_included_in_package`。モデル id は自由な文字列で、パッケージの漏えい検査にかかりうるため）。生成方式の記録が無い旧い ledger では `model_identity_not_recorded_in_explanation_ledger`。
+**AI の区分について。** この build の説明器はローカル経路の記録を作らない（ADR-0016）。`ai_advice` は旧い build の記録にだけ現れる。説明器は、ローカル経路が答えた記録をすべて `ai_advice` と区分していた。生成方式（`local_model_inference`／`embedding_matching`／`deterministic_keyword_matching`）は、説明器が回答とともに記録したもの（説明 ledger の `mio.provenance`、#392）を書き、`generation_method_basis: recorded` とする。その記録が無い旧い記録だけ、本文が製品の固定文（banner）ならその banner から判定して `fixed_banner` とする。固定文でない本文は伏せ、生成方式は `not_recorded`。recent snapshot の要約（ASCII に縮めた 280 字）は、日本語の banner がどれも同じ語になるなど複数の固定文で一致するものがあり、そのときは生成方式を決めず本文も出さない（`text_state: ambiguous_summary`）。モデルの識別は、説明 ledger には記録されるようになったがパッケージには載せない（`model_identity_not_included_in_package`。モデル id は自由な文字列で、パッケージの漏えい検査にかかりうるため）。生成方式の記録が無い旧い ledger では `model_identity_not_recorded_in_explanation_ledger`。
 
 **表示の上限。** 上限は表示だけにかかる。最終状態・集計・最新の判断は、読んだ全記録から計算する。表示しなかった記録は `*_display` に全件数・省略件数・省略した範囲（古い側）として書き、Markdown にも出す。
 
@@ -138,14 +138,10 @@
 最後に、パッケージと manifest の**すべての文字列**と Markdown を検査する。対象: IP アドレス（v4・v6）、MAC、URL、メールアドレス、Windows と Unix のパス、host:port、ドット区切りのホスト名、インターフェース名、percent 符号化、24 桁以上の 16 進、Base64 らしい値、秘密らしい形（鍵の先頭行、`password=` 等）。形の決まった欄（digest・schema・版・ファイル名）と、ドットのないコード・時刻・ID の形の文字列、製品自身のドット付き語彙だけを除き（コードの形でも 16 進・Base64・秘密の形は検査する）、見つかれば `suppression_incomplete:<種別>` で拒否して何も書かない。
 形の決まった欄・コード・時刻・ID の扱いは JSON と Markdown で同じ。ドットを含む語は、製品自身の語彙（監査のイベント種別 `bootstrap.ready` 等。auditd の宣言と照合する試験がある）だけを除き、ほかはホスト名として検査する。
 
-助言の handoff binding では、`evidence_refs[].id` に厳密な ASCII
-`sha256:[0-9a-f]{64}`（小文字 prefix・小文字 hex 64 桁）を content digest 型の
-ID として保持する。JSON の最終検査も binding 内のこの欄と `advisory_refs` の同型 ID
-に限定して扱う。frame の verified/current refs に実在することと、助言の参照集合への
-membership は引き続き必須で、未掲載 digest を本文だけで参照した助言は partial として
-表示しない。大文字・63/65 桁・他 prefix・base64 風・全角・Cf 混入はこの型にならない。
-`source` 欄、一般の 32 桁以上の連続 token、秘密キー語彙、短い別名の要素一致、本文の
-秘密検査は変更しない。詳細は [生成境界契約](mio-generation-admission-boundary.md) を参照。
+遅い経路の助言（handoff binding 付きの生成結果）は、ローカルモデル経路とともに撤去した
+（[ADR-0016](adr/0016-remove-local-model-path.md)）。パッケージの `slow_advisory` 欄は形を
+保ち、この build では常に `unavailable`（`no_current_slow_result`）になる。旧い build が
+記録した遅い経路の結果は読み取るが、パッケージには載せない。
 規則は [機密区分](inventory-confidentiality.md)（外部の報告に raw identity を入れない）と status view の伏字（自由文・パスは出さず `withheld` と書く）に合わせている。
 
 ## 6. 生成例（fixture 由来）

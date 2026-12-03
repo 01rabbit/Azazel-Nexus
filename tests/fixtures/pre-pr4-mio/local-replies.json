@@ -1,0 +1,335 @@
+{
+ "_note": "written by 6d0acdf's own test writer (tests/unit/test_evidence_refs._local) and reader (read_mio_reply); ADR-0016 accepted, not shown",
+ "embedding": {
+  "mio": {
+   "content_kind": "ai_advice",
+   "ledger_seq": 1,
+   "outcome": "answered",
+   "provenance": {
+    "alternatives": [
+     "benign"
+    ],
+    "candidate": {
+     "kind": "other_suspicious",
+     "option_id": "other_suspicious"
+    },
+    "explanation": null,
+    "method": "embedding_matching",
+    "model_ref": "model-a1",
+    "retrieval": "embedding",
+    "state": "none"
+   },
+   "reason": "local",
+   "route": "local",
+   "text": "ローカル埋め込み照合による候補の提示です。結論ではありません。重要な判断は担当者が根拠を確認してから行ってください。"
+  },
+  "reply": {
+   "advice": "ローカル埋め込み照合による候補の提示です。結論ではありません。重要な判断は担当者が根拠を確認してから行ってください。",
+   "alternatives": [
+    {
+     "kind": "benign",
+     "option_id": "benign",
+     "title": "正当な活動・誤検知という仮説"
+    }
+   ],
+   "candidate": {
+    "kind": "other_suspicious",
+    "option_id": "other_suspicious"
+   },
+   "explanation_source": "trusted",
+   "fields": {
+    "alternatives": "他の候補: 正当な活動・誤検知という仮説",
+    "candidate": "該当する可能性のある類型（類似度順の候補）: 不審だが候補の類型に当てはまらない",
+    "cited_facts": "状況からの引用（信頼されない状況データ）: inc-d879c7c90478ed47, 443, 3, 1, T1059, T1059.001, edge.incident.opened, sha256:7858220ea290116fbd659835face8df29f0765be467fcf46d65c9fb1d49e2939",
+    "match_evidence": "照合の根拠: []",
+    "state": "該当する類型なし",
+    "trusted_checks": "プレイブック・信頼データ（共通手順）: 対象と時刻、送信元を確認してください",
+    "trusted_first_response": "プレイブック・信頼データ（共通手順）: 担当者が証拠の保全を判断してください",
+    "trusted_missing": "プレイブック・信頼データ（共通手順）: 変更記録と関連ログが必要です"
+   },
+   "ledger_seq": 1,
+   "match_evidence": [],
+   "outcome": "answered",
+   "provenance": {
+    "benign_evidence": false,
+    "guard": null,
+    "mode": "embedding_retrieval",
+    "model_id": "model-a1",
+    "playbooks_reviewed": false,
+    "retrieval": "embedding",
+    "route": "local",
+    "similarities": [],
+    "source": "embedding",
+    "state": "none",
+    "system_record": false
+   },
+   "reason": "local",
+   "route": "local"
+  }
+ },
+ "keyword": {
+  "mio": {
+   "content_kind": "ai_advice",
+   "ledger_seq": 1,
+   "outcome": "answered",
+   "provenance": {
+    "alternatives": [
+     "benign"
+    ],
+    "candidate": {
+     "kind": "other_suspicious",
+     "option_id": "other_suspicious"
+    },
+    "explanation": null,
+    "method": "deterministic_keyword_matching",
+    "model_ref": null,
+    "retrieval": "keyword",
+    "state": "none"
+   },
+   "reason": "local",
+   "route": "local",
+   "text": "決定論的な照合による候補の提示です。結論ではありません。重要な判断は担当者が根拠を確認してから行ってください。"
+  },
+  "reply": {
+   "advice": "決定論的な照合による候補の提示です。結論ではありません。重要な判断は担当者が根拠を確認してから行ってください。",
+   "alternatives": [
+    {
+     "kind": "benign",
+     "option_id": "benign",
+     "title": "正当な活動・誤検知という仮説"
+    }
+   ],
+   "candidate": {
+    "kind": "other_suspicious",
+    "option_id": "other_suspicious"
+   },
+   "explanation_source": "trusted",
+   "fields": {
+    "alternatives": "他の候補: 正当な活動・誤検知という仮説",
+    "candidate": "該当する可能性のある類型（類似度順の候補）: 不審だが候補の類型に当てはまらない",
+    "cited_facts": "状況からの引用（信頼されない状況データ）: inc-d879c7c90478ed47, 443, 3, 1, T1059, T1059.001, edge.incident.opened, sha256:7858220ea290116fbd659835face8df29f0765be467fcf46d65c9fb1d49e2939",
+    "match_evidence": "照合の根拠: []",
+    "state": "該当する類型なし。照合は簡易方式",
+    "trusted_checks": "プレイブック・信頼データ（共通手順）: 対象と時刻、送信元を確認してください",
+    "trusted_first_response": "プレイブック・信頼データ（共通手順）: 担当者が証拠の保全を判断してください",
+    "trusted_missing": "プレイブック・信頼データ（共通手順）: 変更記録と関連ログが必要です"
+   },
+   "ledger_seq": 1,
+   "match_evidence": [],
+   "outcome": "answered",
+   "provenance": {
+    "benign_evidence": false,
+    "guard": null,
+    "mode": "embedding_retrieval",
+    "model_id": "model-a1",
+    "playbooks_reviewed": false,
+    "retrieval": "keyword",
+    "route": "local",
+    "similarities": [],
+    "source": "keyword",
+    "state": "none",
+    "system_record": false
+   },
+   "reason": "local",
+   "route": "local"
+  }
+ },
+ "model": {
+  "mio": {
+   "content_kind": "ai_advice",
+   "ledger_seq": 1,
+   "outcome": "answered",
+   "provenance": {
+    "alternatives": [
+     "other_suspicious",
+     "benign"
+    ],
+    "candidate": {
+     "kind": "playbook",
+     "option_id": "auth-password-spraying"
+    },
+    "explanation": {
+     "check_1": "check_1 (model generated): Review the logs.",
+     "check_2": "check_2 (model generated): Review the account.",
+     "check_3": "check_3 (model generated): Review the source.",
+     "missing": "missing (model generated): The event time is needed.",
+     "reason": "reason (model generated): Investigate \"host-1\" activity."
+    },
+    "method": "local_model_inference",
+    "model_ref": "model-a1",
+    "retrieval": "embedding",
+    "state": "split"
+   },
+   "reason": "local",
+   "route": "local",
+   "text": "Candidates from local lightweight inference (a small on-device model). This is not a conclusion. A responsible operator must verify the evidence before important decisions. Procedures used are templates (unreviewed)."
+  },
+  "reply": {
+   "advice": "Candidates from local lightweight inference (a small on-device model). This is not a conclusion. A responsible operator must verify the evidence before important decisions. Procedures used are templates (unreviewed).",
+   "alternatives": [
+    {
+     "kind": "other_suspicious",
+     "option_id": "other_suspicious",
+     "title": "Suspicious activity outside the listed classes"
+    },
+    {
+     "kind": "benign",
+     "option_id": "benign",
+     "title": "Hypothesis of legitimate activity or a false positive"
+    }
+   ],
+   "candidate": {
+    "kind": "playbook",
+    "option_id": "auth-password-spraying"
+   },
+   "explanation_source": "model",
+   "fields": {
+    "alternatives": "Other candidates: Suspicious activity outside the listed classes\nHypothesis of legitimate activity or a false positive",
+    "candidate": "Possible class (candidate): Password spraying\nPassword spraying: 0.80",
+    "cited_facts": "Situation quotes (untrusted situation data): host-1, T1110.003",
+    "match_evidence": "Match evidence: [{\"option_id\": \"auth-password-spraying\", \"keywords\": [\"spray\"], \"technique_ids\": [\"T1110.003\"], \"context_kinds\": [\"auth_log\"]}]",
+    "model_check_1": "check_1 (model generated): Review the logs.",
+    "model_check_2": "check_2 (model generated): Review the account.",
+    "model_check_3": "check_3 (model generated): Review the source.",
+    "model_missing": "missing (model generated): The event time is needed.",
+    "model_reason": "reason (model generated): Investigate \"host-1\" activity.",
+    "state": "Only one candidate class (not confirmed)",
+    "trusted_checks_0": "checks (playbook / trusted data) Password spraying: Compare counts per target account and source.",
+    "trusted_first_response_0": "first_response (playbook / trusted data) Password spraying: An operator should consider protecting credentials and preserving evidence.",
+    "trusted_missing_0": "missing (playbook / trusted data) Password spraying: Request the time window, sources, target accounts and successful logins."
+   },
+   "ledger_seq": 1,
+   "match_evidence": [
+    {
+     "context_kinds": [
+      "auth_log"
+     ],
+     "keywords": [
+      "spray"
+     ],
+     "option_id": "auth-password-spraying",
+     "technique_ids": [
+      "T1110.003"
+     ]
+    }
+   ],
+   "outcome": "answered",
+   "provenance": {
+    "benign_evidence": false,
+    "guard": null,
+    "mode": "embedding_retrieval",
+    "model_id": "model-a1",
+    "playbooks_reviewed": false,
+    "retrieval": "embedding",
+    "route": "local",
+    "similarities": [
+     0.8
+    ],
+    "source": "model",
+    "state": "split",
+    "system_record": false
+   },
+   "reason": "local",
+   "route": "local"
+  }
+ },
+ "model-other": {
+  "mio": {
+   "content_kind": "ai_advice",
+   "ledger_seq": 1,
+   "outcome": "answered",
+   "provenance": {
+    "alternatives": [
+     "other_suspicious",
+     "benign"
+    ],
+    "candidate": {
+     "kind": "playbook",
+     "option_id": "auth-password-spraying"
+    },
+    "explanation": {
+     "check_1": "check_1 (model generated): Review the logs.",
+     "check_2": "check_2 (model generated): Check the account history.",
+     "check_3": "check_3 (model generated): Review the source.",
+     "missing": "missing (model generated): The event time is needed.",
+     "reason": "reason (model generated): Investigate \"host-1\" activity."
+    },
+    "method": "local_model_inference",
+    "model_ref": "model-a1",
+    "retrieval": "embedding",
+    "state": "split"
+   },
+   "reason": "local",
+   "route": "local",
+   "text": "Candidates from local lightweight inference (a small on-device model). This is not a conclusion. A responsible operator must verify the evidence before important decisions. Procedures used are templates (unreviewed)."
+  },
+  "reply": {
+   "advice": "Candidates from local lightweight inference (a small on-device model). This is not a conclusion. A responsible operator must verify the evidence before important decisions. Procedures used are templates (unreviewed).",
+   "alternatives": [
+    {
+     "kind": "other_suspicious",
+     "option_id": "other_suspicious",
+     "title": "Suspicious activity outside the listed classes"
+    },
+    {
+     "kind": "benign",
+     "option_id": "benign",
+     "title": "Hypothesis of legitimate activity or a false positive"
+    }
+   ],
+   "candidate": {
+    "kind": "playbook",
+    "option_id": "auth-password-spraying"
+   },
+   "explanation_source": "model",
+   "fields": {
+    "alternatives": "Other candidates: Suspicious activity outside the listed classes\nHypothesis of legitimate activity or a false positive",
+    "candidate": "Possible class (candidate): Password spraying\nPassword spraying: 0.80",
+    "cited_facts": "Situation quotes (untrusted situation data): host-1, T1110.003",
+    "match_evidence": "Match evidence: [{\"option_id\": \"auth-password-spraying\", \"keywords\": [\"spray\"], \"technique_ids\": [\"T1110.003\"], \"context_kinds\": [\"auth_log\"]}]",
+    "model_check_1": "check_1 (model generated): Review the logs.",
+    "model_check_2": "check_2 (model generated): Check the account history.",
+    "model_check_3": "check_3 (model generated): Review the source.",
+    "model_missing": "missing (model generated): The event time is needed.",
+    "model_reason": "reason (model generated): Investigate \"host-1\" activity.",
+    "state": "Only one candidate class (not confirmed)",
+    "trusted_checks_0": "checks (playbook / trusted data) Password spraying: Compare counts per target account and source.",
+    "trusted_first_response_0": "first_response (playbook / trusted data) Password spraying: An operator should consider protecting credentials and preserving evidence.",
+    "trusted_missing_0": "missing (playbook / trusted data) Password spraying: Request the time window, sources, target accounts and successful logins."
+   },
+   "ledger_seq": 1,
+   "match_evidence": [
+    {
+     "context_kinds": [
+      "auth_log"
+     ],
+     "keywords": [
+      "spray"
+     ],
+     "option_id": "auth-password-spraying",
+     "technique_ids": [
+      "T1110.003"
+     ]
+    }
+   ],
+   "outcome": "answered",
+   "provenance": {
+    "benign_evidence": false,
+    "guard": null,
+    "mode": "embedding_retrieval",
+    "model_id": "model-a1",
+    "playbooks_reviewed": false,
+    "retrieval": "embedding",
+    "route": "local",
+    "similarities": [
+     0.8
+    ],
+    "source": "model",
+    "state": "split",
+    "system_record": false
+   },
+   "reason": "local",
+   "route": "local"
+  }
+ }
+}

@@ -313,9 +313,7 @@ OBSERVED_UNITS = (
     "azazel-incident-explaind.service",
     "azazel-knowledge-lited.service",
     "azazel-mio-entryd.service",
-    "azazel-mio-locald.service",
     "azazel-mio-referenced.service",
-    "azazel-model-fetchd.service",
     "azazel-noc-observe.service",
     "azazel-ui.service",
     "azazel-units-observe.service",
@@ -405,7 +403,7 @@ STORAGE_LOCATIONS = (
     ("state_root", "var/lib/azazel"),
     ("audit", "var/lib/azazel/state/audit"),
     ("edge_incidents", "var/lib/azazel/edge-incidents"),
-    ("models", "var/lib/azazel/models"),
+    # No `models`: the model store left with the local model path (ADR-0016).
     ("mission_data", "data/azazel"),
 )
 #: Why a location could not be measured.

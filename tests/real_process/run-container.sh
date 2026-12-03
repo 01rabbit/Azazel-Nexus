@@ -90,13 +90,11 @@ PYVERIFY
 
 # The test's Linux SO_PEERCRED run uses these ordinary system identities. They
 # exist only in this --rm container; the source tree's principal policy is
-# unchanged.
+# unchanged. (The locald account `azmio` left with ADR-0016.)
 groupadd --gid 20001 azknowledge
-groupadd --gid 20002 azmio
 groupadd --gid 20003 azmioentry
 groupadd --gid 20004 azazel-operator
 groupadd --gid 20005 azknowledge-read
-groupadd --gid 20006 azmission-read
 groupadd --gid 20007 azmio-advise
 groupadd --gid 20008 azoperator
 groupadd --gid 20009 azexplain
@@ -106,14 +104,12 @@ groupadd --gid 20012 azincident-read
 groupadd --gid 20013 azaudit
 groupadd --gid 20014 azaudit-submit
 useradd --uid 20001 --gid azknowledge --no-create-home --shell /usr/sbin/nologin azknowledge
-useradd --uid 20002 --gid azmio --no-create-home --shell /usr/sbin/nologin azmio
 useradd --uid 20003 --gid azmioentry --no-create-home --shell /usr/sbin/nologin azmioentry
 useradd --uid 20004 --gid azoperator --no-create-home --shell /usr/sbin/nologin azoperator
 useradd --uid 20009 --gid azexplain --no-create-home --shell /usr/sbin/nologin azexplain
 useradd --uid 20010 --gid azintake --no-create-home --shell /usr/sbin/nologin azintake
 useradd --uid 20011 --gid azedge --no-create-home --shell /usr/sbin/nologin azedge
 useradd --uid 20013 --gid azaudit --no-create-home --shell /usr/sbin/nologin azaudit
-usermod --append --groups azknowledge-read,azmission-read azmio
 usermod --append --groups azazel-operator azmioentry
 usermod --append --groups azazel-operator azoperator
 usermod --append --groups azmio-advise azexplain

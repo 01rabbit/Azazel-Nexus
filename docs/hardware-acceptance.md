@@ -27,12 +27,11 @@ Status: **実機の項目（A1〜A8）は未実行。Arm VM の項目（V1〜V3�
   （[Core reserve の測定 §10](core-reserve-measurement.md#10-a-synthetic-record-that-is-not-a-measurement)）。
 - **ラボの印と鍵を実機に持ち込まない。** `tools/vm_integration.py` は公開 fixture 鍵を
   pin するためにラボ印（`/etc/azazel-lab/LAB-HOST`）を書き、消さない。印のあるホストは
-  HIL の preflight・capture・Core reserve の probe・model admission などで拒否される。
+  HIL の preflight・capture・Core reserve の probe などで拒否される。
   実機の受入は印の無い新しい導入で行い、VM の手順を実機で流用しない。
-- **実機で通しても、本番の既定値を緩めない。** `LOCAL_MODEL_ADMISSION_ENABLED` は
-  [mio-admission §14](hil-runbooks/mio-admission.md#14-enablement-criteria-for-local_model_admission_enabled)
-  の条件を満たしたうえで、レビューを経たコード変更でだけ有効にする。受入の途中で
-  動かすために解除しない。
+- **実機で通しても、本番の既定値を緩めない。** 受入の途中で、動かすために既定値を
+  解除しない。ローカルモデルの admission とその切替は、ローカルモデル経路とともに
+  撤去した（[ADR-0016](adr/0016-remove-local-model-path.md)）。
 
 この規則は既存の文書と同じものである（[ハードウェアゲート](hardware-gates.md#what-the-target-hardware-means-here)、
 [HIL の記録](hil-evidence-records.md#tools-and-trust)、
@@ -189,7 +188,7 @@ Knowledge Lite の時計の床（`clock-floor.json`）は、要求がある間 1
 Rosetta 上の x86_64 は、`MemoryDenyWriteExecute=yes` のプロセスを SIGTRAP で落とすため
 drop-in で外しており、seccomp も効かない。そのため x86_64 での両者は一度も確かめて
 いない（[VM 統合 runbook §2](hil-runbooks/vm-integration.md#2-what-it-does-not-do-and-the-substitutions-it-records)、
-[mio-admission §17](hil-runbooks/mio-admission.md#17-vm-rehearsal-never-evidence)）。
+[VM リハーサルの約束事](hil-runbooks/vm-rehearsal.md)）。
 
 - **手順**：A2 で activation した実機で、起動した各 unit について
   [M.I.O. 参照 runbook §3](hil-runbooks/mio-reference.md#3-sandbox-of-the-running-units) と
@@ -200,9 +199,8 @@ drop-in で外しており、seccomp も効かない。そのため x86_64 で�
   ことを確かめる。Edge Core と通常の負荷（A4 の負荷、説明系の要求）を一定時間かける。
 - **合格条件**：すべての unit が `Seccomp: 2` で動き続け、`MemoryDenyWriteExecute` が
   unit ファイルどおりに有効で、seccomp・W^X による異常終了が 0 件であること。
-  ネイティブ拡張（`_bootstrap_deadline`）を使う unit も含む。llama runtime は model
-  admission が閉じている間は動かないので、[mio-admission §5.2](hil-runbooks/mio-admission.md#52-embedding-runtime-measurement-root-on-the-dut)
-  の計測で扱う。
+  ネイティブ拡張（`_bootstrap_deadline`）を使う unit も含む。llama runtime は
+  ローカルモデル経路とともに撤去したので、この確認の対象に無い（ADR-0016）。
 - **記録**：unit ごとの値と `systemd-analyze security` の exposure、systemd の版、
   負荷をかけた時間。
 
@@ -241,7 +239,7 @@ V3 は VMware の 1 基盤だけ観測した。まとめは
   `--without-service-manager` だったので、VM では systemd 段まで通す。
 - **合格条件**：導入が systemd 段まで成功し、unit が masked であること。導入した
   runtime が host を `debian-13-arm64-cp313-lab` と観測し、本番の用途（core reserve・
-  ハードウェアゲートの記録・preflight・model admission・product admission）を
+  ハードウェアゲートの記録・preflight・product admission）を
   `LAB_PROFILE_NOT_FOR_PRODUCTION` で拒否すること。Edge slot は aarch64 の package だけを
   lab 専用の pin で受け、x86_64 の package や名前だけ変えた package を含む bundle が拒否される
   こと（[ADR-0005 の改訂](adr/0005-arm-lab-offline-target.md)）。
@@ -291,8 +289,8 @@ aarch64 では `unobservable`（観測不能）と読み、`clear` とは区別�
 
 ## 6. 止める条件
 
-- 本番の既定値（allowlist 空、`NO_OPT_IN`、`LOCAL_MODEL_ADMISSION_ENABLED=False`、
-  配備基準 amd64、未署名 bundle の扱い）を変えないと先へ進めない場合は、そこで止めて
+- 本番の既定値（allowlist 空、配備基準 amd64、未署名 bundle の扱い）を変えないと
+  先へ進めない場合は、そこで止めて
   記録し、オーナー判断に回す。
 - ラボ印・fixture 鍵・VM のリハーサル鍵が実機に見つかった場合は、受入を止める。
 - そのほかは [HIL キャンペーンの停止条件](hil-campaign.md#stop-conditions-and-review) に

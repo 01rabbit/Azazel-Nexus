@@ -770,7 +770,7 @@ def test_storage_is_measured_under_fixed_labels_without_paths(tmp_path):
     assert measured[0]["same_filesystem_as"] is None
     assert all(e["same_filesystem_as"] == "state_root" for e in measured[1:])
     assert all(e["total_bytes"] >= e["free_bytes"] >= 0 for e in measured)
-    assert [e["reason_code"] for e in entries[3:]] == ["absent", "absent"]
+    assert [e["reason_code"] for e in entries[3:]] == ["absent"]
     assert str(tmp_path) not in json.dumps(entries)
 
 
@@ -778,14 +778,13 @@ def test_storage_reports_refusal_codes_not_exception_text(tmp_path):
     def statvfs(path):
         if path.name == "audit":
             raise PermissionError("SECRET")
-        if path.name == "models":
+        if path.name == "edge-incidents":
             raise OSError(5, "SECRET")
         raise FileNotFoundError("SECRET")
     entries = snap.read_storage(tmp_path, statvfs=statvfs)
     codes = {e["label"]: e["reason_code"] for e in entries}
     assert codes == {"state_root": "absent", "audit": "not_permitted",
-                     "edge_incidents": "absent", "models": "read_failed",
-                     "mission_data": "absent"}
+                     "edge_incidents": "read_failed", "mission_data": "absent"}
     assert "SECRET" not in json.dumps(entries)
     section = status_view._storage(NOW)
     assert section["source"]["withheld"] == ["path"]

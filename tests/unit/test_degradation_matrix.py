@@ -1,4 +1,4 @@
-"""7 conditions x 5 failure modes, and the one thing none of them may do (#30).
+"""6 conditions x 5 failure modes, and the one thing none of them may do (#30).
 
 SO-06's acceptance condition is inherited verbatim: *100% continuation means
 zero divergence on the deterministic path, not nearly the same.* So the
@@ -49,7 +49,6 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 EVERYTHING = frozenset(CORE_CAPABILITIES) | {
     "extended_knowledge",
     "knowledge_lite",
-    "local_cognition",
     "edge_baseline",
 }
 
@@ -58,14 +57,14 @@ EVERYTHING = frozenset(CORE_CAPABILITIES) | {
 
 
 def test_the_matrix_covers_every_condition_against_every_mode():
-    assert len(MATRIX) == len(CONDITIONS) * len(FailureMode) == 35
+    assert len(MATRIX) == len(CONDITIONS) * len(FailureMode) == 30
 
 
 def test_no_two_optional_components_are_the_same_member():
     """An enum alias merges two components into one, silently.
 
-    `EDGE_CORE = "local_model"` would make `OptionalComponent.EDGE_CORE` and
-    `.LOCAL_MODEL` the same object: losing either would subtract both
+    `EDGE_CORE = "knowledge_lite"` would make `OptionalComponent.EDGE_CORE` and
+    `.KNOWLEDGE_LITE` the same object: losing either would subtract both
     capabilities, and every count-based check here would still balance
     because the set got smaller on both sides at once.
     """
@@ -99,7 +98,7 @@ def test_the_matrix_covers_every_optional_component():
     ids=lambda v: v.value if isinstance(v, FailureMode) else v,
 )
 def test_no_condition_in_any_mode_subtracts_a_core_capability(condition, mode):
-    """The whole point, asserted 35 times.
+    """The whole point, asserted 30 times.
 
     `Outcome` refuses to be built with a core capability missing, so a
     regression fails at construction rather than at a comparison someone might
@@ -119,10 +118,8 @@ def test_no_condition_in_any_mode_subtracts_a_core_capability(condition, mode):
 #: itself is a declaration, not a check -- so the issue's table is written out
 #: here and a row that quietly stops promising something goes red.
 PROMISED_BEYOND_CORE = {
-    "local_model_absent": (),
-    # The SO-06 key for `mio.advise`: no local cognition reaches the loop, so
-    # none is promised (PR3b review; it promised local cognition while the
-    # key still meant the remote route).
+    # The SO-06 key for `mio.advise`: no cognition is promised beyond the
+    # core (PR3b review; ADR-0016 removed the local model path).
     "remote_path_unreachable": (),
     "knowledge_node_absent": (),
     "knowledge_lite_absent": (),
@@ -295,11 +292,11 @@ def test_two_conditions_losing_one_component_still_report_separately():
 def test_the_reason_order_does_not_depend_on_how_the_failures_were_collected():
     forwards = assess(
         EVERYTHING,
-        {"audit_pressure": FailureMode.REFUSING, "local_model_absent": FailureMode.ABSENT},
+        {"audit_pressure": FailureMode.REFUSING, "edge_core_absent": FailureMode.ABSENT},
     )
     backwards = assess(
         EVERYTHING,
-        {"local_model_absent": FailureMode.ABSENT, "audit_pressure": FailureMode.REFUSING},
+        {"edge_core_absent": FailureMode.ABSENT, "audit_pressure": FailureMode.REFUSING},
     )
     assert [r.condition for r in forwards.reasons] == [
         r.condition for r in backwards.reasons
@@ -486,28 +483,23 @@ def test_releasing_nothing_releases_nothing():
 
 
 def test_a_degraded_outcome_reports_what_continues():
-    outcome = assess(EVERYTHING, {"local_model_absent": FailureMode.HANGING})
+    outcome = assess(EVERYTHING, {"knowledge_node_absent": FailureMode.HANGING})
     assert outcome.retained, "a degraded node must say what still works"
-    assert "local_cognition" in outcome.lost
+    assert "extended_knowledge" in outcome.lost
     assert "knowledge_lite" in outcome.retained
 
 
 @pytest.mark.parametrize("mode", list(FailureMode))
-def test_mio_advise_down_loses_local_cognition_even_with_the_model_running(mode):
-    """The SO-06 case keeps its key and faults `mio.advise`. The local model
-    may be running, but nothing reaches it from the loop, so local cognition
-    is lost -- never reported as continuing -- and is told apart from the
-    model itself being absent."""
+def test_mio_advise_down_loses_no_capability(mode):
+    """The SO-06 case keeps its key and faults `mio.advise`. This build has no
+    AI provider (ADR-0016), so nothing beyond the advice itself is lost: the
+    deterministic explanation is core and continues."""
     outcome = assess(EVERYTHING, {"remote_path_unreachable": mode})
-    assert outcome.lost == ("local_cognition",)
-    assert "local_cognition" not in outcome.retained
+    assert outcome.lost == ()
     assert outcome.deterministic_path_intact
-    model = assess(EVERYTHING, {"local_model_absent": mode})
-    assert model.lost == ("local_cognition",)
-    assert ({r.condition for r in outcome.reasons}
-            != {r.condition for r in model.reasons})
-    assert "may still be running" in outcome.reasons[0].detail
-    assert "may still be running" not in model.reasons[0].detail
+    assert "deterministic handoff" in outcome.reasons[0].detail
+    assert "local_model_absent" not in {c.key for c in CONDITIONS}
+    assert not hasattr(OptionalComponent, "LOCAL_MODEL")
 
 
 def test_degradation_is_a_capability_state_and_not_an_authority():

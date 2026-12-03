@@ -8,35 +8,39 @@
     },
     "explanations": [
       {
-        "content_kind": "ai_advice",
-        "content_label": "AI advice (local model)",
+        "content_kind": "deterministic_notice",
+        "content_label": "deterministic handoff notice (not AI)",
         "explained_at": "2026-10-29T03:14:30Z",
-        "failure_codes": [],
-        "generation_method": "deterministic_keyword_matching",
-        "generation_method_basis": "recorded",
-        "labelled_ai_output": true,
-        "local_route_answered": true,
-        "notice": null,
-        "outcome": "answered",
-        "route": "local",
-        "text": "決定論的な照合による候補の提示です。結論ではありません。重要な判断は担当者が根拠を確認してから行ってください。",
-        "text_state": "shown",
+        "failure_codes": [
+          "mio_handoff"
+        ],
+        "generation_method": "not_recorded",
+        "generation_method_basis": "none",
+        "labelled_ai_output": false,
+        "local_route_answered": false,
+        "notice": "No AI answer is available for this request, so it was handed to the deterministic path. This notice and any attached playbook reference are fixed or verified material, not an AI answer. Edge's deterministic control plane remains the decision and enforcement authority.",
+        "outcome": "refused",
+        "route": "deterministic handoff",
+        "text": null,
+        "text_state": "none",
         "transition": "opened"
       },
       {
-        "content_kind": "ai_advice",
-        "content_label": "AI advice (local model)",
+        "content_kind": "deterministic_notice",
+        "content_label": "deterministic handoff notice (not AI)",
         "explained_at": "2026-10-29T03:16:00Z",
-        "failure_codes": [],
-        "generation_method": "deterministic_keyword_matching",
-        "generation_method_basis": "recorded",
-        "labelled_ai_output": true,
-        "local_route_answered": true,
-        "notice": null,
-        "outcome": "answered",
-        "route": "local",
-        "text": "決定論的な照合による候補の提示です。結論ではありません。重要な判断は担当者が根拠を確認してから行ってください。",
-        "text_state": "shown",
+        "failure_codes": [
+          "mio_handoff"
+        ],
+        "generation_method": "not_recorded",
+        "generation_method_basis": "none",
+        "labelled_ai_output": false,
+        "local_route_answered": false,
+        "notice": "No AI answer is available for this request, so it was handed to the deterministic path. This notice and any attached playbook reference are fixed or verified material, not an AI answer. Edge's deterministic control plane remains the decision and enforcement authority.",
+        "outcome": "refused",
+        "route": "deterministic handoff",
+        "text": null,
+        "text_state": "none",
         "transition": "updated"
       }
     ],
@@ -48,7 +52,7 @@
     },
     "label_basis": "the explainer's content_kind: every answered local-route reply is labelled AI advice; the generation method is the one the explainer recorded with the answer or, for a record from before that, the one the fixed banner names",
     "model_identity": {
-      "reason_code": "model_identity_not_included_in_package",
+      "reason_code": "model_identity_not_recorded_in_explanation_ledger",
       "status": "unavailable"
     },
     "reason_code": null,
@@ -288,8 +292,10 @@
       "knowledge_available": true,
       "mio_available": true,
       "reason_code": null,
-      "refused": {},
-      "slow_result_store": "available",
+      "refused": {
+        "mio_handoff": 2
+      },
+      "slow_result_store": null,
       "snapshot": {
         "age_s": 1,
         "freshness": "fresh",
@@ -588,8 +594,8 @@
       "text_ja": "送信元アドレス・ルール番号・宛先ポートは伏せている"
     },
     {
-      "code": "ai_advice_unverified",
-      "text_ja": "AI の見解は推測であり検証されていない"
+      "code": "no_ai_answer",
+      "text_ja": "AI の回答はない（決定論的経路または利用不可）"
     },
     {
       "code": "occurrence_time_unverified",

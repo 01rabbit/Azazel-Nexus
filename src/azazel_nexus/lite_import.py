@@ -706,7 +706,7 @@ class TrustSnapshot:
         before this check, not an atomic transaction with a root file editor.
         """
         from .lite_trust import TrustRefused, TrustStore
-        from .model_paths import bounded_read
+        from .bounded_file import bounded_read
 
         try:
             return (TrustStore(self.root).path == self.trust_path
@@ -735,7 +735,7 @@ class TrustSnapshot:
 
 def _revocations_digest(root: Path) -> Optional[str]:
     """SHA-256 of the signed revocation list in a trust root, or None."""
-    from .model_paths import bounded_read
+    from .bounded_file import bounded_read
     from .revocation import REVOCATION_FILENAME
 
     try:
@@ -760,7 +760,7 @@ class CommissionedTrust:
     def snapshot(self) -> TrustSnapshot:
         from .lite_service import KnowledgeLite
         from .lite_trust import TrustRefused, TrustStore
-        from .model_paths import bounded_read
+        from .bounded_file import bounded_read
         from .revocation import RevocationRefused
         from .signature import SignatureRefused
 
@@ -810,7 +810,7 @@ class CommissionedTrust:
         """
         from .lite_service import KnowledgeLite
         from .lite_trust import TrustRefused, TrustStore
-        from .model_paths import bounded_read
+        from .bounded_file import bounded_read
         from .signature import SignatureRefused
 
         try:
@@ -837,7 +837,7 @@ def _read_trusted(*, root: Path, trust_root: Path,
     input or exception text leaves this adapter.
     """
     from .lite_trust import TrustRefused
-    from .model_paths import bounded_read
+    from .bounded_file import bounded_read
 
     def summary(state, reason, generation=None, freshness="absent"):
         return status_refused(state, reason, generation, freshness)

@@ -12,14 +12,13 @@
     "status": "known"
   },
   "lab_host": false,
-  "schema": "azazel-nexus/status-view/2",
+  "schema": "azazel-nexus/status-view/3",
   "sections": {
     "capability": {
       "lost": [
         "extended_knowledge",
         "knowledge_lite",
-        "full_host_redirect",
-        "local_cognition"
+        "full_host_redirect"
       ],
       "reason_code": null,
       "retained": [
@@ -1154,79 +1153,47 @@
       "status": "observed"
     },
     "operator_view": {
-      "admission_build_switch": "off",
       "inputs": {
         "core_reserve": "readable",
-        "mio_entry_record": "absent",
-        "model_store": "readable"
+        "mio_entry_record": "readable"
       },
-      "models_omitted": 0,
       "operations": [
         {
           "available": true,
           "confirmation": "profile",
           "reason": "an operator may set the ceiling at any time. It admits nothing by itself",
           "transition": "mio.profile.commissioned"
-        },
-        {
-          "available": false,
-          "confirmation": "license acknowledgement",
-          "reason": "no model shown here is waiting on an acknowledgement",
-          "transition": "mio.model.license_acknowledged"
-        },
-        {
-          "available": false,
-          "confirmation": "model import",
-          "reason": "no catalog has been presented, so there is no model an operator could select. A catalog is not the same as an empty one",
-          "transition": "mio.model.import.promoted"
-        },
-        {
-          "available": false,
-          "confirmation": "model acquisition",
-          "reason": "no acquisition path is commissioned/startable on this node. It is absent rather than switched off. The offline import route is unaffected: install from an operator's media",
-          "transition": "mio.model.acquisition.planned"
-        },
-        {
-          "available": false,
-          "confirmation": "provider admission",
-          "reason": "the resource gate refuses for want of a measured Core reserve (HG-05). This holds on every profile: selecting fastest-permitted does not admit a provider, and M.I.O. is not functional",
-          "transition": "mio.provider.admitted"
         }
       ],
       "provider": {
         "reason_codes": [
-          "admission_switched_off_in_build",
-          "core_reserve_unmeasured",
-          "admission_record_unread"
+          "no_provider_in_build"
         ],
-        "state": "not admitted"
+        "state": "unavailable"
       },
-      "reason_code": "inputs_not_all_read",
-      "schema": "azazel-nexus/status-view/operator-view/2",
+      "reason_code": null,
+      "schema": "azazel-nexus/status-view/operator-view/3",
       "sections": [
         {
           "key": "cognition",
           "rows": [
             {
               "axis": "mio_profile",
-              "reason": "the commissioned ceiling was not read by this account",
-              "reason_code": "not_read",
-              "value": null
+              "reason": "the ceiling on what route selection may consider; it admits nothing by itself",
+              "value": "local-only"
             },
             {
               "axis": "provider_state",
-              "reason": "the resource gate refuses for want of a measured Core reserve (HG-05). This holds on every profile: selecting fastest-permitted does not admit a provider, and M.I.O. is not functional",
+              "reason": "this build has no AI provider: local model inference, with its fetch, import and admission, was removed (ADR-0016). The deterministic handoff answers, and the profile does not change that",
               "reason_codes": [
-                "admission_switched_off_in_build",
-                "core_reserve_unmeasured",
-                "admission_record_unread"
+                "no_provider_in_build"
               ],
-              "value": "not admitted"
+              "value": "unavailable"
             },
             {
               "axis": "mio_summary",
               "reason": "",
-              "value": "M.I.O. routing and commissioning control plane implemented; provider execution unavailable pending hardware evidence and provider integration"
+              "value": "M.I.O. answers with the deterministic handoff; this build has no AI provider (ADR-0016)"
             }
           ],
           "title": "M.I.O."
@@ -1246,78 +1213,34 @@
             },
             {
               "axis": "disk_total_mib",
-              "reason": "displayed; an import checks free space for itself",
+              "reason": "displayed",
               "value": 3
             },
             {
               "axis": "disk_free_mib",
-              "reason": "displayed; an import checks free space for itself",
+              "reason": "displayed",
               "value": 1
             },
             {
               "is_this_node": true,
               "nominal_gib": 8,
-              "note": "what a host of this class selects. A class is not evidence that any capability fits, and nothing is chosen, fetched or started because it appears here",
+              "note": "what a host of this class selects. A class is not evidence that any capability fits, and nothing is chosen or started because it appears here",
               "profile": "core"
             },
             {
               "is_this_node": false,
               "nominal_gib": 16,
-              "note": "what a host of this class selects. A class is not evidence that any capability fits, and nothing is chosen, fetched or started because it appears here",
+              "note": "what a host of this class selects. A class is not evidence that any capability fits, and nothing is chosen or started because it appears here",
               "profile": "lite"
             },
             {
               "is_this_node": false,
               "nominal_gib": 32,
-              "note": "what a host of this class selects. A class is not evidence that any capability fits, and nothing is chosen, fetched or started because it appears here",
+              "note": "what a host of this class selects. A class is not evidence that any capability fits, and nothing is chosen or started because it appears here",
               "profile": "standard"
             }
           ],
           "title": "Resources"
-        },
-        {
-          "key": "catalog",
-          "rows": [
-            {
-              "axis": "catalog_state",
-              "reason": "no catalog has been presented; the node was told nothing",
-              "value": "absent"
-            }
-          ],
-          "title": "Catalog"
-        },
-        {
-          "key": "import",
-          "rows": [
-            {
-              "axis": "inbox",
-              "entries": [],
-              "reason": "artifacts an operator has placed; listing reads none of them",
-              "value": 0
-            },
-            {
-              "axis": "staging",
-              "reason": "staging holds nothing between imports; anything found there is debris and is swept when the next import starts",
-              "value": 0
-            },
-            {
-              "axis": "quarantine",
-              "reason": "held and nothing else: never executed, extracted, served or retried",
-              "value": 0
-            },
-            {
-              "axis": "promoted",
-              "entries": [],
-              "reason": "installed in the current generation. Installed is not admitted and not activated",
-              "value": 0
-            },
-            {
-              "axis": "rollback_target",
-              "reason": "no earlier generation is retained, so there is nothing to restore",
-              "value": null
-            }
-          ],
-          "title": "Offline import"
         }
       ],
       "source": {
@@ -1325,11 +1248,9 @@
         "reader": "operator_view_source.read_section",
         "writes": "none"
       },
-      "status": "partial",
-      "status_sentence": "M.I.O. routing and commissioning control plane implemented; provider execution unavailable pending hardware evidence and provider integration",
-      "unread_inputs": [
-        "mio_entry_record"
-      ]
+      "status": "read",
+      "status_sentence": "M.I.O. answers with the deterministic handoff; this build has no AI provider (ADR-0016)",
+      "unread_inputs": []
     },
     "profile": {
       "profile": "core",
@@ -1435,23 +1356,7 @@
             "reason_code": null,
             "status": "read",
             "sub_state": "running",
-            "unit": "azazel-mio-locald.service"
-          },
-          {
-            "active_state": "active",
-            "load_state": "loaded",
-            "reason_code": null,
-            "status": "read",
-            "sub_state": "running",
             "unit": "azazel-mio-referenced.service"
-          },
-          {
-            "active_state": "active",
-            "load_state": "loaded",
-            "reason_code": null,
-            "status": "read",
-            "sub_state": "running",
-            "unit": "azazel-model-fetchd.service"
           },
           {
             "active_state": "inactive",
@@ -1528,16 +1433,6 @@
           "available_bytes": 2048000,
           "free_bytes": 2457600,
           "label": "edge_incidents",
-          "read_only": false,
-          "reason_code": null,
-          "same_filesystem_as": "state_root",
-          "status": "measured",
-          "total_bytes": 4096000
-        },
-        {
-          "available_bytes": 2048000,
-          "free_bytes": 2457600,
-          "label": "models",
           "read_only": false,
           "reason_code": null,
           "same_filesystem_as": "state_root",

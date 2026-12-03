@@ -260,12 +260,12 @@ def _activation(harness: Harness) -> str:
             probe_path=harness.root / "empty-edge-probe.json",
         ),
     )
-    # Not "everything governed". A unit naming a capability this build does
-    # not wire is withheld for that -- `azazel-model-fetchd.service` has no
-    # transport here; locald has no admitted model provider. Granting either
-    # would enable a unit that starts and
-    # exits at the next boot. Checked as two statements rather than one count,
-    # so that a pass which granted the wrong set cannot satisfy it.
+    # Not "everything governed": Edge Core is withheld below for having no
+    # installed package. No governed unit needs a wiring capability any more
+    # (the fetcher and locald left with ADR-0016), and the pass must say so
+    # rather than withhold one for having nothing wired. Checked as two
+    # statements rather than one count, so that a pass which granted the
+    # wrong set cannot satisfy it.
     expected = {d.name for d in CORE_UNITS
                 if d.wiring is None and d.tier is UnitTier.SUPPORTING}
     if set(outcome.granted) != expected:
@@ -273,17 +273,11 @@ def _activation(harness: Harness) -> str:
             f"granted {sorted(outcome.granted)}, expected {sorted(expected)}"
         )
     unwired = {d.name for d in CORE_UNITS if d.wiring is not None}
-    if not unwired:
-        raise RuntimeError(
-            "no governed unit needs wiring, so the withholding below was not "
-            "checked against anything"
-        )
+    if unwired:
+        raise RuntimeError(f"{sorted(unwired)} name a wiring capability; none should")
     for verdict in outcome.verdicts:
-        if verdict.unit in unwired and not verdict.reason.startswith("wiring_absent"):
-            raise RuntimeError(
-                f"{verdict.unit} was withheld for {verdict.reason!r}, not for "
-                "having nothing to serve"
-            )
+        if verdict.reason.startswith("wiring_absent"):
+            raise RuntimeError(f"{verdict.unit} was withheld for wiring, which nothing needs")
     edge_verdict = next(v for v in outcome.verdicts if v.unit == "azazel-edge-core.service")
     # A lease-bearing pass now reads the installed package (#198); the
     # harness installs none, so the package check itself must be what fails.
@@ -296,9 +290,8 @@ def _activation(harness: Harness) -> str:
         )
     harness.manager = manager  # type: ignore[attr-defined]
     return (
-        f"{len(outcome.granted)} supporting units granted; "
-        f"{len(unwired)} withheld for having no provider or transport wired in this "
-        "build; edge-baseline-ready correctly withheld"
+        f"{len(outcome.granted)} supporting units granted; none needs a wiring "
+        "capability in this build; edge-baseline-ready correctly withheld"
     )
 
 
@@ -440,7 +433,6 @@ def _lite_matrix(harness: Harness) -> str:
 
     from azazel_nexus.capability import CapabilityState
     from azazel_nexus.cognition import read_cognition
-    from azazel_nexus.compatibility import TestedTupleSet
     from azazel_nexus.integration import EdgePresence, build_view
     from azazel_nexus.lite_service import LiteReading, LiteState
     from azazel_nexus.resource_profile import ResourceProfile
@@ -456,9 +448,7 @@ def _lite_matrix(harness: Harness) -> str:
         ("knowledge quarantined", reading(LiteState.QUARANTINED)),
     )
 
-    cognition = read_cognition(
-        [], profile=ResourceProfile.LITE, tested=TestedTupleSet(), host=None
-    )
+    cognition = read_cognition(profile=ResourceProfile.LITE)
     composed = 0
     for name, knowledge in configurations:
         view = build_view(
@@ -983,8 +973,10 @@ def _core_reserve_path(harness: Harness) -> str:
 
     `HG-05` is open: nobody has measured the Core reserve on target hardware,
     and this stage takes no measurement either. What it drives is the path a
-    measurement would travel -- record, validation, reserve, admission gate --
-    in the three states that matter, on the machine running this harness.
+    measurement would travel -- record, validation, reserve, headroom -- in
+    the three states that matter, on the machine running this harness. There
+    is no admission gate behind it any more: the local model path was removed
+    (ADR-0016), and the reserve stays a fact about the node.
 
     The record it writes is **synthetic and says so**: its `harness_version`
     is not the real harness's, and this stage asserts that. A record that
@@ -993,21 +985,9 @@ def _core_reserve_path(harness: Harness) -> str:
     """
 
     import json
-    from pathlib import Path as _Path
 
     from azazel_nexus_runtime.core_reserve_probe import HARNESS_VERSION
 
-    from azazel_nexus.cognition import (
-        AdmissionGate,
-        ResourceEvidence,
-        admit_local_model,
-    )
-    from azazel_nexus.compatibility import (
-        ADMITTED_ARCHITECTURE,
-        HostFacts,
-        TestedTuple,
-        TestedTupleSet,
-    )
     from azazel_nexus.core_reserve import (
         MIN_SAMPLES,
         REQUIRED_SUBSYSTEMS,
@@ -1024,64 +1004,13 @@ def _core_reserve_path(harness: Harness) -> str:
     if SYNTHETIC == HARNESS_VERSION:
         raise RuntimeError("the synthetic marker collided with the real harness's version")
 
-    component = "sha256:" + "1" * 64
-    digest = "sha256:" + "2" * 64
-    host = HostFacts(
-        os_abi="debian-13/linux-6.12",
-        architecture=ADMITTED_ARCHITECTURE,
-        cpu_features=frozenset({"avx2"}),
-        fabric_version="v0.10.0",
-        fabric_features=frozenset(),
-        schema_features=frozenset(),
-        profile=ResourceProfile.LITE,
-        overlay_schema="3",
-        security_epoch=4,
-    )
-    tested = TestedTupleSet.of(
-        [
-            TestedTuple(
-                component_digest=component,
-                model_role="embedding",
-                adapter_digest=digest,
-                renderer_digest=digest,
-                toolchain_digest=digest,
-                os_abi="debian-13/linux-6.12",
-                architecture=ADMITTED_ARCHITECTURE,
-                fabric_version="v0.10.0",
-                profile=ResourceProfile.LITE,
-                overlay_schema="3",
-                security_epoch=4,
-                max_rollback_version="0.9.0",
-            )
-        ]
-    )
-    # Ephemeral test evidence lives outside the shipped packages.
-    import importlib.util
-    from dataclasses import replace
-
-    spec = importlib.util.spec_from_file_location("admission_test_evidence", ROOT / "tests/unit/admission_helpers.py")
-    helper = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(helper)
-
-    def evidenced(need=1000):
-        provider = _reserve_provider(component, memory_need_mib=need)
-        return replace(provider, evidence=helper.evidence(component=component, need=need))
-
-    provider = evidenced()
-
     room = harness.root / "core-reserve"
     room.mkdir(parents=True, exist_ok=True)
 
-    # 1. No record: every node in this build. The gate refuses for want of a
-    #    measurement, and says so.
+    # 1. No record: every node in this build. No reserve is derived.
     absent = load_reserve(room / "core-reserve.json")
     if absent is not None:
         raise RuntimeError("a node with no record produced a reserve")
-    unmeasured = admit_local_model(provider, host=host, tested=tested, resources=None)
-    if unmeasured.failed_gate is not AdmissionGate.RESOURCE_TOPOLOGY:
-        raise RuntimeError(f"with no reserve the gate was {unmeasured.failed_gate}")
-    if "unmeasured" not in unmeasured.reason:
-        raise RuntimeError("the refusal does not name the unmeasured reserve")
 
     samples = tuple(
         Sample(offset_seconds=i * 10, resident_mib=2000) for i in range(MIN_SAMPLES + 1)
@@ -1116,9 +1045,8 @@ def _core_reserve_path(harness: Harness) -> str:
     if load_reserve(fixture_path) is not None:
         raise RuntimeError("a fixture record produced a reserve")
 
-    # 3. A record shaped like a measurement: the reserve is derived, the
-    #    resource gate decides, and the next gate refuses for having no
-    #    implementation. One gate further, and no further.
+    # 3. A record shaped like a measurement: the reserve is derived, and the
+    #    headroom arithmetic decides what would fit.
     measured_path = room / "measured.json"
     record = build_record(provenance=Provenance.MEASURED, **common)
     measured_path.write_text(
@@ -1137,25 +1065,10 @@ def _core_reserve_path(harness: Harness) -> str:
     if reserve_from(record) != reserve:
         raise RuntimeError("the reserve differs between the file and the record")
 
-    fits = admit_local_model(
-        provider,
-        host=host,
-        tested=tested,
-        resources=ResourceEvidence(reserve=reserve, envelope_mib=15000),
-    )
-    if fits.admitted or fits.failed_gate is not AdmissionGate.APPROVAL:
-        raise RuntimeError(f"with a reserve the answer was {fits.failed_gate}, admitted={fits.admitted}")
-
-    too_large = admit_local_model(
-        evidenced(3000),
-        host=host,
-        tested=tested,
-        resources=ResourceEvidence(reserve=reserve, envelope_mib=4500),
-    )
-    if too_large.failed_gate is not AdmissionGate.RESOURCE_TOPOLOGY:
-        raise RuntimeError("an oversized provider was not refused by the resource gate")
+    if not reserve.fits(memory_need_mib=1000, envelope_mib=15000):
+        raise RuntimeError("a need inside the headroom does not fit the reserve")
     if reserve.fits(memory_need_mib=3000, envelope_mib=4500):
-        raise RuntimeError("a provider larger than headroom fits the reserve")
+        raise RuntimeError("a need larger than the headroom fits the reserve")
 
     # And the node's own record path on this machine is still empty.
     from azazel_nexus.core_reserve import RESERVE_RECORD_PATH
@@ -1164,26 +1077,9 @@ def _core_reserve_path(harness: Harness) -> str:
         raise RuntimeError(f"{RESERVE_RECORD_PATH} exists on this machine")
 
     return (
-        "no measurement was taken: fixture reserve records refused, synthetic "
-        "test-minted providers reached resource and approval gates. "
-        "No provider was admitted"
-    )
-
-
-def _reserve_provider(component: str, memory_need_mib: int = 1000):
-    from azazel_nexus.cognition import LocalModelProvider
-
-    return LocalModelProvider(
-        name="local-model",
-        component_digest=component,
-        declared_format="gguf",
-        tokenizer_format="sentencepiece",
-        runtime_version="1.4.0",
-        quantization="q4_k_m",
-        context_size=2048,
-        memory_need_mib=memory_need_mib,
-        evidence=None,
-        role="embedding",
+        "no measurement was taken: fixture reserve records refused; a synthetic "
+        "record yielded a reserve whose headroom arithmetic holds. There is no "
+        "provider to admit in this build"
     )
 
 
@@ -1205,7 +1101,7 @@ def _setup_snapshot(harness: Harness, point: str) -> dict:
     assert document["provider_admission"] == "blocked"
     steps = {step["name"]: step for step in document["steps"]}
     assert steps["provider-admission"]["status"] == "blocked"
-    assert "unmeasured" in steps["provider-admission"]["reason"]
+    assert "no AI provider in this build" in steps["provider-admission"]["reason"]
     if not hasattr(harness, "setup_snapshots"):
         harness.setup_snapshots = {}
     harness.setup_snapshots[point] = steps

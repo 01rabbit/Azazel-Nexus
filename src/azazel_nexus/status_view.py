@@ -3,7 +3,7 @@
 `build` turns what `status` has read into a `StatusView`:
 
 * `view` -- the read model. A plain, JSON-serialisable dict, schema
-  `azazel-nexus/status-view/2`, built **by allowlist**: every value is copied
+  `azazel-nexus/status-view/3`, built **by allowlist**: every value is copied
   field by field from what a strict reader already checked (the snapshot
   readers in `edge_intake`, `incident_explain` and `audit_status`, the route
   ledger reader in `mio_status`, Knowledge Lite's `status_summary`) or from a
@@ -60,8 +60,10 @@ __all__ = ["SCHEMA", "StatusView", "build", "dumps", "render_text"]
 #: `/2` since PR3b (ADR-0014): the remote route's fields left the read model
 #: (the mio reasons' `trust`, `topology` and `health.remote`, and the
 #: operator view's `inputs.remote_consent`), which ADR-0007 D6 makes a new
-#: major version. A reader of `/1` refuses this one.
-SCHEMA = "azazel-nexus/status-view/2"
+#: major version. `/3` since PR4 (ADR-0016): the operator view went to
+#: `operator-view/3` (no model store, catalog, import or model operations).
+#: A reader of an earlier version refuses this one.
+SCHEMA = "azazel-nexus/status-view/3"
 
 #: Fixed statement of who decides; the view never derives authority.
 AUTHORITY = {
@@ -113,8 +115,7 @@ REASON_CODES = frozenset({
     # The NOC section (U3).
     "collection_failed", "active_check_not_performed", "role_evidence_not_provided",
     # The operator_view section (S-04, `operator_view_source`).
-    "inputs_not_all_read", "not_read", "catalog_permission_denied", "catalog_refused",
-    "catalog_absent", "catalog_unsigned", "catalog_invalid", "catalog_unreadable",
+    "inputs_not_all_read", "not_read",
 })
 #: Knowledge Lite's closed status shape (`lite_import.status_summary`).
 KNOWLEDGE_STATES = frozenset({"available", "stale", "unavailable", "quarantined"})
@@ -827,13 +828,8 @@ def _recent_extra(value, snapshot, now=None, reader="operator"):
             from .guidance_record import guidance_view, read_guidance
             read_guidance(explanation["guidance"], public=True)
             copy["explanation"]["guidance_view"] = _plain(guidance_view(explanation["guidance"]))
-        if "slow_analysis" in explanation:
-            # Re-run the strict recent reader before forwarding this bounded projection.
-            from .incident_explain import read_recent_incidents
-            _require(read_recent_incidents(json.dumps(value).encode()) == value)
-            from .incident_explain import public_slow_analysis
-            slow = public_slow_analysis(explanation["slow_analysis"], row["incident_id"], now)
-            copy["explanation"]["slow_analysis"] = slow
+        # No slow analysis: an older build's is dropped by the strict recent
+        # reader (ADR-0016), so it never reaches this projection.
         copy["explanation"]["knowledge_refs"] = [
             _knowledge_ref(ref) for ref in explanation["knowledge_refs"]]
         copy["edge_decision"] = {"kind": "would", "action": row["edge_would"],
@@ -1107,7 +1103,7 @@ def _noc(now, reader: str = "operator") -> dict:
 
 
 def _operator_view(report, mio_status, storage) -> dict:
-    """The catalog, import, admission and confirmations screen (S-04).
+    """The M.I.O. profile, provider and confirmation screen (S-04).
 
     Built by `operator_view_source` from what this account can read, as a
     versioned section of its own; never raises.
@@ -1187,7 +1183,7 @@ def build(
         broker = broker_summary(now=wall_now)
         terminal["broker_level"] = broker["status_level"]
     # Read once: the M.I.O. section counts it as entryd's liveness evidence,
-    # and the operator_view section reads the admission record from it.
+    # and the operator_view section reads the recorded ceiling from it.
     mio_status = _guarded_section(_mio_status, now, reader)
     # Measured once: the operator view shows the same free space.
     storage = _guarded_section(_storage, now)
@@ -1460,12 +1456,7 @@ def _text_operator_view(section, out) -> None:
     codes = ", ".join(provider.get("reason_codes") or ()) or "none"
     print(f"operator view: {section['status']}"
           + (f" ({section['reason_code']})" if section.get("reason_code") else ""), file=out)
-    print(f"    provider: {provider.get('state')}; refusing gates: {codes}", file=out)
-    print(f"    admission build switch: {section.get('admission_build_switch')}", file=out)
-    catalog = next((row for sec in section.get("sections") or () if sec.get("key") == "catalog"
-                    for row in sec.get("rows") or () if row.get("axis") == "catalog_state"), {})
-    print(f"    catalog: {catalog.get('value') or 'not read'}"
-          + (f" ({catalog['reason_code']})" if catalog.get("reason_code") else ""), file=out)
+    print(f"    provider: {provider.get('state')} ({codes})", file=out)
     unread = section.get("unread_inputs") or ()
     if unread:
         print("    inputs not read or not usable here: " + ", ".join(unread), file=out)

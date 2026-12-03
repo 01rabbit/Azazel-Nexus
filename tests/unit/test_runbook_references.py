@@ -23,9 +23,7 @@ import pytest
 REPO = Path(__file__).resolve().parents[2]
 DOCS = REPO / "docs"
 RUNBOOKS = (*sorted((DOCS / "hil-runbooks").glob("*.md")),
-            DOCS / "hil-campaign.md", DOCS / "hil-evidence-records.md",
-            DOCS / "local-model-admission.md")
-ADMISSION = DOCS / "hil-runbooks" / "mio-admission.md"
+            DOCS / "hil-campaign.md", DOCS / "hil-evidence-records.md")
 CODE_ROOTS = (REPO / "src", REPO / "runtime" / "src", REPO / "tools")
 
 #: Operator placeholders written in capitals; none of them names a code symbol.
@@ -36,7 +34,7 @@ PLACEHOLDERS = {"DAEMON_ACCOUNT", "RUN_ID", "APPROVER_PUBLIC_HEX", "MODEL_ID", "
 EXTERNAL_REPOSITORY_PATHS = {"packaging/nexus-core/nexus_core_package.py"}
 #: Host paths owned by the code; anything else (/proc, /sys, media) is external.
 HOST_PREFIXES = ("/etc/azazel", "/var/lib/azazel", "/usr/libexec/azazel",
-                 "/run/azazel-mio-identity", "/usr/share/azazel")
+                 "/usr/share/azazel")
 #: Operator-chosen directories that only share a code prefix: the offline
 #: bundle's documented `--into` parent (debian-live-install.md) is an argument,
 #: not a path the code owns.
@@ -238,8 +236,10 @@ def test_refusal_symbols_and_constants_exist_in_code():
                 continue
             checked.add(symbol)
             assert symbol in names, f"{path.name}: {symbol} does not exist in the code"
-    assert {"ADMISSION_DISABLED", "RESERVE_VIRTUALIZATION_OBSERVED", "ATTESTER_IS_APPROVER",
-            "LOCAL_MODEL_ADMISSION_ENABLED"} <= checked
+    # Sentinels that the scan reaches the runbooks at all (the admission
+    # runbook's symbols left with it, ADR-0016).
+    assert {"RESERVE_VIRTUALIZATION_OBSERVED", "HANDOFF_RESERVE_MS",
+            "LAB_PROFILE_NOT_FOR_PRODUCTION"} <= checked
 
 
 def _host_paths(text):
@@ -275,98 +275,3 @@ def test_repository_paths_exist():
                 if token in EXTERNAL_REPOSITORY_PATHS:
                     continue
                 assert (REPO / token).exists(), f"{path.name}: {token} does not exist"
-
-
-# -- values the admission runbook states exactly -------------------------------
-
-
-def _admission():
-    return ADMISSION.read_text(encoding="utf-8")
-
-
-def test_the_signing_prefix_is_the_operator_approval_transcript():
-    from azazel_nexus.operator_trust import ApprovalPurpose, approval_message
-
-    prefix = approval_message(ApprovalPurpose.LOCAL_MODEL_ADMISSION, b"x")[:-1]
-    text = _admission()
-    stated = re.search(r"must print exactly\s+`([0-9a-f]+)`", text)
-    assert stated and stated.group(1) == prefix.hex()
-    printf = re.search(r"printf '(azazel-nexus/operator-approval/[^']+)'", text)
-    assert printf and printf.group(1).replace("\\000", "\0").encode() == prefix
-    assert f"head -c {len(prefix)} message.bin" in text
-
-
-def test_the_runtime_pin_is_the_code_pin():
-    from azazel_nexus.model_runtime import LLAMA_RUNTIME_DIGESTS, LLAMA_RUNTIME_ID
-
-    text = _admission()
-    assert f"`{LLAMA_RUNTIME_DIGESTS['x86_64']}`" in text
-    assert f"`{LLAMA_RUNTIME_ID}`" in text
-
-
-def test_the_request_line_has_exactly_the_cli_fields():
-    from azazel_nexus_runtime import model_admission_cli
-
-    from azazel_nexus import model_admission as admission
-
-    tree = ast.parse(Path(model_admission_cli.__file__).read_text(encoding="utf-8"))
-    sets = [node for node in ast.walk(tree) if isinstance(node, ast.Set)
-            and {"operator", "issued_at"} <= {getattr(e, "value", None) for e in node.elts}]
-    assert len(sets) == 1
-    expected = {element.value for element in sets[0].elts}
-    line = re.search(r"printf '%s\\n' '(\{\"envelope_floor_mib[^']+)'", _admission()).group(1)
-    raw = line.replace("FLOOR", "1").replace("NEED", "1").encode()
-    assert set(admission.decode(raw)) == expected
-
-
-def test_the_policy_and_wrapper_examples_decode():
-    from azazel_nexus import model_admission as admission
-
-    text = _admission()
-    policy = re.search(r"printf '%s' '(\{\"max_seconds[^']+)'", text).group(1).encode()
-    assert admission.AdmissionPolicy.from_bytes(policy).roles == ("embedding",)
-    wrapper = re.search(r"printf '(\{\"payload_b64[^']+)'", text).group(1)
-    raw = (wrapper % ("eyJhIjoxfQ==", "00" * 64)).encode()
-    doc = admission.decode(raw)
-    assert set(doc) == {"schema", "payload_b64", "signature_hex"}
-    assert doc["schema"] == admission.FILE_SCHEMA
-
-
-def test_the_campaign_fields_are_the_validator_fields():
-    from azazel_nexus import hil_records
-    from azazel_nexus.virtualization import SENSORS
-
-    source = Path(hil_records.__file__).read_text(encoding="utf-8")
-    fields = re.search(r"fields = \{([^}]+)\}", source.split("def _mio_campaign", 1)[1])
-    runtime_fields = set(re.findall(r'"([a-z0-9_]+)"', fields.group(1)))
-    assert len(runtime_fields) == 7
-    text = _admission()
-    for name in (*runtime_fields, *SENSORS, "virtualization_not_observed",
-                 hil_records.MIO_CAMPAIGN_SCHEMA):
-        assert f"`{name}`" in text, name
-    for key, value in {"class": "hardware-only", "platform": "rugged-x86_64-linux",
-                       "provenance": "measured"}.items():
-        assert f"| `{key}` | `{value}` |" in text
-    from azazel_nexus_runtime.core_reserve_probe import HARNESS_VERSION
-
-    assert f"`{HARNESS_VERSION}`" in text
-
-
-def test_the_runbook_states_the_cli_output_lines():
-    from azazel_nexus_runtime import model_admission_cli
-
-    literals = _module_names(Path(model_admission_cli.__file__))
-    text = _admission()
-    for line in ("signs nothing, authorizes nothing / 署名・認可は行いません",
-                 "feature disabled / 機能無効",
-                 "domain/purpose: azazel-nexus/operator-approval/v1\\0local-model-admission\\0"):
-        assert f"`{line}`" in text
-        assert line in literals
-    assert "embedding -> " in literals
-
-
-def test_vm_output_is_never_evidence():
-    text = " ".join(_admission().split())
-    assert "## 17. VM rehearsal (never evidence)" in _admission()
-    assert "Its outputs are never HIL evidence" in text
-    assert "never enroll them on a DUT" in text

@@ -62,7 +62,6 @@ def _maximal_row(n):
                        "freshness": "current", "as_of": "2026-11-06T00:00:00Z", "citation": "c" * 160,
                        "revocation_status": "clear", "claim_status": "reported_unverified"}] * 8
     f["dependency_outcome"] = {"knowledge": "available", "deception": "absent"}
-    e["slow_analysis"] = {"state": "complete", "usage": "known", "verification": "model_proposed_unverified",
-                          "hypotheses": [text(240)] * 4, "unknowns": [text(240)] * 8,
-                          "next_checks": [text(240)] * 8}
+    # No slow analysis: the reader drops an older build's (ADR-0016), so a row
+    # that carried one is no larger than this once read.
     return r

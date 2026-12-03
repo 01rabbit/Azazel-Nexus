@@ -2,9 +2,9 @@
 
 A **profile** is the ceiling on the candidate set that route selection may
 later choose from. It is not a grant: selecting the widest profile admits no
-provider, because every admission gate still runs afterwards
-(`cognition.admit_local_model`, and the Core reserve that `HG-05` has not
-measured).
+provider -- and this build has none to admit (ADR-0016). The three words
+stay, so a commissioned profile keeps its meaning for the advice designed
+after first light (ADR-0015).
 
 `docs/mio-route-policy.md` §2 is the specification. This module is its
 foundation: the profile, how a profile is recommended at commissioning, and

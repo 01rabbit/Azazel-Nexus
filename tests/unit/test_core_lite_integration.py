@@ -35,8 +35,7 @@ from azazel_nexus import lite_service as lite_service_module
 from azazel_nexus import routing as routing_module
 from azazel_nexus import sanitizer as sanitizer_module
 from azazel_nexus.capability import CapabilityState
-from azazel_nexus.cognition import CognitionState, read_cognition
-from azazel_nexus.compatibility import TestedTupleSet
+from azazel_nexus.cognition import read_cognition
 from azazel_nexus.functional_readiness import (
     CONTROL_PLANE_ONLY,
     READINESS,
@@ -45,16 +44,7 @@ from azazel_nexus.functional_readiness import (
 from azazel_nexus.integration import MISSING, EdgePresence, build_view
 from azazel_nexus.lite_service import LiteReading, LiteState
 from azazel_nexus.resource_profile import ResourceProfile
-from azazel_nexus.routing import (
-    ROUTE_ORDER,
-    Budgets,
-    FallbackTrigger,
-    RequestEnvelope,
-    Route,
-    fallback_for,
-    select_route,
-)
-from azazel_nexus.sanitizer import PrivacyClass
+from azazel_nexus.routing import Route
 
 #: The modules a Lite node is composed of. Scanned together, because a
 #: boundary that holds in each and not across them is not a boundary.
@@ -72,9 +62,9 @@ def knowledge(state: LiteState) -> LiteReading:
 
 
 def cognition(**overrides):
-    call = {"profile": ResourceProfile.LITE, "tested": TestedTupleSet(), "host": None}
+    call = {"profile": ResourceProfile.LITE}
     call.update(overrides)
-    return read_cognition([], **call)
+    return read_cognition(**call)
 
 
 @pytest.fixture()
@@ -191,26 +181,9 @@ def test_no_configuration_names_a_remote_route() -> None:
         assert "remote" not in built.row("cognition_route", "mio").value, name
 
 
-def test_a_node_with_no_provider_never_routes_a_request_off_the_node() -> None:
-    decision = select_route(
-        envelope=RequestEnvelope(
-            correlation_id="c",
-            privacy_class=PrivacyClass.P1_SANITIZED,
-            deadline="2099-01-01T00:00:00Z",
-            expiry="2099-01-01T00:00:00Z",
-        ),
-        admissions=[],
-        now="2026-09-21T00:00:00Z",
-        budgets=Budgets(
-            max_request_bytes=1,
-            max_response_bytes=1,
-            requests_per_hour=1,
-            deadline_seconds=1,
-            max_concurrency=1,
-        ),
-    )
-    assert decision.route is Route.DETERMINISTIC_HANDOFF
-    assert decision.blocks_deterministic_path() is False
+def test_the_only_route_is_the_deterministic_handoff() -> None:
+    """There is no AI route (ADR-0014, ADR-0016): nothing to route off the node."""
+    assert [route.value for route in Route] == ["deterministic handoff"]
 
 
 # -- the privilege boundary survives composition ---------------------------
@@ -332,20 +305,6 @@ def test_a_failure_in_one_feature_does_not_change_another_feature_s_row() -> Non
     ).value
     assert healthy.row("capability").value == knowledge_broken.row("capability").value
     assert healthy.row("edge").value == knowledge_broken.row("edge").value
-
-
-@pytest.mark.parametrize("trigger", list(FallbackTrigger))
-@pytest.mark.parametrize("from_route", list(Route))
-def test_degradation_only_ever_narrows(trigger: FallbackTrigger, from_route: Route) -> None:
-    """Restated here because it is a property of the composition too.
-
-    A failure in any feature may reduce what the node can do. It may never
-    widen it, and a widening is the one direction that would turn a fault into
-    a reason to disclose more.
-    """
-
-    landed = fallback_for(trigger, from_route=from_route)
-    assert ROUTE_ORDER.index(landed.ceiling) <= ROUTE_ORDER.index(from_route)
 
 
 def test_losing_everything_at_once_still_reports_every_axis() -> None:
