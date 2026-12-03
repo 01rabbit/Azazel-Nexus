@@ -26,7 +26,7 @@ import re
 from typing import Mapping
 
 from .activation_policy import ACTIVATION_UNIT_ALLOWLIST, EDGE_GATEWAY_UNIT
-from .edge_package import BOUND_COMPONENTS, PIN
+from .edge_package import BOUND_COMPONENTS, GATEWAY_PINS, PIN, EdgePin
 from .generation import Generation, GenerationRefused, tree_digest
 from .operator_store import _unique_object
 
@@ -56,14 +56,14 @@ def _canonical(document: dict) -> bytes:
     return json.dumps(document, sort_keys=True, separators=(",", ":")).encode()
 
 
-def edge_pin_digest() -> str:
-    """SHA-256 over the canonical form of the code-fixed `edge_package.PIN`.
+def edge_pin_digest(pin: EdgePin = PIN) -> str:
+    """SHA-256 over the canonical form of the reviewed Edge release pin.
 
     The pin carries no artifact digest of its own; this names the exact pin
     record (package, version, architecture, contracts, signed flag), so a
     baseline built against a different pin is a different baseline.
     """
-    return "sha256:" + sha256(_canonical(asdict(PIN))).hexdigest()
+    return "sha256:" + sha256(_canonical(asdict(pin))).hexdigest()
 
 
 def evidence_commissioning_digest(evidence) -> str:
@@ -98,10 +98,25 @@ def _components(value) -> dict:
     return {name: value[name] for name in sorted(value)}
 
 
-def _edge_pin(scope, package_digest, package_components=None) -> dict:
+def baseline_package_pin(pin: dict) -> EdgePin:
+    """Resolve signed pin metadata only against reviewed releases for this CPU."""
+    for candidate in (PIN, GATEWAY_PINS[PIN.architecture]):
+        if (pin["version"] == candidate.version
+                and pin["contract_digest"] == edge_pin_digest(candidate)):
+            return candidate
+    raise GenerationRefused("observe-baseline Edge pin is unknown")
+
+
+def _edge_pin(scope, package_digest, package_components, package_pin) -> dict:
     """The pin; the installed package and its extracted components exactly when
     edge-core is in scope."""
-    pin = {"version": PIN.version, "contract_digest": edge_pin_digest()}
+    gateway = GATEWAY_PINS[PIN.architecture]
+    selected = package_pin if package_pin is not None else (gateway if EDGE_GATEWAY_UNIT in scope else PIN)
+    if (selected not in (PIN, gateway)
+            or (EDGE_GATEWAY_UNIT in scope and selected != gateway)
+            or (not {EDGE_CORE_UNIT, EDGE_GATEWAY_UNIT}.intersection(scope) and selected != PIN)):
+        raise GenerationRefused("Edge release does not support the scoped units")
+    pin = {"version": selected.version, "contract_digest": edge_pin_digest(selected)}
     if {EDGE_CORE_UNIT, EDGE_GATEWAY_UNIT}.intersection(scope):
         if type(package_digest) is not str or not _DIGEST.match(package_digest):
             raise GenerationRefused("edge-core scope requires the installed package digest")
@@ -113,7 +128,7 @@ def _edge_pin(scope, package_digest, package_components=None) -> dict:
 
 
 def _document(units, unit_files: Mapping[str, bytes], package_digest,
-              package_components=None) -> dict:
+              package_components=None, package_pin=None) -> dict:
     scope = _scope(units)
     snapshot = dict(unit_files)
     if set(snapshot) != set(scope) or any(
@@ -124,7 +139,7 @@ def _document(units, unit_files: Mapping[str, bytes], package_digest,
     return {
         "schema": OBSERVE_BASELINE_SCHEMA,
         "units": scope,
-        "edge_pin": _edge_pin(scope, package_digest, package_components),
+        "edge_pin": _edge_pin(scope, package_digest, package_components, package_pin),
         "unit_files": {unit: "sha256:" + sha256(snapshot[unit]).hexdigest() for unit in scope},
     }
 
@@ -132,6 +147,7 @@ def _document(units, unit_files: Mapping[str, bytes], package_digest,
 def build_observe_baseline(
     *, units, unit_files: Mapping[str, bytes], package_digest: str | None = None,
     package_components: Mapping[str, str] | None = None,
+    package_pin: EdgePin | None = None,
 ) -> dict[str, bytes]:
     """The complete tree for `GenerationStore.create`; nothing is written here.
 
@@ -146,7 +162,7 @@ def build_observe_baseline(
     binds the files that actually run. Both are forbidden otherwise.
     """
     return {OBSERVE_BASELINE_FILE: _canonical(
-        _document(units, unit_files, package_digest, package_components))}
+        _document(units, unit_files, package_digest, package_components, package_pin))}
 
 
 @dataclass(frozen=True)
@@ -195,6 +211,7 @@ def verify_observe_baseline(
     *, generation: Generation, files: Mapping[str, bytes],
     units, unit_files: Mapping[str, bytes], package_digest: str | None = None,
     package_components: Mapping[str, str] | None = None,
+    package_pin: EdgePin | None = None,
 ) -> VerifiedObserveBaseline:
     """Compare a stored tree with independently supplied scope and measurements.
 
@@ -219,7 +236,8 @@ def verify_observe_baseline(
             raise GenerationRefused("observe-baseline tree must hold only baseline.json")
         raw = snapshot[OBSERVE_BASELINE_FILE]
         document = decode_observe_baseline(raw)
-        expected = _document(units, unit_files, package_digest, package_components)
+        pin = package_pin if package_pin is not None else baseline_package_pin(document["edge_pin"])
+        expected = _document(units, unit_files, package_digest, package_components, pin)
         if document["edge_pin"] != expected["edge_pin"]:
             raise GenerationRefused("observe-baseline edge pin differs")
         if document["units"] != expected["units"]:

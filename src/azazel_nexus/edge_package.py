@@ -63,13 +63,12 @@ version fails `version_matches`; a revoked digest, or a revocation state that
 exists and cannot be established, fails `digest_matches`. Each such failure is
 a security finding. Nothing here passes a check that would otherwise fail.
 
-## One pin per CPU, and three CPU facts that must agree (S-11, ADR-0003 R4)
+## Release and CPU pins (S-11, ADR-0003 R4)
 
-Edge builds one package per CPU (`azazel-edge-core/nexus-pin/v2`), so this
-node keeps one pin per CPU (`PINS`, keyed by the Linux `uname -m` name) and
-uses the one for **the CPU it observes itself running on**
-(`host_architecture`, read through `platform_profile.from_machine`). `PIN` is
-that pin, fixed at import. Every entry point -- `inspect`, the installed
+Edge builds one package per release and CPU (`azazel-edge-core/nexus-pin/v2`).
+`PINS` holds the legacy release and `GATEWAY_PINS` adds the gateway release.
+Installed filenames select a release for the CPU returned by
+`host_architecture`. `PIN` retains the legacy default fixed at import. Every entry point -- `inspect`, the installed
 digest and components the activation pass and generation-publish use, the
 probe (`az-edge-probed`) and the offline bundle's Edge slot -- refuses unless
 three facts name the same CPU:
@@ -348,6 +347,21 @@ PINS = MappingProxyType({
     for architecture in ("aarch64", "x86_64")
 })
 
+GATEWAY_PINS = MappingProxyType({
+    architecture: replace(pin, version="0.2.0")
+    for architecture, pin in PINS.items()
+})
+
+
+def select_package_pin(root: Path, architecture: str | None) -> EdgePin | None:
+    """Select the reviewed release from fixed filenames, without downgrade on damage."""
+    gateway = GATEWAY_PINS.get(architecture)
+    if gateway is not None and any(
+            os.path.lexists(root / name) for name in (gateway.manifest_name, gateway.artifact_name)):
+        return gateway
+    return PINS.get(architecture)
+
+
 #: Manifest contracts read besides the pinned one. v1 is what Edge's packager
 #: wrote before per-CPU packages (always under the x86_64 name, whatever the
 #: binary). It is still read so that a node can take this reader before Edge
@@ -389,11 +403,11 @@ def host_architecture() -> Optional[str]:
         return None
 
 
-def host_pin() -> Optional[EdgePin]:
+def host_pin(root: Path | None = None) -> Optional[EdgePin]:
     """The pin for this host's CPU, or None when there is none."""
 
     architecture = host_architecture()
-    return PINS.get(architecture) if architecture is not None else None
+    return select_package_pin(root, architecture) if root is not None else PINS.get(architecture)
 
 
 #: The pin for the CPU this process runs on, fixed at import: the names a
@@ -1173,7 +1187,7 @@ def installed_package_components(
     signature over the generation is what binds the values afterwards.
     """
 
-    pin, _ = _host_pin_or_refuse(pin)
+    pin, _ = _host_pin_or_refuse(pin, package_root)
     digest = installed_package_digest(package_root=package_root, pin=pin, trust=trust)
     manifest_path = package_root / pin.manifest_name
     try:
@@ -1205,11 +1219,14 @@ def verify_gateway_package(
     owner_uid: int = 0, trust: Optional[IssuerTrust] = None,
 ) -> bool:
     """Authenticate gateway support on the exact generation-bound Edge package."""
-    pin, host = _host_pin_or_refuse(pin)
+    pin, host = _host_pin_or_refuse(pin, package_root)
+    if pin != GATEWAY_PINS.get(host):
+        return False
     manifest_path = package_root / pin.manifest_name
     artifact_path = package_root / pin.artifact_name
     _, package, manifest, data = _read_package(package_root, manifest_path, artifact_path, pin, host)
     if (not package.held or manifest is None or data is None
+            or manifest.get("contract") != pin.manifest_contract
             or manifest.get("capabilities") != [GATEWAY_OBSERVATION_CAPABILITY]
             or manifest.get("digest") != package_digest):
         return False
@@ -1245,7 +1262,7 @@ def installed_package_digest(
     required, because requiring it is an owner decision not yet made.
     """
 
-    pin, host = _host_pin_or_refuse(pin)
+    pin, host = _host_pin_or_refuse(pin, package_root)
     manifest_path = package_root / pin.manifest_name
     artifact_path = package_root / pin.artifact_name
     _, package, manifest, data = _read_package(package_root, manifest_path, artifact_path, pin, host)
@@ -1264,7 +1281,7 @@ def installed_package_digest(
     return digest
 
 
-def _host_pin_or_refuse(pin: Optional[EdgePin]) -> tuple[EdgePin, str]:
+def _host_pin_or_refuse(pin: Optional[EdgePin], root: Path) -> tuple[EdgePin, str]:
     """This host's CPU and the pin to use; `pin` must be that CPU's, when given."""
 
     host = host_architecture()
@@ -1273,7 +1290,7 @@ def _host_pin_or_refuse(pin: Optional[EdgePin]) -> tuple[EdgePin, str]:
             f"this host's CPU ({os.uname().machine!r}) has no Edge pin; nothing is verified"
         )
     if pin is None:
-        pin = PINS[host]
+        pin = select_package_pin(root, host)
     if pin.architecture != host:
         raise EdgePackageRefused(
             f"the pin is for {pin.architecture} and this host is {host}"
@@ -1378,7 +1395,7 @@ def inspect(
 
     expected = host_architecture() if cpu is None else cpu
     if pin is None:
-        pin = PINS.get(expected) if expected is not None else None
+        pin = select_package_pin(root, expected)
     if pin is None:
         return EdgeInspection(
             findings=tuple(
@@ -1834,7 +1851,7 @@ def _read_package(
         )
     if not manifest_path.exists() and not artifact_path.exists():
         foreign = [
-            other for other in PINS.values()
+            other for other in (*PINS.values(), *GATEWAY_PINS.values())
             if other.architecture != pin.architecture
             and ((root / other.manifest_name).exists() or (root / other.artifact_name).exists())
         ]

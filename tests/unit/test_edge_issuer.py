@@ -783,25 +783,28 @@ def _trust_without_creating(tmp_path: Path):
 
 
 @pytest.mark.parametrize("damage", [
-    None, "legacy", "unsigned", "manifest_changed", "generation_archive", "generation_component",
-    "extracted_component", "revoked",
+    None, "floor_upgrade", "legacy", "legacy_capability", "unsigned", "manifest_changed",
+    "generation_archive", "generation_component", "extracted_component", "revoked",
 ])
 def test_gateway_capability_authenticates_the_generation_package(tmp_path, seed, owner, damage):
     from azazel_nexus.edge_package import (
-        GATEWAY_OBSERVATION_CAPABILITY, verify_gateway_package,
+        GATEWAY_OBSERVATION_CAPABILITY, GATEWAY_PINS, verify_gateway_package,
     )
 
     root = tmp_path / "edge"
     capability = {"capabilities": [GATEWAY_OBSERVATION_CAPABILITY]}
-    digest, components = write_package(root, manifest_overrides=(
+    pin = PIN if damage in {"legacy", "legacy_capability"} else GATEWAY_PINS[PIN.architecture]
+    manifest = root / pin.manifest_name
+    digest, components = write_package(root, pin=pin, manifest_overrides=(
         {} if damage in {"legacy", "manifest_changed"} else capability
     ))
     if damage != "unsigned":
-        _sign_manifest(root, seed)
+        signature = sign_detached(seed=seed, message=manifest_signature_target(manifest.read_bytes()))
+        manifest.with_name(manifest.name + SIGNATURE_SUFFIX).write_bytes(signature)
     if damage == "manifest_changed":
-        manifest = _manifest_path(root)
         manifest.write_text(json.dumps(json.loads(manifest.read_text()) | capability))
-    trust = _trust(tmp_path, anchor=_anchor(seed), revocations=(
+    floor = _floor(PIN.version, "sha256:" + "2" * 64) if damage == "floor_upgrade" else None
+    trust = _trust(tmp_path, anchor=_anchor(seed), floor=floor, revocations=(
         _revocations(seed, digests=(digest,)) if damage == "revoked" else None
     ))
     if damage == "generation_archive":
@@ -812,6 +815,6 @@ def test_gateway_capability_authenticates_the_generation_package(tmp_path, seed,
         (root / "bin/azazel-edge-core").write_bytes(elf_stub() + b"changed")
     assert verify_gateway_package(
         digest, components, package_root=root, owner_uid=os.getuid(), trust=trust,
-    ) is (damage is None)
+    ) is (damage in {None, "floor_upgrade"})
     if damage == "legacy":
         assert installed_package_digest(package_root=root, trust=trust) == digest

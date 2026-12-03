@@ -76,7 +76,7 @@ from azazel_nexus.bootstrap_deployment_store import (
     load_bootstrap_deployment,
     raise_bootstrap_deployment_epoch,
 )
-from azazel_nexus.edge_package import installed_package_components
+from azazel_nexus.edge_package import EdgePackageRefused, host_pin, installed_package_components
 from azazel_nexus.generation import (
     GenerationCommitUncertain,
     GenerationRefused,
@@ -289,15 +289,19 @@ def _package_digest(units):
     """
     if not {EDGE_CORE_UNIT, EDGE_GATEWAY_UNIT}.intersection(units):
         return None
-    return installed_package_components(package_root=_ROOT.joinpath(*_EDGE_PACKAGE),
-                                        owner_uid=_OWNER)
+    root = _ROOT.joinpath(*_EDGE_PACKAGE)
+    pin = host_pin(root)
+    if pin is None:
+        raise EdgePackageRefused("no reviewed Edge pin for this host")
+    digest, components = installed_package_components(package_root=root, pin=pin, owner_uid=_OWNER)
+    return digest, components, pin
 
 
 def _pin_arguments(package) -> dict:
     if package is None:
         return {"package_digest": None, "package_components": None}
-    digest, components = package
-    return {"package_digest": digest, "package_components": components}
+    digest, components, pin = package
+    return {"package_digest": digest, "package_components": components, "package_pin": pin}
 
 
 def _store() -> GenerationStore:

@@ -39,6 +39,8 @@ from azazel_nexus.edge_package import (
     ProbeResult,
     installed_baseline_state,
     installed_package_digest,
+    GATEWAY_PINS,
+    host_pin,
     measure_extracted_components,
 )
 from azazel_nexus.generation import GenerationStore
@@ -178,7 +180,8 @@ class World:
         self.boot_path.parent.mkdir(parents=True)
         self.boot_path.write_text(BOOT + "\n")
         self.boot_path.chmod(0o444)
-        self.package_digest, self.components = self.package()
+        self.edge_pin = GATEWAY_PINS[PIN.architecture] if EDGE_GATEWAY_UNIT in self.units else PIN
+        self.package_digest, self.components = self.package(pin=self.edge_pin)
         self.probe()
         self.store = GenerationStore(root / "var/lib/azazel/generations")
         edge_included = {EDGE, EDGE_GATEWAY_UNIT}.intersection(self.units)
@@ -215,7 +218,7 @@ class World:
         self.probe_path.parent.mkdir(parents=True, exist_ok=True)
         result = ProbeResult(
             contract=contract, observed_at=observed_at, ttl_seconds=300,
-            package_version=PIN.version, package_digest=digest or self.package_digest,
+            package_version=self.edge_pin.version, package_digest=digest or self.package_digest,
             health=health, health_reason="az-edge-probed --health",
             running=Evidence.FAILED, running_reason="not started at boot",
             boot_id=boot if contract == PROBE_CONTRACT else None)
@@ -261,6 +264,7 @@ class World:
             observation_handoff=lambda evidence, root: None,
             gateway_observation_handoff=lambda evidence, root: None,
             edge_package_digest=lambda: installed_package_digest(package_root=self.edge_root),
+            installed_edge_pin=lambda: host_pin(self.edge_root),
             edge_state=lambda *, now: installed_baseline_state(
                 now=now, package_root=self.edge_root, probe_path=self.probe_path,
                 boot_id_path=self.boot_path),
@@ -1572,6 +1576,11 @@ def test_gateway_only_scope_requires_the_shared_signed_edge_package(tmp_path, mo
     assert checks == [(world.package_digest, world.components)]
     assert sorted(outcome.granted) == list(scope)
     assert world.markers() == list(scope)
+
+    outcome = world.run(installed_edge_pin=lambda: PIN, gateway_package=gateway_package)
+    assert outcome.granted == ()
+    assert world.markers() is None
+    assert len(checks) == 1
 
     outcome = world.run(edge_package_digest=lambda: DIGEST)
     assert outcome.granted == ()

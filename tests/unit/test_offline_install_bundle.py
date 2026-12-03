@@ -2018,3 +2018,29 @@ def test_gateway_option_requires_running_installer(tmp_path, monkeypatch):
                    Path("/usr/bin/python3"), installer_options=("--gateway",))
     assert not (tmp_path / "tree").exists()
     assert not (tmp_path / "venv").exists()
+
+
+def test_gateway_edge_slot_requires_separate_reviewed_pin_and_signature(tmp_path, monkeypatch):
+    from _edge_package_fixture import write_package
+    from azazel_nexus.edge_package import GATEWAY_OBSERVATION_CAPABILITY, GATEWAY_PINS
+
+    directory = tmp_path / "edge"
+    directory.mkdir()
+    installed = tmp_path / "installed"
+    pin = GATEWAY_PINS["x86_64"]
+    digest, _ = write_package(installed, pin=pin,
+                              manifest_overrides={"capabilities": [GATEWAY_OBSERVATION_CAPABILITY]})
+    for name in (pin.manifest_name, pin.artifact_name):
+        (installed / name).rename(directory / name)
+    signature = directory / (pin.manifest_name + ".sig")
+
+    def reviewed(*, target, gateway=False):
+        return (digest.removeprefix("sha256:"), pin.artifact_name) if gateway else None
+
+    monkeypatch.setattr(offline_bundle, "reviewed_edge_digest", reviewed)
+    with pytest.raises(BundleRefused, match="must hold exactly"):
+        offline_bundle.verify_edge_slot(directory)
+    signature.write_bytes(b"x" * 64)
+    result = offline_bundle.verify_edge_slot(directory)
+    assert result["state"] == "verified-integrity"
+    assert result["admitted"] is False

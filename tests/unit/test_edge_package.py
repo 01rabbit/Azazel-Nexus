@@ -1795,3 +1795,29 @@ def test_the_installed_components_refuse_any_disagreement(tmp_path, damage):
         binary.unlink()
     with pytest.raises(EdgePackageRefused):
         installed_package_components(package_root=root, owner_uid=os.getuid())
+
+
+def test_gateway_release_pin_and_partial_upgrade_do_not_fall_back(tmp_path):
+    from azazel_nexus.edge_package import GATEWAY_PINS
+
+    contract = _contract("gateway-pin.json")
+    for cpu, pin in GATEWAY_PINS.items():
+        assert pin.version == contract["version"] == "0.2.0"
+        assert pin.package == contract["package"]
+        assert pin.manifest_contract == contract["manifest_contract"]
+        assert pin.health_contract == contract["health_contract"]
+        assert pin.manifest_name == contract["architectures"][cpu]["manifest"]
+        assert pin.artifact_name == contract["architectures"][cpu]["artifact"]
+
+    root = tmp_path / "edge"
+    legacy_digest, _ = write_package(root)
+    assert installed_package_digest(package_root=root) == legacy_digest
+    pin = GATEWAY_PINS[PIN.architecture]
+    (root / pin.manifest_name).write_text("{}")
+    with pytest.raises(EdgePackageRefused):
+        installed_package_digest(package_root=root)
+    gateway_digest, components = write_package(root, pin=pin, binary=elf_stub() + b"gateway")
+    assert gateway_digest != legacy_digest
+    assert edge_package.installed_package_components(
+        package_root=root, owner_uid=os.getuid(),
+    ) == (gateway_digest, components)

@@ -224,8 +224,13 @@ floor only narrows.
 replaying an older, validly signed revocation list cannot be detected until
 then: only the floor remembers which list was in force.
 
-The version in force is still pinned exactly (`0.1.0`), so today the floor
-can only ever hold that version; it starts to matter when the pin moves.
+Nexus recognizes the reviewed CPU filenames for Edge 0.1.0 and 0.2.0. An
+installed 0.2.0 archive or manifest selects that release, including when its
+companion file is missing. Gateway authorization requires 0.2.0 and a
+configured issuer's detached signature over a manifest declaring
+`gateway_observation_v1`. Activation compares that manifest's archive and
+component measurements with the approved generation and installed files.
+After a recorded grant raises the floor to 0.2.0, the floor refuses 0.1.0.
 
 This is local trust: root can replace or delete any of these files. The
 protection is against a rewritten package directory and against replaying
@@ -245,9 +250,9 @@ administrator.
   out of scope here; so is any change to the manifest's own `signed` field,
   which this node still refuses when true (a change to `pin.json` and this
   refusal would have to land together).
-- **Whether issuer authentication becomes required** for admission, and how
-  a node is moved from "not configured" to "required" without refusing the
-  package it runs.
+- **Whether issuer authentication becomes required for passive admission**,
+  and how a node is moved from "not configured" to "required" while keeping
+  its observation service available. Gateway admission already requires it.
 - **Whether a recovery tool is wanted.** Today recovery is the manual root
   procedure in §3d, like the activation high-water recovery; there is no
   lowering path in code, by design.

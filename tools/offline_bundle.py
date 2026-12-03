@@ -1216,12 +1216,13 @@ def _edge_package_module():
     return edge_package
 
 
-def target_edge_artifact_pin(target: str) -> Path:
+def target_edge_artifact_pin(target: str, *, gateway: bool = False) -> Path:
     """The reviewed-checkout path of ``target``'s Edge artifact pin."""
 
     if type(target) is not str or target not in TARGETS:
         raise BundleRefused(f"target {target!r} is not a declared target")
-    return TARGETS[target]["edge_artifact_pin"]
+    pin = TARGETS[target]["edge_artifact_pin"]
+    return pin.with_name(pin.stem + "-gateway.sha256") if gateway else pin
 
 
 #: The deployment baseline's Edge artifact pin (not shipped; see below).
@@ -1229,11 +1230,11 @@ EDGE_ARTIFACT_PIN = target_edge_artifact_pin(BASELINE_TARGET)
 
 
 def reviewed_edge_digest(
-    root: Path = REVIEWED_ROOT, target: str = BASELINE_TARGET,
+    root: Path = REVIEWED_ROOT, target: str = BASELINE_TARGET, *, gateway: bool = False,
 ) -> Optional[tuple[str, str]]:
     """``(sha256, artifact name)`` from the reviewed checkout's Edge artifact pin of ``target``.
 
-    Each target reads its own file, which holds one ``<sha256>  <artifact
+    Each target and route release reads its own file, which holds one ``<sha256>  <artifact
     name>`` line; the name must be the artifact of the target's CPU
     (``verify_edge_slot``). The deployment baseline's
     (``packaging/offline/edge-artifact.sha256``) is not shipped: pinning a
@@ -1242,21 +1243,21 @@ def reviewed_edge_digest(
     lab target's pin is shipped (ADR-0005, amendment of 2026-10-30).
     """
 
-    path = root / target_edge_artifact_pin(target)
+    pin_path = target_edge_artifact_pin(target, gateway=gateway)
+    path = root / pin_path
     if not path.is_file():
         return None
     lines = [line for line in path.read_text(encoding="ascii").splitlines() if line.strip()]
     match = re.fullmatch(r"([0-9a-f]{64})  ([A-Za-z0-9._+-]+)", lines[0]) if len(lines) == 1 else None
     if not match:
-        raise BundleRefused(f"{target_edge_artifact_pin(target)} is not one '<sha256>  <name>' line")
+        raise BundleRefused(f"{pin_path} is not one '<sha256>  <name>' line")
     return match.group(1), match.group(2)
 
 
 def verify_edge_slot(directory: Path, target: str = BASELINE_TARGET) -> dict[str, Any]:
     """Run the existing Edge package checks over a carried Edge package.
 
-    The package must be the one for ``target``'s CPU: that CPU's pin
-    (``edge_package.PINS``) names the files, the target's own reviewed
+    The selected release pin names the files for ``target``'s CPU. The target's reviewed
     artifact pin names the bytes, and ``edge_package.inspect`` runs for that
     CPU, so the target's CPU, the manifest's architecture and the ELF header
     of the archived binary must agree. The host building or verifying the
@@ -1271,11 +1272,15 @@ def verify_edge_slot(directory: Path, target: str = BASELINE_TARGET) -> dict[str
     edge = _edge_package_module()
     refuse_edge_slot_unless_allowed(target)
     architecture = TARGETS[target]["architecture"]
-    pin = edge.PINS.get(architecture)
+    pin = edge.select_package_pin(directory, architecture)
     if pin is None:
         raise BundleRefused(f"no Edge pin covers {architecture}")
     names = sorted(p.name for p in directory.iterdir()) if directory.is_dir() else []
-    expected = sorted((pin.manifest_name, pin.artifact_name))
+    gateway = pin == edge.GATEWAY_PINS.get(architecture)
+    expected = [pin.manifest_name, pin.artifact_name]
+    if gateway:
+        expected.append(pin.manifest_name + ".sig")
+    expected.sort()
     if names != expected:
         raise BundleRefused(
             f"the Edge slot holds {names}; a {target} bundle must hold exactly {expected}"
@@ -1283,10 +1288,11 @@ def verify_edge_slot(directory: Path, target: str = BASELINE_TARGET) -> dict[str
     # Before any tar parsing: the artifact must be the one the reviewed
     # checkout pins for this target. Only then are its bytes reviewed rather
     # than attacker data, and only then may edge_package read them with tarfile.
-    pinned = reviewed_edge_digest(target=target)
+    pinned = (reviewed_edge_digest(target=target, gateway=True) if gateway
+              else reviewed_edge_digest(target=target))
     if pinned is None:
         raise BundleRefused(
-            f"the reviewed checkout pins no Edge artifact ({target_edge_artifact_pin(target)}); "
+            f"the reviewed checkout pins no Edge artifact ({target_edge_artifact_pin(target, gateway=gateway)}); "
             "an Edge slot is refused before it is parsed"
         )
     if pinned[1] != pin.artifact_name:
@@ -1314,6 +1320,9 @@ def verify_edge_slot(directory: Path, target: str = BASELINE_TARGET) -> dict[str
         if finding.evidence is not edge.Evidence.PASSED:
             raise BundleRefused(f"Edge {check} is {finding.evidence.value}: {finding.reason}")
     manifest = json.loads((directory / pin.manifest_name).read_text(encoding="utf-8"))
+    if gateway and (manifest.get("capabilities") != [edge.GATEWAY_OBSERVATION_CAPABILITY]
+                    or (directory / (pin.manifest_name + ".sig")).stat().st_size != 64):
+        raise BundleRefused("the gateway package capability or detached signature is missing or malformed")
     try:
         declared = edge._manifest_components(manifest)
         archived = edge._archive_components((directory / pin.artifact_name).read_bytes())

@@ -8,7 +8,7 @@ import pytest
 
 from azazel_nexus import observe_baseline
 from azazel_nexus.bootstrap_generation import verify_bootstrap_generation
-from azazel_nexus.edge_package import PIN
+from azazel_nexus.edge_package import GATEWAY_PINS, PIN
 from azazel_nexus.generation import GenerationRefused, GenerationStore, tree_digest
 from azazel_nexus.observe_baseline import (
     OBSERVE_BASELINE_SCHEMA,
@@ -119,8 +119,14 @@ def test_observation_scope_binds_the_installed_package_digest(tmp_path, units):
     tree = build_observe_baseline(units=units, unit_files=_unit_files(units),
                                   package_digest=PACKAGE, package_components=COMPONENTS)
     pin = json.loads(tree["baseline.json"])["edge_pin"]
-    assert pin == {"version": PIN.version, "contract_digest": edge_pin_digest(),
+    expected_pin = GATEWAY_PINS[PIN.architecture] if "azazel-edge-gateway.service" in units else PIN
+    assert pin == {"version": expected_pin.version, "contract_digest": edge_pin_digest(expected_pin),
                    "package_digest": PACKAGE, "components": COMPONENTS}
+    if expected_pin != PIN:
+        with pytest.raises(GenerationRefused):
+            build_observe_baseline(units=units, unit_files=_unit_files(units),
+                                   package_digest=PACKAGE, package_components=COMPONENTS,
+                                   package_pin=PIN)
     store, generation = _publish(tmp_path, tree)
     _verify(generation, store.read_tree(1), units=units,
             unit_files=_unit_files(units), package_digest=PACKAGE)

@@ -66,7 +66,7 @@ from azazel_nexus.activation_policy import ActivationPolicy
 from azazel_nexus.bootstrap_approval import parse_bootstrap_time
 from azazel_nexus.bootstrap_deployment import BootstrapDeployment, declared_node_binding
 from azazel_nexus.commissioning_evidence import CommissioningEvidence
-from azazel_nexus.edge_package import bound_to_signed_package, nothing_established
+from azazel_nexus.edge_package import EdgePin, bound_to_signed_package, nothing_established
 from azazel_nexus.generation import Generation
 from azazel_nexus.observe_baseline import (
     EDGE_CORE_UNIT,
@@ -75,6 +75,7 @@ from azazel_nexus.observe_baseline import (
     decode_observe_baseline,
     evidence_commissioning_digest,
     verify_observe_baseline,
+    baseline_package_pin,
 )
 
 from .activation_high_water import HighWater
@@ -189,6 +190,7 @@ class PassProducers:
     #: Check the issuer-signed gateway capability against the generation's
     #: verified archive and measured components before making a gateway grant.
     gateway_package: Optional[Callable[[str, dict[str, str]], bool]] = None
+    installed_edge_pin: Optional[Callable[[], EdgePin | None]] = None
 
 
 @dataclass
@@ -373,6 +375,7 @@ def collect_pass_inputs(*, producers: PassProducers, generations, ledger, now: s
             if edge_in_scope:
                 raw = dict(tree).get(OBSERVE_BASELINE_FILE)
                 pin = decode_observe_baseline(raw)["edge_pin"]
+                signed_pin = baseline_package_pin(pin)
                 package_digest, components = pin["package_digest"], pin["components"]
                 try:
                     installed = producers.edge_package_digest()
@@ -385,6 +388,9 @@ def collect_pass_inputs(*, producers: PassProducers, generations, ledger, now: s
                 # Readable and different from what the operator signed: the
                 # baseline no longer describes this node, like a changed unit
                 # file. Unreadable: nothing is bound, and only edge-core waits.
+                if (installed is not None and producers.installed_edge_pin is not None
+                        and producers.installed_edge_pin() != signed_pin):
+                    raise _Refused("installed Edge release differs from the generation")
                 if installed is not None and installed != package_digest:
                     raise _Refused("installed Edge package differs from the generation")
                 if extracted is not None and dict(extracted) != components:
@@ -521,6 +527,8 @@ def production_producers(*, commissioning_evidence: Callable[[], CommissioningEv
     from azazel_nexus.operator_store import load_operator_trust
     from azazel_nexus.bootstrap_deployment_store import load_bootstrap_deployment
     from azazel_nexus.edge_package import (
+        EDGE_PACKAGE_ROOT,
+        host_pin,
         installed_baseline_state,
         installed_issuer_verification,
         installed_package_digest,
@@ -569,4 +577,5 @@ def production_producers(*, commissioning_evidence: Callable[[], CommissioningEv
         clock_synchronized=require_clock_synchronized,
         edge_issuer=installed_issuer_verification,
         gateway_package=verify_gateway_package,
+        installed_edge_pin=lambda: host_pin(EDGE_PACKAGE_ROOT),
     )
