@@ -1223,6 +1223,7 @@ def test_publish_request_with_edge_core_sign_install_then_one_pass_grants_it(nod
             boot_id_path=boot_path),
         edge_components=lambda: measure_extracted_components(
             package_root=package_root, owner_uid=os.getuid()),
+        observation_handoff=lambda evidence, root: None,
     )
     monkeypatch.setattr(activation_markers, "_OWNER", os.getuid())
     monkeypatch.setattr(activated, "_collect_input_status", lambda _root: {})

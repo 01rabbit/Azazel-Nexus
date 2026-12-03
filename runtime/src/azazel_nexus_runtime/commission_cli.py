@@ -20,7 +20,7 @@ from .resource_assessment import assess_resources
 
 class _PermanentAddresses(PermanentAddresses):
     def __init__(self):
-        super().__init__(read_links)
+        super().__init__(lambda: read_links())
 
 
 def main(argv=None) -> int:

@@ -11,7 +11,9 @@ import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 
-from azazel_nexus.fabric_boundary import identify_interface, restore_commissioning_inputs
+from azazel_nexus.fabric_boundary import (
+    identify_interface, interface_composite as composite, restore_commissioning_inputs,
+)
 from azazel_nexus.boot_id import read_current_boot_id
 
 from .activation_markers import inspect_grant_marker
@@ -28,12 +30,6 @@ class Binding:
     fields: tuple[int, ...]
     selector: str
     identity: str
-
-
-def composite(value) -> tuple:
-    from azazel_fabric.provisioning_contracts import interface_composite_key
-
-    return interface_composite_key(value)
 
 
 def identity_tag(key: bytes, identity: tuple, fields: tuple[int, ...] | None = None) -> str:
