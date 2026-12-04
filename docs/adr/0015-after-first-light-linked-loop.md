@@ -66,6 +66,10 @@ down in parallel with the removals.
 - **The I0–I3 records**: the linked loop extends a loop that has run on the
   target hardware once, not one that has only run in containers.
 
+## Target clarification (2026-12-04)
+
+The standalone target is Edge + M.I.O. (including admitted on-premises AI) + Knowledge Lite + Deception Lite. External full-node connections are optional extensions, not completion prerequisites. #513 defines the preceding model-free First Defense milestone; #190 owns linked-loop completion, #4/#115/#93 its comparative, resource and operator evidence. See the [execution handoff](../temporal-advantage-handoff.md). No change to removal rules, authority, First Light or the requirement for each new design ADR. The exact implementation, model, resource limits and acceptance thresholds remain undecided until their appropriate reviews and measurements.
+
 ## Open questions (for the design ADRs)
 
 - **M.I.O. advice.** Which model, run how, on which hardware class; how it
@@ -73,8 +77,7 @@ down in parallel with the removals.
   audited; how it relates to `FAST_ASSESS` and the deterministic handoff;
   what the capability states mean once it exists (`local_cognition`,
   `LITE`, `FULL`).
-- **Knowledge.** Whether Knowledge Lite alone feeds the advice, or an
-  external Knowledge node comes back; with what egress, if any.
+- **Knowledge.** The minimal Knowledge Lite content and bounded advisory interface; whether optional external extension is justified later, with what egress, if any.
 - **Deception.** What is deployed, on which interface and isolation, and
   how it is driven by Edge's redirect decisions; what replaces the retired
   loop stage I4 and hardware gate HG-06 (whose identifiers are not reused).

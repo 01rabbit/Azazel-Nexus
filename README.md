@@ -11,7 +11,7 @@ The system is designed around a simple operational rule:
 
 > The field node remains safe and useful when disconnected.
 
-Azazel-Edge is the core decision and enforcement node. Every Nexus contains an embedded tactical knowledge cache, so it is a complete field node rather than a dependent controller. AZ-04 Azazel-Knowledge extends retained context when present and adds no authority the node did not already have. Deception (the embedded Deception Lite and the external AZ-06 module) was removed from this repository on 2026-12-02 and is not a goal here.
+Azazel-Edge is the core decision and enforcement node. Every Nexus contains an embedded tactical knowledge cache, so it is a complete field node rather than a dependent controller. AZ-04 Azazel-Knowledge extends retained context when present and adds no authority the node did not already have. Deception (the embedded Deception Lite and the external AZ-06 module) was removed on 2026-12-02 and is outside First Light. The post-first-light standalone target is Edge + M.I.O. (including admitted on-premises AI) + Knowledge Lite + newly designed Deception Lite; external full nodes are optional extensions. This is a target contract, not a current capability. See [ADR-0015](docs/adr/0015-after-first-light-linked-loop.md) and the [Temporal Advantage execution handoff](docs/temporal-advantage-handoff.md). The objective is to slow the adversary, accelerate correct defender response, and preserve legitimate service; prefer simpler containment when more effective.
 
 ## Current focus: first light
 
