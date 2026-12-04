@@ -70,6 +70,8 @@ The integrated tools are:
   `verify DIRECTORY --operator-key EXTERNAL_PUBLIC_KEY` using the same module.
   Verify one record and its signed bundle with
   `validate-record DIRECTORY --record PATH --operator-key EXTERNAL_PUBLIC_KEY`.
+  Use `--expect-schema` and `--expect-gate` when a runbook requires a specific
+  record; successful HG-07 validation reports the passive or gateway scope.
   Repeat `--gate-id` and `--artifact` as needed. The seed is an external
   32-byte Ed25519 seed encoded as lowercase hex; generate real keys only on
   the authorised target/operator system. A signature uses the distinct domain

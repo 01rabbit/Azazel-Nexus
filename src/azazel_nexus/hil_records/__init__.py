@@ -37,6 +37,7 @@ BEHAVIOUR_SCHEMA = "azazel-nexus/hil-on-host/v1"
 CAMPAIGN_SCHEMA = "azazel-nexus/core-reserve-campaign/v1"
 GATE_SCHEMA = "azazel-nexus/hil-gate/v1"
 DRILL_SCHEMA = "azazel-nexus/hil-degraded-drill/v1"
+MAX_RECORD_BYTES = 4 * 1024 * 1024
 SCHEMAS = (CAMPAIGN_SCHEMA, MIO_CAMPAIGN_SCHEMA, GATE_SCHEMA, GATEWAY_HG07_SCHEMA,
            BEHAVIOUR_SCHEMA, DRILL_SCHEMA)
 GATES = ("HG-01", "HG-02", "HG-04", "HG-07")
@@ -738,7 +739,7 @@ def validate_record(
     try:
         # Enforce a plain, bounded JSON value, not arbitrary Python objects.
         encoded = json.dumps(record, allow_nan=False)
-        if len(encoded.encode("utf-8")) > 4 * 1024 * 1024:
+        if len(encoded.encode("utf-8")) > MAX_RECORD_BYTES:
             return Validation(Status.REFUSED, ("record exceeds 4 MiB",))
         record = json.loads(encoded)
         _privacy(record, reasons)

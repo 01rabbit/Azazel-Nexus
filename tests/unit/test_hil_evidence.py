@@ -306,3 +306,64 @@ def test_validate_record_cli_requires_a_valid_record(evidence, keys, tmp_path, c
     report = json.loads(capsys.readouterr().out)
     assert report["status"] == "refused"
     assert "record is not a canonical artifact in the verified bundle" in report["reasons"]
+
+
+def test_signed_legacy_hg07_is_not_gateway_evidence(keys, tmp_path, capsys):
+    from test_hil_records import fixture_record
+
+    from azazel_nexus.hil_records import GATEWAY_HG07_SCHEMA
+
+    record = fixture_record()
+    # Synthetic protocol acceptance control with an ephemeral key.
+    record.update(provenance="measured", synthetic=False, physical_hardware=True,
+                  gate_id="HG-07", operator_attestation_ref="hil-evidence:legacy")
+    record["observations"] = {
+        **dict.fromkeys(("edge_build_ref", "installed_package_ref", "probe_ref", "status_ref"), "test"),
+        **dict.fromkeys(("real_packager", "fixed_install_location", "real_binary_health", "real_dbus",
+                         "presence", "version", "digest", "health", "running", "edge_baseline_ready"), True),
+    }
+    source = tmp_path / "legacy.json"
+    source.write_bytes(canonical_event_bytes(record))
+    root = tmp_path / "legacy-bundle"
+    bundle(root, run_id="legacy", gate_ids=["HG-07"], dut_id=record["dut_id"],
+           artifacts={"legacy.json": source}, operator_input={"notes": "unit test"})
+    sign(root, key_file=keys[1])
+    args = ["validate-record", str(root), "--operator-key", str(keys[2]),
+            "--record", str(root / "artifacts" / "legacy.json"), "--expect-gate", "HG-07"]
+
+    assert main(args) == 0
+    accepted = json.loads(capsys.readouterr().out)
+    assert accepted == {"status": "attested", "reasons": [], "schema": record["schema"],
+                        "gate_id": "HG-07", "scope": "passive"}
+
+    assert main([*args, "--expect-schema", GATEWAY_HG07_SCHEMA]) == 2
+    refused = json.loads(capsys.readouterr().out)
+    assert refused == {"status": "refused", "reasons": ["record does not match the expected schema"]}
+
+
+@pytest.mark.parametrize(("shape", "reason"), [
+    ("oversize", "record exceeds 4 MiB"),
+    ("malformed", "invalid JSON object"),
+    ("directory", "regular record file required"),
+    ("symlink", "record file unavailable"),
+])
+def test_validate_record_cli_bounds_record_input(evidence, keys, tmp_path, capsys, shape, reason):
+    from azazel_nexus.hil_records import MAX_RECORD_BYTES
+
+    record = tmp_path / "input"
+    if shape == "oversize":
+        with record.open("wb") as output:
+            output.truncate(MAX_RECORD_BYTES + 1)
+    elif shape == "malformed":
+        record.write_text("{")
+    elif shape == "directory":
+        record.mkdir()
+    else:
+        record.symlink_to(evidence / "manifest.json")
+
+    with pytest.raises(SystemExit) as error:
+        main(["validate-record", str(evidence), "--operator-key", str(keys[2]),
+              "--record", str(record)])
+
+    assert error.value.code == 2
+    assert reason in capsys.readouterr().err

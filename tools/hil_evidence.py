@@ -25,12 +25,22 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import os
 import re
+import stat
 import tempfile
 from pathlib import Path
 
 from azazel_nexus.audit import canonical_event_bytes
-from azazel_nexus.hil_records import Status, validate_record
+from azazel_nexus.hil_records import (
+    GATES,
+    GATE_SCHEMA,
+    GATEWAY_HG07_SCHEMA,
+    MAX_RECORD_BYTES,
+    SCHEMAS,
+    Status,
+    validate_record,
+)
 from azazel_nexus.hil_records.evidence import (
     DOMAIN,
     SAFE_NAME,
@@ -43,6 +53,7 @@ from azazel_nexus.hil_records.evidence import (
     lint,
     lint_text,
     record_in_manifest,
+    refusal,
     require,
     verified_manifest,
     verify,
@@ -106,6 +117,26 @@ def sign(root: Path, *, key_file: Path) -> None:
         output.write(signature.hex() + "\n")
 
 
+def _read_record(path: Path) -> dict:
+    try:
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        try:
+            info = os.fstat(fd)
+            require(stat.S_ISREG(info.st_mode), "regular record file required")
+            require(info.st_size <= MAX_RECORD_BYTES, "record exceeds 4 MiB")
+            with os.fdopen(fd, "rb", closefd=False) as record:
+                payload = record.read(MAX_RECORD_BYTES + 1)
+        finally:
+            os.close(fd)
+    except OSError:
+        raise refusal("record file unavailable") from None
+    require(len(payload) <= MAX_RECORD_BYTES, "record exceeds 4 MiB")
+    try:
+        return _json(payload)
+    except RecursionError:
+        raise refusal("invalid JSON object") from None
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
@@ -127,6 +158,8 @@ def main(argv: list[str] | None = None) -> int:
     record.add_argument("directory", type=Path)
     record.add_argument("--operator-key", type=Path, required=True)
     record.add_argument("--record", type=Path, required=True)
+    record.add_argument("--expect-schema", choices=SCHEMAS)
+    record.add_argument("--expect-gate", choices=GATES)
     args = parser.parse_args(argv)
     try:
         status = "shape_only"
@@ -145,10 +178,29 @@ def main(argv: list[str] | None = None) -> int:
         elif args.command == "sign":
             sign(args.directory, key_file=args.key_file)
         elif args.command == "validate-record":
-            outcome = validate_record(_json(args.record.read_bytes()), bundle_directory=args.directory,
+            document = _read_record(args.record)
+            outcome = validate_record(document, bundle_directory=args.directory,
                                       operator_key=args.operator_key)
-            print(json.dumps({"status": outcome.status.value, "reasons": outcome.reasons}))
-            return 0 if outcome.status is Status.ATTESTED else 2
+            reasons = list(outcome.reasons)
+            schema, gate = document.get("schema"), document.get("gate_id")
+            if args.expect_schema is not None and schema != args.expect_schema:
+                reasons.append("record does not match the expected schema")
+            gate_schema = schema in (GATE_SCHEMA, GATEWAY_HG07_SCHEMA)
+            if args.expect_gate is not None and (not gate_schema or gate != args.expect_gate):
+                reasons.append("record does not match the expected gate")
+            if outcome.status is not Status.ATTESTED or reasons:
+                print(json.dumps({"status": Status.REFUSED.value, "reasons": reasons}))
+                return 2
+            report = {"status": outcome.status.value, "reasons": reasons, "schema": schema}
+            if gate_schema:
+                report["gate_id"] = gate
+            if gate == "HG-07":
+                if schema == GATEWAY_HG07_SCHEMA:
+                    report["scope"] = "gateway"
+                elif schema == GATE_SCHEMA:
+                    report["scope"] = "passive"
+            print(json.dumps(report))
+            return 0
         else:
             status = verify(args.directory, operator_key=args.operator_key)
         print(json.dumps({"status": status}))
