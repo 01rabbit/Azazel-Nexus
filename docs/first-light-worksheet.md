@@ -1,6 +1,6 @@
 # First light 実施票（8 GiB pilot）
 
-ゲートウェイ構成は[ゲートウェイ通過通信の受入試験](hil-runbooks/gateway-transit.md)に従う。以下の初回通電前からの外部 capture と無送信判定は、専用受動センサーを選んだ試行で実施する。
+正式実機試験は[ゲートウェイ通過通信の受入試験](hil-runbooks/gateway-transit.md)に従う。初回通電前からの受動経路の外部 capture と無送信判定は、専用受動センサーを選んだ試行で実施する。
 
 実機担当者は試行ごとにこの空票をアクセス制限された HIL 保管先へ複製する。合否の基準は [first light 計画](first-light.md) §2〜6。実測値、操作ログ、capture、署名済み証跡は保管先の試行にまとめる。公開文書・PR・記入票には製造番号、恒久 MAC、TPM の識別子、資産番号を転記しない。[棚卸し情報の取り扱い](inventory-confidentiality.md)
 
@@ -10,7 +10,20 @@
 | Nexus と Edge のバージョン／パッケージの参照 | |
 | 実機担当・オペレーター・外部 capture 担当・証跡確認担当・オーナー | |
 | HIL 保管先の試行参照 | |
-| 署名した構成（ゲートウェイ／専用受動センサー／併用）と復旧方法 | |
+| 署名した構成（ゲートウェイ単独／ゲートウェイと受動センサーの併用）と復旧方法 | |
+
+## 正式実機試験の開始判断（段階 0 の前）
+
+[開始ゲートの確認](first-light-preparation.md#開始ゲートの確認)に従い、候補と証跡を照合する。
+必須証跡の未記入、不一致、監査の未完結、既存の実機作業承認の不足があれば開始を保留する。
+
+| 確認項目 | 対象・証跡参照・判定 |
+| --- | --- |
+| 固定した候補のコミット・配布プロファイル・実配布物 | |
+| [Azazel #83](https://github.com/01rabbit/Azazel/issues/83) の完全監査・義務解消・CI 検査 | |
+| 採否確定、採用機能の実装・ソフトウェア回帰、実機で確認する項目 | |
+| #511 承認済み候補と回帰・再演の記録 | |
+| 完結記録・既存の実機作業承認の参照／保留理由・確認日時 | |
 
 **専用受動センサーを選んだ場合**は、最初の電源投入前に観測側を上流接続のない隔離区画へ、管理側をオペレーター端末へ接続する。外部 capture 担当は、観測候補の送信を測れる位置と方向を確認し、記録を開始する。段階5aには、この時点から各場面を覆う capture の参照を記入する。途中で観測ポートを変更した場合、そのポートについて以前の測定を流用しない。
 
@@ -20,15 +33,16 @@
 
 担当は実機の運用者。継続可否の判断が必要な場合はオーナーが担当する（[#478](https://github.com/01rabbit/Azazel-Nexus/issues/478)）。
 
-**開始条件と手順。** オーナーが承認した pilot 機と Debian Live 環境を隔離区画に用意する。役割を割り当てる前の起動は[観測用リンクの準備手順](hil-runbooks/observation-link-preparation.md#before-roles-are-known)に従う。導入前に読み取りで済む確認を先に実施し、AMT の無効化など状態を変える操作の前に共通の実行前確認と復旧準備を済ませる。測定値と分岐を記録し、製造番号・恒久 MAC・TPM 識別子・資産番号を採取ログや記入欄に転記しない。[first-light §4–5](first-light.md#4-受入検査段階-0) · [インベントリの機密性](inventory-confidentiality.md)
+**開始条件と手順。** オーナーが承認した pilot 機と Debian Live 環境を隔離区画に用意する。段階 0 より前の開始条件が成立していることを確認する。受動センサーを選んだ場合、役割を割り当てる前の起動は[観測用リンクの準備手順](hil-runbooks/observation-link-preparation.md#before-roles-are-known)に従う。導入前に読み取りで済む確認を先に実施し、AMT の無効化など状態を変える操作の前に共通の実行前確認と復旧準備を済ませる。測定値と分岐を記録し、製造番号・恒久 MAC・TPM 識別子・資産番号を採取ログや記入欄に転記しない。[first-light §4–5](first-light.md#4-受入検査段階-0) · [インベントリの機密性](inventory-confidentiality.md)
 
 | 項目 | 確認内容 | 観測・結果（記入欄） |
 | --- | --- | --- |
 | ファームウェア | BIOS のバージョン、Secure Boot を有効にできるか、TPM 2.0 と VT-d の有効状態。Debian Live の `tpm2_getcap` で TPM 2.0 を読めるか | |
 | Intel AMT | MEBx で AMT を無効にして状態を確認し、どの有線 NIC が ME と共用かを記録する | |
-| ファームウェアのネットワーク機能 | 観測候補のポートについて、UEFI ネットワークスタック、IPv4／IPv6 の PXE または HTTP Boot、ネットワークへの起動フォールバックの設定を確認する。項目なし・ポート単位の指定不可も記録する | |
+| ファームウェアのネットワーク機能 | 受動センサーを選んだ場合は観測候補のポートについて、UEFI ネットワークスタック、IPv4／IPv6 の PXE または HTTP Boot、ネットワークへの起動フォールバックの設定を確認する。項目なし・ポート単位の指定不可も記録する | |
 | RAM | Debian Live の `MemTotal` を単位とともに記録する | |
 | 有線 NIC | 認識数と各 NIC の driver・bus を確認する。キーボード部の接続が内部 USB かを記録する | |
+| 無線 NIC | 内蔵 Wi-Fi と AP 対応 USB Wi-Fi の driver・bus、AP モード、国内技適・帯域と電源条件を確認する | |
 | SSD | SMART の健全性と残り寿命を確認する | |
 | バッテリー | 満充電からの実駆動時間を記録する | |
 | 筐体 | 防水カバーとパッキンの状態を確認する | |
@@ -36,8 +50,8 @@
 **期待結果と分岐。** 全項目に実測値または確認結果が入り、次に進める段階が決まる。
 
 - TPM 2.0 を有効にでき、Live から読める場合は [#242](https://github.com/01rabbit/Azazel-Nexus/issues/242) に従って段階 4 の測定を行う。Live から読めない場合、設定項目がない場合、または TPM がないか 1.2 の場合は段階 4 の前で止め、オーナー判断を記録する。TPM なし・1.2 の結果は [deployment candidates](deployment-candidates.md) の該当行にも記録する。段階 1〜3 の継続は各段階の開始条件による。
-- 有線 NIC を 2 つ認識し、両方の bus と driver を記録できれば段階 1 に進める。1 つしか認識しなければ停止し、オーナー判断を待つ。ME との共用先が不明なら、非共用を確認できた NIC だけを段階 3 の observation 候補にする。どちらも確認できなければ段階 3 の前で止める。
-- AMT の無効化を記録したうえで、送信 0 は段階 5a の独立 capture で判定する。規定外の結果が出た場合は停止して記録する。
+- 有線 NIC を 2 つ認識し、両方の bus と driver を記録できれば段階 1 に進める。認識が不足する場合は停止し、独立した WAN・保護有線・保護 AP と管理復旧についてオーナー判断を待つ。受動センサーを選ぶ場合は ME と非共用を確認できた NIC だけを候補にする。確認できなければ受動経路の commissioning を止める。
+- AMT の無効化を記録し、受動センサーを選んだ場合の送信 0 は段階 5a の独立 capture で判定する。規定外の結果が出た場合は停止して記録する。
 
 | 証跡の参照 | §5 の該当分岐 | 判定・次に進める段階 | 停止理由・判断者 |
 | --- | --- | --- | --- |
@@ -47,7 +61,7 @@
 
 担当は導入を実施する運用者（[#115](https://github.com/01rabbit/Azazel-Nexus/issues/115)）。独立 capture の担当と復旧コンソールを実行前に確認する。
 
-**開始条件と手順。** 段階 0 の継続判断、承認済みのクリーンなイメージと検証済みの導入資材、activation grant がないことを確認する。隔離区画で接続済みの全リンクの独立 capture を導入前に開始し、無線の隔離と観測も確認する。Debian 13 / amd64、LUKS2、`nftables` を先に用意し、文書に従って `packaging/install.sh` を実行する。インストーラーの終了状態、イメージ・コミット・systemd のバージョンを記録する。製品が管理する全 unit を対象に `az-hil-capture hg-01` で記録し、activation を発行せずに再起動して再取得する。通常 preset の確認は別途承認された手順に従う。[導入手順](debian-live-install.md#preconditions-and-invocation) · [HG-01](hil-runbooks/hg-01.md)
+**開始条件と手順。** 段階 0 の継続判断、承認済みのクリーンなイメージと検証済みの導入資材、activation grant がないことを確認する。隔離区画で接続済みの全リンクの独立 capture を導入前に開始し、無線の隔離と観測も確認する。Debian 13 / amd64、LUKS2、`nftables` を先に用意し、文書に従って `packaging/install.sh --gateway` を実行する。インストーラーの終了状態、イメージ・コミット・systemd のバージョンを記録する。製品が管理する全 unit を対象に `az-hil-capture hg-01` で記録し、activation を発行せずに再起動して再取得する。通常 preset の確認は別途承認された手順に従う。[導入手順](debian-live-install.md#preconditions-and-invocation) · [HG-01](hil-runbooks/hg-01.md)
 
 **期待結果と停止条件。** activation controller を所定の例外として、operational unit は導入直後・再起動後とも masked、inactive であり、通常 preset で有効化・起動しない。capture は導入・再起動をカバーし、operational unit による通信がない。想定外に active または unmasked の unit があれば停止して失敗を記録する。capture の欠落・取りこぼしがあれば送信の判定を保留して進めない。仮想化を理由とする取得拒否も停止とする。取得結果と capture の健全性を HG-01 記録に含め、署名・検証は runbook に従う。
 
@@ -59,7 +73,7 @@
 
 担当は pilot 機の運用者（[#115](https://github.com/01rabbit/Azazel-Nexus/issues/115)）。
 
-**開始条件と手順。** 段階 1 の結果と、LUKS 上の commissioning 保存先、保護キー、運用者の確認事項を [HIL preflight 手順](hil-preflight.md) に沿って確認する。導入済みの製品で引数なしの `azazel-nexus hil-preflight` を実行する。機器の識別子をコマンドラインや記録に含めない。
+**開始条件と手順。** 段階 1 の結果と、[ゲートウェイ準備](hil-runbooks/gateway-transit.md)に従った隔離区画の配線・保護側のブリッジと AP・本体コンソール、LUKS 上の commissioning 保存先、保護キー、運用者の確認事項を [HIL preflight 手順](hil-preflight.md) に沿って確認する。導入済みの製品で`azazel-nexus hil-preflight --gateway` を実行する。機器の識別子をコマンドラインや記録に含めない。
 
 **期待結果と停止条件。** `HIL_PREFLIGHT_READY` を得たら段階 3 に進める。 `HIL_PREFLIGHT_BLOCKED` なら、不足を示すコードだけを記録して停止する。段階 0 の判定は preflight の結果を上書きしない。現行 preflight はカーネルの TPM デバイスを検査するため、TPM が見えず `A-8` で拒否された場合は停止する。LUKS または保護キーの前提不成立でも `A-7` と `A-8` が返り得る。preflight の TPM 検査は機器の存在確認であり、段階 0 の TPM 2.0 読み取り結果も別途記録する。
 
@@ -71,16 +85,16 @@
 
 担当は役割を確定する運用者（[#115](https://github.com/01rabbit/Azazel-Nexus/issues/115)）。
 
-**開始条件と手順。** 段階 2 の `HIL_PREFLIGHT_READY`、ME と共用していない observation 候補、暗号化された commissioning 保存先と保護キー、運用者の承認要件を確認する。 `az-hil-capture hg-04` で `IFLA_PERM_ADDRESS` による恒久アドレスの取得可否を記録する。導入済みの `azazel-nexus commission` と製品の bootstrap 経路で署名済みレコードの確定まで進める。運用者が 2 つの有線 NIC を management と observation に明示的に割り当て、未使用のインタフェースを確認し、無線 LAN は `unassigned` とする。承認済み手順で再起動して同一物理ポートへの照合を確認し、着脱前、ドックを外した後、再装着後の `azazel-nexus status` を記録する。[commissioning](commissioning.md) · [HG-04](hil-runbooks/hg-04.md) · [first-light §5](first-light.md#5-実測前の仮説と結果による分岐)
+**開始条件と手順。** 段階 2 の `HIL_PREFLIGHT_READY`、WAN・保護有線・保護 AP 候補と、受動センサーを選んだ場合は ME 非共用の観測候補、暗号化された commissioning 保存先と保護キー、運用者の承認要件を確認する。 `az-hil-capture hg-04` で `IFLA_PERM_ADDRESS` による恒久アドレスの取得可否を記録する。導入済みの `azazel-nexus commission --gateway` と製品の bootstrap 経路で署名済みレコードの確定まで進める。運用者が WAN・保護有線・保護 AP、`br0` の取得点、保護側からの管理と本体コンソール復旧を署名する。受動センサーを併用する場合は別にその役割を署名し、未使用のインタフェースは `unassigned` とする。承認済み手順で再起動して同一物理ポートへの照合を確認し、着脱前、ドックを外した後、再装着後の `azazel-nexus status` を記録する。[commissioning](commissioning.md) · [HG-04](hil-runbooks/hg-04.md) · [first-light §5](first-light.md#5-実測前の仮説と結果による分岐)
 
 **期待結果と停止条件。** 恒久アドレスが読めない場合や候補が曖昧な場合は役割付与を拒否する。役割の推測、手編集、手動 unmask、署名なしの昇格が必要になったら停止する。再起動後も composite identity は同じ物理ポートに対応する。改名が起きなかった場合は、改名をまたぐ照合を未確認とする。HG-04 の前後の取得結果を匿名化し、署名・検証は runbook に従う。
 
 | ドックの場面 | 期待結果・分岐 | 観測・証跡の参照 |
 | --- | --- | --- |
 | 外している間 | 該当役割が `COMMISSIONING_REQUIRED` となり、何も付与されない | |
-| 再装着後に composite identity が一意に一致 | 役割が戻る。記録し、運用はドッキングした状態で段階 4 へ進む | |
+| 再装着後に composite identity が一意に一致 | 喪失を検出した boot では許可撤回を維持する。ドッキングした状態で次の承認済み activation による付与を確認する | |
 | 再装着後に composite identity が一致しない | `COMMISSIONING_REQUIRED` を維持する。ドッキングした状態で operator が役割を再確定し、照合結果を記録して段階 4 へ進む | |
-| 上記以外 | 外しても役割が残る、別の NIC に移る、不一致なのに戻る、または未定義の結果が出た場合は停止する。役割の誤付与は issue に記録する | |
+| 上記以外 | 外しても役割が残る、別の NIC に移る、再装着だけで同じ boot に戻る、または未定義の結果が出た場合は停止する。役割の誤付与は issue に記録する | |
 
 | 再起動前後の観測・改名の有無 | HG-04 証跡の参照 | §5 の該当分岐・判定 | 停止理由 |
 | --- | --- | --- | --- |
@@ -89,7 +103,7 @@
 ## 段階 4 — 起動時の activation
 
 - 担当（解錠する operator／記録者）＿＿＿＿
-- 開始条件：段階 3 の commissioning 記録、段階 0 の TPM 2.0 確認、導入済み Debian の Secure Boot と PCR 測定を確認する。
+- 開始条件：段階 3 の commissioning 記録、段階 0 の TPM 2.0 確認、導入済み Debian の Secure Boot と PCR 測定を確認する。世代の発行前に [Edge パッケージ](hil-runbooks/gateway-transit.md#オフライン導入と-edge-の取得パッケージ)の配置と検証を済ませる。
 - [TPM2 の登録・復旧手順](commissioning-storage-at-boot.md#6-debian-13-measured-boot-for-first-light)の版・承認の参照先 ＿＿＿＿
 - 実機再起動の参照 ID・時刻 ＿＿＿＿／マウントと解錠の結果 ＿＿＿＿
 - activation の結果（`authenticated_commissioning`、`inventory_binding`、付与された unit、未付与理由）＿＿＿＿／ledger・操作ログの参照先 ＿＿＿＿
@@ -108,15 +122,21 @@
 
 ## 段階 5 — Edge Core
 
-- 担当（導入／記録）＿＿＿＿／開始条件：段階 4 合格、隔離区画で observe-only のまま実施。
+- 担当（稼働確認／記録）＿＿＿＿／開始条件：段階 4 合格、隔離区画で observe-only のまま実施。
 - Azazel-Edge packager で作ったパッケージの参照先、版・digest ＿＿＿＿
-- パッケージ導入、HG-07 の観測結果、経路別の稼働状態と時刻 ＿＿＿＿
-- 終了条件：HG-07 の手順に沿って observe-only を検証し、その記録を保全する。受動経路は `edge-baseline-ready`、ゲートウェイ経路はゲート・取得元・producer の稼働と許可世代を記録する。
+- パッケージ導入時の検証記録、HG-07 の観測結果、経路別の稼働状態と時刻 ＿＿＿＿
+- 終了条件：HG-07 の手順に沿って観測を記録する。受動経路は `edge-baseline-ready`、ゲートウェイ経路はゲート・Watcher・取得元・producer の稼働と許可世代を記録する。[ゲートウェイ HG-07 記録](hil-runbooks/hg-07.md#gateway-evidence)に同一 boot での経路喪失・再接続による閉鎖と、次の承認済み boot での復旧を添付する。証跡確認担当が[候補照合](hil-runbooks/hg-07.md#accept-the-trial-for-the-nominated-first-light-candidate)を実行し、照合または証跡確認が未完了なら段階を止める。
+- ゲートウェイ候補照合（`candidate_matched`、受領証と記録の digest、監査完結の参照、確認担当と日時）＿＿＿＿
+- 受動センサーを併用した場合は、受動経路の HG-07 bundle も個別に検証し、結果と証跡参照を記録する。＿＿＿＿
 - 記録または証跡の参照先 ＿＿＿＿／判定（合格／不合格／未実施）＿＿＿＿／確認者 ＿＿＿＿
 
 [HG-07 手順](hil-runbooks/hg-07.md)
 
-## 段階 5a — 観測用 NIC の送信 0
+## 段階 5a — 経路別の安全ゲート
+
+ゲートウェイの WAN と `br0` の分離、未承認の通過および WAN 管理接続の拒否、本体コンソールからの復旧を確認する。配線・分離・拒否・復旧の証跡参照 ＿＿＿＿。[手順](hil-runbooks/gateway-transit.md)
+
+### 専用受動センサーを選んだ場合の送信 0
 
 専用受動センサーの有無 ＿＿＿＿。搭載・承認した場合は以下の 6 場面を記録する。ゲートウェイ単独では「専用受動センサーを承認していないため適用外」と記入して段階 6 に進む。
 
@@ -138,15 +158,15 @@
 
 - 終了条件：全 6 場面の capture が完全で、どの場面も 0 フレーム。1 フレーム以上、capture 欠落、未実施のいずれかがあれば停止して記録し、段階 6 には進まない。原因を直したあとの再試験は場面 1 から行う。観測役の NIC を変更する場合は段階 3 からやり直す。
 - OS 起動前に送信を観測したら、時刻・方向・フレーム分類と対応する起動記録を保全する。オーナーと対応を決め、機種が対応していれば観測ポートの UEFI ネットワーク起動とフォールバックの無効化を検討する。変更後は新しい試行で、観測ポートを接続したまま、同じ経路の確認用フレームで capture を検証し、対象プロトコルを除外せず全 6 場面を再測定する。
-- 総合判定（合格／不合格／未実施）＿＿＿＿／確認者 ＿＿＿＿／停止時の記録参照 ＿＿＿＿
+- 総合判定（合格／不合格／未実施／専用受動センサー非搭載による適用外）＿＿＿＿／確認者 ＿＿＿＿／根拠・停止時の記録参照 ＿＿＿＿
 
 [First light §3.1](first-light.md#31-送信-0-の安全ゲート段階-5a) · [SO-10 実機試験](service-objectives.md#so-10-field-exercise--hardware-only)
 
 ## 段階 6 — I0〜I3
 
-- 担当（Edge／送信ホスト／観測・記録）＿＿＿＿／開始条件：段階 5a 合格または理由付き適用外、隔離区画の配線を確認。
+- 担当（Edge／送信ホスト／観測・記録）＿＿＿＿／開始条件：段階 5a のゲートウェイ分離・復旧と、SO-10/HG-03 の合格または理由付き適用外を記録し、隔離区画の配線を確認。
 - 試験通信の種類と試験 ID、開始・終了時刻 ＿＿＿＿
-- ゲートウェイ試行の場合は有線端末と AP 端末について以下を別々に記入する。WAN 管理面の拒否、経路喪失、復旧の証跡参照 ＿＿＿＿
+- 有線端末と AP 端末のアドレス取得、内部サービス到達、上流役への通過通信と以下の I0〜I3 を別々に記入する。WAN 管理面の拒否、経路喪失・短時間の再接続、撤回・旧許可拒否、次の承認済み起動での復旧の証跡参照 ＿＿＿＿
 - I0 Edge Core の稼働・観測の記録 ＿＿＿＿
 - I1 受け取った alert と対応するインシデントの参照 ＿＿＿＿
 - I2 モデル不要のインシデント説明とその参照 ＿＿＿＿
@@ -154,7 +174,7 @@
 - 終了条件：段階0〜5aの記録がそろい、一連の alert → インシデント → 説明 → 表示 → 監査を操作ログと `status` から追跡できる。監査記録が欠けるなど同じ事象に対応付けられなければ、欠落箇所を記録し、段階6で停止する。
 - 操作ログの参照先 ＿＿＿＿／判定（合格／不合格／未実施）＿＿＿＿／確認者 ＿＿＿＿
 
-[統合ループ I0〜I3](integration-loop.md#2-the-loop-by-phase) · [統合ループのリハーサル手順](hil-runbooks/integration-loop-rehearsal.md)
+[統合ループ I0〜I3](integration-loop.md#2-the-loop-by-phase) · 正式試行は[ゲートウェイ受入手順](hil-runbooks/gateway-transit.md)を使用する。[統合ループの旧リハーサル](hil-runbooks/integration-loop-rehearsal.md)は未署名 Edge 0.1.0 の受動観測による再演記録。
 
 ## 段階 7 — SO-01、HG-02、HG-05
 

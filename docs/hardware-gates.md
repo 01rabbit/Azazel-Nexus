@@ -308,7 +308,10 @@ actually prints.
 `packaging/nexus-core/nexus_core_package.py` on Azazel-Edge, installed at the
 fixed location on the target host, `az-edge-probed` run there against the real
 binary with a real D-Bus connection, and `azazel-nexus status` reading the
-result it wrote. Until that has happened on hardware, the software side is
+result it wrote. For the commissioned gateway, use the [gateway HG-07
+record](hil-runbooks/hg-07.md#gateway-evidence) to attest the real gateway
+package, identity, health, D-Bus states, grant, withdrawal and recovery. Until
+the applicable procedure has run on hardware, the software side is
 `software-complete, hardware-unverified` and nothing more.
 
 ## Lab demonstration output

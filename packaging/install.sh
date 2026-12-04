@@ -2,11 +2,12 @@
 # Install Azazel-Nexus: accounts, directories, units, and nothing running.
 #
 # IMPLEMENTATION_SPEC 2.3: installation MUST NOT start an operational network
-# service. This script masks every governed unit and starts none. The only
-# unit it enables is the activation controller, which opens no network
-# socket and reaches no interface. On the next boot it runs one fail-closed
-# activation pass over the system D-Bus. Production authenticated evidence
-# loaders are not implemented yet, so this pass admits no governed unit.
+# service. This script masks every governed unit and starts none. It enables
+# the activation controller and the read-only Edge probe preflight for the
+# next boot. The controller runs one fail-closed activation pass over the
+# system D-Bus, verifies authenticated commissioning evidence against current
+# inventory, and grants only the approved units whose required evidence and
+# health checks pass.
 #
 # Everything below is checked against a declaration:
 #   - the accounts against azazel_nexus_runtime.hardening.SYSTEM_ACCOUNTS

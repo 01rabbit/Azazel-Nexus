@@ -5,6 +5,7 @@ import json
 import pytest
 from azazel_nexus_runtime import hil_capture, virtualization_observation
 from nacl.signing import SigningKey
+from test_hil_gateway_evidence import gateway_protocol_fixture
 from test_hil_integration import BASELINE_HOST
 from test_hil_records import fixture_campaign, fixture_record
 
@@ -14,12 +15,14 @@ from azazel_nexus.hil_records import (
     CAMPAIGN_SCHEMA,
     DRILL_SCHEMA,
     GATE_SCHEMA,
+    GATEWAY_HG07_SCHEMA,
     MIO_CAMPAIGN_SCHEMA,
     SCHEMAS,
     Status,
     validate_record,
 )
 from azazel_nexus.hil_records.evidence import attestation_bytes
+from azazel_nexus.hil_records.gateway import REFS
 from azazel_nexus.virtualization import SENSORS, virtualization_not_observed
 
 LAB_DOMAIN = b"azazel-nexus-lab/v1\0"
@@ -53,10 +56,15 @@ def signed_bundle(record, *, domain=None, manifest_schema=None):
     records = [record, *record.get("runs", [])]
     files = {f"artifacts/record-{i}.json": canonical_event_bytes(value)
              for i, value in enumerate(records)}
+    gate_ids = ["HG-01"]
+    if record.get("schema") == GATEWAY_HG07_SCHEMA:
+        gate_ids = ["HG-07"]
+        for field in REFS:
+            files["artifacts/" + record["observations"][field]] = ("Test observation " + field).encode()
     manifest = {
         "schema": manifest_schema or "azazel-nexus/hil-evidence/v1",
         "run_id": "unit-test", "attestation_ref": "hil-evidence:unit-test",
-        "gate_ids": ["HG-01"], "dut_id": record["dut_id"], "B": {"notes": "test only"},
+        "gate_ids": gate_ids, "dut_id": record["dut_id"], "B": {"notes": "test only"},
         "A": {"artifacts": {path.removeprefix("artifacts/"): {"path": path, "sha256": hashlib.sha256(raw).hexdigest()}
                             for path, raw in files.items()}},
     }
@@ -113,7 +121,7 @@ def protocol_record():
             record = json.loads(json.dumps(campaign))
             record["schema"] = schema
             return record
-        record = fixture_record(schema)
+        record = gateway_protocol_fixture() if schema == GATEWAY_HG07_SCHEMA else fixture_record(schema)
         # In-memory protocol acceptance control, never emitted as evidence.
         record.update(provenance="measured", synthetic=False, physical_hardware=True,
                       operator_attestation_ref="hil-evidence:unit-test")

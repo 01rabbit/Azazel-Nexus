@@ -2,18 +2,60 @@
 
 対象は Debian 13 amd64 上で WAN と保護側の有線 LAN・AP の間を転送する構成。上流役、保護側有線端末、AP クライアントを隔離した試験網に用意する。パイロット機の内蔵 LAN、ドック LAN、無線の役割は、インベントリと実ポートを照合して記入する。保護側 LAN を抜いた状態でも使える本体コンソールで、担当者が復旧できることを先に確認する。
 
-## Edge の取得パッケージ
+正式実機試験では、隔離区画での作業に入る前に [First Light の開始条件](../first-light.md#正式実機試験の開始条件段階-0-の前)を確認する。
 
-ゲートウェイ経路には Edge 0.2.0 の amd64 アーカイブ、manifest、発行元の分離署名が必要。検証済み媒体の 3 ファイルを `/opt/azazel/edge-core` に root 所有で配置し、同じアーカイブから実行ファイルと設定を展開する。[Edge パッケージ検証](../edge-package-verification.md)に従い、承認済み発行元の公開鍵を `/etc/azazel/edge-issuer/issuer.json` に配置する。署名対象の manifest には `gateway_observation_v1` が含まれていることを確認する。起動を承認する世代は、ここで配置したアーカイブとコンポーネントを計測して発行する。0.1.0 のパッケージを使う受動観測は従来の手順に従う。
+## オフライン導入と Edge の取得パッケージ
+
+[Debian 13 のオフライン導入](../debian-live-install.md#offline-install-bundle)に沿って、固定した
+amd64 の導入物を検証する。Debian の署名済みリポジトリメタデータと対応するパッケージの
+ハッシュを取得元で照合し、固定した Debian イメージ、`iproute2`、`iw`、`nftables`、
+`dnsmasq-base`、`hostapd`、`suricata`、`procps` と依存パッケージをオフライン媒体で搬入する。
+無線 WAN を選ぶ場合は `wpasupplicant` も用意する。`packaging/install.sh --gateway` は
+必要な Debian パッケージと実行ファイルの存在を検査する。
+
+ゲートウェイ経路には Edge 0.2.0 の amd64 アーカイブ、manifest、発行元の分離署名が必要。検証済み媒体の 3 ファイルを `/opt/azazel/edge-core` に root 所有で配置し、同じアーカイブから実行ファイルと設定を展開する。[Edge パッケージ検証](../edge-package-verification.md)に従い、承認済み発行元の公開鍵を `/etc/azazel/edge-issuer/issuer.json` に配置する。activation 世代の発行前に配置と検証を済ませる。署名対象の manifest には `gateway_observation_v1` が含まれていることを確認する。起動を承認する世代は、ここで配置したアーカイブとコンポーネントを計測して発行する。ゲートウェイ単独と受動センサー併用は、同じ署名済み 0.2.0 の実行ファイル・コンポーネントを使う。
+0.1.0 はゲートウェイを含まない従来の受動観測の再演で使う。0.2.0 の issuer floor を更新した
+ホストに 0.1.0 へ戻す試行を組み込まない。
 
 承認と撤回の境界は [ADR-0018](../adr/0018-gateway-observation.md) に記載する。
 
 ## オペレーターが署名するまで
 
-1. 隔離した上流、有線端末、AP クライアントを用意し、本体コンソールから Debian にログインする。Edge のゲートウェイ手順で WAN と保護側の配線を確認し、保護側のブリッジと AP を起動する。WAN からの管理接続を拒否できるまで、外部ネットワークには接続しない。
+1. 隔離した上流、有線端末、AP クライアントを用意し、本体コンソールから Debian にログインする。[固定した Edge の Debian ゲートウェイ手順](https://github.com/01rabbit/Azazel-Edge/blob/298cd0ce9fd26d85b0e07f46d30d4a46f52ee233/docs/hil-debian-gateway.md)で WAN と保護側の配線・役割を照合する。Nexus のゲートウェイ試行では保護 AP が必要なので、Edge の準備手順でも AP を選び、保護側のブリッジと AP を起動する。WAN からの管理接続を拒否できるまで、外部ネットワークには接続しない。
 2. 導入済みの `azazel-nexus hil-preflight --gateway` を実行する。保護有線・保護 AP・WAN は別々の物理 NIC を選ぶ。`BLOCKED` の場合は、表示された項目を解決して再試行する。`READY` はこの時点の前提条件の確認を表す。
 3. [コミッショニングの署名手順](commissioning-rehearsal.md)で `commission` に `--gateway` を付ける。役割を確認して draft に署名し、`proposal-export` の結果にも署名する。`proposal-review --check-current-hardware` で当該個体に照合する。秘密鍵はオペレーター端末に置く。
-4. [起動承認手順](activation-rehearsal.md)で、統合ループのスコープに `azazel-edge-gateway.service` を含めて世代を発行し、署名する。専用受動センサーも使う場合にだけ `azazel-edge-core.service` を追加する。取得元と Watcher はゲートウェイの依存サービスとして起動する。起動後に次の表で照合する。
+4. 次のスコープでゲートウェイ用の activation を設定する。作業者は開錠済みの導入ノードで世代を発行し、オペレーターはスコープ、世代、ダイジェスト、有効期間を照合し、自分の端末で承認に署名する。作業者は署名を導入し、承認済みの起動で許可と稼働を確認する。
+
+## ゲートウェイ用の activation と起動時の確認
+
+`policy.json`、公開する世代、署名する承認の `units` に、次のゲートウェイ単独の
+スコープを使う。併用時は受動 NIC を別役割として署名したうえで、
+`azazel-edge-core.service` をソート順で追加する。ブートストラップ用の
+`azazel-auditd.service` は通常の統合ループのスコープから外す。
+
+```text
+azazel-auditd-loop.service
+azazel-edge-gateway.service
+azazel-edge-intaked.service
+azazel-edge-probed.service
+azazel-incident-explaind.service
+azazel-knowledge-lited.service
+azazel-mio-entryd.service
+```
+
+[正規化したポリシーの配置](activation-rehearsal.md#5-activation-policy-assistant)と
+[世代・承認を作成して導入する共通 CLI](activation-rehearsal.md#6-generation-request-signature-install-206-p3b)
+を使用する。実機では上記スコープ、実測に対応する floors、正式な登録済み署名者と
+当該試行の承認期間を用いる。参照先の VM の Variant A/B、試験鍵、固定 floor・承認値は
+実機には引き継がない。導入済み CLI の `generation-publish` → `request` → 署名目的
+`activation` → `install` の順で進める。発行前に実際の Edge 0.2.0 と取り出した全対象
+コンポーネントを配置して計測する。署名済み承認の配置後は、[実機用の測定済み起動](../commissioning-storage-at-boot.md#6-debian-13-measured-boot-for-first-light)で許可を検証する。
+
+- 起動時の controller 記録と `/run/azazel-activation/granted/` の marker を確認する。ゲートウェイ単独では `azazel-edge-core.service` の marker が発行されない。
+- `azazel-gateway-observation-watch.service` と `azazel-edge-gateway-source.service` はゲートウェイ producer の依存サービス。ポリシーや承認に別々の許可単位として加えない。systemd で Watcher、取得元（`--gateway-source`）、producer（`azazel-edge-gateway.service`、`--gateway-core`）、intake、通常経路の監査 writer の稼働を確認し、`azazel-nexus status` の gateway gate・取得元・producer の行と照合する。
+- マスク済みの導入から許可した boot では、許可と起動を別々に記録する。必要なら次の承認済み起動で稼働を確認し、手動 unmask や追加 pass で迂回しない。併用時は両経路を個別に照合する。
+
+## 受入試験と証跡
 
 | 段階 | 操作 | 保存する判定根拠 |
 | --- | --- | --- |
