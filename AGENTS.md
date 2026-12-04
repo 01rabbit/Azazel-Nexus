@@ -24,6 +24,16 @@ Work that this goal does not need is out of scope. Issues outside it were closed
 with the `deferred-after-first-light` label; do not reopen or reimplement them
 without an explicit request from the owner.
 
+## Execution handoff and post-first-light target
+
+Read [Temporal Advantage execution handoff](docs/temporal-advantage-handoff.md) before selecting work. It maps the active issues, dependencies, parallel design-only work, evidence, and PR handoff. Slow the adversary, accelerate the defender, preserve the mission; do not add features merely for breadth. #511 is the commissioned gateway correction prerequisite to First Light; a passive-only run is not gateway acceptance. After #478, #513 is the minimal First Defense milestone, then #190/ADR-0015 targets the standalone Edge + M.I.O. + Knowledge Lite + Deception Lite loop. Approved on-premises AI is part of the target, not current availability. External full nodes are optional. Parallel design proposals are allowed only as in ADR-0015; no new runtime or removal-rule exception before the corresponding approved ADR and prerequisites. This section does not widen First Light.
+
+## Work selection and handoff for humans and coding agents
+
+Before editing, read the current default branch, applicable AGENTS/CONTRIBUTING, accepted ADRs, active issue and its comments, dependencies and overlapping open PRs. Record the base SHA, issue, owner, scoped files, intended outcome, prerequisites, tests, stop conditions and expected evidence in the issue or PR. Claim a distinct work slice; coordinate if another worker already owns overlapping files. Do not treat an issue as blanket permission to bypass an accepted ADR or deploy on hardware. Where contracts disagree, record the conflict and seek the owning decision; do not silently choose a weaker interpretation.
+
+Implement one bounded purpose per branch/PR. Read neighboring tests and preserve compatibility. Run applicable focused and regression tests, compare failures to baseline, and record exact commands, results, skipped/not-run cases, evidence paths and remaining blockers. Report changed files and dependency state, and give a next worker the next actionable step. A draft or green CI is not proof of hardware or efficacy. Never fabricate measurements, skip gates, disclose hardware identifiers, modify protected branch settings, merge without the required approval, or perform physical/production actions without explicit authorization.
+
 ## The rule that is never traded
 
 Azazel-Edge's deterministic arbiter is the only decision and enforcement
