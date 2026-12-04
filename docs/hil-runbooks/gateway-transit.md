@@ -2,9 +2,11 @@
 
 対象は Debian 13 amd64 上で WAN と保護側の有線 LAN・AP の間を転送する構成。上流役、保護側有線端末、AP クライアントを隔離した試験網に用意する。パイロット機の内蔵 LAN、ドック LAN、無線の役割は、インベントリと実ポートを照合して記入する。保護側 LAN を抜いた状態でも使える本体コンソールで、担当者が復旧できることを先に確認する。
 
+正式実機試験では、隔離区画での作業に入る前に [First Light の開始条件](../first-light.md#正式実機試験の開始条件段階-0-の前)を確認する。
+
 ## Edge の取得パッケージ
 
-ゲートウェイ経路には Edge 0.2.0 の amd64 アーカイブ、manifest、発行元の分離署名が必要。検証済み媒体の 3 ファイルを `/opt/azazel/edge-core` に root 所有で配置し、同じアーカイブから実行ファイルと設定を展開する。[Edge パッケージ検証](../edge-package-verification.md)に従い、承認済み発行元の公開鍵を `/etc/azazel/edge-issuer/issuer.json` に配置する。署名対象の manifest には `gateway_observation_v1` が含まれていることを確認する。起動を承認する世代は、ここで配置したアーカイブとコンポーネントを計測して発行する。0.1.0 のパッケージを使う受動観測は従来の手順に従う。
+ゲートウェイ経路には Edge 0.2.0 の amd64 アーカイブ、manifest、発行元の分離署名が必要。検証済み媒体の 3 ファイルを `/opt/azazel/edge-core` に root 所有で配置し、同じアーカイブから実行ファイルと設定を展開する。[Edge パッケージ検証](../edge-package-verification.md)に従い、承認済み発行元の公開鍵を `/etc/azazel/edge-issuer/issuer.json` に配置する。activation 世代の発行前に配置と検証を済ませる。署名対象の manifest には `gateway_observation_v1` が含まれていることを確認する。起動を承認する世代は、ここで配置したアーカイブとコンポーネントを計測して発行する。0.1.0 のパッケージを使う受動観測は従来の手順に従う。
 
 承認と撤回の境界は [ADR-0018](../adr/0018-gateway-observation.md) に記載する。
 

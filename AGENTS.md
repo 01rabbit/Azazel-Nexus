@@ -15,6 +15,10 @@ install → commissioning → activation → observe-only Edge Core → intake �
 explanation → `azazel-nexus status` and the UI → audit
 
 Tracking issue: [#478](https://github.com/01rabbit/Azazel-Nexus/issues/478).
+Before formal hardware testing, the owner must confirm closure of the
+[Azazel #83](https://github.com/01rabbit/Azazel/issues/83) audit and selective
+adoption gate for the pinned candidate and approve the start. Follow the
+[preparation handoff](docs/first-light-preparation.md#開始ゲートの確認).
 After first light the target is a linked loop of M.I.O. advice (including an
 on-premises model), Knowledge, Edge and Deception, designed anew
 ([ADR-0015](docs/adr/0015-after-first-light-linked-loop.md), direction only).
