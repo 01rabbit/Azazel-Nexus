@@ -1208,6 +1208,7 @@ def build(
     # Measured once: the operator view shows the same free space.
     storage = _guarded_section(_storage, now)
     observation = observation_state()
+    gateway_observation = observation_state("gateway")
     if observation.available:
         commissioning_status = "verified_observation"
     elif report.record is not None:
@@ -1226,6 +1227,9 @@ def build(
         "knowledge_lite": _knowledge(knowledge, terminal),
         "edge_core": _edge(edge, probe, boot_id, terminal),
         "observation": {**public_section(observation), "valid_for_ms": observation.valid_for_ms},
+        "gateway_observation": {
+            **public_section(gateway_observation), "valid_for_ms": gateway_observation.valid_for_ms,
+        },
         "integration": _integration(integration, broker, terminal),
         "fabric": _fabric(report),
         "edge_loop": _edge_loop(now, reader),
@@ -1281,9 +1285,20 @@ def render_text(status: StatusView, out: TextIO) -> None:
     print("enforcement ready: " + ("yes" if enforcement["enforcement_ready"] else "no"), file=out)
     print("edge-baseline-ready: " + ("yes" if enforcement["edge_baseline_ready"] else "no"),
           file=out)
-    observation = s.get("observation")
-    if observation is not None:
-        print(f"observation: {observation['status']} ({observation['reason_code']})", file=out)
+    for key, label in (("observation", "passive observation"),
+                       ("gateway_observation", "gateway observation gate")):
+        observation = s.get(key)
+        if observation is not None:
+            print(f"{label}: {observation['status']} ({observation['reason_code']})", file=out)
+    from .operator_snapshots import GATEWAY_OBSERVED_UNITS
+
+    services = s.get("services")
+    if services is not None:
+        units = services["snapshot"]["units"] if _fresh(services) else ()
+        active = {row["unit"]: row["active_state"] for row in units}
+        for unit, label in zip(GATEWAY_OBSERVED_UNITS,
+                               ("gateway capture service", "gateway producer service")):
+            print(f"{label}: {active.get(unit) or 'unknown'}", file=out)
     print(f"commissioning: {enforcement['commissioning_record']}", file=out)
     if not enforcement["enforcement_ready"] and enforcement["missing_profiles"]:
         print("    missing profiles: " + ", ".join(enforcement["missing_profiles"]), file=out)

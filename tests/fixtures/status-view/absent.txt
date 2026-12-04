@@ -8,7 +8,10 @@ CLI baseline capability state: CORE (fixed CORE component set; no live provider 
 
 enforcement ready: no
 edge-baseline-ready: no
-observation: unavailable (observation_watch_unavailable)
+passive observation: unavailable (observation_watch_unavailable)
+gateway observation gate: unavailable (observation_watch_unavailable)
+gateway capture service: unknown
+gateway producer service: unknown
 commissioning: inaccessible
 
 interfaces:

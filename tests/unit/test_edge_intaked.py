@@ -59,12 +59,12 @@ def running():
             leaf.mkdir()
             state = leaf / "state"
             state.mkdir()
+            kwargs.setdefault("peer_uid", lambda _: 123)
             server = _server(
                 path=leaf / "in.sock",
                 state=state,
                 status_path=leaf / "status.json",
                 edge_uid=123,
-                peer_uid=lambda _: 123,
                 **kwargs,
             )
             stop, ready = threading.Event(), threading.Event()
@@ -1610,3 +1610,101 @@ def test_intake_refuses_an_open_connection_after_observation_epoch_changes(runni
     assert capsys.readouterr().err.strip() == (
         "az-edge-intaked: observation_unavailable (observation_epoch_changed)"
     )
+
+
+_GATEWAY_EPOCH = "01020304-0506-4708-890a-0b0c0d0e0f00"
+_REPLACEMENT_EPOCH = "02020304-0506-4708-890a-0b0c0d0e0f00"
+
+
+def _gateway_ready(epoch=_GATEWAY_EPOCH):
+    return ObservationState("ready", "unique_signed_observation_match",
+                            ready_epoch=_READY_EPOCH, acquisition_epoch=epoch)
+
+
+def _gateway_line(record, *, route="gateway", epoch=_GATEWAY_EPOCH):
+    record["acquisition"] = {"schema": "azazel-edge/acquisition/v1", "route": route,
+                             "epoch": epoch, "ifindex": 3, "interface": "fixture0"}
+    return json.dumps(record).encode() + b"\n"
+
+
+def test_gateway_peer_requires_current_gateway_envelope_and_keeps_stats_separate(running):
+    from test_edge_intake import forward_stats
+
+    server = running(gateway_uid=456, gateway_reader=_gateway_ready, gateway_source_reader=lambda _: True, peer_uid=lambda _: 456)
+    send(server)  # legacy bare event is only valid on the passive route
+    send(server, _gateway_line(edge_event(), route="passive"))
+    send(server, _gateway_line(edge_event(), epoch=_REPLACEMENT_EPOCH))
+    wait_for(lambda: server.refused["acquisition_refused"] == 3)
+    assert server.processed == 0
+    send(server, _gateway_line(edge_event()))
+    wait_for(lambda: server.accepted == 1)
+    evidence, = (server.state / "evidence").glob("*.jsonl")
+    assert json.loads(evidence.read_bytes())["event"]["acquisition"]["epoch"] == _GATEWAY_EPOCH
+    send(server, _gateway_line(json.loads(forward_stats())))
+    wait_for(lambda: server.gateway_edge_forward is not None)
+    snapshot = read_intake_status(daemon.canonical(server.snapshot()))
+    assert snapshot["gateway_edge_forward"] == server.gateway_edge_forward
+    assert "edge_forward" not in snapshot
+    assert _GATEWAY_EPOCH.encode() not in daemon.canonical(snapshot)
+
+
+def test_passive_peer_cannot_label_its_observation_as_gateway(running):
+    server = running(gateway_uid=456, gateway_reader=_gateway_ready)
+    send(server, _gateway_line(edge_event()))
+    wait_for(lambda: server.refused["acquisition_refused"] == 1)
+    send(server)
+    wait_for(lambda: server.accepted == 1)
+    assert server.processed == 1
+
+
+def test_gateway_queue_refuses_replaced_acquisition_epoch(tmp_path, capsys):
+    server = _server(path=tmp_path / "unused.sock", state=tmp_path,
+                     status_path=tmp_path / "status.json", edge_uid=123,
+                     gateway_uid=456, gateway_reader=lambda: _gateway_ready(_REPLACEMENT_EPOCH),
+                     clock=lambda: 100)
+    event = daemon.parse_edge_line(_gateway_line(edge_event()).rstrip(b"\n"))
+    queued = daemon._QueuedObservation(daemon.EvidenceRecord.receive(event, lambda: 10),
+                                        _READY_EPOCH, "gateway", _GATEWAY_EPOCH)
+    server.pending.put(queued)
+    server.finished.set()
+    server._writer()
+    assert server.accepted == server.processed == 0
+    assert server.refused["observation_unavailable"] == 1
+    assert "observation_epoch_changed" in capsys.readouterr().err
+    assert list((tmp_path / "evidence").glob("*.jsonl")) == []
+
+
+def test_gateway_peer_cannot_use_a_ready_passive_gate(running, capsys):
+    server = running(
+        gateway_uid=456, peer_uid=lambda _: 456,
+        gateway_reader=lambda: ObservationState("unavailable", "observation_status_stale"),
+    )
+    send(server, _gateway_line(edge_event()))
+    wait_for(lambda: server.refused["observation_unavailable"] == 1)
+    assert server.accepted == server.processed == 0
+    assert "observation_status_stale" in capsys.readouterr().err
+
+
+
+def test_gateway_queue_requires_live_capture_and_preserves_prior_evidence(running, capsys):
+    source_alive = threading.Event()
+    source_alive.set()
+    server = running(
+        gateway_uid=456, peer_uid=lambda _: 456, gateway_reader=_gateway_ready,
+        gateway_source_reader=lambda epoch: epoch == _GATEWAY_EPOCH and source_alive.is_set(),
+    )
+    send(server, _gateway_line(edge_event()))
+    wait_for(lambda: server.accepted == 1)
+    evidence, = (server.state / "evidence").glob("*.jsonl")
+    prior = evidence.read_bytes()
+    source_alive.clear()
+    event = daemon.parse_edge_line(_gateway_line(edge_event()).rstrip(b"\n"))
+    server.pending.put(daemon._QueuedObservation(
+        daemon.EvidenceRecord.receive(event, server.clock), _READY_EPOCH, "gateway", _GATEWAY_EPOCH,
+    ))
+    wait_for(lambda: server.refused["observation_unavailable"] == 1)
+    send(server, _gateway_line(edge_event()))
+    wait_for(lambda: server.refused["observation_unavailable"] == 2)
+    assert server.accepted == server.processed == 1
+    assert evidence.read_bytes() == prior
+    assert "gateway_source_unavailable" in capsys.readouterr().err

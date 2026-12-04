@@ -11,6 +11,7 @@ from typing import NamedTuple
 #: The fixed marker directory; `hardening.py` renders the same path into
 #: each governed loop unit's `ConditionPathExists=`.
 GRANT_MARKER_DIRECTORY = "/run/azazel-activation/granted"
+EDGE_GATEWAY_UNIT = "azazel-edge-gateway.service"
 _PARENT = ("run", "azazel-activation")
 GRANT_MARKER_LEAF = "granted"
 GRANT_MARKER_DIRECTORY_FLAGS = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC

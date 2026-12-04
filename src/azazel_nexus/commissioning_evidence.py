@@ -9,7 +9,7 @@ import re
 
 from .commissioning_approval import verify_retained_commissioning_proposal
 from .fabric_boundary import (
-    CommissioningRecordUnavailable, assert_current_inventory_matches,
+    CommissioningRecordUnavailable, GatewayTopology, assert_current_inventory_matches,
     assert_local_record_matches_full_proposal, restore_commissioning_inputs,
 )
 from .operator_store import _protected
@@ -29,6 +29,7 @@ class CommissioningEvidence:
     signature: bytes = field(repr=False)
     current_inventory: bytes = field(repr=False)
     binding: str = field(repr=False)
+    gateway_topology: GatewayTopology | None = field(default=None, repr=False)
 
     def __post_init__(self):
         if (type(self.payload) is not bytes or not 0 < len(self.payload) <= MAX_APPROVAL_BYTES
@@ -66,7 +67,7 @@ def verify_commissioning_evidence(*, trust, expected_payload: bytes, payload: by
                              separators=(",", ":"), ensure_ascii=False).encode("utf-8")
         binding = "hmac-sha256:" + hmac.new(protection_key,
             b"azazel-nexus/commissioning-evidence/v1\x00" + payload, hashlib.sha256).hexdigest()
-        return CommissioningEvidence(payload, signature, current, binding)
+        return CommissioningEvidence(payload, signature, current, binding, context.get("gateway_topology"))
     except (ValueError, TypeError, KeyError, AttributeError, RecursionError,
             CommissioningRecordUnavailable):
         raise ApprovalRefused("complete commissioning evidence refused") from None

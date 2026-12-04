@@ -301,12 +301,17 @@ UNITS_STALE_S = 120
 #: The packaged services, by name. Fixed here so the reader refuses any
 #: other name; `tests/unit/test_operator_snapshots.py` keeps it equal to
 #: `hardening.ALL_PROFILES`. The observer asks for these and nothing else.
+GATEWAY_OBSERVED_UNITS = (
+    "azazel-edge-gateway-source.service",
+    "azazel-edge-gateway.service",
+)
 OBSERVED_UNITS = (
     "azazel-activated.service",
     "azazel-auditd-loop.service",
     "azazel-auditd.service",
     "azazel-commissiond.service",
     "azazel-edge-core.service",
+    *GATEWAY_OBSERVED_UNITS,
     "azazel-edge-intaked.service",
     "azazel-edge-probe-preflight.service",
     "azazel-edge-probed.service",
@@ -335,8 +340,11 @@ _UNIT_KEYS = ("unit", "status", "load_state", "active_state", "sub_state", "reas
 
 def _check_units(value: dict) -> None:
     units = value["units"]
-    if type(units) is not list or [u.get("unit") if type(u) is dict else None
-                                   for u in units] != list(OBSERVED_UNITS):
+    if type(units) is not list:
+        raise ValueError("units")
+    names = tuple(u.get("unit") if type(u) is dict else None for u in units)
+    legacy = tuple(name for name in OBSERVED_UNITS if name not in GATEWAY_OBSERVED_UNITS)
+    if names not in (OBSERVED_UNITS, legacy):
         raise ValueError("units")
     for item in units:
         if set(item) != set(_UNIT_KEYS):

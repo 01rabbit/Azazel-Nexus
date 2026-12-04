@@ -37,12 +37,14 @@ REPO_ROOT=$(CDPATH= cd -- "$HERE/.." && pwd)
 # whoever ran the script.
 WITH_SERVICE_MANAGER=yes
 WITH_ACCOUNTS=yes
+WITH_GATEWAY=no
 while [ "$#" -gt 0 ]; do
     argument=$1
     shift
     case "$argument" in
         --without-service-manager) WITH_SERVICE_MANAGER=no ;;
         --without-accounts) WITH_ACCOUNTS=no ;;
+        --gateway) WITH_GATEWAY=yes ;;
         *) echo "unknown option: $argument" >&2; exit 2 ;;
     esac
 done
@@ -168,6 +170,15 @@ done <<EOF
 $REQUIRED_TOOLS
 EOF
 
+if [ "$WITH_GATEWAY" = yes ]; then
+    MISSING_GATEWAY=$(profile_field missing_gateway_dependencies) || exit 1
+    if [ -n "$MISSING_GATEWAY" ]; then
+        echo "refusing gateway install: missing prerequisites from the Debian offline media:" >&2
+        printf '%s\n' "$MISSING_GATEWAY" >&2
+        exit 1
+    fi
+fi
+
 # Deception Lite (ADR-0012), the Knowledge Context broker, its observation
 # service and the activation recheck (ADR-0013), the remote inference
 # transport (ADR-0014), and the local model path -- the artifact fetcher and
@@ -226,7 +237,7 @@ fi
 # The unit files name these. An installer that enabled a unit whose ExecStart
 # does not exist would "succeed" into a boot failure, which is later and on
 # someone else's hardware.
-for binary in az-activated az-commissiond az-observation-watch az-auditd az-auditd-loop az-watchdog az-edge-intaked az-incident-explaind az-edge-probed az-mio-entryd az-mio-referenced az-knowledge-lited az-units-observe az-noc-observe az-ui; do
+for binary in az-activated az-commissiond az-observation-watch az-gateway-observation-watch az-auditd az-auditd-loop az-watchdog az-edge-intaked az-incident-explaind az-edge-probed az-mio-entryd az-mio-referenced az-knowledge-lited az-units-observe az-noc-observe az-ui; do
     if [ ! -x "$LIBEXEC/$binary" ]; then
         echo "refusing to install: $LIBEXEC/$binary is missing." >&2
         echo "Install azazel-nexus and azazel-nexus-runtime into the stable" >&2
@@ -239,7 +250,7 @@ done
 # Non-login accounts with no shell and no home. Each daemon gets its own, so
 # that a fault in one does not run with another's access.
 if [ "$WITH_ACCOUNTS" = yes ]; then
-    for account in azcommission azobserve azaudit azwatch azprobe azintake azexplain azedge azmioentry azmioref azknowledge aznoc azui; do
+    for account in azcommission azobserve azgatewaywatch azedgegateway azgatewaycapture azaudit azwatch azprobe azintake azexplain azedge azmioentry azmioref azknowledge aznoc azui; do
         if ! getent passwd "$account" >/dev/null 2>&1; then
             # Each account's own group is relied on (azedge for the intake
             # socket, azknowledge for lite-trust), so it is made explicitly
@@ -310,6 +321,10 @@ make_dir 0755 root /etc/azazel/systemd
 # daemon accounts write only their own service-owned leaf directory.
 make_dir 0711 root /var/lib/azazel
 make_owned_dir 0700 azedge root /var/lib/azazel/edge-core
+make_owned_dir 0700 azedgegateway root /var/lib/azazel/edge-gateway
+make_owned_dir 0755 azgatewaywatch azgatewaywatch /run/azazel-gateway-observation
+make_owned_dir 2750 azgatewaywatch azedgegateway /run/azazel-gateway-observation/source
+make_owned_dir 2755 azgatewaycapture azgatewaycapture /run/azazel-gateway-source-proof
 make_dir 0711 root /var/lib/azazel/run
 # Linux setgid-directory semantics make each service's socket inherit the
 # operator GID while retaining the daemon's primary GID for SO_PEERCRED. The
@@ -387,6 +402,9 @@ install -m 0644 "$HERE"/systemd/azazel-auditd.service "$UNIT_DIR"
 install -m 0644 "$HERE"/systemd/azazel-auditd-loop.service "$UNIT_DIR"
 install -m 0644 "$HERE"/systemd/azazel-watchdog.service "$UNIT_DIR"
 install -m 0644 "$HERE"/systemd/azazel-edge-core.service "$UNIT_DIR"
+install -m 0644 "$HERE"/systemd/azazel-edge-gateway.service "$UNIT_DIR"
+install -m 0644 "$HERE"/systemd/azazel-gateway-observation-watch.service "$UNIT_DIR"
+install -m 0644 "$HERE"/systemd/azazel-edge-gateway-source.service "$UNIT_DIR"
 install -m 0644 "$HERE"/systemd/azazel-edge-probed.service "$UNIT_DIR"
 install -m 0644 "$HERE"/systemd/azazel-edge-probe-preflight.service "$UNIT_DIR"
 install -m 0644 "$HERE"/systemd/azazel-observation-watch.service "$UNIT_DIR"
@@ -427,6 +445,7 @@ systemctl mask azazel-auditd.service
 systemctl mask azazel-auditd-loop.service
 systemctl mask azazel-watchdog.service
 systemctl mask azazel-edge-core.service
+systemctl mask azazel-edge-gateway.service
 systemctl mask azazel-edge-probed.service
 systemctl mask azazel-incident-explaind.service
 systemctl mask azazel-edge-intaked.service

@@ -13,6 +13,8 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime
 
+from .observation_status import is_acquisition_epoch
+
 MAX_LINE = 16 * 1024
 INCIDENT_IDLE_S = 900
 UPDATE_INTERVAL_S = 60
@@ -45,6 +47,7 @@ REFUSAL_CODES = frozenset(
         "EDGE_NOT_OBSERVE_ONLY",
         "peer_refused",
         "observation_unavailable",
+        "acquisition_refused",
         "overloaded",
         "queue_full",
         "read_deadline",
@@ -144,10 +147,31 @@ def canonical(value) -> bytes:
 
 
 @dataclass(frozen=True)
+class Acquisition:
+    route: str
+    epoch: str
+
+
+def _acquisition(value) -> Acquisition:
+    _shape(value, ("schema", "route", "epoch", "ifindex", "interface"))
+    _require(value["schema"] == "azazel-edge/acquisition/v1"
+             and type(value["route"]) is str and value["route"] in ("gateway", "passive")
+             and is_acquisition_epoch(value["epoch"]), "acquisition_refused")
+    _require(type(value["ifindex"]) is int and 0 < value["ifindex"] < 2**31,
+             "acquisition_refused")
+    interface = value["interface"]
+    _require(type(interface) is str
+             and re.fullmatch(r"[A-Za-z0-9_.-]{1,15}", interface, re.ASCII) is not None
+             and interface not in (".", ".."), "acquisition_refused")
+    return Acquisition(value["route"], value["epoch"])
+
+
+@dataclass(frozen=True)
 class EdgeEvent:
     """Immutable canonical observation; callers receive detached mappings."""
 
     encoded: bytes
+    acquisition: Acquisition | None = None
 
     def as_dict(self):
         return json.loads(self.encoded)
@@ -189,6 +213,7 @@ class ForwardStats:
     failed: int
     sent: int
     since: int
+    acquisition: Acquisition | None = None
 
     def as_dict(self):
         return {"dropped": self.dropped, "failed": self.failed,
@@ -196,12 +221,13 @@ class ForwardStats:
 
 
 def _forward_stats(value) -> ForwardStats:
-    _shape(value, ("schema", "dropped", "failed", "sent", "since"))
+    _shape(value, ("schema", "dropped", "failed", "sent", "since"), ("acquisition",))
     _require(value["schema"] == FORWARD_STATS_SCHEMA)
     for key in ("dropped", "failed", "sent"):
         _int(value[key], FORWARD_COUNT_MAX)
     _int(value["since"], FORWARD_SINCE_MAX)
-    return ForwardStats(value["dropped"], value["failed"], value["sent"], value["since"])
+    acquisition = _acquisition(value["acquisition"]) if "acquisition" in value else None
+    return ForwardStats(value["dropped"], value["failed"], value["sent"], value["since"], acquisition)
 
 
 def parse_edge_line(raw: bytes) -> EdgeEvent | ForwardStats:
@@ -232,7 +258,9 @@ def _event(event) -> EdgeEvent:
             "source",
             "pipeline",
         ),
+        ("acquisition",),
     )
+    acquisition = _acquisition(event["acquisition"]) if "acquisition" in event else None
     _require(
         event["source"] == "suricata_eve"
         and event["pipeline"] == "rust_event_engine_v1"
@@ -413,7 +441,7 @@ def _event(event) -> EdgeEvent:
         )
     }
     event["enforcement"]["release_ledger_state"] = m["release_ledger_state"]
-    return EdgeEvent(canonical(event))
+    return EdgeEvent(canonical(event), acquisition)
 
 
 @dataclass(frozen=True)
@@ -516,6 +544,9 @@ class IncidentTracker:
         event = record.event.as_dict()
         n, d = event["normalized"], event["defense"]
         key = (n["src_ip"], n["sid"], n["target_port"])
+        acquisition = record.event.acquisition
+        if acquisition is not None:
+            key += (acquisition.route, acquisition.epoch)
         opened = key not in self.incidents
         severity = n["severity"]
         if opened:
@@ -599,7 +630,7 @@ def read_intake_status(raw: bytes) -> dict | None:
             ),
             # Absent from a snapshot an older intake wrote, and edge_forward
             # also until Edge has reported its forward counts.
-            ("ledger_recovered", "edge_forward"),
+            ("ledger_recovered", "edge_forward", "gateway_edge_forward"),
         )
         _require(value["schema"] == STATUS_SCHEMA)
         _require(type(value["storage_failed"]) is bool, "EDGE_TYPE")
@@ -618,8 +649,10 @@ def read_intake_status(raw: bytes) -> dict | None:
         )
         for count in value["refused"].values():
             _int(count, 2**64 - 1)
-        if "edge_forward" in value:
-            forward = value["edge_forward"]
+        for field in ("edge_forward", "gateway_edge_forward"):
+            if field not in value:
+                continue
+            forward = value[field]
             _shape(forward, ("dropped", "failed", "sent", "since", "reported_at", "restarts"))
             for key in ("dropped", "failed", "sent"):
                 _int(forward[key], FORWARD_COUNT_MAX)

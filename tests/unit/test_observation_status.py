@@ -170,3 +170,23 @@ with open(sys.argv[1], sys.argv[2]) as stream:
             child.communicate(timeout=5)
     assert child.returncode == 0
     assert not status._watch_is_live(pid, 400)
+
+
+def test_gateway_read_requires_own_marker_and_hides_acquisition_epoch(snapshot, monkeypatch):
+    epoch = "01020304-0506-4708-890a-0b0c0d0e0f00"
+    gateway = dict(snapshot, schema=status.GATEWAY_STATUS_SCHEMA, acquisition_epoch=epoch)
+    seen = []
+    monkeypatch.setattr(status, "_read_document", lambda *args: gateway if args else snapshot)
+    monkeypatch.setattr(status, "_watch_is_live", lambda *args: True)
+    monkeypatch.setattr(status, "inspect_grant_marker", lambda unit: seen.append(unit) or MARKER)
+    assert status.observation_state().acquisition_epoch is None
+    ready = status.observation_state("gateway")
+    assert ready.available and ready.acquisition_epoch == epoch
+    assert seen == ["azazel-edge-gateway.service"]
+    assert epoch not in json.dumps(status.public_section(ready))
+    gateway["acquisition_epoch"] = None
+    assert not status.observation_state("gateway").available
+    assert status.observation_state().available
+    gateway["acquisition_epoch"] = epoch
+    monkeypatch.setattr(status, "inspect_grant_marker", lambda unit: None)
+    assert status.observation_state("gateway").reason_code == "observation_grant_changed"

@@ -43,18 +43,19 @@ def run(operator: str, *, current_hardware: bool = False, addresses=None) -> int
         if current_hardware:
             if addresses is None:
                 raise HardwareUnavailable("permanent-address reader required")
-            observed = collect_hardware_observations(permanent_mac_reader=addresses)
+            context = restore_commissioning_inputs(json.loads(expected))
+            hardware_options = {"gateway": True} if context.get("gateway_topology") is not None else {}
+            observed = collect_hardware_observations(permanent_mac_reader=addresses, **hardware_options)
             current = project_hardware_inventory(
                 readouts=observed.interfaces, platform=observed.platform,
                 storage_devices=observed.storage_devices, limitations=observed.limitations,
                 node_id=node.node_id, inventory_id="current-review-observation",
                 collected_at=observed.collected_at,
             )
-            context = restore_commissioning_inputs(json.loads(expected))
             assert_current_inventory_matches(retained=context["inventory"], current=current)
             if not addresses.unchanged():
                 raise HardwareUnavailable("link snapshot changed")
-            latest = collect_hardware_observations(permanent_mac_reader=addresses)
+            latest = collect_hardware_observations(permanent_mac_reader=addresses, **hardware_options)
             if not all(getattr(latest, field) == getattr(observed, field) for field in (
                 "interfaces", "platform", "storage_devices", "limitations", "excluded_loopbacks"
             )) or not addresses.unchanged():

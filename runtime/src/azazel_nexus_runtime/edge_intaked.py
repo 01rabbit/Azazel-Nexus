@@ -577,17 +577,27 @@ class IncidentLedger(DailySegments):
 class _QueuedObservation:
     record: EvidenceRecord
     ready_epoch: tuple[int, ...]
+    route: str = "passive"
+    acquisition_epoch: str | None = None
 
 
 class _Arrival:
     """One accepted Edge connection, in accept order (#327)."""
 
-    __slots__ = ("since", "received_at", "ready_epoch", "record", "done", "gating")
+    __slots__ = ("since", "received_at", "ready_epoch", "route", "acquisition_epoch",
+                 "record", "done", "gating")
 
-    def __init__(self, since, received_at, ready_epoch):
+    def __init__(self, since, received_at, ready_epoch, route, acquisition_epoch):
         self.since, self.received_at = since, received_at
         self.ready_epoch = ready_epoch
+        self.route, self.acquisition_epoch = route, acquisition_epoch
         self.record, self.done, self.gating = None, False, True
+
+
+def _gateway_source_is_live(epoch: str) -> bool:
+    from .gateway_source_proof import gateway_source_is_live
+
+    return gateway_source_is_live(epoch)
 
 
 class IntakeServer:
@@ -611,19 +621,28 @@ class IntakeServer:
         reorder_wait=REORDER_WAIT_S,
         ui_status_path: Path | None = None,
         observation_reader=observation_state,
+        gateway_uid: int | None = None,
+        gateway_reader=None,
+        gateway_source_reader=_gateway_source_is_live,
     ):
         self.path, self.state, self.status_path = path, state, status_path
         # The read-only UI's byte-identical copy (ADR-0007); optional.
         self.ui_status = UiCopy(ui_status_path, name="az-edge-intaked")
         self.reorder_wait = reorder_wait
         self.monotonic = monotonic
+        if gateway_uid is not None and (gateway_uid <= 0 or gateway_uid == edge_uid):
+            raise ValueError("gateway and passive Edge identities must differ")
         self.edge_uid, self.expected_gid = edge_uid, expected_gid
+        self.gateway_uid = gateway_uid
         self.incident_root = incident_root or state
         self.peer_uid = peer_uid or (lambda connection: peer_credentials(connection)[1])
         self.clock = clock
         self.max_connections, self.read_deadline = max_connections, read_deadline
         self.pending = queue.Queue(maxsize=queue_size)
         self.observation_reader = observation_reader
+        self.gateway_reader = (gateway_reader if gateway_reader is not None
+                               else lambda: observation_state("gateway"))
+        self.gateway_source_reader = gateway_source_reader
         self.refused = Counter()
         self._last_observation_diagnostic: dict[str, float] = {}
         self.accepted = 0
@@ -641,20 +660,33 @@ class IntakeServer:
         # Edge's latest forward counts, as Edge reported them; None until the
         # first report this run.
         self.edge_forward = None
+        self.gateway_edge_forward = None
+        self._gateway_forward_epoch = None
 
-    def _ready_epoch(self, expected=None) -> tuple[int, ...] | None:
+    def _ready_state(self, route, expected=None, acquisition_epoch=None) -> ObservationState | None:
         try:
-            state = self.observation_reader()
+            reader = self.gateway_reader if route == "gateway" else self.observation_reader
+            state = reader()
         except Exception:  # noqa: BLE001 - a failed check cannot admit input
             state = ObservationState("unavailable", "observation_watch_unavailable")
         if not state.available:
             reason = state.reason_code
         elif state.ready_epoch is None:
             reason = "observation_watch_unavailable"
-        elif expected is not None and state.ready_epoch != expected:
+        elif route == "gateway" and state.acquisition_epoch is None:
+            reason = "observation_watch_unavailable"
+        elif expected is not None and (state.ready_epoch != expected
+                                        or state.acquisition_epoch != acquisition_epoch):
             reason = "observation_epoch_changed"
         else:
-            return state.ready_epoch
+            if route != "gateway":
+                return state
+            try:
+                if self.gateway_source_reader(state.acquisition_epoch) is True:
+                    return state
+            except Exception:  # noqa: BLE001 - source loss cannot admit records
+                pass
+            reason = "gateway_source_unavailable"
         self._refuse_observation(reason)
         return None
 
@@ -674,19 +706,25 @@ class IntakeServer:
             # The refusal counter remains available even if journaling fails.
             pass
 
-    def forward_stats(self, stats: ForwardStats):
+    def forward_stats(self, stats: ForwardStats, *, route="passive"):
         """Keep Edge's latest report; it is neither evidence nor an event."""
         with self.lock:
-            previous = self.edge_forward
+            gateway = route == "gateway"
+            previous = self.gateway_edge_forward if gateway else self.edge_forward
             restarts = 0 if previous is None else previous["restarts"]
             # A new process start, or counts that went back, is an Edge
             # restart: its counts began again at zero.
             if previous is not None and (
-                    stats.since != previous["since"]
+                    (gateway and stats.acquisition.epoch != self._gateway_forward_epoch)
+                    or stats.since != previous["since"]
                     or any(getattr(stats, k) < previous[k] for k in ("dropped", "failed", "sent"))):
                 restarts += 1
-            self.edge_forward = dict(stats.as_dict(), reported_at=self.clock(),
-                                     restarts=restarts)
+            status = dict(stats.as_dict(), reported_at=self.clock(), restarts=restarts)
+            if gateway:
+                self.gateway_edge_forward = status
+                self._gateway_forward_epoch = stats.acquisition.epoch
+            else:
+                self.edge_forward = status
 
     def refuse(self, code):
         with self.lock:
@@ -707,7 +745,9 @@ class IntakeServer:
                 "storage_failed": self.storage_failed,
                 "ledger_recovered": self.ledger_recovered,
             } | ({} if self.edge_forward is None
-                 else {"edge_forward": dict(self.edge_forward)})
+                 else {"edge_forward": dict(self.edge_forward)}) | (
+                     {} if self.gateway_edge_forward is None
+                     else {"gateway_edge_forward": dict(self.gateway_edge_forward)})
 
     def _status(self):
         body = canonical(self.snapshot()) + b"\n"
@@ -774,7 +814,9 @@ class IntakeServer:
             except queue.Empty:
                 queued = None
             record = queued.record if queued is not None else None
-            if queued is not None and self._ready_epoch(queued.ready_epoch) is None:
+            if queued is not None and self._ready_state(
+                queued.route, queued.ready_epoch, queued.acquisition_epoch,
+            ) is None:
                 self.pending.task_done()
                 queued = record = None
             if not self.storage_failed:
@@ -940,14 +982,23 @@ class IntakeServer:
                     if not data:
                         try:
                             event = parse_edge_line(bytes(buffer[:-1]))
-                            if self._ready_epoch(arrival.ready_epoch) is None:
+                            if self._ready_state(
+                                arrival.route, arrival.ready_epoch, arrival.acquisition_epoch,
+                            ) is None:
                                 return ""
+                            acquisition = event.acquisition
+                            if arrival.route == "gateway":
+                                if (acquisition is None or acquisition.route != "gateway"
+                                        or acquisition.epoch != arrival.acquisition_epoch):
+                                    return "acquisition_refused"
+                            elif acquisition is not None:
+                                return "acquisition_refused"
                             if type(event) is ForwardStats:
-                                self.forward_stats(event)
+                                self.forward_stats(event, route=arrival.route)
                                 return ""
                             arrival.record = _QueuedObservation(
                                 EvidenceRecord.receive(event, lambda: arrival.received_at),
-                                arrival.ready_epoch,
+                                arrival.ready_epoch, arrival.route, arrival.acquisition_epoch,
                             )
                         except EdgeEventRefused as exc:
                             return exc.code
@@ -973,7 +1024,11 @@ class IntakeServer:
                             except BlockingIOError:
                                 break
                             try:
-                                if self.peer_uid(incoming) != self.edge_uid:
+                                uid = self.peer_uid(incoming)
+                                route = ("passive" if uid == self.edge_uid else "gateway"
+                                         if self.gateway_uid is not None and uid == self.gateway_uid
+                                         else None)
+                                if route is None:
                                     self.refuse("peer_refused")
                                     incoming.close()
                                     continue
@@ -981,12 +1036,15 @@ class IntakeServer:
                                 self.refuse("peer_refused")
                                 incoming.close()
                                 continue
-                            epoch = self._ready_epoch()
-                            if epoch is None:
+                            state = self._ready_state(route)
+                            if state is None:
                                 incoming.close()
                                 continue
                             incoming.setblocking(False)
-                            arrival = _Arrival(time.monotonic(), self.clock(), epoch)
+                            arrival = _Arrival(
+                                time.monotonic(), self.clock(), state.ready_epoch,
+                                route, state.acquisition_epoch,
+                            )
                             # Edge sends each line on its own connection and closes
                             # at once; finishing complete ones here keeps a burst
                             # from exhausting reader slots before the next select.
@@ -1065,6 +1123,10 @@ def _serve(observation_reader):
         gid = grp.getgrnam("azedge").gr_gid
     except KeyError:
         raise SystemExit("edge intake account missing") from None
+    try:
+        gateway_uid = pwd.getpwnam("azedgegateway").pw_uid
+    except KeyError:
+        gateway_uid = None
     stopped = threading.Event()
     for signum in (signal.SIGTERM, signal.SIGINT):
         signal.signal(signum, lambda *_: stopped.set())
@@ -1077,6 +1139,7 @@ def _serve(observation_reader):
         edge_uid=uid,
         expected_gid=gid,
         observation_reader=observation_reader,
+        gateway_uid=gateway_uid,
     )
     return server.serve(stop=stopped.is_set, ready=runtime_ready_callback())
 

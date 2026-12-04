@@ -12,8 +12,8 @@ import stat
 import uuid
 
 from .commissioning import (
-    CommissioningRecord, CommissioningRefused, ConfirmedRole, Proposal,
-    REQUIRED_PROFILES, confirm_roles,
+    CommissioningRecord, CommissioningRefused, ConfirmedRole, GatewayDraft, GatewayScope,
+    GATEWAY_ROLES, GATEWAY_SCOPE_FIELDS, Proposal, REQUIRED_PROFILES, confirm_roles,
 )
 from .activation import ActivationRefused, _utc_lease_time
 from .hil_preflight import (
@@ -51,8 +51,12 @@ def draft_bytes(record: CommissioningRecord) -> bytes:
     # record_as_document is also used by an unrelated HIL workflow whose
     # default generation must not become this unsigned draft's generation.
     document.pop("generation")
+    schema = "azazel-nexus/commissioning-draft/v1"
+    if record.gateway_topology is not None:
+        schema = "azazel-nexus/commissioning-draft/v2"
+        document["gateway_topology"] = record.gateway_topology.document()
     payload = json.dumps({
-        "schema": "azazel-nexus/commissioning-draft/v1",
+        "schema": schema,
         "status": "unsigned-draft",
         "profiles_are": "operator-assertions-not-measurements",
         "record": document,
@@ -60,6 +64,15 @@ def draft_bytes(record: CommissioningRecord) -> bytes:
     if len(payload) > MAX_APPROVAL_BYTES:
         raise DraftRefused("commissioning draft exceeds the bounded export size")
     return payload
+
+
+def _composite(pairs):
+    if type(pairs) is not list or any(
+        type(pair) is not list or len(pair) != 2 or type(pair[0]) is not str
+        or (pair[1] is not None and type(pair[1]) is not str) for pair in pairs
+    ) or len({pair[0] for pair in pairs}) != len(pairs):
+        raise ValueError
+    return tuple(tuple(pair) for pair in pairs)
 
 
 def _decode_draft(payload: bytes) -> CommissioningRecord:
@@ -80,24 +93,21 @@ def _decode_draft(payload: bytes) -> CommissioningRecord:
             raise ValueError
         roles = []
         for entry in entries:
-            pairs = entry["composite"]
-            if type(pairs) is not list or any(
-                type(pair) is not list or len(pair) != 2 or
-                type(pair[0]) is not str or
-                (pair[1] is not None and type(pair[1]) is not str) for pair in pairs
-            ):
-                raise ValueError
-            if len({pair[0] for pair in pairs}) != len(pairs):
-                raise ValueError
             for field in ("role", "confirmed_by", "confirmed_at"):
                 if type(entry[field]) is not str:
                     raise ValueError
             _utc_lease_time(entry["confirmed_at"])
             roles.append(ConfirmedRole(
-                composite=tuple(tuple(pair) for pair in pairs), role=entry["role"],
+                composite=_composite(entry["composite"]), role=entry["role"],
                 confirmed_by=entry["confirmed_by"], confirmed_at=entry["confirmed_at"],
             ))
-        record = CommissioningRecord(tuple(roles), tuple(profiles), body["created_at"])
+        gateway = None
+        if document["schema"] == "azazel-nexus/commissioning-draft/v2":
+            topology = body["gateway_topology"]
+            scope = GatewayScope(**{field: topology[field] for field in GATEWAY_SCOPE_FIELDS})
+            gateway = GatewayDraft(**{role: _composite(topology[role]) for role in GATEWAY_ROLES},
+                                   bridge=topology["bridge"], scope=scope)
+        record = CommissioningRecord(tuple(roles), tuple(profiles), body["created_at"], gateway)
         # Also rejects duplicate JSON fields, extra fields, altered digest,
         # wrong schema/status, and alternate serialization.
         if draft_bytes(record) != payload:
@@ -106,6 +116,11 @@ def _decode_draft(payload: bytes) -> CommissioningRecord:
     except (ValueError, TypeError, KeyError, AttributeError, RecursionError,
             CommissioningRefused, ActivationRefused):
         raise DraftRefused("invalid commissioning draft") from None
+
+
+def draft_gateway_topology(payload: bytes) -> GatewayDraft | None:
+    """Read the draft's inventory scope; signature verification is separate."""
+    return _decode_draft(payload).gateway_topology
 
 
 def verify_draft_review(*, payload: bytes, signature: bytes, operator: str,
@@ -134,8 +149,17 @@ def verify_draft_review(*, payload: bytes, signature: bytes, operator: str,
             if len(matches) != 1:
                 raise DraftRefused("draft does not match current inventory")
             confirmations.append((matches[0], role.role))
+        gateway = []
+        if record.gateway_topology is not None:
+            for role, composite in record.gateway_topology.paths().items():
+                matches = [readout for readout in current.commissionable
+                           if GatewayDraft.composite(readout) == composite]
+                if len(matches) != 1:
+                    raise DraftRefused("gateway draft does not match current inventory")
+                gateway.append((matches[0], role))
         rebuilt = confirm_roles(current, tuple(confirmations), operator=operator,
-                                at=record.created_at, profiles_present=record.profiles_present)
+                                at=record.created_at, profiles_present=record.profiles_present,
+                                gateway=tuple(gateway))
         if rebuilt.digest() != record.digest():
             raise DraftRefused("draft bindings are inconsistent")
     except (ApprovalRefused, CommissioningRefused):
@@ -332,7 +356,7 @@ def publish_mio_profile_signature(expected: bytes, payload: bytes, signature: by
 
 def retain_proposal_context(*, inventory, resource_profile, topology_profile,
                             record_id: str, operator: str, confirmed_at: str,
-                            mio_profile: str | None = None) -> None:
+                            mio_profile: str | None = None, gateway_topology=None) -> None:
     """Retain validated local model inputs, never imported payload bytes.
 
     Two copies separate local expectations from the signing view. Their common
@@ -345,7 +369,7 @@ def retain_proposal_context(*, inventory, resource_profile, topology_profile,
     payload = commissioning_proposal_payload(inventory=inventory,
         resource_profile=resource_profile, topology_profile=topology_profile,
         record_id=record_id, operator=operator, confirmed_at=confirmed_at,
-        mio_profile=mio_profile)
+        mio_profile=mio_profile, gateway_topology=gateway_topology)
     directory_fd = None
     try:
         directory_fd = os.open(COMMISSIONING_DIR, os.O_RDONLY | os.O_DIRECTORY |

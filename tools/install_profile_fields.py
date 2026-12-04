@@ -38,6 +38,7 @@ _FIELDS = (
     # (ADR-0003 R6). Refused with a reason code when no profile has it.
     # One line, "<architecture> <purpose>", so the host is observed once.
     "platform",
+    "missing_gateway_dependencies",
 )
 
 
@@ -53,6 +54,10 @@ def resolve(
         raise ValueError("unknown install profile field")
     values = parse_os_release(os_release_path.read_text(encoding="utf-8"))
     profile = select_install_profile(values)
+    if field == "missing_gateway_dependencies":
+        from azazel_nexus_runtime.gateway_dependencies import missing_gateway_dependencies
+
+        return "\n".join(missing_gateway_dependencies())
     if field == "platform":
         if observe_platform is None:
             from azazel_nexus_runtime.platform_observation import observe

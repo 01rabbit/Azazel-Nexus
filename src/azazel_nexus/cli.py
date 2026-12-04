@@ -462,6 +462,7 @@ def _cmd_commission(
             operator=args.operator,
             at=args.at,
             profiles_present=args.profiles,
+            gateway=args.gateway,
         )
     except WizardAbandoned as exc:
         print(f"abandoned: {exc}", file=out)
@@ -544,6 +545,7 @@ def _cmd_hil_preflight(
     confirm: Optional[Callable[[str], bool]],
     text: Optional[Callable[[str], str]],
     permanent_mac_reader=no_permanent_mac,
+    gateway_topology_reader=None,
 ) -> int:
     """One command, run on the target, answering one question.
 
@@ -605,6 +607,7 @@ def _cmd_hil_preflight(
             operator=principal,
             at=at,
             profiles_present=REQUIRED_PROFILES,
+            gateway=args.gateway,
         )
     except (WizardAbandoned, CommissioningRefused):
         # The class name and nothing from the exception: a refusal's message
@@ -615,6 +618,7 @@ def _cmd_hil_preflight(
 
     decisions = OperatorDecisions(
         record=record,
+        gateway=args.gateway,
         answers=tuple(answers),
         external_communication_forbidden=confirm(
             "forbid external communication for the duration of the campaign?"
@@ -655,6 +659,12 @@ def _cmd_hil_preflight(
         boot_id=boot_id,
         proposal=proposal,
     )
+
+    if result.ready and args.gateway and (
+        gateway_topology_reader is None
+        or not gateway_topology_reader(record.gateway_topology, readouts)
+    ):
+        result = PreflightResult(outcome=BLOCKED, missing=("GATEWAY_TOPOLOGY_UNAVAILABLE",))
 
     if result.ready:
         # Written only here, and only once the storage that may hold it has
@@ -783,6 +793,7 @@ def main(
     )
 
     wizard = sub.add_parser("commission", help="assign roles, with confirmation")
+    wizard.add_argument("--gateway", action="store_true", help="commission WAN, wired LAN and AP for br0")
     wizard.add_argument("--operator", required=True)
     wizard.add_argument("--at", required=True, help="RFC3339 timestamp")
     wizard.add_argument("--profiles", nargs="*", default=())
@@ -794,9 +805,11 @@ def main(
     preflight = sub.add_parser(
         "hil-preflight",
         help="may the 8 GiB HG-05 campaign start on this node? Takes no "
-        "arguments, no sample, and reboots or activates nothing",
+        "sample and reboots or activates nothing",
     )
-    # **No operator, no timestamp, no identifier.** Every option below is a
+    preflight.add_argument("--gateway", action="store_true",
+                           help="check commissioned gateway roles and running br0 topology")
+    # **No operator, no timestamp, no identifier.** Every hidden option below is a
     # path the node reads itself from, and every one is hidden: an operator
     # who had to name them could name one that describes a different machine,
     # and an option that took a name would put the name in `ps`.

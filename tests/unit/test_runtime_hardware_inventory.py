@@ -2,6 +2,7 @@
 
 import io
 import json
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -158,15 +159,13 @@ def test_exclusion_is_explicit_and_shared_with_proposal(observations, monkeypatc
 
 
 def test_loopback_set_changes_cannot_hide_behind_empty_retained_set(observations, monkeypatch):
-    batches = iter((((), ("first",)), ((), ("second",))))
-    monkeypatch.setattr(hardware, "_interfaces", lambda reader: next(batches))
+    batches = iter((((), ("first",), False), ((), ("second",), False)))
+    monkeypatch.setattr(hardware, "_interfaces", lambda reader, **options: next(batches))
     with pytest.raises(hardware.HardwareUnavailable, match="changed"):
         hardware.collect_hardware_observations(permanent_mac_reader=lambda name: None)
 
 
 def test_loopback_exclusion_does_not_hide_incomplete_nonloopback(observations, monkeypatch):
-    from dataclasses import replace
-
     first = observations[2][0]
     second = replace(first, kernel_name="incomplete-nonloopback", incomplete_reasons=("missing identity",))
     monkeypatch.setattr(hardware, "read_interfaces", lambda **kwargs: (first, second))
@@ -175,3 +174,20 @@ def test_loopback_exclusion_does_not_hide_incomplete_nonloopback(observations, m
     assert result.excluded_loopbacks == 1
     assert result.interfaces == (second,)
     assert result.commissioning_proposal().refused
+
+
+def test_gateway_bridge_only_excluded_from_gateway_physical_inventory(observations, monkeypatch):
+    first = observations[2][0]
+    bridge = replace(first, kernel_name="br0", incomplete_reasons=("missing identity",))
+    other = replace(bridge, kernel_name="other")
+    monkeypatch.setattr(hardware, "read_interfaces", lambda **kwargs: (first, bridge, other))
+    monkeypatch.setattr(hardware, "_is_gateway_bridge", lambda item: item == bridge)
+    def reader(_):
+        return None
+
+    passive = hardware.collect_hardware_observations(permanent_mac_reader=reader)
+    gateway = hardware.collect_hardware_observations(permanent_mac_reader=reader, gateway=True)
+    assert passive.interfaces == (first, bridge, other)
+    assert gateway.interfaces == (first, other)
+    assert "kernel-gateway-bridge-excluded" not in passive.limitations
+    assert "kernel-gateway-bridge-excluded" in gateway.limitations

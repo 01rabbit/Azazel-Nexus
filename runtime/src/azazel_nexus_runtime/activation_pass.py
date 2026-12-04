@@ -49,7 +49,7 @@ still decide every grant; Edge evidence can only narrow it.
 from __future__ import annotations
 
 from pathlib import Path
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta, timezone
 from typing import Callable, Optional
 
@@ -66,14 +66,16 @@ from azazel_nexus.activation_policy import ActivationPolicy
 from azazel_nexus.bootstrap_approval import parse_bootstrap_time
 from azazel_nexus.bootstrap_deployment import BootstrapDeployment, declared_node_binding
 from azazel_nexus.commissioning_evidence import CommissioningEvidence
-from azazel_nexus.edge_package import bound_to_signed_package, nothing_established
+from azazel_nexus.edge_package import EdgePin, bound_to_signed_package, nothing_established
 from azazel_nexus.generation import Generation
 from azazel_nexus.observe_baseline import (
     EDGE_CORE_UNIT,
+    EDGE_GATEWAY_UNIT,
     OBSERVE_BASELINE_FILE,
     decode_observe_baseline,
     evidence_commissioning_digest,
     verify_observe_baseline,
+    baseline_package_pin,
 )
 
 from .activation_high_water import HighWater
@@ -184,6 +186,11 @@ class PassProducers:
     operator_trust: Optional[Callable[[], object]] = None
     #: Verify the fixed watcher and write its private ticket after Edge's marker.
     observation_handoff: Optional[Callable[[CommissioningEvidence, Path], None]] = None
+    gateway_observation_handoff: Optional[Callable[[CommissioningEvidence, Path], None]] = None
+    #: Check the issuer-signed gateway capability against the generation's
+    #: verified archive and measured components before making a gateway grant.
+    gateway_package: Optional[Callable[[str, dict[str, str]], bool]] = None
+    installed_edge_pin: Optional[Callable[[], EdgePin | None]] = None
 
 
 @dataclass
@@ -352,7 +359,8 @@ def collect_pass_inputs(*, producers: PassProducers, generations, ledger, now: s
     #    lines, among them when in scope), bound to this evidence and -- when
     #    edge-core is in scope -- to the Edge package installed now.
     generation: Optional[Generation] = None
-    edge_in_scope = active_policy is not None and EDGE_CORE_UNIT in active_policy.units
+    edge_in_scope = active_policy is not None and bool(
+        {EDGE_CORE_UNIT, EDGE_GATEWAY_UNIT}.intersection(active_policy.units))
     pinned: list = []
     if active_policy is not None and result.evidence is not None:
         def current_generation():
@@ -367,6 +375,7 @@ def collect_pass_inputs(*, producers: PassProducers, generations, ledger, now: s
             if edge_in_scope:
                 raw = dict(tree).get(OBSERVE_BASELINE_FILE)
                 pin = decode_observe_baseline(raw)["edge_pin"]
+                signed_pin = baseline_package_pin(pin)
                 package_digest, components = pin["package_digest"], pin["components"]
                 try:
                     installed = producers.edge_package_digest()
@@ -379,6 +388,9 @@ def collect_pass_inputs(*, producers: PassProducers, generations, ledger, now: s
                 # Readable and different from what the operator signed: the
                 # baseline no longer describes this node, like a changed unit
                 # file. Unreadable: nothing is bound, and only edge-core waits.
+                if (installed is not None and producers.installed_edge_pin is not None
+                        and producers.installed_edge_pin() != signed_pin):
+                    raise _Refused("installed Edge release differs from the generation")
                 if installed is not None and installed != package_digest:
                     raise _Refused("installed Edge package differs from the generation")
                 if extracted is not None and dict(extracted) != components:
@@ -395,7 +407,7 @@ def collect_pass_inputs(*, producers: PassProducers, generations, ledger, now: s
             # A unit file changed during measurement is a different baseline.
             if producers.unit_files(scope) != measured:
                 raise _Refused("installed unit files changed during measurement")
-            pinned[:] = [package_digest]
+            pinned[:] = [package_digest, components]
             result.edge_package_binding = binding
             if edge_in_scope and producers.edge_issuer is not None:
                 try:
@@ -486,10 +498,19 @@ def collect_pass_inputs(*, producers: PassProducers, generations, ledger, now: s
             # The signed pin only when the installed package was derived equal
             # to it; then the probe must also have observed that package.
             signed = (pinned[0] if result.edge_package_binding == "bound"
-                      and len(pinned) == 1 else None)
+                      and pinned else None)
             state = bound_to_signed_package(state, signed)
             result.edge_evidence = "launchable" if state.launchable else "not_launchable"
             result.edge_missing = state.missing_for_launch()
+            gateway_package = False
+            if (state.launchable and EDGE_GATEWAY_UNIT in active_policy.units
+                    and result.evidence.gateway_topology is not None
+                    and producers.gateway_package is not None):
+                try:
+                    gateway_package = producers.gateway_package(signed, pinned[1]) is True
+                except Exception:  # noqa: BLE001 - gateway support unverified
+                    pass
+            state = replace(state, gateway_package_authenticated=gateway_package)
         result.edge = state
     return result
 
@@ -506,10 +527,13 @@ def production_producers(*, commissioning_evidence: Callable[[], CommissioningEv
     from azazel_nexus.operator_store import load_operator_trust
     from azazel_nexus.bootstrap_deployment_store import load_bootstrap_deployment
     from azazel_nexus.edge_package import (
+        EDGE_PACKAGE_ROOT,
+        host_pin,
         installed_baseline_state,
         installed_issuer_verification,
         installed_package_digest,
         measure_extracted_components,
+        verify_gateway_package,
     )
 
     from .activation_clock_sync import require_clock_synchronized
@@ -524,6 +548,12 @@ def production_producers(*, commissioning_evidence: Callable[[], CommissioningEv
         verify_observation_watch(systemd)
         write_observation_ticket(evidence, root)
 
+    def gateway_observation_handoff(evidence, root):
+        from .activation_loaded_units import verify_gateway_observation_watch
+
+        verify_gateway_observation_watch(systemd)
+        write_observation_ticket(evidence, root, gateway=True)
+
     return PassProducers(
         commissioning_evidence=commissioning_evidence,
         declared_node=load_declared_node,
@@ -537,6 +567,7 @@ def production_producers(*, commissioning_evidence: Callable[[], CommissioningEv
         raise_high_water=raise_high_water,
         operator_trust=load_operator_trust,
         observation_handoff=observation_handoff,
+        gateway_observation_handoff=gateway_observation_handoff,
         # The fixed installed paths. The boot preflight wrote the probe result
         # before this pass (`Before=`); the pass only reads it.
         edge_package_digest=installed_package_digest,
@@ -545,4 +576,6 @@ def production_producers(*, commissioning_evidence: Callable[[], CommissioningEv
         # Read only when the policy requires it: the fixed timesyncd marker.
         clock_synchronized=require_clock_synchronized,
         edge_issuer=installed_issuer_verification,
+        gateway_package=verify_gateway_package,
+        installed_edge_pin=lambda: host_pin(EDGE_PACKAGE_ROOT),
     )

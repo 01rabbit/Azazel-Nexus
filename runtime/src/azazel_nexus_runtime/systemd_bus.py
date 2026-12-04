@@ -22,6 +22,8 @@ from azazel_nexus.edge_package import EDGE_UNIT as _EDGE_UNIT
 from azazel_nexus.operator_snapshots import OBSERVED_UNITS
 
 from .observation_ticket import EDGE_UNIT, WATCH_UNIT
+from .activation_unit_files import GATEWAY_SOURCE_UNIT
+from .observation_ticket import GATEWAY_UNIT, GATEWAY_WATCH_UNIT
 from .activation_markers import (
     MARKER_GUARDED_UNITS,
     NON_GRANTABLE_MARKER_UNITS,
@@ -247,7 +249,7 @@ class SystemdUnitCalls:
         be queued for it; a later load reads the files the pass measured.
         Every kept value is type-checked and copied.
         """
-        if unit not in MARKER_GUARDED_UNITS and unit != WATCH_UNIT:
+        if unit not in MARKER_GUARDED_UNITS and unit not in (WATCH_UNIT, GATEWAY_WATCH_UNIT, GATEWAY_SOURCE_UNIT):
             raise UnitOperationFailed(
                 "the systemd client refused a unit outside the marker-guarded set"
             )
@@ -268,7 +270,7 @@ class SystemdUnitCalls:
             raise UnitOperationFailed("systemd loaded unit properties refused")
         loaded: dict = {}
         expected = _LOADED_UNIT_PROPERTIES
-        if unit == EDGE_UNIT:
+        if unit in (EDGE_UNIT, GATEWAY_UNIT, GATEWAY_SOURCE_UNIT):
             expected += (("BindsTo", "as"),)
         for name, signature in expected:
             if name not in properties:
@@ -501,7 +503,7 @@ class SystemdBusSession:
             # marker-guarded unit's object, and nothing else. This read-only
             # scope does not widen Mask/Unmask/Enable authority.
             if (signature != "s" or list(body) != [UNIT_INTERFACE]
-                    or path not in {_unit_object_path(unit) for unit in MARKER_GUARDED_UNITS | {WATCH_UNIT}}):
+                    or path not in {_unit_object_path(unit) for unit in MARKER_GUARDED_UNITS | {WATCH_UNIT, GATEWAY_WATCH_UNIT, GATEWAY_SOURCE_UNIT}}):
                 raise UnitOperationFailed("the systemd client refused a property call")
         elif member != "Get" or signature != "ss":
             raise UnitOperationFailed("the systemd client refused a property call")

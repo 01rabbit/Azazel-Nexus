@@ -1,5 +1,10 @@
 # Azazel-Nexus
 
+## Product topology correction (target contract)
+
+The gateway observes traffic crossing an explicitly commissioned WAN and protected wired LAN or wireless AP. Its signing and boot procedures bind capture to the protected bridge. A dedicated passive sensor can run independently. Pilot acceptance includes both wired and AP clients, withdrawal on path loss and the I0–I3 audit trail. The planned pilot addition is an AP-capable USB Wi-Fi adapter. Physical acceptance is pending. [Gateway procedure](docs/hil-runbooks/gateway-transit.md) · [Issue #511](https://github.com/01rabbit/Azazel-Nexus/issues/511)
+
+
 **Azazel-Nexus** is the architecture and implementation space for a field-deployable Azazel system: a rugged Linux PC that can observe a network boundary, make deterministic defensive decisions locally, enforce approved actions, and explain what it did.
 
 The system is designed around a simple operational rule:

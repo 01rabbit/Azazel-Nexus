@@ -34,6 +34,9 @@ EXPECTED_BOOTSTRAP_TMPFILES = (
     b"d /etc/azazel/mio-profile 0700 root root - -\n"
     b"d /run/azazel-activation 0755 root root - -\n"
     b"d /run/azazel-observation 0755 azobserve azobserve - -\n"
+    b"d /run/azazel-gateway-observation 0755 azgatewaywatch azgatewaywatch - -\n"
+    b"d /run/azazel-gateway-observation/source 2750 azgatewaywatch azedgegateway - -\n"
+    b"d /run/azazel-gateway-source-proof 2755 azgatewaycapture azgatewaycapture - -\n"
 )
 
 GOVERNED = tuple(d.name for d in CORE_UNITS)
@@ -41,7 +44,12 @@ GOVERNED = tuple(d.name for d in CORE_UNITS)
 #: the read-only Edge probe preflight (#206 P5).
 PROBE_PREFLIGHT = "azazel-edge-probe-preflight.service"
 OBSERVATION_WATCH = "azazel-observation-watch.service"
-ALL_UNITS = GOVERNED + (ACTIVATION_CONTROLLER_UNIT, PROBE_PREFLIGHT, OBSERVATION_WATCH)
+GATEWAY_DEPENDENCIES = (
+    "azazel-gateway-observation-watch.service", "azazel-edge-gateway-source.service",
+)
+ALL_UNITS = GOVERNED + (
+    ACTIVATION_CONTROLLER_UNIT, PROBE_PREFLIGHT, OBSERVATION_WATCH, *GATEWAY_DEPENDENCIES,
+)
 #: The operator observers (U2): not governed, never masked or enabled.
 OBSERVER_FILES = ("azazel-units-observe.service", "azazel-units-observe.timer",
                   "azazel-noc-observe.service", "azazel-noc-observe.timer")
@@ -286,7 +294,10 @@ def test_every_nexus_unit_names_an_executable_the_installer_checks_for():
         text = (UNIT_DIR / name).read_text(encoding="utf-8")
         exec_start = re.search(r"^ExecStart=(\S+)", text, re.M)
         assert exec_start, f"{name} has no ExecStart"
-        if name == "azazel-edge-core.service":
+        if name in {
+            "azazel-edge-core.service", "azazel-edge-gateway.service",
+            "azazel-edge-gateway-source.service",
+        }:
             # Edge is installed separately and verified before baseline admission.
             assert exec_start.group(1) == "/opt/azazel/edge-core/bin/azazel-edge-core"
             continue

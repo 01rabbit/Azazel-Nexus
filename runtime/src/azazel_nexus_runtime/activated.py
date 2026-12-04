@@ -47,6 +47,7 @@ import re
 import sys
 import time
 from dataclasses import dataclass
+from dataclasses import replace
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Optional, Sequence
@@ -70,12 +71,15 @@ from azazel_nexus.edge_package import (
     nothing_established,
 )
 from azazel_nexus.generation import GenerationStore
+from azazel_nexus.grant_marker import EDGE_GATEWAY_UNIT
 from azazel_nexus.hil_preflight import COMMISSIONING_DIR, luks_backing, read_boot_id
 from azazel_nexus.operator_store import load_operator_trust
 
 from .commissioning_input import load_commissioning_evidence
 from .node_config import load_declared_node
-from .activation_markers import GRANTABLE_UNITS, reset_grant_markers, write_grant_markers
+from .activation_markers import (
+    GRANTABLE_UNITS, reset_grant_markers, withdraw_grant_marker, write_grant_markers,
+)
 from .activation_budget import PassBudgetExpired, bind_remaining, check_budget
 from .activation_retire import (
     RetireRefused, read_accepted_grant, resume_pending_retirement, retire_if_revoked,
@@ -807,15 +811,19 @@ def _run_once(
             "production activation granted a unit outside a verified lease and "
             "health or outside the lease scope",
         )
-    if EDGE_CORE_UNIT in granted and (
+    edge_units = {EDGE_CORE_UNIT, EDGE_GATEWAY_UNIT}
+    if edge_units & granted and (
             inputs is None or inputs.edge_evidence != "launchable"
             or inputs.edge_package_binding != "bound"):
         # Edge-core without launchable evidence bound to the signed package.
         _narrow_now(
             manager, root,
-            "production activation granted edge-core without launchable Edge "
+            "production activation granted a capture route without launchable Edge "
             "evidence bound to the signed package",
         )
+    if EDGE_GATEWAY_UNIT in granted and (
+            edge is None or edge.gateway_package_authenticated is not True):
+        _narrow_now(manager, root, "gateway granted without authenticated package support")
     if granted:
         # The grant batch has been reloaded. What the manager now holds for
         # the guarded units is what a start job will use, so it is checked
@@ -887,6 +895,7 @@ def _run_once(
                 pass
             _narrow_now(manager, root, "activation high water could not be raised")
     markers: tuple[str, ...] = ()
+    refused_routes: set[str] = set()
     recorded = False
     # From the first marker to the final record, any failure (writing a
     # marker, assembling the diagnostic record, appending it) withdraws:
@@ -895,10 +904,32 @@ def _run_once(
         if granted and not rolled_back:
             try:
                 markers = write_grant_markers(sorted(granted), root)
-                if EDGE_CORE_UNIT in markers:
-                    if producers.observation_handoff is None:
-                        raise _MarkersUnwritten("observation handoff unavailable")
-                    producers.observation_handoff(inputs.evidence, root)
+                handoffs = (
+                    (EDGE_CORE_UNIT, producers.observation_handoff),
+                    (EDGE_GATEWAY_UNIT, producers.gateway_observation_handoff),
+                )
+                for unit, handoff in handoffs:
+                    if unit not in markers:
+                        continue
+                    try:
+                        if handoff is None:
+                            raise _MarkersUnwritten("observation handoff unavailable")
+                        handoff(inputs.evidence, root)
+                    except Exception:
+                        # Preserve the original single-route pass behavior.
+                        # With gateway commissioned, each route owns its handoff.
+                        if unit == EDGE_CORE_UNIT and inputs.evidence.gateway_topology is None:
+                            raise
+                        withdraw_grant_marker(unit, root)
+                        refused_routes.add(unit)
+                    check_budget(deadline, clock)
+                if refused_routes:
+                    markers = tuple(unit for unit in markers if unit not in refused_routes)
+                    outcome = replace(outcome, verdicts=tuple(
+                        replace(verdict, granted=False, reason="observation_handoff_unavailable")
+                        if verdict.unit in refused_routes else verdict
+                        for verdict in outcome.verdicts
+                    ))
             except Exception:  # noqa: BLE001 - a unit without a marker never starts
                 # The record must never stand between this failure and the remask.
                 try:
@@ -923,6 +954,8 @@ def _run_once(
             observed["producers"] = dict(inputs.status)
             observed["node_health_findings"] = dict(inputs.health_findings)
         observed["high_water"] = high_water
+        if refused_routes:
+            observed["observation_handoff_refused"] = sorted(refused_routes)
         if inputs is not None:
             # Fixed labels and check names only; no digest or probe text.
             observed["edge_package_binding"] = inputs.edge_package_binding
@@ -958,7 +991,7 @@ def _run_once(
         # The record is what makes this a completed pass: the markers it
         # wrote and the units it enabled are withdrawn first.
         _narrow_now(manager, root, "activation pass record could not be appended")
-    if recorded and markers and EDGE_CORE_UNIT in granted and inputs is not None:
+    if recorded and edge_units.intersection(markers) and inputs is not None:
         _raise_edge_floor(daemon, inputs, now=now, actor=actor)
     return outcome
 

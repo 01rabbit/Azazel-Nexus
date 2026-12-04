@@ -87,6 +87,9 @@ from dataclasses import dataclass
 from typing import Any, Sequence
 
 from azazel_nexus.capability import CapabilityState
+from azazel_nexus.commissioning import (
+    CommissioningRefused, GatewayScope, GATEWAY_ROLES, GATEWAY_SCOPE_FIELDS,
+)
 from azazel_nexus.inventory import InterfaceReadout
 
 __all__ = [
@@ -602,7 +605,7 @@ def project_hardware_inventory(*, readouts: Sequence[InterfaceReadout], platform
         if not projected.available or projected.refused:
             raise ValueError
         allowed = {"read-only-snapshot-not-authenticated", "snapshot-not-atomic",
-                   "kernel-loopback-excluded",
+                   "kernel-loopback-excluded", "kernel-gateway-bridge-excluded",
                    "platform-fields-unavailable", "virtual-storage-and-partitions-excluded",
                    "storage-optional-identity-unavailable"}
         if (any(type(item) is not str for item in limitations)
@@ -623,7 +626,8 @@ def project_hardware_inventory(*, readouts: Sequence[InterfaceReadout], platform
             paths.add(source["bus_path"])
             devices.append(StorageDeviceIdentity(device_key=f"storage-{len(devices) + 1}", **source))
         checked_platform = PlatformIdentity(**platform)
-        if (any(getattr(checked_platform, name) is None for name in
+        platform_fields = checked_platform.model_dump()
+        if (any(platform_fields[name] is None for name in
                 ("vendor", "product_name", "board_serial", "firmware_vendor", "firmware_version"))
                 and "platform-fields-unavailable" not in limitations):
             raise ValueError
@@ -809,6 +813,74 @@ def assert_current_inventory_matches(*, retained: Any, current: Any) -> None:
         raise CommissioningRecordUnavailable("current hardware inventory does not match retained evidence") from None
 
 
+@dataclass(frozen=True, repr=False)
+class GatewayTopology:
+    """Nexus gateway paths backed by Fabric composite selectors."""
+
+    wan: Any
+    protected_wired: Any
+    protected_ap: Any
+    bridge: str = "br0"
+    scope: GatewayScope = GatewayScope()
+
+    def paths(self) -> dict[str, Any]:
+        return dict(wan=self.wan, protected_wired=self.protected_wired, protected_ap=self.protected_ap)
+
+
+def _validate_gateway_topology(gateway, inventory, topology_profile):
+    from azazel_fabric.provisioning_contracts import InterfaceIdentitySelector
+    if (type(gateway) is not GatewayTopology or gateway.bridge != "br0"
+            or type(gateway.scope) is not GatewayScope):
+        raise ValueError
+    occupied = {identify_interface(inventory.interfaces, assignment.selector).interface_key
+                for assignment in topology_profile.commissioned_assignments}
+    for role, selector in gateway.paths().items():
+        if type(selector) is not InterfaceIdentitySelector:
+            raise ValueError
+        selector = InterfaceIdentitySelector.model_validate(selector.model_dump(mode="json"))
+        identity = identify_interface(inventory.interfaces, selector)
+        selected_fields = selector.model_dump(exclude={"schema_version"})
+        if (identity.interface_key in occupied
+                or identity.model_dump(include=set(selected_fields)) != selected_fields):
+            raise ValueError
+        if role in ("protected_wired", "protected_ap") and (
+                bool(identity.wireless_phy) != (role == "protected_ap")
+        ):
+            raise ValueError
+        occupied.add(identity.interface_key)
+
+
+def project_gateway_topology(draft, *, inventory, topology_profile) -> GatewayTopology | None:
+    """Carry the verified local draft choices into the full signing input."""
+    if draft is None:
+        return None
+    from .commissioning import GatewayDraft
+
+    try:
+        from azazel_fabric.provisioning_contracts import InterfaceIdentitySelector
+
+        if type(draft) is not GatewayDraft:
+            raise ValueError
+        gateway = GatewayTopology(**{
+            role: InterfaceIdentitySelector.model_validate(dict(composite))
+            for role, composite in draft.paths().items()
+        }, bridge=draft.bridge, scope=draft.scope)
+        _validate_gateway_topology(gateway, inventory, topology_profile)
+        return gateway
+    except (ImportError, ValueError, TypeError, AttributeError, IdentityUnavailable):
+        raise CommissioningRecordUnavailable("gateway topology does not match signed inventory") from None
+
+
+def gateway_topology_document(gateway, *, inventory, topology_profile) -> dict:
+    try:
+        _validate_gateway_topology(gateway, inventory, topology_profile)
+        return {"bridge": gateway.bridge, **gateway.scope.document(), **{
+            role: selector.model_dump(mode="json") for role, selector in gateway.paths().items()
+        }}
+    except (ImportError, ValueError, TypeError, AttributeError, IdentityUnavailable):
+        raise CommissioningRecordUnavailable("gateway topology unavailable or inconsistent") from None
+
+
 def assert_local_record_matches_full_proposal(*, document: dict, record: Any) -> None:
     """Refuse a lossy compatibility view used for unrelated role bindings.
 
@@ -825,6 +897,9 @@ def assert_local_record_matches_full_proposal(*, document: dict, record: Any) ->
                 or len(record.profiles_present) != len(REQUIRED_PROFILES)
                 or set(record.profiles_present) != set(REQUIRED_PROFILES)):
             raise ValueError
+        if project_gateway_topology(record.gateway_topology, inventory=context["inventory"],
+                                    topology_profile=context["topology_profile"]) != context.get("gateway_topology"):
+            raise ValueError
         assignments = context["topology_profile"].commissioned_assignments
         if len(record.roles) != len(assignments):
             raise ValueError
@@ -836,11 +911,12 @@ def assert_local_record_matches_full_proposal(*, document: dict, record: Any) ->
             matches = []
             for index, assignment in enumerate(remaining):
                 identity = identify_interface(context["inventory"].interfaces, assignment.selector)
+                identity_fields = identity.model_dump(include=set(IDENTITY_FIELDS))
                 confirmation = assignment.confirmation.model_dump(mode="json")
                 if (role.role == assignment.role
                         and role.confirmed_by == confirmation["operator_ref"]
                         and role.confirmed_at == confirmation["confirmed_at"]
-                        and all(fields.get(name) == getattr(identity, name) for name in IDENTITY_FIELDS)):
+                        and all(fields.get(name) == identity_fields[name] for name in IDENTITY_FIELDS)):
                     matches.append(index)
             if len(matches) != 1:
                 raise ValueError
@@ -860,13 +936,14 @@ def restore_commissioning_inputs(document: dict) -> dict:
         raise CommissioningRecordUnavailable("pinned Fabric is required")
     try:
         from azazel_fabric.provisioning_contracts import (  # noqa: PLC0415
-            HardwareInventory, ResourceProfile, TopologyProfile,
+            HardwareInventory, InterfaceIdentitySelector, ResourceProfile, TopologyProfile,
         )
         schema = document["schema"]
         # v3 (a Deception scope) and v4 (the clock lab) were removed on
         # 2026-12-02 (ADR-0012, ADR-0013): neither is restored.
         if schema not in {"azazel-nexus/commissioning-proposal/v1",
-                          "azazel-nexus/commissioning-proposal/v2"}:
+                          "azazel-nexus/commissioning-proposal/v2",
+                          "azazel-nexus/commissioning-proposal/v5"}:
             raise ValueError
         selection = {}
         if schema != "azazel-nexus/commissioning-proposal/v1":
@@ -880,12 +957,25 @@ def restore_commissioning_inputs(document: dict) -> dict:
                        topology_profile=TopologyProfile.model_validate(document["topology"]),
                        record_id=document["record"]["record_id"], operator=document["operator"],
                        confirmed_at=document["record"]["created_at"], **selection)
+        if schema == "azazel-nexus/commissioning-proposal/v5":
+            gateway = document["gateway_topology"]
+            if type(gateway) is not dict or set(gateway) != {"bridge", *GATEWAY_ROLES, *GATEWAY_SCOPE_FIELDS}:
+                raise ValueError
+            scope = GatewayScope(**{field: gateway[field] for field in GATEWAY_SCOPE_FIELDS})
+            topology = GatewayTopology(**{
+                role: InterfaceIdentitySelector.model_validate(gateway[role]) for role in GATEWAY_ROLES
+            }, bridge=gateway["bridge"], scope=scope)
+            _validate_gateway_topology(topology, context["inventory"], context["topology_profile"])
+            context["gateway_topology"] = topology
+        elif "gateway_topology" in document:
+            raise ValueError
         if "deception_scope" in document or "clock_policy" in document:
             # Deception Lite and the clock lab were removed (2026-12-02); a
             # proposal carrying either section is not one this build restores.
             raise ValueError
         return context
-    except (ImportError, ValueError, TypeError, KeyError, AttributeError, IdentityUnavailable):
+    except (ImportError, ValueError, TypeError, KeyError, AttributeError, IdentityUnavailable,
+            CommissioningRefused):
         raise CommissioningRecordUnavailable("retained commissioning inputs unavailable") from None
 
 

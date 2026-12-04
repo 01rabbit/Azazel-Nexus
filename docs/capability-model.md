@@ -1,5 +1,10 @@
 # Effective Capability Model
 
+## Gateway target and current implementation boundary
+
+Gateway admission requires a signed gateway topology, a generation covering the gateway unit, and an authenticated Edge package with the gateway capture capability. Passive capture retains its own unit, identity and withdrawal conditions. A node that carries both paths checks them independently. The capture grant confers no authority to apply incident responses. The passive tables below describe the dedicated sensor. [Gateway decision](adr/0018-gateway-observation.md) · [Hardware acceptance](hil-runbooks/gateway-transit.md)
+
+
 > **Deception removed (2026-12-02).** Deception Lite and the external AZ-06
 > module were removed from this repository. Passages below that still describe
 > Deception, decoys, a decoy zone or redirection to a decoy are retired: they are

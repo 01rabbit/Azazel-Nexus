@@ -19,6 +19,12 @@
       "status": "unavailable",
       "reason_code": "observation_watch_unavailable"
     },
+    "gateway_observation": {
+      "available": false,
+      "status": "unavailable",
+      "reason_code": "observation_watch_unavailable",
+      "valid_for_ms": null
+    },
     "capability": {
       "lost": [
         "extended_knowledge",

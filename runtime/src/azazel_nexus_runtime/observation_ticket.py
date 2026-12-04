@@ -15,6 +15,7 @@ from azazel_nexus.fabric_boundary import (
     identify_interface, interface_composite as composite, restore_commissioning_inputs,
 )
 from azazel_nexus.boot_id import read_current_boot_id
+from azazel_nexus.grant_marker import EDGE_GATEWAY_UNIT as GATEWAY_UNIT
 
 from .activation_markers import inspect_grant_marker
 
@@ -23,6 +24,11 @@ EDGE_UNIT = "azazel-edge-core.service"
 TICKET_PATH = "run/azazel-activation/observation-ticket"
 CREDENTIAL = Path("/run/credentials") / WATCH_UNIT / "observation-ticket"
 TICKET_SCHEMA = "azazel-nexus/observation-ticket/1"
+GATEWAY_WATCH_UNIT = "azazel-gateway-observation-watch.service"
+GATEWAY_TICKET_PATH = "run/azazel-activation/gateway-observation-ticket"
+GATEWAY_CREDENTIAL = Path("/run/credentials") / GATEWAY_WATCH_UNIT / "observation-ticket"
+GATEWAY_TICKET_SCHEMA = "azazel-nexus/gateway-observation-ticket/1"
+GATEWAY_ROLES = ("wan", "protected_wired", "protected_ap")
 
 
 @dataclass(frozen=True)
@@ -41,27 +47,38 @@ def identity_tag(key: bytes, identity: tuple, fields: tuple[int, ...] | None = N
                     hashlib.sha256).hexdigest()
 
 
-def write_observation_ticket(evidence, root: Path) -> None:
-    """Publish no raw identity and no persistent commissioning secret."""
-    marker = inspect_grant_marker(EDGE_UNIT, root)
+def _seal_binding(key, inventory, selector):
+    selected = identify_interface(inventory.interfaces, selector)
+    selector = composite(selector)
+    fields = tuple(index for index, value in enumerate(selector) if value is not None)
+    return dict(fields=fields, selector=identity_tag(key, selector, fields),
+                identity=identity_tag(key, composite(selected)))
+
+
+def write_observation_ticket(evidence, root: Path, *, gateway: bool = False) -> None:
+    """Publish one independently scoped handoff containing no raw identity."""
+    unit = GATEWAY_UNIT if gateway else EDGE_UNIT
+    marker = inspect_grant_marker(unit, root)
     if marker is None:
-        raise ValueError("observation ticket requires the just-written Edge marker")
+        raise ValueError("observation ticket requires the just-written route marker")
     context = restore_commissioning_inputs(json.loads(evidence.payload))
-    topology = context["topology_profile"]
     inventory = context["inventory"]
     key = secrets.token_bytes(32)
-    bindings = []
-    for assignment in topology.commissioned_assignments:
-        if assignment.role != "observation":
-            continue
-        selected = identify_interface(inventory.interfaces, assignment.selector)
-        selector = composite(assignment.selector)
-        fields = tuple(index for index, value in enumerate(selector) if value is not None)
-        bindings.append(dict(fields=fields, selector=identity_tag(key, selector, fields),
-                             identity=identity_tag(key, composite(selected))))
-    ticket = dict(schema=TICKET_SCHEMA, boot_id=read_current_boot_id(), key=key.hex(),
+    if gateway:
+        topology = evidence.gateway_topology
+        if (topology is None or topology != context.get("gateway_topology")
+                or topology.bridge != "br0"):
+            raise ValueError("signed gateway topology is unavailable")
+        bindings = {role: _seal_binding(key, inventory, getattr(topology, role))
+                    for role in GATEWAY_ROLES}
+    else:
+        bindings = [_seal_binding(key, inventory, assignment.selector)
+                    for assignment in context["topology_profile"].commissioned_assignments
+                    if assignment.role == "observation"]
+    ticket = dict(schema=GATEWAY_TICKET_SCHEMA if gateway else TICKET_SCHEMA,
+                  boot_id=read_current_boot_id(), key=key.hex(),
                   bindings=bindings, grant_marker=list(marker))
-    path = root / TICKET_PATH
+    path = root / (GATEWAY_TICKET_PATH if gateway else TICKET_PATH)
     with tempfile.NamedTemporaryFile(mode="w", dir=path.parent, delete=False) as output:
         fd_path = Path(output.name)
         try:

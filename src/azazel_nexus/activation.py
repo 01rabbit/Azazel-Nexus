@@ -225,6 +225,10 @@ CORE_UNITS = (
         "degradation coordinator; never restarts into a broader authority state",
     ),
     UnitDefinition(
+        "azazel-edge-gateway.service", UnitTier.EDGE_BASELINE, "azedgegateway",
+        "signed gateway transit capture on the protected bridge",
+    ),
+    UnitDefinition(
         "azazel-edge-core.service",
         UnitTier.EDGE_BASELINE,
         "azedge",
@@ -394,6 +398,7 @@ class EdgeBaselineState:
     observed_at: Optional[str] = None
     package_version: Optional[str] = None
     package_digest: Optional[str] = None
+    gateway_package_authenticated: bool = False
 
     @property
     def launchable(self) -> bool:
@@ -969,6 +974,14 @@ class ActivationController:
             return None
 
         if definition.tier is UnitTier.EDGE_BASELINE:
+            if definition.name == "azazel-edge-gateway.service":
+                evidence = self._commissioning_evidence
+                if (type(evidence) is not CommissioningEvidence
+                        or evidence.gateway_topology is None
+                        or commissioning_evidence_binding is None
+                        or evidence.binding != commissioning_evidence_binding
+                        or self._lease.commissioning_evidence_binding != evidence.binding):
+                    return "gateway_topology_unverified: signed gateway path required"
             if self._edge is None:
                 return (
                     "edge_unknown: nothing has established anything about a "
@@ -977,6 +990,9 @@ class ActivationController:
                 )
             if not self._edge.launchable:
                 return "edge_not_ready: " + ",".join(self._edge.missing_for_launch())
+            if (definition.name == "azazel-edge-gateway.service"
+                    and self._edge.gateway_package_authenticated is not True):
+                return "gateway_package_unverified: authenticated gateway support required"
             return None
 
         # ENFORCEMENT adds a complete commissioning record to all of the above.

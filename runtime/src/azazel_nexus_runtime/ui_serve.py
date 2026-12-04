@@ -627,10 +627,10 @@ class UiApp:
                     read_reason="internal_error",
                     capabilities=self._capabilities())
                 document = browser_json(model)
-            observation = model["sections"].get("observation", {})
-            # Ready lifetimes are measured for each response. Reusing a
-            # positive model would give its old lifetime to a new request.
-            self._view_cache = None if observation.get("available") is True else (now, document)
+            # Each positive route has a request-local freshness budget.
+            ready_route = any(model["sections"].get(route, {}).get("available") is True
+                              for route in ("observation", "gateway_observation"))
+            self._view_cache = None if ready_route else (now, document)
             return document
 
 

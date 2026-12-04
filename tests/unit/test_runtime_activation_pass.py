@@ -39,13 +39,19 @@ from azazel_nexus.edge_package import (
     ProbeResult,
     installed_baseline_state,
     installed_package_digest,
+    GATEWAY_PINS,
+    host_pin,
     measure_extracted_components,
 )
 from azazel_nexus.generation import GenerationStore
-from azazel_nexus.observe_baseline import build_observe_baseline, evidence_commissioning_digest
+from azazel_nexus.observe_baseline import (
+    EDGE_GATEWAY_UNIT, build_observe_baseline, evidence_commissioning_digest,
+)
 from azazel_nexus.operator_trust import ApprovalPurpose, ApprovalRefused, OperatorTrust, approval_message
 from azazel_nexus_runtime import activated, activation_markers, activation_pass
 from azazel_nexus_runtime.activation_loaded_units import verify_loaded_units
+from azazel_nexus_runtime.activation_unit_files import GATEWAY_SOURCE_UNIT
+from azazel_nexus_runtime.observation_ticket import GATEWAY_WATCH_UNIT
 from azazel_nexus_runtime.activation_high_water import HighWater, HighWaterRefused
 from azazel_nexus_runtime.activation_pass import (
     ALWAYS_MISSING,
@@ -94,6 +100,10 @@ def loaded_as_declared(unit):
         watch = "azazel-observation-watch.service"
         loaded["After"].append(watch)
         loaded["BindsTo"] = [watch]
+    if unit == EDGE_GATEWAY_UNIT:
+        lifetime = [GATEWAY_WATCH_UNIT, GATEWAY_SOURCE_UNIT]
+        loaded["After"].extend(lifetime)
+        loaded["BindsTo"] = lifetime
     return loaded
 
 
@@ -136,7 +146,7 @@ def make_policy(units=SCOPE, operators=("operator-a",), skew=300, require_sync=N
 class World:
     """A commissioned, published, approved and healthy node in a tmp root."""
 
-    def __init__(self, root: Path, units=SCOPE):
+    def __init__(self, root: Path, units=SCOPE, gateway_topology=None):
         self.root = root
         self.units = tuple(units)
         self.manager = RecordingUnitManager(d.name for d in CORE_UNITS)
@@ -146,7 +156,8 @@ class World:
         self.key = SigningKey.generate()
         self.trust = OperatorTrust({"operator-a": bytes(self.key.verify_key)})
         self.evidence = CommissioningEvidence(
-            EVIDENCE_PAYLOAD, b"\x01" * 64, b'{"inventory":1}', "hmac-sha256:" + "c" * 64)
+            EVIDENCE_PAYLOAD, b"\x01" * 64, b'{"inventory":1}', "hmac-sha256:" + "c" * 64,
+            gateway_topology)
         self.node = DeclaredNode(NODE)
         self.deployment = BootstrapDeployment(
             node_digest=declared_node_digest(NODE), security_epoch=2,
@@ -156,7 +167,7 @@ class World:
         self.high_water = HighWater(security_epoch=2, approval_seq=5, generation=1,
                                     time_floor="2026-10-20T00:00:00Z")
         self.unit_files = {unit: f"[Unit]\nDescription={unit}\n".encode()
-                           for unit in SCOPE + (AUDIT_LOOP,)}
+                           for unit in SCOPE + (AUDIT_LOOP, EDGE_GATEWAY_UNIT)}
         self.unit_files[EDGE] = EDGE_UNIT_FILE
         self.healthy = True
         self.systemd = FakeManagerReader()
@@ -169,15 +180,17 @@ class World:
         self.boot_path.parent.mkdir(parents=True)
         self.boot_path.write_text(BOOT + "\n")
         self.boot_path.chmod(0o444)
-        self.package_digest, self.components = self.package()
+        self.edge_pin = GATEWAY_PINS[PIN.architecture] if EDGE_GATEWAY_UNIT in self.units else PIN
+        self.package_digest, self.components = self.package(pin=self.edge_pin)
         self.probe()
         self.store = GenerationStore(root / "var/lib/azazel/generations")
+        edge_included = {EDGE, EDGE_GATEWAY_UNIT}.intersection(self.units)
         self.generation = self.store.create(
             build_observe_baseline(
                 units=list(self.policy.units),
                 unit_files={unit: self.unit_files[unit] for unit in self.policy.units},
-                package_digest=self.package_digest if EDGE in self.units else None,
-                package_components=self.components if EDGE in self.units else None),
+                package_digest=self.package_digest if edge_included else None,
+                package_components=self.components if edge_included else None),
             created_at="2026-10-20T00:00:00Z",
             commissioning_digest=evidence_commissioning_digest(self.evidence),
             commissioning_evidence_binding=self.evidence.binding,
@@ -205,7 +218,7 @@ class World:
         self.probe_path.parent.mkdir(parents=True, exist_ok=True)
         result = ProbeResult(
             contract=contract, observed_at=observed_at, ttl_seconds=300,
-            package_version=PIN.version, package_digest=digest or self.package_digest,
+            package_version=self.edge_pin.version, package_digest=digest or self.package_digest,
             health=health, health_reason="az-edge-probed --health",
             running=Evidence.FAILED, running_reason="not started at boot",
             boot_id=boot if contract == PROBE_CONTRACT else None)
@@ -249,7 +262,9 @@ class World:
             raise_high_water=raise_high_water,
             operator_trust=lambda: self.trust,
             observation_handoff=lambda evidence, root: None,
+            gateway_observation_handoff=lambda evidence, root: None,
             edge_package_digest=lambda: installed_package_digest(package_root=self.edge_root),
+            installed_edge_pin=lambda: host_pin(self.edge_root),
             edge_state=lambda *, now: installed_baseline_state(
                 now=now, package_root=self.edge_root, probe_path=self.probe_path,
                 boot_id_path=self.boot_path),
@@ -804,7 +819,7 @@ def test_the_pass_scope_and_tripwire_share_one_unit_set():
     assert activation_pass.UNIT_CHECK_SCOPE is MARKER_GUARDED_UNITS
     assert activation_pass.UNIT_CHECK_SCOPE == GRANTABLE_UNITS | NON_GRANTABLE_MARKER_UNITS
     assert GRANTABLE_UNITS == frozenset(EDGE_SCOPE) | {
-        "azazel-mio-referenced.service", "azazel-auditd-loop.service"}
+        "azazel-mio-referenced.service", "azazel-auditd-loop.service", EDGE_GATEWAY_UNIT}
     assert NON_GRANTABLE_MARKER_UNITS == frozenset()
     assert not hasattr(activation_pass, "P4_UNIT_SCOPE")
     import ast
@@ -1091,7 +1106,7 @@ def test_edge_core_granted_without_launchable_evidence_trips_the_wire(edge_world
         return inputs
 
     monkeypatch.setattr(activation_pass, "collect_pass_inputs", forged)
-    with pytest.raises(RuntimeError, match="edge-core without launchable"):
+    with pytest.raises(RuntimeError, match="capture route without launchable"):
         edge_world.run()
     assert all(edge_world.manager.state(d.name) is UnitState.MASKED for d in CORE_UNITS)
     assert edge_world.markers() is None
@@ -1498,3 +1513,90 @@ def test_edge_handoff_receives_verified_evidence_and_new_marker(edge_world):
         assert EDGE in edge_world.markers()
 
     assert EDGE in edge_world.run(observation_handoff=handoff).granted
+
+
+@pytest.mark.parametrize("refused", [None, EDGE, EDGE_GATEWAY_UNIT])
+def test_capture_handoffs_are_route_local_on_gateway_commissioned_node(
+        tmp_path, monkeypatch, refused):
+    monkeypatch.setattr(activation_markers, "_OWNER", os.getuid())
+    monkeypatch.setattr(activated, "_collect_input_status", lambda _root: {})
+    _owned_by_the_test(monkeypatch)
+    scope = tuple(sorted(EDGE_SCOPE + (EDGE_GATEWAY_UNIT,)))
+    world = World(tmp_path, units=scope, gateway_topology=SimpleNamespace(bridge="br0"))
+    calls = []
+
+    def handoff(unit):
+        def write(evidence, root):
+            assert evidence is world.evidence and root == tmp_path
+            assert activation_markers.inspect_grant_marker(unit, root) is not None
+            calls.append(unit)
+            if unit == refused:
+                raise ValueError("private handoff detail")
+        return write
+
+    outcome = world.run(observation_handoff=handoff(EDGE), gateway_package=lambda *_: True,
+                        gateway_observation_handoff=handoff(EDGE_GATEWAY_UNIT))
+    assert calls == [EDGE, EDGE_GATEWAY_UNIT]
+    expected = sorted(unit for unit in scope if unit != refused)
+    assert sorted(outcome.granted) == expected
+    assert world.markers() == expected
+    observed = world.inputs_event()["observed_inputs"]
+    if refused:
+        assert observed["observation_handoff_refused"] == [refused]
+        assert "private handoff detail" not in world.ledger_path.read_text()
+    else:
+        assert "observation_handoff_refused" not in observed
+
+
+def test_gateway_policy_cannot_admit_from_legacy_passive_evidence(tmp_path, monkeypatch):
+    monkeypatch.setattr(activation_markers, "_OWNER", os.getuid())
+    monkeypatch.setattr(activated, "_collect_input_status", lambda _root: {})
+    _owned_by_the_test(monkeypatch)
+    scope = tuple(sorted(EDGE_SCOPE + (EDGE_GATEWAY_UNIT,)))
+    world = World(tmp_path, units=scope)
+    outcome = world.run(gateway_observation_handoff=_raises())
+    assert sorted(outcome.granted) == list(EDGE_SCOPE)
+    assert world.markers() == list(EDGE_SCOPE)
+    assert "observation_handoff_refused" not in world.inputs_event()["observed_inputs"]
+
+
+def test_gateway_only_scope_requires_the_shared_signed_edge_package(tmp_path, monkeypatch):
+    monkeypatch.setattr(activation_markers, "_OWNER", os.getuid())
+    monkeypatch.setattr(activated, "_collect_input_status", lambda _root: {})
+    _owned_by_the_test(monkeypatch)
+    scope = tuple(sorted(SCOPE + (EDGE_GATEWAY_UNIT,)))
+    world = World(tmp_path, units=scope, gateway_topology=SimpleNamespace(bridge="br0"))
+    checks = []
+
+    def gateway_package(digest, components):
+        checks.append((digest, components))
+        return True
+
+    outcome = world.run(observation_handoff=_raises(), gateway_package=gateway_package)
+    assert checks == [(world.package_digest, world.components)]
+    assert sorted(outcome.granted) == list(scope)
+    assert world.markers() == list(scope)
+
+    outcome = world.run(installed_edge_pin=lambda: PIN, gateway_package=gateway_package)
+    assert outcome.granted == ()
+    assert world.markers() is None
+    assert len(checks) == 1
+
+    outcome = world.run(edge_package_digest=lambda: DIGEST)
+    assert outcome.granted == ()
+    assert world.markers() is None
+
+
+def test_missing_gateway_capability_withholds_only_gateway_before_handoff(tmp_path, monkeypatch):
+    monkeypatch.setattr(activation_markers, "_OWNER", os.getuid())
+    monkeypatch.setattr(activated, "_collect_input_status", lambda _root: {})
+    _owned_by_the_test(monkeypatch)
+    scope = tuple(sorted(EDGE_SCOPE + (EDGE_GATEWAY_UNIT,)))
+    world = World(tmp_path, units=scope, gateway_topology=SimpleNamespace(bridge="br0"))
+    calls = []
+    outcome = world.run(gateway_observation_handoff=lambda *_: calls.append(True))
+    assert not calls
+    assert sorted(outcome.granted) == list(EDGE_SCOPE)
+    assert world.markers() == list(EDGE_SCOPE)
+    verdict, = (row for row in outcome.verdicts if row.unit == EDGE_GATEWAY_UNIT)
+    assert verdict.reason.startswith("gateway_package_unverified")
