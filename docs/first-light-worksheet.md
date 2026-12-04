@@ -125,7 +125,9 @@
 - 担当（稼働確認／記録）＿＿＿＿／開始条件：段階 4 合格、隔離区画で observe-only のまま実施。
 - Azazel-Edge packager で作ったパッケージの参照先、版・digest ＿＿＿＿
 - パッケージ導入時の検証記録、HG-07 の観測結果、経路別の稼働状態と時刻 ＿＿＿＿
-- 終了条件：HG-07 の手順に沿って観測を記録する。受動経路は `edge-baseline-ready`、ゲートウェイ経路はゲート・Watcher・取得元・producer の稼働と許可世代を記録する。[ゲートウェイ HG-07 記録](hil-runbooks/hg-07.md#gateway-evidence)に同一 boot での経路喪失・再接続による閉鎖と、次の承認済み boot での復旧を添付し、bundle を検証する。検証できなければ未完了と記録して段階を止める。
+- 終了条件：HG-07 の手順に沿って観測を記録する。受動経路は `edge-baseline-ready`、ゲートウェイ経路はゲート・Watcher・取得元・producer の稼働と許可世代を記録する。[ゲートウェイ HG-07 記録](hil-runbooks/hg-07.md#gateway-evidence)に同一 boot での経路喪失・再接続による閉鎖と、次の承認済み boot での復旧を添付する。証跡確認担当が[候補照合](hil-runbooks/hg-07.md#accept-the-trial-for-the-nominated-first-light-candidate)を実行し、照合または証跡確認が未完了なら段階を止める。
+- ゲートウェイ候補照合（`candidate_matched`、受領証と記録の digest、監査完結の参照、確認担当と日時）＿＿＿＿
+- 受動センサーを併用した場合は、受動経路の HG-07 bundle も個別に検証し、結果と証跡参照を記録する。＿＿＿＿
 - 記録または証跡の参照先 ＿＿＿＿／判定（合格／不合格／未実施）＿＿＿＿／確認者 ＿＿＿＿
 
 [HG-07 手順](hil-runbooks/hg-07.md)

@@ -32,6 +32,7 @@ import tempfile
 from pathlib import Path
 
 from azazel_nexus.audit import canonical_event_bytes
+from azazel_nexus.hil_records.candidate import accept_gateway_candidate
 from azazel_nexus.hil_records import (
     GATES,
     GATE_SCHEMA,
@@ -117,7 +118,7 @@ def sign(root: Path, *, key_file: Path) -> None:
         output.write(signature.hex() + "\n")
 
 
-def _read_record(path: Path) -> dict:
+def _read_bounded_file(path: Path) -> bytes:
     try:
         fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
         try:
@@ -131,6 +132,10 @@ def _read_record(path: Path) -> dict:
     except OSError:
         raise refusal("record file unavailable") from None
     require(len(payload) <= MAX_RECORD_BYTES, "record exceeds 4 MiB")
+    return payload
+
+
+def _parse_record(payload: bytes) -> dict:
     try:
         return _json(payload)
     except RecursionError:
@@ -160,6 +165,14 @@ def main(argv: list[str] | None = None) -> int:
     record.add_argument("--record", type=Path, required=True)
     record.add_argument("--expect-schema", choices=SCHEMAS)
     record.add_argument("--expect-gate", choices=GATES)
+    accept = commands.add_parser(
+        "accept-gateway-trial", help="compare an attested HG-07 trial with the current First Light receipt")
+    accept.add_argument("directory", type=Path)
+    accept.add_argument("--operator-key", type=Path, required=True)
+    accept.add_argument("--record", type=Path, required=True)
+    accept.add_argument("--audit-receipt", type=Path, required=True)
+    accept.add_argument("--current-receipt-digest", required=True,
+                        help="sha256: digest obtained independently from the series owner")
     args = parser.parse_args(argv)
     try:
         status = "shape_only"
@@ -177,21 +190,38 @@ def main(argv: list[str] | None = None) -> int:
             lint(args.directory)
         elif args.command == "sign":
             sign(args.directory, key_file=args.key_file)
-        elif args.command == "validate-record":
-            document = _read_record(args.record)
+        elif args.command in ("validate-record", "accept-gateway-trial"):
+            document = _parse_record(_read_bounded_file(args.record))
             outcome = validate_record(document, bundle_directory=args.directory,
                                       operator_key=args.operator_key)
             reasons = list(outcome.reasons)
             schema, gate = document.get("schema"), document.get("gate_id")
-            if args.expect_schema is not None and schema != args.expect_schema:
+            acceptance = args.command == "accept-gateway-trial"
+            expected_schema = GATEWAY_HG07_SCHEMA if acceptance else args.expect_schema
+            expected_gate = "HG-07" if acceptance else args.expect_gate
+            if expected_schema is not None and schema != expected_schema:
                 reasons.append("record does not match the expected schema")
             gate_schema = schema in (GATE_SCHEMA, GATEWAY_HG07_SCHEMA)
-            if args.expect_gate is not None and (not gate_schema or gate != args.expect_gate):
+            if expected_gate is not None and (not gate_schema or gate != expected_gate):
                 reasons.append("record does not match the expected gate")
             if outcome.status is not Status.ATTESTED or reasons:
                 print(json.dumps({"status": Status.REFUSED.value, "reasons": reasons}))
                 return 2
             report = {"status": outcome.status.value, "reasons": reasons, "schema": schema}
+            if acceptance:
+                try:
+                    receipt_in_bundle = args.audit_receipt.resolve().is_relative_to(
+                        args.directory.resolve())
+                except (OSError, RuntimeError):
+                    raise refusal("audit receipt path unavailable") from None
+                require(not receipt_in_bundle,
+                        "audit receipt must be outside the signed trial bundle")
+                accept_gateway_candidate(
+                    document, _read_bounded_file(args.audit_receipt), args.current_receipt_digest)
+                report.update(status="candidate_matched",
+                              audit_receipt_digest=args.current_receipt_digest,
+                              record_digest="sha256:" + hashlib.sha256(
+                                  canonical_event_bytes(document)).hexdigest())
             if gate_schema:
                 report["gate_id"] = gate
             if gate == "HG-07":
