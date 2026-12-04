@@ -81,7 +81,7 @@ Gate A〜D を、どの段階にも適用する。Gate D のスナップショ�
 | 2 preflight | `azazel-nexus hil-preflight --gateway` | `HIL_PREFLIGHT_READY` | #115 |
 | 3 commissioning | operator が WAN・保護有線・保護 AP、管理経路と復旧方法を確定し、選択時は受動観測も確定する | HG-04 の[手順](hil-runbooks/hg-04.md)の記録（再起動の前後）と、§5 のドック取り外しの観測 | #115 |
 | 4 起動時の activation | [TPM2 測定済み起動](commissioning-storage-at-boot.md#6-debian-13-measured-boot-for-first-light)で commissioning の証拠を解錠する | 承認された起動で予定した unit だけを付与し、負の起動と復旧を HG-08 の手順で確認する | #242 |
-| 5 Edge Core | 段階 4 の前に導入・検証した Edge の起動後の稼働を確認する | HG-07 の[手順](hil-runbooks/hg-07.md)と、ゲートウェイ許可・Watcher・取得元・producer の記録。ゲートウェイ単独では現行 HG-07 validator の制約を確認する | #171 |
+| 5 Edge Core | 段階 4 の前に導入・検証した Edge の起動後の稼働を確認する | HG-07 の[手順](hil-runbooks/hg-07.md)と、ゲートウェイ許可・Watcher・取得元・producer の記録、同一 boot での経路喪失・再接続による閉鎖と次の boot での復旧 | #171 |
 | 5a 経路別の安全ゲート | 隔離区画でゲートウェイの配線・分離と管理復旧を確認。専用受動センサーを選んだ場合のみ §3.1 の無送信試験 | ゲートウェイの分離・復旧の記録と、選択時は全場面で独立 capture の送信 0。非選択時は SO-10/HG-03 に適用外の理由 | #17, #478 |
 | 6 I0〜I3 | 隔離区画で保護有線端末と AP 端末から既知の通過通信をそれぞれ与える | alert → インシデント → 説明 → 表示 → 監査が、操作ログと `status` の出力で追える | #190 |
 | 7 計測 | SO-01、HG-02、HG-05 | 各手順の記録 | #17, #115 |

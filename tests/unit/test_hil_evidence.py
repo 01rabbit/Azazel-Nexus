@@ -292,3 +292,17 @@ def test_fixed_reasons_come_only_from_literals():
                 # whose own messages are checked above.
                 assert relative.endswith("evidence.py") and ast.unparse(message) == "str(exc)", (
                     relative, node.lineno)
+
+
+def test_validate_record_cli_requires_a_valid_record(evidence, keys, tmp_path, capsys):
+    sign(evidence, key_file=keys[1])
+    record = tmp_path / "incomplete.json"
+    record.write_text('{"schema": "azazel-nexus/hil-gateway-hg07/v1"}')
+
+    result = main(["validate-record", str(evidence), "--operator-key", str(keys[2]),
+                   "--record", str(record)])
+
+    assert result == 2
+    report = json.loads(capsys.readouterr().out)
+    assert report["status"] == "refused"
+    assert "record is not a canonical artifact in the verified bundle" in report["reasons"]

@@ -1,6 +1,6 @@
 # Pilot 導入前の引き渡し
 
-正式な First Light は[ゲートウェイ通過通信の受入試験](hil-runbooks/gateway-transit.md)に従う。[HG-07](hil-runbooks/hg-07.md#gateway-evidence-and-current-validator-boundary) の現行 validator はゲートウェイ単独の証跡だけでは合格を判定できない。この制約を候補の残件に記録する。受動センサーを選んだ場合は、その経路の独立 capture を初回通電前から準備する。
+正式な First Light は[ゲートウェイ通過通信の受入試験](hil-runbooks/gateway-transit.md)に従う。受動センサーを選んだ場合は、その経路の独立 capture を初回通電前から準備する。
 
 [#478](https://github.com/01rabbit/Azazel-Nexus/issues/478) の実機担当者へ渡す前に、準備担当者と独立した再演担当者がこの表を使う。試行ごとに作業用の写しを作り、候補の SHA、各行の結果、証跡の参照、未解決の理由を記入する。初期値はすべて未実行。実機担当者が当日に記入する[実施票](first-light-worksheet.md)は空のまま引き渡す。
 

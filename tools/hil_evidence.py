@@ -30,6 +30,7 @@ import tempfile
 from pathlib import Path
 
 from azazel_nexus.audit import canonical_event_bytes
+from azazel_nexus.hil_records import Status, validate_record
 from azazel_nexus.hil_records.evidence import (
     DOMAIN,
     SAFE_NAME,
@@ -55,8 +56,6 @@ __all__ = [
 
 def record_attestation(root: Path, record: dict, *, operator_key: Path | None = None):
     """Diagnostic convenience; validate_record verifies bundles directly."""
-    from azazel_nexus.hil_records import Status
-
     manifest = verified_manifest(root, operator_key=operator_key)
     if not record_in_manifest(manifest, record):
         return Status.REFUSED
@@ -124,6 +123,10 @@ def main(argv: list[str] | None = None) -> int:
             sub.add_argument("--key-file", type=Path, required=True)
         elif command == "verify":
             sub.add_argument("--operator-key", type=Path)
+    record = commands.add_parser("validate-record", help="validate an attested HIL record")
+    record.add_argument("directory", type=Path)
+    record.add_argument("--operator-key", type=Path, required=True)
+    record.add_argument("--record", type=Path, required=True)
     args = parser.parse_args(argv)
     try:
         status = "shape_only"
@@ -141,6 +144,11 @@ def main(argv: list[str] | None = None) -> int:
             lint(args.directory)
         elif args.command == "sign":
             sign(args.directory, key_file=args.key_file)
+        elif args.command == "validate-record":
+            outcome = validate_record(_json(args.record.read_bytes()), bundle_directory=args.directory,
+                                      operator_key=args.operator_key)
+            print(json.dumps({"status": outcome.status.value, "reasons": outcome.reasons}))
+            return 0 if outcome.status is Status.ATTESTED else 2
         else:
             status = verify(args.directory, operator_key=args.operator_key)
         print(json.dumps({"status": status}))
