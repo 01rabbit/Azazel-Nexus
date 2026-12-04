@@ -76,6 +76,10 @@ Read, in this order:
 Do not treat a closed issue, an archived roadmap, or a demonstration artifact
 as current product authority.
 
+## Temporal Advantage review gate
+
+Use the [execution handoff](docs/temporal-advantage-handoff.md) to select a ready issue. Each PR states its contribution to adversary progress suppression, correct defender response time, legitimate-service continuity, or indispensable safety/reliability; identifies the comparator or test, resource/safety limits, actual evidence and blockers. Do not claim integrated benefit from component startup or CI. #478 remains the current goal; #513 and #190 are subsequent targets, not permission to revive removed implementations. ADR-0015 permits parallel design only before prerequisites. Prefer simpler effective protection, and reject authority changes regardless of measured gain.
+
 ## Boundaries a pull request must respect
 
 ### The capability vocabulary has one owner
