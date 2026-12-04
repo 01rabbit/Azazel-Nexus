@@ -15,7 +15,7 @@
 ## 正式実機試験の開始判断（段階 0 の前）
 
 [開始ゲートの確認](first-light-preparation.md#開始ゲートの確認)に従い、候補と証跡を照合する。
-未記入、不一致、未完結またはオーナー承認待ちの状態は開始保留とする。
+必須証跡の未記入、不一致、監査の未完結、既存の実機作業承認の不足があれば開始を保留する。
 
 | 確認項目 | 対象・証跡参照・判定 |
 | --- | --- |
@@ -23,7 +23,7 @@
 | [Azazel #83](https://github.com/01rabbit/Azazel/issues/83) の完全監査・義務解消・CI 検査 | |
 | 採否確定、採用機能の実装・ソフトウェア回帰、実機で確認する項目 | |
 | #511 承認済み候補と回帰・再演の記録 | |
-| オーナーの完結確認・開始承認／保留理由・日時 | |
+| 完結記録・既存の実機作業承認の参照／保留理由・確認日時 | |
 
 **専用受動センサーを選んだ場合**は、最初の電源投入前に観測側を上流接続のない隔離区画へ、管理側をオペレーター端末へ接続する。外部 capture 担当は、観測候補の送信を測れる位置と方向を確認し、記録を開始する。段階5aには、この時点から各場面を覆う capture の参照を記入する。途中で観測ポートを変更した場合、そのポートについて以前の測定を流用しない。
 
@@ -33,7 +33,7 @@
 
 担当は実機の運用者。継続可否の判断が必要な場合はオーナーが担当する（[#478](https://github.com/01rabbit/Azazel-Nexus/issues/478)）。
 
-**開始条件と手順。** オーナーが承認した pilot 機と Debian Live 環境を隔離区画に用意する。正式実機試験の開始承認を確認する。受動センサーを選んだ場合、役割を割り当てる前の起動は[観測用リンクの準備手順](hil-runbooks/observation-link-preparation.md#before-roles-are-known)に従う。導入前に読み取りで済む確認を先に実施し、AMT の無効化など状態を変える操作の前に共通の実行前確認と復旧準備を済ませる。測定値と分岐を記録し、製造番号・恒久 MAC・TPM 識別子・資産番号を採取ログや記入欄に転記しない。[first-light §4–5](first-light.md#4-受入検査段階-0) · [インベントリの機密性](inventory-confidentiality.md)
+**開始条件と手順。** オーナーが承認した pilot 機と Debian Live 環境を隔離区画に用意する。段階 0 より前の開始条件が成立していることを確認する。受動センサーを選んだ場合、役割を割り当てる前の起動は[観測用リンクの準備手順](hil-runbooks/observation-link-preparation.md#before-roles-are-known)に従う。導入前に読み取りで済む確認を先に実施し、AMT の無効化など状態を変える操作の前に共通の実行前確認と復旧準備を済ませる。測定値と分岐を記録し、製造番号・恒久 MAC・TPM 識別子・資産番号を採取ログや記入欄に転記しない。[first-light §4–5](first-light.md#4-受入検査段階-0) · [インベントリの機密性](inventory-confidentiality.md)
 
 | 項目 | 確認内容 | 観測・結果（記入欄） |
 | --- | --- | --- |
@@ -103,7 +103,7 @@
 ## 段階 4 — 起動時の activation
 
 - 担当（解錠する operator／記録者）＿＿＿＿
-- 開始条件：段階 3 の commissioning 記録、段階 0 の TPM 2.0 確認、導入済み Debian の Secure Boot と PCR 測定を確認する。世代の発行前に [Edge パッケージ](hil-runbooks/gateway-transit.md#edge-の取得パッケージ)の配置と検証を済ませる。
+- 開始条件：段階 3 の commissioning 記録、段階 0 の TPM 2.0 確認、導入済み Debian の Secure Boot と PCR 測定を確認する。世代の発行前に [Edge パッケージ](hil-runbooks/gateway-transit.md#オフライン導入と-edge-の取得パッケージ)の配置と検証を済ませる。
 - [TPM2 の登録・復旧手順](commissioning-storage-at-boot.md#6-debian-13-measured-boot-for-first-light)の版・承認の参照先 ＿＿＿＿
 - 実機再起動の参照 ID・時刻 ＿＿＿＿／マウントと解錠の結果 ＿＿＿＿
 - activation の結果（`authenticated_commissioning`、`inventory_binding`、付与された unit、未付与理由）＿＿＿＿／ledger・操作ログの参照先 ＿＿＿＿
@@ -125,7 +125,7 @@
 - 担当（稼働確認／記録）＿＿＿＿／開始条件：段階 4 合格、隔離区画で observe-only のまま実施。
 - Azazel-Edge packager で作ったパッケージの参照先、版・digest ＿＿＿＿
 - パッケージ導入時の検証記録、HG-07 の観測結果、経路別の稼働状態と時刻 ＿＿＿＿
-- 終了条件：HG-07 の手順に沿って observe-only を検証し、その記録を保全する。受動経路は `edge-baseline-ready`、ゲートウェイ経路はゲート・取得元・producer の稼働と許可世代を記録する。
+- 終了条件：HG-07 の手順に沿って観測を記録する。受動経路は `edge-baseline-ready`、ゲートウェイ経路はゲート・Watcher・取得元・producer の稼働と許可世代を記録する。[現行 validator](hil-runbooks/hg-07.md#gateway-evidence-and-current-validator-boundary) ではゲートウェイの記録だけで HG-07 は成立しない。この場合は HG-07 を未完了と記録して段階を止める。
 - 記録または証跡の参照先 ＿＿＿＿／判定（合格／不合格／未実施）＿＿＿＿／確認者 ＿＿＿＿
 
 [HG-07 手順](hil-runbooks/hg-07.md)
@@ -172,7 +172,7 @@
 - 終了条件：段階0〜5aの記録がそろい、一連の alert → インシデント → 説明 → 表示 → 監査を操作ログと `status` から追跡できる。監査記録が欠けるなど同じ事象に対応付けられなければ、欠落箇所を記録し、段階6で停止する。
 - 操作ログの参照先 ＿＿＿＿／判定（合格／不合格／未実施）＿＿＿＿／確認者 ＿＿＿＿
 
-[統合ループ I0〜I3](integration-loop.md#2-the-loop-by-phase) · [統合ループのリハーサル手順](hil-runbooks/integration-loop-rehearsal.md)
+[統合ループ I0〜I3](integration-loop.md#2-the-loop-by-phase) · 正式試行は[ゲートウェイ受入手順](hil-runbooks/gateway-transit.md)を使用する。[統合ループの旧リハーサル](hil-runbooks/integration-loop-rehearsal.md)は未署名 Edge 0.1.0 の受動観測による再演記録。
 
 ## 段階 7 — SO-01、HG-02、HG-05
 
