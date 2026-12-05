@@ -578,6 +578,13 @@ python3 tools/build_offline_bundle.py --target debian-13-aarch64-cp313 \
 # Arm lab host, no network, as root: the same `offline_bundle.py install` as above.
 ```
 
+The [Debian 13 ARM64 offline package workflow](../.github/workflows/offline-arm64.yml)
+builds this wheelhouse and installs the resulting archive in a native ARM64
+container with networking disabled. Dispatch it for the candidate ref and match
+the recorded source commit to the nomination. Its evidence artifact contains
+the wheel and bundle digests, manifest and install report. The separate ARM64
+real-process suite exercises CPython 3.12.
+
 A lab wheelhouse is refused by the baseline bundle builder and the other way
 round; a bundle is checked against the lock of its manifest's target only.
 The lab target may carry only the aarch64 Edge package, checked against
