@@ -119,7 +119,8 @@ The same binary runs twice per boot: once as
 `azazel-edge-probe-preflight.service`, ungoverned, before the activation
 controller (so the pass sees fresh health, while `running` is still `failed`
 because edge-core has not started), and once as the governed
-`azazel-edge-probed.service` after it.
+`azazel-edge-probed.service`, ordered after the controller and after any
+Edge Core start job.
 """
 
 from __future__ import annotations

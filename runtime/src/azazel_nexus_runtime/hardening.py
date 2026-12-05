@@ -797,7 +797,9 @@ PROFILES: tuple[ServiceProfile, ...] = (
         # that leaf and renamed into place; a rename needs the directory
         # writable, and the leaf is the smallest directory that holds both.
         read_write_paths=("/var/lib/azazel/run/edge-probe",),
-        after=(ACTIVATION_CONTROLLER_UNIT,),
+        # Sample running state after Edge Core's start job, when one exists.
+        # The ordering does not enqueue Edge Core on its own.
+        after=(ACTIVATION_CONTROLLER_UNIT, EDGE_UNIT),
         requires=(ACTIVATION_CONTROLLER_UNIT,),
         conditions=_grant_condition("azazel-edge-probed.service"),
         unit_type="oneshot",
