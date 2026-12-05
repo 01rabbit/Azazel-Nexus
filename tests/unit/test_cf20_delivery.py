@@ -154,6 +154,16 @@ def test_edge_requires_authorized_signer_reviewed_pin_and_bound_companion(tmp_pa
     signature = tmp_path / (pin.manifest_name + ".sig")
     trust = IssuerTrust("configured", IssuerAnchor("test-issuer", public_key_for(b"A" * 32)),
                         revocation_status="none")
+    candidate = IssuerAnchor("approved-test-issuer", public_key_for(b"A" * 32))
+    monkeypatch.setattr(forward, "CF20_EDGE_ISSUER", candidate)
+    for identity, seed in ((trust.anchor.issuer, b"A" * 32), (candidate.issuer, b"B" * 32)):
+        other = IssuerTrust("configured", IssuerAnchor(identity, public_key_for(seed)),
+                            revocation_status="none")
+        signature.write_bytes(sign_detached(seed=seed, message=manifest_signature_target(raw)))
+        with pytest.raises(bundle.BundleRefused, match="does not match the CF-20 candidate"):
+            forward.check_edge(tmp_path, b"", REVISION, other)
+    trust = IssuerTrust("configured", candidate, revocation_status="none")
+    signature.unlink()
     for untrusted in (None, b"B" * 32):
         if untrusted:
             signature.write_bytes(sign_detached(seed=untrusted, message=manifest_signature_target(raw)))
@@ -163,6 +173,9 @@ def test_edge_requires_authorized_signer_reviewed_pin_and_bound_companion(tmp_pa
     wrapper = notice_wrapper(tmp_path, pin, selection[0])
     monkeypatch.setitem(forward.EDGE_WRAPPERS, REVISION, forward.sha(wrapper))
     forward.check_edge(tmp_path, wrapper, REVISION, trust)
+    unreadable = IssuerTrust("configured", candidate, revocation_status="unreadable")
+    with pytest.raises(bundle.BundleRefused, match="approved package digest"):
+        forward.check_edge(tmp_path, wrapper, REVISION, unreadable)
     with pytest.raises(bundle.BundleRefused, match="unreviewed Edge notice wrapper"):
         forward.check_edge(tmp_path, wrapper, "4" * 40, trust)
     monkeypatch.setitem(forward.EDGE_WRAPPERS, "4" * 40, forward.sha(wrapper))
@@ -248,4 +261,6 @@ def test_complete_synthetic_delivery_uses_all_authoritative_checks(tmp_path, mon
 
     trust = IssuerTrust("configured", IssuerAnchor("test-issuer", public_key_for(b"A" * 32)),
                         revocation_status="none")
-    forward.verify(delivery, reviewed(spec), trust=trust)
+    monkeypatch.setattr(forward, "CF20_EDGE_ISSUER", trust.anchor)
+    monkeypatch.setattr(forward, "load_issuer_trust", lambda: trust)
+    forward.verify(delivery, reviewed(spec))

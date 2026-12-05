@@ -23,7 +23,7 @@ except ImportError:  # direct invocation
 sys.path.insert(0, str(bundle.REVIEWED_ROOT / "src"))
 
 from azazel_nexus import edge_package as edge
-from azazel_nexus.edge_issuer import IssuerRefused, IssuerTrust
+from azazel_nexus.edge_issuer import IssuerAnchor, IssuerRefused, IssuerTrust, load_issuer_trust
 
 SCHEMA = "azazel-nexus/cf20-forward-delivery/v1"
 ROLES = {"nexus", "edge_notices", "debian", "debian_receipt"}
@@ -41,8 +41,14 @@ DEBIAN_RECEIPTS = {
     "debian-wifi-amd64": ("2f305e8a8dbe4678b891c40c43c652a4fe3199acb5e9452ea4e365429d4cb43b", 257),
 }
 EDGE_WRAPPERS = {
-    "84c53b7fda4afb934cbe23a7a14204a1e23097b1": "3f2171c6ad11cefae90d8de138748b591f81b7fd1a20a936cd06b817d4a0264d",
+    "01bd24e6a64287efe76e2fe10723243efd422e65": "8c965735eceb1631a9097af9bd8344e05a8e338e3347b46ef961cd5b52be00eb",
 }
+# The owner approved this key for the selected CF-20 candidate. Keep the
+# configured administrator anchor, revocations and floor as the authority.
+CF20_EDGE_ISSUER = IssuerAnchor(
+    "azazel-edge-release",
+    bytes.fromhex("dd62728793f94ea8edb18c125891b59b86781cd2cb62a504dd861066a81edb46"),
+)
 MAX_COMPANION = 16 << 20
 HEX = re.compile(r"[0-9a-f]{64}")
 REVISION = re.compile(r"[0-9a-f]{40}")
@@ -206,6 +212,9 @@ def check_edge(slot, wrapper, revision, trust: IssuerTrust | None):
     pin = edge.GATEWAY_PINS["x86_64"]
     selected = bundle.reviewed_edge_digest(gateway=True)
     require(selected is not None and selected[1] == pin.artifact_name, "no reviewed Gateway Edge package pin")
+    trust = load_issuer_trust() if trust is None else trust
+    require(trust.config == "configured" and trust.anchor == CF20_EDGE_ISSUER,
+            "configured Edge issuer does not match the CF-20 candidate approval")
     inspection = edge.inspect(slot, pin=pin, cpu="x86_64", trust=trust)
     held = {row.check for row in inspection.findings if row.held}
     require(inspection.issuer.issuer_authenticated and inspection.issuer.package_digest == "sha256:" + selected[0]
