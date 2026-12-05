@@ -3,16 +3,6 @@ name: Debian 13 ARM64 offline package
 on:
   workflow_dispatch:
   pull_request:
-    paths:
-      - .github/workflows/offline-arm64.yml
-      - packaging/offline/build-backend.lock
-      - packaging/offline/requirements-aarch64-cp313.lock
-      - tools/build_wheelhouse.py
-      - tools/build_offline_bundle.py
-      - tools/offline_bundle.py
-      - pyproject.toml
-      - runtime/pyproject.toml
-      - uv.lock
 
 permissions:
   contents: read
@@ -36,30 +26,51 @@ jobs:
         run: |
           test "$(uname -m)" = aarch64
           test "$(git rev-parse HEAD)" = "$HEAD_SHA"
-          docker build --platform linux/arm64 --build-arg BASE="$DEBIAN_IMAGE" -t nexus-arm-lab - <<'DOCKERFILE'
+          docker build --platform linux/arm64 --build-arg BASE="$DEBIAN_IMAGE" -t nexus-arm-lab-build - <<'DOCKERFILE'
           ARG BASE
           FROM ${BASE}
           RUN apt-get update && apt-get install -y --no-install-recommends \
-              build-essential ca-certificates git python3-dev python3-venv
+              build-essential ca-certificates git python3-dev python3-venv \
+              && rm -rf /var/lib/apt/lists/*
           DOCKERFILE
           mkdir -p "$RUNNER_TEMP/arm-lab"
-          docker run --rm --network none nexus-arm-lab dpkg-query -W > "$RUNNER_TEMP/arm-lab/debian-packages.txt"
-          docker image inspect --format '{{.Id}}' nexus-arm-lab > "$RUNNER_TEMP/arm-lab/build-image-id.txt"
+          docker run --rm --network none nexus-arm-lab-build dpkg-query -W > "$RUNNER_TEMP/arm-lab/build-debian-packages.txt"
+          docker image inspect --format '{{.Id}}' nexus-arm-lab-build > "$RUNNER_TEMP/arm-lab/build-image-id.txt"
 
       - name: Build locked wheels and bundle from the reviewed checkout
         run: |
           docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp -e PYTHONDONTWRITEBYTECODE=1 \
-            -v "$GITHUB_WORKSPACE:/repo:ro" -w /repo -v "$RUNNER_TEMP/arm-lab:/out" nexus-arm-lab \
+            -v "$GITHUB_WORKSPACE:/repo:ro" -w /repo -v "$RUNNER_TEMP/arm-lab:/out" nexus-arm-lab-build \
             sh -ec '
               python3 tools/build_wheelhouse.py --target debian-13-aarch64-cp313 --output /out/wheels
               python3 tools/build_offline_bundle.py --target debian-13-aarch64-cp313 \
                 --wheelhouse /out/wheels --output /out/lab.tar.gz > /out/manifest.json
               cd /out && sha256sum lab.tar.gz > bundle.sha256'
 
-      - name: Install and verify with networking disabled
+      - name: Prepare a clean Debian runtime environment
+        run: |
+          docker build --platform linux/arm64 --build-arg BASE="$DEBIAN_IMAGE" -t nexus-arm-lab-runtime - <<'DOCKERFILE'
+          ARG BASE
+          FROM ${BASE}
+          RUN apt-get update && apt-get install -y --no-install-recommends python3-venv \
+              && rm -rf /var/lib/apt/lists/*
+          DOCKERFILE
+          docker image inspect --format '{{.Id}}' nexus-arm-lab-runtime > "$RUNNER_TEMP/arm-lab/runtime-image-id.txt"
+          docker run --rm --network none nexus-arm-lab-runtime sh -ec '
+            for tool in cc gcc c++ g++ make git; do
+              if command -v "$tool" >/dev/null; then
+                echo "Unexpected build tool in runtime image: $tool" >&2
+                exit 1
+              fi
+            done
+            test ! -e /usr/include/python3.13/Python.h
+            dpkg-query -W
+          ' > "$RUNNER_TEMP/arm-lab/runtime-debian-packages.txt"
+
+      - name: Install into a fresh runtime container with networking disabled
         run: |
           docker run --rm --network none -e PYTHONDONTWRITEBYTECODE=1 \
-            -v "$GITHUB_WORKSPACE:/repo:ro" -w /repo -v "$RUNNER_TEMP/arm-lab:/input:ro" nexus-arm-lab \
+            -v "$GITHUB_WORKSPACE:/repo:ro" -w /repo -v "$RUNNER_TEMP/arm-lab/lab.tar.gz:/input/lab.tar.gz:ro" nexus-arm-lab-runtime \
             python3 tools/offline_bundle.py install --bundle /input/lab.tar.gz --into /opt/source \
               --venv /opt/venv --python /usr/bin/python3 > "$RUNNER_TEMP/arm-lab/install.json"
           cd "$RUNNER_TEMP/arm-lab"
@@ -77,8 +88,10 @@ jobs:
           if-no-files-found: error
           path: |
             ${{ runner.temp }}/arm-lab/wheels/wheelhouse.json
-            ${{ runner.temp }}/arm-lab/debian-packages.txt
+            ${{ runner.temp }}/arm-lab/build-debian-packages.txt
             ${{ runner.temp }}/arm-lab/build-image-id.txt
+            ${{ runner.temp }}/arm-lab/runtime-debian-packages.txt
+            ${{ runner.temp }}/arm-lab/runtime-image-id.txt
             ${{ runner.temp }}/arm-lab/bundle.sha256
             ${{ runner.temp }}/arm-lab/manifest.json
             ${{ runner.temp }}/arm-lab/install.json
