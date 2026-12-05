@@ -94,6 +94,68 @@ and `azazel-edge-core-0.1.0-x86_64.tar.gz` from Azazel-Edge's packager, as in
 
 `CHECKOUT` below is the reviewed checkout's absolute path.
 
+### Verify the First Light forward delivery
+
+The owner’s 2026-12-05 decision for the First Light terminal authorizes a forward
+scope of the amd64 Nexus install bundle with issuer-signed Gateway Edge,
+its accompanying Edge notice wrapper, and the necessary separately transferred
+Debian prerequisite volume. The operator obtains the Debian Live ISO directly
+from Debian. Gadget, Pi, Zero, Knowledge and model materials are outside this
+terminal delivery. The series audit of existing public releases, source and
+derived assets remains in force. [First Light audit](https://github.com/01rabbit/Azazel/issues/83) ·
+[Gateway scope](https://github.com/01rabbit/Azazel-Nexus/issues/511)
+
+The fully signed Edge payload and complete nomination are still required.
+The owner records a `azazel-nexus/cf20-forward-delivery/v1` JSON nomination
+with the following fields. Keep this JSON outside the payload directory.
+Obtain its exact SHA-256 independently from the owner. A hash stored on the
+delivery medium cannot establish the owner's choice.
+
+| Field | Required value |
+| --- | --- |
+| `schema` | `azazel-nexus/cf20-forward-delivery/v1` |
+| `target` | `debian-13-x86_64-cp313` |
+| `nexus_revision`, `edge_revision` | Full reviewed Git commits of both producers |
+| `debian_profile` | `debian-uefi-amd64` or `debian-wifi-amd64`, as nominated for the actual topology |
+| `nexus_wheels` | Object mapping `azazel-nexus` and `azazel-nexus-runtime` to their exact reviewed wheel SHA-256 values |
+| `files` | Object with exactly `nexus`, `edge_notices`, `debian` and `debian_receipt` keys |
+
+Each file record contains only `name` (the flat filename) and `sha256` (the
+lowercase archive or receipt digest). The `debian_receipt` is the independently
+reviewed amd64 recipient source and notice evidence for the selected exact
+volume. It binds the expected and observed binary volume digests and size,
+names the topology profile and exact media filename, and records source files
+and a complete package notice summary, including any Built-Using source. The
+verifier checks the pinned exact recipient receipt and independently reviewed
+Edge notice wrapper before accepting their identities. Replacing these inputs
+requires new reviewed evidence and verifier pins.
+Place exactly the four nominated regular files in the delivery directory.
+Keep the Debian ISO separate and acquire it through Debian's documented process.
+
+Run the operator-side verifier from the exact **clean reviewed Nexus checkout**
+that built the nominated bundle, with its reviewed Gateway Edge digest pin and
+the independently provisioned, protected Edge issuer trust configuration:
+
+```sh
+python3 -B tools/verify_cf20_delivery.py \
+  "$DELIVERY_DIR" "$OWNER_NOMINATION" "$TRUSTED_NOMINATION_SHA256"
+```
+
+The verifier uses the offline extractor and lock checker and compares all source
+entries to the reviewed checkout. The Nexus bundle must have only its Gateway
+Edge slot populated. The existing Edge verification must authenticate the
+detached signature against configured issuer trust and accept the reviewed
+package digest. The companion wrapper and its notice index must match the same
+archived payload. The unsigned Nexus preview with all empty slots is refused.
+The owner's out-of-band digest pins the enclosing Nexus bundle. The existing
+offline bundle format does not authenticate a Nexus archive signature.
+
+A refusal exits 2. Success records scope and byte checks only. It cannot
+establish publication rights, complete the series software gate, replace
+Debian's signed archive checks below, or authorize a physical trial. Verify
+the same nominated bytes again after transfer and before use. Keep all
+[preparation and physical gates](../first-light-preparation.md) in force.
+
 ### Gateway prerequisites from offline Debian media
 
 Use the separately transferred Debian 13 amd64 gateway prerequisite media
