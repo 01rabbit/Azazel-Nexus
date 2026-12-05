@@ -105,7 +105,23 @@ terminal delivery. The series audit of existing public releases, source and
 derived assets remains in force. [First Light audit](https://github.com/01rabbit/Azazel/issues/83) ·
 [Gateway scope](https://github.com/01rabbit/Azazel-Nexus/issues/511)
 
-The fully signed Edge payload and complete nomination are still required.
+The selected Edge producer is
+`01bd24e6a64287efe76e2fe10723243efd422e65`.
+Its amd64 Gateway payload SHA-256 is
+`79dd1eb07ec71ad1f731cad62f33209e66bc235ae50666ae1b3c8bedc4e8189c`
+and its release wrapper SHA-256 is
+`8c965735eceb1631a9097af9bd8344e05a8e338e3347b46ef961cd5b52be00eb`.
+When staging the Edge slot, copy the [authorized detached signature](../../packaging/offline/edge-gateway-cf20.manifest.json.sig)
+next to the original manifest under the name
+`azazel-edge-core-0.2.0-x86_64.manifest.json.sig`. The signature SHA-256 is
+`51670870fc5613ceb3abac828213866cdcdee2b7a7a75de52bd83efa13707655`.
+Verify the approved `azazel-edge-release` issuer and Ed25519 public key through
+the owner's approval when provisioning the protected issuer configuration.
+The verifier requires the configured anchor to match that approval and
+applies the configured revocation state and rollback floor.
+[Owner issuer approval](https://github.com/01rabbit/Azazel-Edge/issues/424#issuecomment-7432992339)
+
+The signed Edge payload and complete nomination are still required.
 The owner records a `azazel-nexus/cf20-forward-delivery/v1` JSON nomination
 with the following fields. Keep this JSON outside the payload directory.
 Obtain its exact SHA-256 independently from the owner. A hash stored on the
