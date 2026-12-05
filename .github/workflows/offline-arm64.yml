@@ -64,7 +64,8 @@ jobs:
               --venv /opt/venv --python /usr/bin/python3 > "$RUNNER_TEMP/arm-lab/install.json"
           cd "$RUNNER_TEMP/arm-lab"
           jq -e --arg head "$HEAD_SHA" \
-            '.repository_identity.commit == $head and .repository_identity.worktree_state == "clean"' manifest.json
+            '.repository_identity.commit == $head and .repository_identity.worktree_state == "clean"
+              and .slots == {"edge-package":"empty","deb":"empty","knowledge":"empty","model":"empty"}' manifest.json
           jq -e '.install.observed_platform == {
               "platform_profile_id":"debian-13-arm64-cp313-lab","purpose":"lab-software-verification"
             } and .install.pip_check == "pass" and .install.imports == "pass"' install.json
