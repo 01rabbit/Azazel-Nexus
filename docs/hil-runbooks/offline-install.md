@@ -94,9 +94,9 @@ and `azazel-edge-core-0.1.0-x86_64.tar.gz` from Azazel-Edge's packager, as in
 
 `CHECKOUT` below is the reviewed checkout's absolute path.
 
-### Verify the CF-20 forward delivery
+### Verify the First Light forward delivery
 
-The owner’s 2026-12-05 decision for the CF-20 terminal authorizes a forward
+The owner’s 2026-12-05 decision for the First Light terminal authorizes a forward
 scope of the amd64 Nexus install bundle with issuer-signed Gateway Edge,
 its accompanying Edge notice wrapper, and the necessary separately transferred
 Debian prerequisite volume. The operator obtains the Debian Live ISO directly
