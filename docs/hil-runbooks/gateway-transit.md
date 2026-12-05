@@ -24,7 +24,7 @@ amd64 の導入物を検証する。Debian の署名済みリポジトリメタ�
 1. 隔離した上流、有線端末、AP クライアントを用意し、本体コンソールから Debian にログインする。[固定した Edge の Debian ゲートウェイ手順](https://github.com/01rabbit/Azazel-Edge/blob/298cd0ce9fd26d85b0e07f46d30d4a46f52ee233/docs/hil-debian-gateway.md)で WAN と保護側の配線・役割を照合する。Nexus のゲートウェイ試行では保護 AP が必要なので、Edge の準備手順でも AP を選び、保護側のブリッジと AP を起動する。WAN からの管理接続を拒否できるまで、外部ネットワークには接続しない。
 2. 導入済みの `azazel-nexus hil-preflight --gateway` を実行する。保護有線・保護 AP・WAN は別々の物理 NIC を選ぶ。`BLOCKED` の場合は、表示された項目を解決して再試行する。`READY` はこの時点の前提条件の確認を表す。
 3. [コミッショニングの署名手順](commissioning-rehearsal.md)で `commission` に `--gateway` を付ける。役割を確認して draft に署名し、`proposal-export` の結果にも署名する。`proposal-review --check-current-hardware` で当該個体に照合する。秘密鍵はオペレーター端末に置く。
-4. 次のスコープでゲートウェイ用の activation を設定する。作業者は開錠済みの導入ノードで世代を発行し、オペレーターはスコープ、世代、ダイジェスト、有効期間を照合し、自分の端末で承認に署名する。作業者は署名を導入し、承認済みの起動で許可と稼働を確認する。
+4. 次のスコープでゲートウェイ用の activation を設定する。作業者は開錠済みの導入ノードで世代を発行し、オペレーターはスコープ、世代、ダイジェスト、有効期間を照合し、自分の端末で承認に署名する。正式試行では次項の受領証照合を済ませてから署名済み承認を導入し、承認済みの起動で許可と稼働を確認する。
 
 ## ゲートウェイ用の activation と起動時の確認
 
@@ -47,9 +47,12 @@ azazel-mio-entryd.service
 [世代・承認を作成して導入する共通 CLI](activation-rehearsal.md#6-generation-request-signature-install-206-p3b)
 を使用する。実機では上記スコープ、実測に対応する floors、正式な登録済み署名者と
 当該試行の承認期間を用いる。参照先の VM の Variant A/B、試験鍵、固定 floor・承認値は
-実機には引き継がない。導入済み CLI の `generation-publish` → `request` → 署名目的
-`activation` → `install` の順で進める。発行前に実際の Edge 0.2.0 と取り出した全対象
-コンポーネントを配置して計測する。署名済み承認の配置後は、[実機用の測定済み起動](../commissioning-storage-at-boot.md#6-debian-13-measured-boot-for-first-light)で許可を検証する。
+実機には引き継がない。正式試行では段階 0 前に[対象候補の監査完結と実機作業承認](../first-light-preparation.md#開始ゲートの確認)を確認しておく。
+
+1. 実際の Edge 0.2.0 と取り出した全対象コンポーネントを配置・計測し、導入済み CLI の `generation-publish` → `request` → 署名目的 `activation` の順に進める。
+2. 正式なゲートウェイ試行では、受動センサー併用時も、シリーズオーナーが段階 3 の構成と今回の世代を監査済みの配布候補に照合する。公開時の digest が署名済み承認の `generation_digest` と一致することを確認し、保護環境で同じ承認から `activation_context_digest` を計算する。オーナーはその候補と世代に対して [HG-07 の受領証](hg-07.md#accept-the-trial-for-the-nominated-first-light-candidate)を発行する。
+3. 確認担当はオーナーの引き渡し経路から現在有効な SHA-256 を取得し、受領証の実ファイルと照合する。受領証に記された監査完結の参照、Edge のソース・アーカイブ・構成部品、世代と activation context を今回の証跡と照合し、[段階 4 の実施票](../first-light-worksheet.md#段階-4--起動時の-activation)に結果を記録する。引き渡しを確認できない場合、受領証が未発行・撤回済みの場合、提示された受領証が新しい受領証に置き換えられている場合、値が異なる場合は導入前で停止する。配布候補を変えた場合は開始ゲートに戻り、世代や構成を変えた場合はその内容で受領証を取り直す。
+4. 照合後に `install` で署名済み承認を配置し、[実機用の測定済み起動](../commissioning-storage-at-boot.md#6-debian-13-measured-boot-for-first-light)で許可を検証する。
 
 - 起動時の controller 記録と `/run/azazel-activation/granted/` の marker を確認する。ゲートウェイ単独では `azazel-edge-core.service` の marker が発行されない。
 - `azazel-gateway-observation-watch.service` と `azazel-edge-gateway-source.service` はゲートウェイ producer の依存サービス。ポリシーや承認に別々の許可単位として加えない。systemd で Watcher、取得元（`--gateway-source`）、producer（`azazel-edge-gateway.service`、`--gateway-core`）、intake、通常経路の監査 writer の稼働を確認し、`azazel-nexus status` の gateway gate・取得元・producer の行と照合する。

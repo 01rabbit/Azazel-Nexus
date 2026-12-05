@@ -105,6 +105,9 @@
 - 担当（解錠する operator／記録者）＿＿＿＿
 - 開始条件：段階 3 の commissioning 記録、段階 0 の TPM 2.0 確認、導入済み Debian の Secure Boot と PCR 測定を確認する。世代の発行前に [Edge パッケージ](hil-runbooks/gateway-transit.md#オフライン導入と-edge-の取得パッケージ)の配置と検証を済ませる。
 - [TPM2 の登録・復旧手順](commissioning-storage-at-boot.md#6-debian-13-measured-boot-for-first-light)の版・承認の参照先 ＿＿＿＿
+- 正式なゲートウェイ試行（受動センサー併用を含む）では、署名済み承認の導入前に[受領証の照合手順](hil-runbooks/gateway-transit.md#ゲートウェイ用の-activation-と起動時の確認)を実施する。段階 0 前に確認した #83 完結・実機作業承認の参照 ＿＿＿＿
+- 公開世代と署名済み承認の `generation_digest` の一致 ＿＿＿＿／署名済み承認から算出した `activation_context_digest` ＿＿＿＿
+- オーナーの独立した引き渡し経路の参照 ＿＿＿＿／現在有効な受領証 SHA-256 と実ファイルの照合結果 ＿＿＿＿／確認者・日時 ＿＿＿＿／進行可または保留理由 ＿＿＿＿
 - 実機再起動の参照 ID・時刻 ＿＿＿＿／マウントと解錠の結果 ＿＿＿＿
 - activation の結果（`authenticated_commissioning`、`inventory_binding`、付与された unit、未付与理由）＿＿＿＿／ledger・操作ログの参照先 ＿＿＿＿
 - 各試行の期待結果を実行前に記録する。負の試行は別の起動で行い、拒否の観測が終わるまで手動解錠しない。壊した証拠を使う試行では、元の暗号化された証拠を保全する。
@@ -125,7 +128,7 @@
 - 担当（稼働確認／記録）＿＿＿＿／開始条件：段階 4 合格、隔離区画で observe-only のまま実施。
 - Azazel-Edge packager で作ったパッケージの参照先、版・digest ＿＿＿＿
 - パッケージ導入時の検証記録、HG-07 の観測結果、経路別の稼働状態と時刻 ＿＿＿＿
-- 終了条件：HG-07 の手順に沿って観測を記録する。受動経路は `edge-baseline-ready`、ゲートウェイ経路はゲート・Watcher・取得元・producer の稼働と許可世代を記録する。[ゲートウェイ HG-07 記録](hil-runbooks/hg-07.md#gateway-evidence)に同一 boot での経路喪失・再接続による閉鎖と、次の承認済み boot での復旧を添付する。証跡確認担当が[候補照合](hil-runbooks/hg-07.md#accept-the-trial-for-the-nominated-first-light-candidate)を実行し、照合または証跡確認が未完了なら段階を止める。
+- 終了条件：HG-07 の手順に沿って観測を記録する。受動経路は `edge-baseline-ready`、ゲートウェイ経路はゲート・Watcher・取得元・producer の稼働と許可世代を記録する。[ゲートウェイ HG-07 記録](hil-runbooks/hg-07.md#gateway-evidence)に同一 boot での経路喪失・再接続による閉鎖と、次の承認済み boot での復旧を添付する。証跡確認担当がオーナーの引き渡し経路からその時点で有効な受領証 SHA-256 を再取得して[候補照合](hil-runbooks/hg-07.md#accept-the-trial-for-the-nominated-first-light-candidate)を実行し、照合または証跡確認が未完了なら段階を止める。
 - ゲートウェイ候補照合（`candidate_matched`、受領証と記録の digest、監査完結の参照、確認担当と日時）＿＿＿＿
 - 受動センサーを併用した場合は、受動経路の HG-07 bundle も個別に検証し、結果と証跡参照を記録する。＿＿＿＿
 - 記録または証跡の参照先 ＿＿＿＿／判定（合格／不合格／未実施）＿＿＿＿／確認者 ＿＿＿＿
