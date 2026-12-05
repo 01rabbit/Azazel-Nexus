@@ -999,6 +999,14 @@ def test_the_probe_preflight_is_read_only_with_the_probe_sandbox():
         assert settings[key] == probed_settings[key], key
 
 
+def test_the_governed_probe_orders_after_edge_core_without_pulling_it_in():
+    settings = _settings("azazel-edge-probed.service")
+    assert settings["After"] == [ACTIVATION_CONTROLLER_UNIT, "azazel-edge-core.service"]
+    assert settings["Requires"] == [ACTIVATION_CONTROLLER_UNIT]
+    for key in ("BindsTo", "Wants", "Requisite", "PartOf"):
+        assert key not in settings
+
+
 def test_the_probe_preflight_runs_before_the_controller_and_needs_nothing_of_it():
     settings = _settings(EDGE_PROBE_PREFLIGHT_UNIT)
     assert settings["Before"] == [ACTIVATION_CONTROLLER_UNIT]
