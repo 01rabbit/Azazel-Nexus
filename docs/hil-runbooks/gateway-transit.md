@@ -52,11 +52,18 @@ azazel-mio-entryd.service
 1. 実際の Edge 0.2.0 と取り出した全対象コンポーネントを配置・計測し、導入済み CLI の `generation-publish` → `request` → 署名目的 `activation` の順に進める。
 2. 正式なゲートウェイ試行では、受動センサー併用時も、シリーズオーナーが段階 3 の構成と今回の世代を監査済みの配布候補に照合する。公開時の digest が署名済み承認の `generation_digest` と一致することを確認し、保護環境で同じ承認から `activation_context_digest` を計算する。オーナーはその候補と世代に対して [HG-07 の受領証](hg-07.md#accept-the-trial-for-the-nominated-first-light-candidate)を発行する。
 3. 確認担当はオーナーの引き渡し経路から現在有効な SHA-256 を取得し、受領証の実ファイルと照合する。受領証に記された監査完結の参照、Edge のソース・アーカイブ・構成部品、世代と activation context を今回の証跡と照合し、[段階 4 の実施票](../first-light-worksheet.md#段階-4--起動時の-activation)に結果を記録する。引き渡しを確認できない場合、受領証が未発行・撤回済みの場合、提示された受領証が新しい受領証に置き換えられている場合、値が異なる場合は導入前で停止する。配布候補を変えた場合は開始ゲートに戻り、世代や構成を変えた場合はその内容で受領証を取り直す。
-4. 照合後に `install` で署名済み承認を配置し、[実機用の測定済み起動](../commissioning-storage-at-boot.md#6-debian-13-measured-boot-for-first-light)で許可を検証する。
+4. `install` の直前と、導入後の各承認済み起動の直前に、オーナーの引き渡し経路から有効な SHA-256 を再取得し、手順 3 で確認した値と受領証の実ファイルに照合する。変更・撤回があった場合や現在の値を確認できない場合は、導入や再起動を行わず保留する。新しい受領証が発行された場合は手順 3 の照合をやり直し、確認者と日時を実施票に追記してから進む。導入後に保留した場合は以下の手順で承認を取り下げる。
+5. 導入直前の照合を通過したら `install` で署名済み承認を配置する。起動直前の照合を通過したら、[実機用の測定済み起動](../commissioning-storage-at-boot.md#6-debian-13-measured-boot-for-first-light)で許可を検証する。
 
 - 起動時の controller 記録と `/run/azazel-activation/granted/` の marker を確認する。ゲートウェイ単独では `azazel-edge-core.service` の marker が発行されない。
 - `azazel-gateway-observation-watch.service` と `azazel-edge-gateway-source.service` はゲートウェイ producer の依存サービス。ポリシーや承認に別々の許可単位として加えない。systemd で Watcher、取得元（`--gateway-source`）、producer（`azazel-edge-gateway.service`、`--gateway-core`）、intake、通常経路の監査 writer の稼働を確認し、`azazel-nexus status` の gateway gate・取得元・producer の行と照合する。
 - マスク済みの導入から許可した boot では、許可と起動を別々に記録する。必要なら次の承認済み起動で稼働を確認し、手動 unmask や追加 pass で迂回しない。併用時は両経路を個別に照合する。
+
+### 受領証の変更・撤回による保留
+
+1. 確認担当はオーナーに連絡し、試行と合格判定を停止する。導入済み、または起動済みなら、本体コンソールから作業し、試験通信を止めて試験網を隔離したままにする。保留理由、確認時刻、旧受領証と確認できた新しい値の参照、導入・起動の有無を実施票に記録する。
+2. 管理者は既存の[承認取り下げ手順](../operations.md#observe-baseline-activation-tooling-206-p3)に従う。保全した署名済み承認とログはアクセスを制限した証跡として扱い、導入先の `/etc/azazel/activation/approval.json` と `approval.sig` を両方取り除く。高水位や ledger は保全する。受領証の変更・撤回は作業上の停止条件であり、起動済みの unit は受領証の状態や承認ファイルの削除だけでは停止しない。稼働中は隔離を維持し、試行を停止したまま管理者が本体を停止する。拒否の確認が必要な場合は、承認ファイルがないことを確認したうえで隔離下の確認用起動を行い、controller の記録と marker で付与がないことを記録する。
+3. 再開はオーナーの再承認と現在有効な受領証の照合を条件とする。取り下げた承認を戻さず、現行の高水位を超える新しい `--seq` で承認を作成・署名し、その承認の世代と activation context を照合する。候補が変わった場合は開始ゲートに戻る。
 
 ## 受入試験と証跡
 
