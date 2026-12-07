@@ -91,3 +91,23 @@ Use Azazel#67 and Nexus#4 as the comparison contract: A/B/C above are conceptual
 ## Evidence register
 
 Use [the evidence register](operational-sustainment-evidence.md) for stable source IDs, checked source locators, supported propositions, design inferences, issue ownership and verification gaps. Literature evidence is not product validation. Earlier sources not yet enumerated in the register are provisional.
+
+
+## Owner decision — minimalism-first sustainment (2026-12-07)
+
+The owner adopts the Cyber Operational Sustainment System direction and requests a redesign or replacement of the demo-oriented UI (#523). This decision sets product direction; the existing approval and implementation gates remain in force.
+
+Principles: Mission First, Minimalism, Resource Economy, Local Autonomy, Controlled Degradation, Trusted Recovery. Trust, safety, auditable decisions and the sole Edge authority remain non-negotiable.
+
+Use three maturity objectives, not new capability states or authority levels:
+- Passive sustainment: demonstrate mission-service continuity with existing offline, deterministic, bounded and auditable components.
+- Assisted sustainment: expose verified constraints, available capabilities, uncertainty and recovery guidance using existing read models first.
+- Adaptive sustainment: consider additional optional-workload control or trusted reconstitution only after comparative evidence demonstrates a gap and owning ADRs approve it.
+
+Keep #478 First Light and #513 First Defense unchanged. The Alpha objective is a measurable continuity benefit from existing available components, not an additional release gate or a requirement to complete all optional features. #190 remains the approved post-First-Light integrated target with its existing prerequisites. Assisted/adaptive maturity may be pursued incrementally after the relevant gates; do not equate maturity with CORE/LITE/FULL.
+
+Do not add a sustainment daemon, mission DB, AI resource controller, custom aggregate index, automatic migration, new frontend framework or parallel telemetry system by default. Reuse existing Linux, status and recovery mechanisms. For every proposal identify mission benefit, evidence, alternative, lifecycle cost, resource budget, and a condition for rejection. Research may substantiate an existing decision without creating implementation work.
+
+### Operator console
+
+#523 owns the presentation redesign. The target is an Operational Sustainment Console, not a SOC demonstration dashboard. Reuse the existing authenticated, read-only data path and CLI; choose presentation reuse or replacement based on actual code audit, touch-oriented operator tasks and measured overhead. Never show a fabricated endurance estimate, mission percentage, executed action or historical trend. Keep unknown, stale, would-action and verified effect distinct. Prototype with labelled fixtures in isolation; no changes to the pinned First Light candidate or admission of new runtime through this decision. Record the design and approval before production adoption.
