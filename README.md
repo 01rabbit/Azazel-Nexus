@@ -12,6 +12,7 @@ Temporal Advantage remains the defensive mechanism: slow harmful activity, accel
 
 ### Design principles (target contract)
 
+- Minimalism: reuse existing mechanisms before adding features; require evidence of mission benefit and affordable lifecycle cost.
 - Mission-first: identify essential services, minimum acceptable performance and interruption limits with the operator.
 - Economy of defense: preserve scarce power, compute, storage, bandwidth and operator attention; protect the deterministic core reserve.
 - Freedom of action: preserve authorized, reversible options rather than treating isolation as the universal response.
@@ -29,6 +30,8 @@ The gateway observes traffic crossing an explicitly commissioned WAN and protect
 
 
 Azazel-Edge is the core decision and enforcement node. Every Nexus contains an embedded tactical knowledge cache, so it is a complete field node rather than a dependent controller. AZ-04 Azazel-Knowledge extends retained context when present and adds no authority the node did not already have. Deception (the embedded Deception Lite and the external AZ-06 module) was removed on 2026-12-02 and is outside First Light. The post-first-light standalone target is Edge + M.I.O. (including admitted on-premises AI) + Knowledge Lite + newly designed Deception Lite; external full nodes are optional extensions. This is a target contract, not a current capability. See [ADR-0015](docs/adr/0015-after-first-light-linked-loop.md) and the [Temporal Advantage execution handoff](docs/temporal-advantage-handoff.md). The objective is to slow the adversary, accelerate correct defender response, and preserve legitimate service; prefer simpler containment when more effective.
+
+The planned [Operational Sustainment Console (#523)](https://github.com/01rabbit/Azazel-Nexus/issues/523) replaces the demo-oriented presentation with a field operator workflow, retaining existing safety boundaries. It is a design target, not a deployed UI.
 
 ## Current focus: first light
 
