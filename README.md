@@ -4,11 +4,21 @@
 
 **Preserve Capability. Extend Endurance. Sustain the Mission.**
 
-Azazel-Nexus is a field-deployable cyber operational sustainment system designed to help organizations preserve essential mission functions under cyber threats, disruption and constrained resources. Its target is a self-contained rugged Linux gateway that remains safe and useful when disconnected, preserves legitimate service, and provides auditable evidence for defensive and recovery decisions.
+Azazel-Nexus is a field-deployable, integrated SOC/NOC system designed to sustain mission-critical operations under cyber threats, disruption, and resource constraints. Cyber Operational Sustainment is its purpose; security operations (SOC) and network operations (NOC) are its coequal foundational functions. Its target is a self-contained rugged Linux gateway that remains safe and useful when disconnected, preserves legitimate service, and provides auditable evidence for defensive and recovery decisions.
 
 The objective is not maximum feature count, attack detection volume, or uptime at any cost. It is to maintain trustworthy mission capability for as long as required and feasible, within explicit security, safety, authority and resource limits. When continuation is unsafe, a controlled withdrawal and trusted recovery take precedence.
 
 Temporal Advantage remains the defensive mechanism: slow harmful activity, accelerate correct defender response, and preserve legitimate service. Operational Sustainment is the higher-level outcome to be evaluated.
+
+### Integrated SOC/NOC foundation (target contract)
+
+| Function | Scope |
+| --- | --- |
+| SOC | Threat observation, detection, incident analysis, evidence and audit, and policy-bound Edge response when admitted. |
+| NOC | Commissioned network observation, connectivity, interface and service-health evidence, fault diagnosis and recovery support within approved scope. |
+| Operational Sustainment | Correlate security and network evidence with essential-service requirements, resource constraints and recovery options; report uncertainty and tradeoffs to the operator. |
+
+Neither SOC nor NOC is an optional presentation layer. The integration must preserve their independent observations and expose conflicts without inventing a second decision authority. This is a bounded field capability, not a claim of parity with enterprise SOC/NOC suites or of implemented active network management. See [NOC observation](docs/noc-observation.md) and the capability table below for current evidence.
 
 ### Design principles (target contract)
 
