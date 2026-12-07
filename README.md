@@ -1,17 +1,47 @@
 # Azazel-Nexus
 
+## Cyber Operational Sustainment System
+
+**Preserve Capability. Extend Endurance. Sustain the Mission.**
+
+Azazel-Nexus is a field-deployable, integrated SOC/NOC system designed to sustain mission-critical operations under cyber threats, disruption, and resource constraints. Cyber Operational Sustainment is its purpose; security operations (SOC) and network operations (NOC) are its coequal foundational functions. Its target is a self-contained rugged Linux gateway that remains safe and useful when disconnected, preserves legitimate service, and provides auditable evidence for defensive and recovery decisions.
+
+The objective is not maximum feature count, attack detection volume, or uptime at any cost. It is to maintain trustworthy mission capability for as long as required and feasible, within explicit security, safety, authority and resource limits. When continuation is unsafe, a controlled withdrawal and trusted recovery take precedence.
+
+Temporal Advantage remains the defensive mechanism: slow harmful activity, accelerate correct defender response, and preserve legitimate service. Operational Sustainment is the higher-level outcome to be evaluated.
+
+### Integrated SOC/NOC foundation (target contract)
+
+| Function | Scope |
+| --- | --- |
+| SOC | Threat observation, detection, incident analysis, evidence and audit, and policy-bound Edge response when admitted. |
+| NOC | Commissioned network observation, connectivity, interface and service-health evidence, fault diagnosis and recovery support within approved scope. |
+| Operational Sustainment | Correlate security and network evidence with essential-service requirements, resource constraints and recovery options; report uncertainty and tradeoffs to the operator. |
+
+Neither SOC nor NOC is an optional presentation layer. The integration must preserve their independent observations and expose conflicts without inventing a second decision authority. This is a bounded field capability, not a claim of parity with enterprise SOC/NOC suites or of implemented active network management. See [NOC observation](docs/noc-observation.md) and the capability table below for current evidence.
+
+### Design principles (target contract)
+
+- Minimalism: reuse existing mechanisms before adding features; require evidence of mission benefit and affordable lifecycle cost.
+- Mission-first: identify essential services, minimum acceptable performance and interruption limits with the operator.
+- Economy of defense: preserve scarce power, compute, storage, bandwidth and operator attention; protect the deterministic core reserve.
+- Freedom of action: preserve authorized, reversible options rather than treating isolation as the universal response.
+- Controlled degradation: shed optional work before essential functions; never weaken trust checks or expand authority.
+- Trusted reconstitution: recover from independently verified artifacts and explicitly re-establish commissioning; never migrate trust blindly.
+- Evidence before claims: measure mission outcomes externally where feasible, disclose missing observations, and distinguish software tests from physical evidence.
+
+Nexus integrates, observes, records, explains and reports. **Azazel-Edge alone holds deterministic decision and enforcement authority.** M.I.O. and Knowledge provide advisory context; no model or sustainment estimator may authorize network actions. Azazel-Fabric owns shared contracts.
+
+See [Operational Sustainment research and design proposal](docs/operational-sustainment.md) for the research lineage, scope, measures and staged validation. This is a target contract, not a claim of measured endurance or deployed enforcement.
+
 ## Product topology correction (target contract)
 
 The gateway observes traffic crossing an explicitly commissioned WAN and protected wired LAN or wireless AP. Its signing and boot procedures bind capture to the protected bridge. A dedicated passive sensor can run independently. Pilot acceptance includes both wired and AP clients, withdrawal on path loss and the I0–I3 audit trail. The planned pilot addition is an AP-capable USB Wi-Fi adapter. Physical acceptance is pending. [Gateway procedure](docs/hil-runbooks/gateway-transit.md) · [Issue #511](https://github.com/01rabbit/Azazel-Nexus/issues/511)
 
 
-**Azazel-Nexus** is the architecture and implementation space for a field-deployable Azazel system: a rugged Linux PC that can observe a network boundary, make deterministic defensive decisions locally, enforce approved actions, and explain what it did.
-
-The system is designed around a simple operational rule:
-
-> The field node remains safe and useful when disconnected.
-
 Azazel-Edge is the core decision and enforcement node. Every Nexus contains an embedded tactical knowledge cache, so it is a complete field node rather than a dependent controller. AZ-04 Azazel-Knowledge extends retained context when present and adds no authority the node did not already have. Deception (the embedded Deception Lite and the external AZ-06 module) was removed on 2026-12-02 and is outside First Light. The post-first-light standalone target is Edge + M.I.O. (including admitted on-premises AI) + Knowledge Lite + newly designed Deception Lite; external full nodes are optional extensions. This is a target contract, not a current capability. See [ADR-0015](docs/adr/0015-after-first-light-linked-loop.md) and the [Temporal Advantage execution handoff](docs/temporal-advantage-handoff.md). The objective is to slow the adversary, accelerate correct defender response, and preserve legitimate service; prefer simpler containment when more effective.
+
+The planned [Operational Sustainment Console (#523)](https://github.com/01rabbit/Azazel-Nexus/issues/523) replaces the demo-oriented presentation with a field operator workflow, retaining existing safety boundaries. It is a design target, not a deployed UI.
 
 ## Current focus: first light
 
@@ -116,15 +146,15 @@ This division is intentional. It keeps the authority to change the field boundar
 ```text
                          Mission operator
                                 |
-                        Touch UI / voice alerts
+                        Operator UI / console
                                 |
      +---------------------------------------------------------+
-     | AZAZEL-NEXUS — rugged Linux integrated node            |
+     | AZAZEL-NEXUS — operational sustainment node            |
      |                                                         |
      |  AZ-01 Edge: Observe -> Evidence -> Core -> Arbiter     |
      |                                   |             |       |
      |                            M.I.O. cognition    Enforce  |
-     |                              local / remote    tc/nft   |
+     |                              model-free now    target   |
      |                     Knowledge Lite                      |
      +-----------------------+--------------------+------------+
                              |                    |
