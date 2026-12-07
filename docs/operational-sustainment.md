@@ -66,3 +66,24 @@ For every proposed feature ask: which essential mission outcome improves, what s
 - Which comparable existing field appliances and research prototypes should enter a systematic prior-art review?
 
 These questions are design backlog, not new First Light acceptance criteria.
+
+
+## Second-pass research: interdisciplinary transfer (2026-12-07)
+
+These sources were checked at the source-page/abstract level. Transfer is a design hypothesis, not a claim that Nexus meets aerospace, real-time or firmware standards.
+
+| Research source | Transfer hypothesis | Existing work / evidence owner |
+| --- | --- | --- |
+| [NASA fault detection and response](https://swehb.nasa.gov/spaces/SWEHBVD/pages/102695798/9.07%2BFault%2BDetection%2Band%2BResponse) | Safing must preserve recovery and secondary fault awareness; unsafe continuation is not success. | #522, #4 |
+| [Mixed-criticality systems survey](https://pure.york.ac.uk/portal/en/publications/a-survey-of-research-into-mixed-criticality-systems/) | Preserve essential workloads under contention before optional work; no hard real-time guarantee on the pilot. | #115 |
+| [Google SRE: cascading failures](https://sre.google/sre-book/addressing-cascading-failures/) and [handling overload](https://sre.google/sre-book/handling-overload/) | Measure retry amplification, queue age and compound failures; compare existing native controls before adding mechanisms. | #4, #115 |
+| [Linux PSI](https://cdn.kernel.org/doc/html/latest/accounting/psi.html), [systemd pressure](https://systemd.io/PRESSURE/) | Read-only contention telemetry can distinguish utilization from actual stalled work; measure collection overhead. | #115 |
+| [Resilience Analysis Grid](https://resilienceengineeringinstitute.org/resilience-analysis-grid/) | Anticipate, monitor, respond and learn with evidence, freshness and human review; no automated policy learning. | #190 |
+| [NASA TLX](https://www.nasa.gov/human-systems-integration-division/nasa-task-load-index-tlx/?trk=article-ssr-frontend-pulse_little-text-block) | Subjective operator workload complements accuracy, intervention time and unsafe choices; not a proxy for mission success. | #93 |
+| [NIST SP 800-193](https://csrc.nist.gov/pubs/sp/800/193/final), [SP 800-184](https://www.nist.gov/publications/guide-cybersecurity-event-recovery) | Protect/detect/recover and tested recovery playbooks inform trustworthy reconstitution; no platform compliance claim. | #522 |
+
+### Design implications
+
+Separate resource reserve, mission-service health and evidence confidence. A degraded node may be healthy within its constraints while a dependent mission service is failing; never conflate them. Preserve the ability to withdraw safely and to re-establish trust on a replacement platform. Evaluate a subsequent fault during an already degraded state. Report defense-induced resource consumption as a cost, including optional analysis, queueing, retries, storage and operator attention. This is a proposed analytic category, not a novel established phenomenon.
+
+Use Azazel#67 and Nexus#4 as the comparison contract: A/B/C above are conceptual contrasts only, not new arm IDs. Map them to the existing C0–C5 design where valid; any additional arm needs approval in the parent contract. Do not duplicate acceptance criteria or alter inherited service objectives. #115, #93 and #190 contain the specific research follow-ups; #522 is the separate design-only recovery gap. First Light remains unchanged.
