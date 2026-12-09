@@ -1,10 +1,10 @@
-# UI-06 — CF-20 results (2026-12-09)
+# UI-06 — pilot results (2026-12-09)
 
-Plan and thresholds: [ui06-cf20-test-plan.md](ui06-cf20-test-plan.md),
+Plan and thresholds: [ui06-pilot-test-plan.md](ui06-pilot-test-plan.md),
 registered at commit `406e86f` (13:18 JST) before any measurement. No
 threshold was changed afterwards.
 
-Pilot: CF-20, Nexus pinned `a4f2249`, Debian 13, kernel 6.12. Client: Chrome
+Pilot: the owner-ratified pilot machine, Nexus pinned `a4f2249`, Debian 13, kernel 6.12. Client: Chrome
 on the owner's Mac through an SSH tunnel; the owner typed every sudo password
 and login code. Single runs on an idle node on AC power; not repeated, no
 uncertainty estimate.
@@ -49,8 +49,8 @@ throughput. No interface name or address was shown.
 ## NOT RUN
 
 As registered: operator task evaluation against the old UI (accuracy, time,
-unsafe choices, NASA-TLX); touch on the CF-20 screen; browser CPU, RSS, power
-and temperature on the CF-20 (the browser ran on the Mac); battery operation;
+unsafe choices, NASA-TLX); touch on the pilot machine's screen; browser CPU, RSS, power
+and temperature on the pilot machine (the browser ran on the Mac); battery operation;
 fault cases that change the node (link loss, observer stopped, Edge
 unreachable, storage or memory pressure, malformed snapshots, suspend and
 resume); long endurance.

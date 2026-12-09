@@ -1,7 +1,7 @@
 # Resource telemetry — investigation and security review (#523 UI-04)
 
 Status: **review of the design accepted** as [ADR-0020](../adr/0020-resource-telemetry-at-read.md)
-(owner, 2026-12-09); implemented in `azazel_nexus.host_resources`. Measurements below are from the CF-20 pilot, read on
+(owner, 2026-12-09); implemented in `azazel_nexus.host_resources`. Measurements below are from the pilot, read on
 2026-12-09 by an unprivileged account over SSH, read-only; no sudo, no write,
 no setting changed. They are single observations of an idle machine on AC
 power, not a benchmark.

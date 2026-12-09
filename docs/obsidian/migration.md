@@ -3,7 +3,7 @@
 Status: **plan and record.** The owner adopted OBSIDIAN on 2026-12-09
 ([ADR-0019](../adr/0019-obsidian-operator-console.md)) and asked for UI-01 to
 UI-06 in sequence, with UI-04 stopping at its design ADR and security review
-and UI-06 run on the CF-20 by the same static-file bind mount as the earlier
+and UI-06 run on the pilot machine by the same static-file bind mount as the earlier
 preview. Base: `main` at `ad5c0c8`. Each unit's record is at the end.
 
 ## Shipped UI to OBSIDIAN
@@ -63,7 +63,7 @@ screen; the shipped "専門情報" cards are built by one function
 | UI-03 | M.I.O. guidance, audit and recovery integration (deterministic vs AI advice, MODEL NOT PROVIDED, audit freshness/capacity, recovery procedures, handoff) | UI-02 | for audit capacity: what auditd's snapshot exposes; any new field needs the owning contract | any control that executes recovery, restart, isolation or configuration |
 | UI-04 | Resource telemetry (power, PSI, memory, thermal) for SUSTAINMENT | UI-02; #115 measurements | **design ADR and security review before any new data path**; measured collection overhead on the pilot | overhead outside the pre-registered budget; any new privilege |
 | UI-05 | Sustainment and defensive-effect views (mission continuity, SOC/NOC correlation, Temporal Advantage, conditional endurance) | UI-04; First Defense #513; #4 / Azazel #67 comparison data | owning contracts (Fabric for shared records) | any score or causality not supported by independent observation |
-| UI-06 | CF-20 usability, performance, fault tolerance, security, endurance | UI-02…05 as applicable | owner approval for hardware; pre-registered thresholds | none of its results may be replaced by VM or CI results; NOT RUN is recorded as such |
+| UI-06 | Pilot usability, performance, fault tolerance, security, endurance | UI-02…05 as applicable | owner approval for hardware; pre-registered thresholds | none of its results may be replaced by VM or CI results; NOT RUN is recorded as such |
 
 ## Evaluation plan (UI-06, linked to #93, #4, #115)
 
@@ -145,7 +145,7 @@ that operators do better with OBSIDIAN.
 | Base | UI-03 branch (`feat/523-ui03-guidance-audit`, PR #529) |
 | Scope set by the owner | Investigation, design ADR and security review only; no new code path until accepted |
 | Change | [ADR-0020](../adr/0020-resource-telemetry-at-read.md) (proposed), [resource-telemetry-review.md](resource-telemetry-review.md); the SUSTAINMENT gauge note names ADR-0020 |
-| Investigation | CF-20, 2026-12-09, unprivileged and read-only: PSI, meminfo, AC and battery, `x86_pkg_temp`, throttle counters are world-readable and cost about 1.6 ms wall per round; ACPI zones cost about 29 ms; RAPL is root-only |
+| Investigation | Pilot machine, 2026-12-09, unprivileged and read-only: PSI, meminfo, AC and battery, `x86_pkg_temp`, throttle counters are world-readable and cost about 1.6 ms wall per round; ACPI zones cost about 29 ms; RAPL is root-only |
 | Not done | Any implementation; the in-sandbox read check on the pilot (an acceptance item) |
 | Go/No-Go | No-Go for implementation until the owner accepts ADR-0020 and the review. (Accepted 2026-12-09; see "ADR-0020 implementation" below.) |
 
@@ -167,9 +167,9 @@ that operators do better with OBSIDIAN.
 | --- | --- |
 | Issue | #523 (UI-06) |
 | Base | UI-05 branch (`feat/523-ui05-sustainment-view`, PR #531) |
-| Authority | Owner, 2026-12-09: place OBSIDIAN on the CF-20 by the preview's bind mount and measure |
-| Plan | [ui06-cf20-test-plan.md](ui06-cf20-test-plan.md), registered before measuring (`406e86f`) |
-| Results | [ui06-cf20-results.md](ui06-cf20-results.md): A1, A2, C1–C3, D1, D2, E1–E5, F1 pass; C4, C5 reported; operator, touch, on-device browser, battery and fault cases NOT RUN |
+| Authority | Owner, 2026-12-09: place OBSIDIAN on the pilot machine by the preview's bind mount and measure |
+| Plan | [ui06-pilot-test-plan.md](ui06-pilot-test-plan.md), registered before measuring (`406e86f`) |
+| Results | [ui06-pilot-results.md](ui06-pilot-results.md): A1, A2, C1–C3, D1, D2, E1–E5, F1 pass; C4, C5 reported; operator, touch, on-device browser, battery and fault cases NOT RUN |
 | Node state | OBSIDIAN served on the pilot through the preview drop-in; v2 backup kept; installed Nexus unchanged |
 | Go/No-Go | Go for review of UI-01…06 as a series. Definition of Done for #523 **not** met: operator evaluation, touch, on-device cost and fault tolerance remain open. |
 
@@ -181,7 +181,7 @@ that operators do better with OBSIDIAN.
 | Base | UI-06 branch (`test/523-ui06-cf20`, PR #532), because the SUSTAINMENT screen it changes is UI-05's |
 | Authority | Owner accepted ADR-0020, 2026-12-09 |
 | Change | `azazel_nexus.host_resources` (read-only reader), status-view section `resources` (additive, schema unchanged), one `resources:` line on the text screen, `ui_model.UI_SECTIONS`; SUSTAINMENT shows the values, the constraint strip and the continuity matrix count what was read |
-| Acceptance check | CF-20 under the UI unit's sandbox: every source readable; 2.5 ms wall, 1.9 ms CPU per read (budget 5 ms / 2 ms) |
+| Acceptance check | Pilot machine under the UI unit's sandbox: every source readable; 2.5 ms wall, 1.9 ms CPU per read (budget 5 ms / 2 ms) |
 | Tests | `test_host_resources.py` (read-only opens, no identity file, failure reasons, none for missing), allowlist and demo fixture extended, golden texts gain one line, two static UI checks |
 | Not done | Installing a build with the section on the pilot (the installed Nexus stays pinned); history, trends, thresholds, endurance |
 | Go/No-Go | Go for review. Not merged. |

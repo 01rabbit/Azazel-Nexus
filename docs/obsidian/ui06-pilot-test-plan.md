@@ -1,14 +1,14 @@
-# UI-06 — CF-20 test plan (pre-registered)
+# UI-06 — pilot test plan (pre-registered)
 
 Status: **pre-registered plan**, committed before any UI-06 measurement on
 2026-12-09. Thresholds below are fixed here and are not changed after results
 are seen; a result outside a threshold is reported as a failure. Results go to
-[ui06-cf20-results.md](ui06-cf20-results.md).
+[ui06-pilot-results.md](ui06-pilot-results.md).
 
 ## Scope and authority
 
 The owner authorized (2026-12-09) placing the OBSIDIAN static files on the
-CF-20 pilot by the same method as the earlier preview: the systemd drop-in
+pilot machine by the same method as the earlier preview: the systemd drop-in
 `80-sustainment-preview.conf` bind-mounts `/opt/azazel-sustainment-preview`
 over the installed `ui_static/`. Only `azazel-ui.service` is restarted. Wi-Fi,
 SSH, gateway settings and the installed Nexus (pinned `a4f2249`) are not
@@ -25,7 +25,7 @@ change to the pinned candidate.
 | Baseline | the preview "v2" currently served (index.html `971d488d…`, app.css `4b17cfd9…`, app.js `e47f1c6c…`, labels.json `c16d3ca4…`) |
 | Candidate | OBSIDIAN at the head of the UI-05 branch (`feat/523-ui05-sustainment-view`) |
 | Server | unchanged: the installed `az-ui` of `a4f2249` |
-| Client | Chrome on the owner's Mac through the existing SSH tunnel to `127.0.0.1:8443`. **The browser does not run on the CF-20**; browser CPU, RSS and power on the CF-20 are therefore not measured. |
+| Client | Chrome on the owner's Mac through the existing SSH tunnel to `127.0.0.1:8443`. **The browser does not run on the pilot machine**; browser CPU, RSS and power on the pilot machine are therefore not measured. |
 
 ## Measures and thresholds
 
@@ -50,8 +50,8 @@ change to the pinned candidate.
 ## Not run in this trial (recorded as NOT RUN)
 
 Operator task evaluation against the old UI (B: accuracy, time, unsafe choices,
-NASA-TLX); touch operation on the CF-20 screen; browser CPU, RSS, power and
-temperature on the CF-20; battery operation; the fault cases that need a
+NASA-TLX); touch operation on the pilot machine's screen; browser CPU, RSS, power and
+temperature on the pilot machine; battery operation; the fault cases that need a
 changed node (external link loss, NOC observer stopped, Edge unreachable,
 storage or memory pressure, malformed snapshots, suspend and resume); long
 endurance runs. Each needs a separately approved procedure; VM or CI results

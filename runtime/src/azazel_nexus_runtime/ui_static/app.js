@@ -663,7 +663,7 @@
         route && route.families ? "IPv4：" + label("path", route.families.ipv4) + "　IPv6：" + label("path", route.families.ipv6) : null,
         reach && reach.reason ? "到達性：" + reasonText(reach.reason) : null], "noc"),
       link(observed ? "is-observed" : "is-unknown", observed ? "経路を観測" : "経路は未確認"),
-      copNode("このノード", "CF-20 · Nexus", services ? services.status : "not_collected", [
+      copNode("このノード", "Nexus", services ? services.status : "not_collected", [
         "観測・説明・助言のみ",
         units.length ? "稼働中の unit " + running + " / " + units.length : null], "sustainment"),
       link(edge.status === "absent" || !edge.status ? "is-unknown" : "is-observed", "判断と執行は Edge"),

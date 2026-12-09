@@ -14,7 +14,7 @@ asks for resource constraints to be observed separately from service outcomes,
 with unknowns explicit and no invented thresholds or forecasts, and forbids a
 parallel telemetry system or a sustainment daemon by default.
 
-What the CF-20 pilot exposes was read on 2026-12-09 as an unprivileged account,
+What the pilot machine exposes was read on 2026-12-09 as an unprivileged account,
 read-only (kernel 6.12, Debian 13, systemd 257). Results and per-source read
 cost are in the [review](../obsidian/resource-telemetry-review.md#what-the-pilot-exposes).
 
@@ -76,7 +76,7 @@ measured cost of one `status` run stays within the review's budget.
 
 ## Acceptance check on the pilot
 
-2026-12-09 15:38 JST, CF-20 (kernel 6.12, Debian 13, systemd 257), the owner
+2026-12-09 15:38 JST, the pilot machine (kernel 6.12, Debian 13, systemd 257), the owner
 typing sudo. The reader (`azazel_nexus.host_resources`, as committed with the
 implementation) ran under `systemd-run` as `azui` with the 23 sandbox
 properties of the installed `azazel-ui.service` (`ProtectSystem=strict`,
