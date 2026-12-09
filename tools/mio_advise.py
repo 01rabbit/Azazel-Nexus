@@ -104,10 +104,10 @@ MIO_TASKS = frozenset({"generate_hypotheses", "update_hypotheses", "identify_evi
 MAX_MODEL_CALLS = 4
 #: Per model call. A 2B model on the pilot CPU answered a short prompt in
 #: about 31 s; an M.I.O. task asks for structured output and more tokens.
-TIMEOUT_S = 180.0
+TIMEOUT_S = 600.0
 INVENTORY_TIMEOUT_S = 10.0
 MAX_RESPONSE_BYTES = 256 * 1024
-NUM_PREDICT = 768
+NUM_PREDICT = 1536
 NUM_CTX = 6144
 #: Keep the model loaded between incidents, so only the first call pays the load.
 KEEP_ALIVE = "30m"
