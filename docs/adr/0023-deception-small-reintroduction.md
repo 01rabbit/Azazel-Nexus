@@ -36,8 +36,7 @@ exists before acceptance.
 ## Decision (proposed)
 
 Nexus gets a **tripwire**: one TCP port on the gateway's own
-protected-bridge address (the bridge is named `br0` on the pilot; the name
-is a host value, below) where no service is offered.
+protected-bridge address, on the bridge `br0`, where no service is offered.
 It accepts a connection, records who connected to which port, and closes it.
 It reads no bytes and sends none. It does not redirect, block, throttle or
 answer. That is enough to carry a Deception event through intake, the
@@ -75,54 +74,60 @@ Tripwire records never pass through `parse_edge_line`, so
 
 | Unit | Settings that matter |
 | --- | --- |
-| `azazel-tripwire.socket` (vendor) | no `ListenStream=`, no `BindToDevice=`; `FreeBind=no`, `Accept=no`, `Backlog=16`; `DefaultDependencies=no`, `Requires=`/`After=sysinit.target`, `Before=`/`Conflicts=shutdown.target`, `Wants=`/`After=network-online.target`; `WantedBy=multi-user.target`; preset `disable`, not masked |
-| `listen.conf` drop-in (operator) | one `ListenStream=<address>:<port>` and one `BindToDevice=<device>` |
-| `azazel-tripwire.service` | `aztripwire`, only the intake socket's group, `AF_UNIX` only, `PrivateNetwork=yes`, no capability, no writable path, `MemoryMax=64M`, `TasksMax=8`, `LimitNOFILE=64`; `BindsTo=` the socket, `After=` the socket and `azazel-edge-intaked.service` (ordering only); `Restart=no`, systemd's default start limit; `WantedBy=multi-user.target`; preset `disable`, not masked, no grant marker |
+| `azazel-tripwire.socket` (vendor) | no `ListenStream=`; `BindToDevice=br0`; `FreeBind=no`, `Accept=no`, `Backlog=16`; `DefaultDependencies=no`, `Requires=`/`After=sysinit.target`, `Before=`/`Conflicts=shutdown.target`, `Wants=`/`After=network-online.target`; `WantedBy=multi-user.target`; preset `disable`, not masked |
+| `listen.conf` drop-in (operator) | one `ListenStream=<address>:<port>` |
+| `azazel-tripwire.service` | `aztripwire`, only the intake socket's group, `AF_UNIX` only, `PrivateNetwork=yes`, no capability, no writable path, `MemoryMax=64M`, `TasksMax=8`, `LimitNOFILE=64`; `BindsTo=` the socket, `After=` the socket and `azazel-edge-intaked.service` (ordering only); `Restart=no`, systemd's default start limit; no `[Install]` section, not masked, no grant marker |
 
-As with the UI (U5), systemd binds and the service accepts on the inherited
-fd; unlike U5, the operator enables both units, so the service starts at
-boot (and with `enable --now`) rather than on the first connection. No
+As with the UI (U5), systemd binds, the service accepts on the inherited fd,
+and the operator enables the socket alone; the service starts on the first
+connection. `br0` is the product constant that commissioning and the
+gateway topology already fix (`GatewayDraft` refuses any other bridge), so
+the vendor socket names it and no host value is needed for it. No
 vendor unit gains an internet family, a capability, root, an AppArmor
 profile or a privileged `ExecStartPre`; the operator's drop-in is outside
 that statement (see Risks). The claim that nothing in the product listens on a network
 stops being true: the socket unit does, on the protected bridge.
 
 **Boot ordering.** A socket with default dependencies is ordered
-`Before=sockets.target` whatever its `[Install]` says, so ordering it after
-`network-online.target` would make `basic.target` and every loop unit wait
-for the network, or form a cycle. `DefaultDependencies=no` with the explicit
-replacements above avoids that; no loop unit gains an ordering on the
-tripwire. On the pilot, `network-online.target` must mean that the bridge
-has its static address; the implementation PR names the wait-online unit and shows
-`systemd-analyze verify` without a cycle. `FreeBind=yes` is rejected: the
+`Before=sockets.target`, so ordering it after `network-online.target` would
+make `basic.target` and every loop unit wait for the network, or form a
+cycle. `DefaultDependencies=no` avoids that and also keeps
+`multi-user.target` from gaining an implicit `After=` on the socket. The
+service is not enabled; an enabled one would make `multi-user.target` wait
+for the network through the socket. An enabled socket still pulls the
+wait-online unit into every boot. On the pilot, `network-online.target` must mean that
+the bridge has its static address; the implementation PR names the
+wait-online unit and shows `systemd-analyze verify` without a cycle and
+`systemd-analyze critical-chain multi-user.target` without the tripwire. `FreeBind=yes` is rejected: the
 socket would listen on an address the host does not have. A missing address
 fails the socket, status shows it, and nothing retries.
 
 **Off.** Without the drop-in the vendor socket cannot load ("no Listen
-setting"), which is the intended fail-closed state on every host that has
-not opted in, first-light hosts included. `az-units-observe` reads units
-only with `GetUnit` and `Properties.Get`, and `GetUnit` loads nothing, so a disabled,
-unreferenced socket normally reads as the reader's own `not-loaded` whether
-or not the drop-in exists. Status therefore does not tell "not configured"
-from "disabled". Their `not-loaded` read is accepted without the masked
-file state that governed units must have; they are not governed, and the
-reader adds no call.
+setting"), the intended fail-closed state on every host that has not opted
+in, first-light hosts included. The reader loads nothing, so a disabled
+socket reads as `not-loaded` whether or not the drop-in exists, and status
+does not tell "not configured" from "disabled". The tripwire units are not
+governed, so that read needs no masked file state.
 
-**Status words.** Status maps the pair of unit states in the snapshot to
-exactly one word, by the first matching row:
+**Status words.** Each unit's entry in the snapshot has `status`
+(`read` or `unknown`), `load_state`, `active_state` and `reason_code`. S is
+the socket's entry and V the service's. Status shows exactly one word, by
+the first row whose predicate holds:
 
-| Socket | Service | Status shows | Alert |
-| --- | --- | --- | --- |
-| snapshot missing or older than `UNITS_STALE_S` | any | unknown (stale) | no |
-| `not-loaded`, `not-found`, `bad-setting` or `inactive` | any | off | no |
-| `failed` | any | failed (port closed) | no |
-| `active` | `failed` | socket still bound, service failed | yes |
-| `active` | `active`, `activating`, `inactive` | on | no |
-| any other pair | | the two states as read | no |
+| Predicate | Status shows | Alert |
+| --- | --- | --- |
+| snapshot missing or older than `UNITS_STALE_S` | unknown (stale) | no |
+| S or V has `status` `unknown` | unknown (`reason_code`, the socket's first) | no |
+| S `load_state` is not `loaded`, or S `active_state` is `inactive` | off | no |
+| S `active_state` is `failed` | failed (port closed) | no |
+| S `active_state` is `active` and V `active_state` is `failed` | socket still bound, service failed | yes |
+| S `active_state` is `active` and V `active_state` is `active`, `activating` or `inactive` | on | no |
+| otherwise | socket and service `active_state` as read | no |
 
-A test pins every row, including socket `inactive` with service `failed`
-(off: the operator stopped the socket after a refusal) and socket `failed`
-with service `failed` (the start limit closed the port).
+The reader's `not-loaded` comes with `active_state` `inactive` and so is
+off on either test. A test pins every row, including S `inactive` with V
+`failed` (off: the operator stopped the socket after a refusal) and S
+`failed` with V `failed` (the start limit closed the port).
 
 ## Where the address comes from
 
@@ -132,33 +137,31 @@ privileges; no product unit gains a write path into `/etc/systemd` or
 `/etc/azazel`. One is the drop-in. The tripwire is not governed, and
 `activation_unit_files` refuses drop-ins only in service directories, which
 a test pins. The other is `/etc/azazel/tripwire-listener.json` (`root:root`,
-0644) with exactly `address`, `port`, `prefix` and `device`. The bridge
-name is a host value like the address, so neither the vendor unit nor the
-code names `br0`.
+0644) with exactly `address`, `port` and `prefix`.
 
 **Absolute rules**, applied by both the service and intake before anything
 is compared against the file: `prefix` lies inside an RFC 1918 range and is
 no wider than /16; `address` is a canonical IPv4 literal inside `prefix`,
 not its network or broadcast address (so never unspecified, loopback,
-multicast or link-local); `port` is in 1–65535; `device` is an interface
-name of 1–15 characters from `[A-Za-z0-9_.-]`. A file that is missing or
+multicast or link-local); `port` is in 1–65535. A file that is missing or
 breaks a rule counts as absent: the service exits without sending anything,
 and intake refuses every tripwire record. The product does not try to
-recognise "the WAN"; the device binding keeps the port off it.
+recognise "the WAN"; the vendor `BindToDevice=br0` keeps the port off it
+whatever address the drop-in names, and the service refuses a socket bound
+to any other device.
 
 The files are not signed. [ADR-0018](0018-gateway-observation.md) signs
 selectors, the bridge name and the operating scope, but no address. A signed
-source would take `device` from that signed bridge name and add an address
-and prefix in a new gateway proposal version under its own ADR
-([commissioning §4](../commissioning.md)), from which the values file is
-generated (open question 6).
+source would add an address and prefix in a new gateway proposal version
+under its own ADR ([commissioning §4](../commissioning.md)), from which the
+values file is generated (open question 6).
 
 ## Runtime check and lifecycle
 
 At start the service reads the values file, requires `LISTEN_PID` to be its
 own pid and `LISTEN_FDS` to be 1, and checks fd 3: `getsockname` returns a
 two-element IPv4 tuple equal to the file's address and port, and
-`SO_BINDTODEVICE` reads the file's `device`. It adopts the fd through a named constant,
+`SO_BINDTODEVICE` reads the constant `br0`. It adopts the fd through a named constant,
 `socket.socket(fileno=LISTEN_FD)`, and names no address family (the UI's
 form; the boundary test refuses a literal `fileno=3`). Because the absolute rules never allow a
 wildcard or loopback address in the file, a socket bound to one fails the
@@ -171,14 +174,19 @@ invalid values file) the service writes one reason code
 sends nothing to intake. The unit states are the only signal, read through
 the table under Status words.
 
+Because the service starts on the first connection, the check runs then,
+not at boot. Until a first contact, a drop-in naming another address or port
+on `br0` shows **on**; the first contact makes the service refuse it, and
+intake would refuse its records anyway, since `listener` must equal the file.
+
 **The fail-open window.** After a refusal the socket is still bound, and
 with `Accept=no` the pending connection retriggers the service at once, so
 systemd's default start limit (5 in 10 s) soon fails the socket and closes
-the port. Until then the kernel may complete handshakes on whatever address
-the drop-in named. The check detects this window but cannot prevent it, and
+the port. Until then the kernel may complete handshakes on whatever `br0`
+address the drop-in named. The check detects this window but cannot prevent it, and
 Nexus may not stop a unit. The alert row (socket `active`, service
 `failed`) needs no record to arrive, and a service that is still starting
-or running raises nothing, so a normal boot does not alert. The alert comes
+or running raises nothing, so a normal start does not alert. The alert comes
 from unit states alone and lags by up to one `az-units-observe` period
 (30 s), so a window shorter than that may never raise it: status then goes
 straight to **failed (port closed)**, and the window is visible only in the
@@ -201,47 +209,39 @@ Contact record, one JSON line per connection to intake, at most 1 KiB:
 ```
 
 **Rate and losses.** The service sends one record at a time, at most 5 per
-second (a token bucket, burst 20, over the whole service). That is its only
-rate control. A contact the sender drops (an empty bucket, a failed connect
-or send) is not counted anywhere; an incident's count is therefore a lower
-bound. Intake replies
-nothing, so a record it closes after accepting (a second concurrent
-tripwire connection, overload, a validation refusal) is counted by intake in
-the `tripwire` field described below, which status shows.
+second (a token bucket of one token, no burst, over the whole service). That
+is its only rate control. A contact the sender drops (an empty bucket, a
+failed connect or send) is not counted anywhere; an incident's count is
+therefore a lower bound. Intake replies nothing, so a record it closes
+after accepting (overload or a validation refusal) is counted by intake in
+`tripwire.refused`, which status shows.
 
 **Intake.** The route is chosen by `SO_PEERCRED` uid (`aztripwire`), a
 kernel-attested identity with no static key. Framing is unchanged: one line
-per connection, `\n` then EOF, under `READ_DEADLINE_S`. Intake re-reads the
-values file on each tripwire connection, so writing or editing it needs no
-intake restart. The tripwire route gets at most one concurrent reader slot;
-a second connection is closed and counted. It thus takes at most one slot
-and about 5 connections a second from intake's shared capacity.
+per connection, `\n` then EOF, under `READ_DEADLINE_S`, through the same
+inline read and reader slots as every peer; there is no tripwire slot of its
+own. Intake re-reads the values file on each tripwire connection, so writing
+or editing it needs no intake restart. The tripwire thus takes at most
+about 5 connections a second from intake's shared capacity.
 
 **Validation.** Key sets exactly as the schema, nested objects likewise;
 canonical IPv4 literals; `listener` equals the file's address and port with
-`transport` `"tcp"`, and `peer.address` lies in `prefix` (intake cannot see
-the device and does not check it); integers within fixed bounds;
+`transport` `"tcp"`, and `peer.address` lies in `prefix`; integers within fixed bounds;
 `bytes_read` exactly 0; `observed_at` finite; `boot_id` and `start_id` in
 their formats. A refused record is counted, never stored or shown.
 
 **Intake status.** `edge-intake-status/v1` gains one optional field,
-`tripwire` (`accepted`, `refused`, `busy`, `capped`, `open`; counters of
-contact records in the current intake run, reset when intake restarts;
-`open` is the tracker's open incident count), which its readers and
-`status_view` accept as an optional key. The `refused` keys stay exactly
-`REFUSAL_CODES`. Tripwire records never advance `accepted`, `processed`,
+`tripwire` (`accepted`, `refused`, `capped`, `open`, each a single
+non-negative integer; counters of contact records in the current intake run,
+reset when intake restarts; `open` is the tracker's open incident count),
+which its readers and `status_view` accept as an optional key. The top-level
+`refused` keys stay exactly `REFUSAL_CODES`, and a tripwire connection closed
+as overloaded is counted in `tripwire.refused`, not there. Tripwire records never advance `accepted`, `processed`,
 `last_accepted_at`, `last_processed_at` or `open_incidents`, so contacts
 cannot make a stopped Edge look alive.
 
-**Readiness.** Intake checks observation readiness for Edge routes in three
-places, and the tripwire route skips all three: the accept-time
-`_ready_state(route)` check (which would read `observation_reader` and close
-the connection), the receive-time re-check after `parse_edge_line`, and the
-worker's re-check of a queued `_QueuedObservation`. Tripwire lines take
-their own receive branch and never reach `parse_edge_line`; their arrivals
-carry no `ready_epoch` or `acquisition_epoch`; they are queued as their own
-item type, written without the worker's re-check. The route is gated by the
-peer uid alone.
+**Readiness.** Tripwire records skip every Edge observation-readiness
+check; the route is gated by the peer uid alone.
 
 ## Downstream path
 
@@ -272,12 +272,18 @@ peer uid alone.
   Edge's evidence and incidents share. Edge's opening budgets are never
   debited.
 - **Explainer:** `read_transition` accepts the new shapes in the same PR as
-  the writer. Incidents get the template below, never `mio.advise`, never
-  `audit_severities`.
+  the writer. Tripwire transitions never enter `Selection`, its pending
+  queue or its stale check, so they take no place an Edge opening needs; the
+  explainer renders the fixed template below for each as it reads it. Never
+  `mio.advise`, never `audit_severities`.
 - **auditd:** `nexus.tripwire.opened`/`.closed` (`incident_id`,
   `target_port`, `count`, `occurred_at`, `reason` on close; no peer address,
-  no severity), from the explainer's uid only, counted outside the severe
-  frame.
+  no severity), from the explainer's uid only. They fall outside
+  `edge.incident.*`, so auditd classes them `service`: each event type gets
+  its own `SERVICE_RATE` bucket under that uid (burst 256), and no incident
+  daily cap or severe frame is touched. Across intake restarts more than 256
+  openings a day can arrive; auditd then refuses with its existing rate
+  summary.
 - **Handoff, status, UI:** tripwire incidents never enter
   `recent-incidents/v1`, whose strict rows require Edge fields. The handoff
   labels its own section `"authority": "nexus_observation"` with no severity
@@ -292,21 +298,16 @@ peer uid alone.
   ledger and auditd. The UI shows that section alone; `operator-view/3` is
   untouched; goldens and vectors are regenerated with a `history` entry.
 - **Units snapshot:** `OBSERVED_UNITS` and `units-status/v1` are unchanged.
-  `az-units-observe` also writes a separate `tripwire-units/v1` snapshot of
-  the two tripwire units into the same leaf, read only for the tripwire
-  section; `systemd_bus._STATE_READ_UNITS` and its path allow-list gain the
-  two units, and the exclusion set of
-  `test_the_observed_units_are_exactly_the_packaged_services` gains
-  `azazel-tripwire.service`. Unit states in status lag by up to one timer
-  period and go stale after `UNITS_STALE_S`.
+  `az-units-observe` writes a separate `tripwire-units/v1` snapshot of the
+  two tripwire units, read only for the tripwire section. Unit states in
+  status lag by up to one timer period and go stale after `UNITS_STALE_S`.
 
 > A host on the protected LAN (<peer>) connected to port <port> on the
 > gateway, where no service is offered. Nexus recorded the contact and
 > closed the connection. Nexus did not redirect it or send it any data.
 
-The stored explanation speaks only of Nexus's own action and says nothing
-about blocking or about Edge, so a later Edge report is never contradicted
-by a chained record.
+The explanation speaks only of Nexus's own action, so a later Edge report
+is never contradicted by a chained record.
 
 ## The demo
 
@@ -325,10 +326,10 @@ by the product's own procedure on the 8 GiB pilot.
 1. Save `nft list ruleset`, `ip route` and the `br0` accept and WAN drop
    counters. Status shows the tripwire **off**.
 2. Write the values file and drop-in, `systemctl daemon-reload`: status
-   still shows **off**. `systemctl enable --now azazel-tripwire.socket
-   azazel-tripwire.service`: status shows **on** (socket `active`, service
-   `active`).
-3. A phone on the AP connects to the port. The connection fails.
+   still shows **off**. `systemctl enable --now azazel-tripwire.socket`:
+   status shows **on** (socket `active`, service `inactive`).
+3. A phone on the AP connects to the port. The connection opens and is
+   closed by the gateway at once, with no data received.
 4. Status and the UI show `tripwire.accepted` at 1 (it counts contact
    records only) and `open` at 1.
    Repeats raise `accepted`; `open` stays 1. After `INCIDENT_IDLE_S` (15
@@ -348,7 +349,8 @@ by the product's own procedure on the 8 GiB pilot.
    source outside `prefix` on `br0`: intake refuses and counts the record.
 8. Reboot while enabled: status shows **on** again. A contact after the
    reboot carries the new `boot_id`.
-9. `systemctl disable --now` both units: status shows **off**.
+9. `systemctl disable --now azazel-tripwire.socket` and `systemctl stop
+   azazel-tripwire.service`: status shows **off**.
 
 The demo shows the loop and the boundary, not that the tripwire catches real
 intruders.
@@ -359,9 +361,11 @@ intruders.
   there. Accept-and-close with no read limits it to the kernel's TCP stack
   and one accept loop. What makes attacks impossible rather than tedious is
   that the service reads nothing and has no internet family, capability or
-  writable path. Backlog, file and task limits, the send bucket, intake's
-  single slot and the tripwire's own incident caps only bound resource use;
-  none of them draws on Edge's share.
+  writable path. Backlog, file and task limits, the send bucket and the
+  tripwire's own incident caps only bound resource use. The caps, the
+  explainer path and auditd's buckets are the tripwire's own; intake's reader
+  slots are shared, and a tripwire connection can hold one while an Edge
+  burst arrives, bounded by the sender's 5 a second.
 - **The caps can be used up on purpose.** One LAN host holding several
   addresses in `prefix`, or a few hosts together, can keep 16 incidents open
   or spend the 256 a day; after that, contacts are only counted and no
@@ -371,19 +375,18 @@ intruders.
 - **Benign contacts** (inventory apps, service discovery, an admin's scan),
   hence "contact", not "attack". Accept-and-close is also easy to
   fingerprint, which a concept demo can accept.
-- **Reading as authority.** Rows next to Edge decisions invite the reader to
-  think Nexus judged the host; review the actual strings.
 - **Unsigned, partly unverified configuration.** The product checks the
   drop-in only through what the fd check sees (address, port, device, fd
-  count); any other line in it is unchecked. A socket drop-in can add
+  count), and only at the first contact; any other line in it is unchecked. A socket drop-in can add
   `ExecStartPre=`/`ExecStartPost=`/`ExecStopPost=` commands that run as
   root, or `Service=` to hand the port to another service, and the product
   does not see either. The operator is already root, so this is no
   escalation, but the "no root, no privileged pre-start" statement covers
   the vendor units only.
 - **Scope pressure on first light.** Preset `disable`, no loop unit gains a
-  dependency or ordering on the tripwire, an unconfigured host shows only
-  "off", and nothing merges to `main` before acceptance and the
+  dependency or ordering on the tripwire, an enabled socket adds the
+  wait-online unit to boot but does not delay `multi-user.target`, an
+  unconfigured host shows only "off", and nothing merges to `main` before acceptance and the
   owner's word on ordering against #478.
 
 ## Open questions for the owner
@@ -397,7 +400,8 @@ intruders.
    yes, both are amended as below; if no, this ADR is rejected or waits for
    an Edge-directed design.
 6. May the demo use the unsigned operator files, or must it wait for a
-   signed address and prefix under its own ADR?
+   signed address and prefix under its own ADR? (The bridge is already the
+   signed constant `br0`.)
 
 ## What would change on acceptance
 
@@ -421,18 +425,15 @@ intruders.
   from the protected LAN by design."
 - **Owner decision L6** ([owner-decisions](../owner-decisions.md)) made the
   adopted-listener class for the UI module alone; a second module widens it,
-  so L6 gets a dated amendment and [operator-ui](../operator-ui.md)'s
-  "listener exemption was not widened" text names both modules. In
-  `tests/unit/test_runtime_boundary.py`, `ADOPTED_LISTENER` (already an
-  exact-path pin) gains the tripwire accept module, which adopts fd 3,
-  accepts and closes, and nothing else; `ADOPTED_FORBIDDEN` is unchanged,
-  and `test_the_adoption_allowance_is_the_ui_module_alone` and
-  `test_the_ui_only_adopts_its_inherited_loopback_socket` are renamed and
-  hold each adopting module to one constructor, the fileno adoption. The
-  sender to intake is a separate module that adopts nothing; the default
-  scan covers it, and its `AF_UNIX` connect and send are allowed there as
-  for any other runtime module.
-- **[runtime-boundary](../runtime-boundary.md)** and the `ServiceProfile`
-  and `SHARED_HARDENING` comments stop saying nothing listens on a network.
+  so L6 gets a dated amendment and [operator-ui](../operator-ui.md) names
+  both modules. The boundary tests admit a second adopting module, the
+  tripwire's accept module; its sender to intake adopts nothing.
+- **[runtime-boundary](../runtime-boundary.md)**, the `ServiceProfile` and
+  `SHARED_HARDENING` comments and `hardening.py`'s socket comments stop
+  saying nothing listens on a network, and the sentence that every unit file
+  sets `IPAddressDeny=any` gains an exception: the tripwire socket carries
+  no IP list on purpose (it must accept any LAN peer) and relies on
+  `BindToDevice=br0` and intake's peer-prefix check. The socket renderer's
+  check asserts that absence.
 
 The file-by-file implementation list belongs in the implementation PR.
