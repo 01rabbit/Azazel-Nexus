@@ -21,6 +21,21 @@ way. It does not restore any file from the archive; the old documents were
 read for their refusal rules only (no wildcard address, no loopback, a cap of
 three listeners, never store what the attacker sends).
 
+**Conflict with ADR-0015.** ADR-0015 lists under "What does not change":
+"Deception, when it comes back, is directed by Edge decisions and changes no
+authority", and its open question asks how Deception "is driven by Edge's
+redirect decisions". The tripwire proposed here is not directed by Edge. The
+operator enables it, and it listens whether or not Edge has decided
+anything. This ADR therefore departs from an accepted statement, and it does
+not settle that on its own. The argument for the departure is that the
+second half of the sentence, "changes no authority", is the invariant that
+matters, and the tripwire keeps it: it decides nothing, enforces nothing and
+moves no traffic. A Deception piece that Edge directs (a redirect to a decoy)
+would need Edge's enforcement path and stays out of scope. Whether an
+undirected tripwire is acceptable under ADR-0015 is an owner decision (open
+question 5), and accepting this ADR requires amending that sentence (see
+"What would change on acceptance").
+
 ## Decision (proposed)
 
 Nexus gets a **tripwire**: up to three TCP ports on the gateway's own
@@ -43,8 +58,10 @@ explanation, status, the UI and the audit chain.
   third peer route beside `passive` and `gateway`.
 - An incident of origin `nexus_tripwire`, a deterministic explanation, a
   status line and a UI row.
-- A lifecycle record (started, refused, stopped) so the audit chain shows
-  when the tripwire was listening.
+- A lifecycle record (`listening`, `refused`, `stopping`) written by the
+  service, and a status line that takes the socket's own listening state from
+  systemd, so the audit chain and status together show when the port was
+  open. See "Lifecycle and activation" for what each one proves.
 
 ### Out of scope
 
@@ -74,8 +91,8 @@ authority. The tripwire is an observer with a socket, nothing more:
 - It changes no host state outside its own process. It holds no capability,
   calls no firewall or routing tool and has no stop or start method over any
   other unit.
-- A contact opens an observation incident. It carries no severity chosen by
-  Nexus and no `edge_would`; the UI shows "Edge decision: none reported" unless
+- A contact opens an observation incident. It carries no severity (the row's
+  `most_severe` is `null`, see "Event schema sketch") and no `edge_would`; the UI shows "Edge decision: none reported" unless
   an Edge event for the same source exists, in which case it shows Edge's
   words for it.
 - The explanation says what was seen and that nothing was blocked. It never
@@ -85,13 +102,20 @@ authority. The tripwire is an observer with a socket, nothing more:
 
 ## Privileges
 
-The pattern is the read-only UI's (U5): systemd listens, the service only
-accepts on the socket it is handed.
+The pattern is close to the read-only UI's (U5): systemd listens, the
+service only accepts on the sockets it is handed. It differs from U5 in one
+way: the service starts together with its socket, not on the first
+connection (see "Lifecycle and activation").
 
 | Unit | Settings that matter |
 | --- | --- |
-| `azazel-tripwire.socket` | `ListenStream=172.16.0.254:<port>` (one line per port, at most three, none of them 22 or the administration ports), `BindToDevice=br0`, `FreeBind=no`, `Accept=no`, `Backlog=16`, `MaxConnections=16`, `IPAddressDeny=any`, `IPAddressAllow=<protected prefix>`, `WantedBy=sockets.target`, preset `disable` |
-| `azazel-tripwire.service` | account `aztripwire`, no supplementary group except the intake socket's group, `address_families=("AF_UNIX",)`, `PrivateNetwork=yes`, empty capability bounding set, no writable path (no runtime directory, no state directory), `MemoryMax=64M`, `TasksMax=8`, `LimitNOFILE=64`, no `[Install]` section, not governed by a grant marker |
+| `azazel-tripwire.socket` | `ListenStream=172.16.0.254:<port>` (one line per port, at most three, none of them 22 or the administration ports), `BindToDevice=br0`, `FreeBind=no`, `Accept=no`, `Backlog=16`, `IPAddressDeny=any`, `IPAddressAllow=<protected prefix>`, `WantedBy=sockets.target`, preset `disable` |
+| `azazel-tripwire.service` | account `aztripwire`, no supplementary group except the intake socket's group, `address_families=("AF_UNIX",)`, `PrivateNetwork=yes`, empty capability bounding set, no writable path (no runtime directory, no state directory), `MemoryMax=64M`, `TasksMax=8`, `LimitNOFILE=64`, `BindsTo=azazel-tripwire.socket`, `After=azazel-tripwire.socket`, `Restart=no`, `StartLimitIntervalSec=1d`, `StartLimitBurst=1`, `[Install] WantedBy=multi-user.target`, preset `disable`, not governed by a grant marker |
+
+`MaxConnections=` is deliberately absent: systemd applies it only with
+`Accept=yes`, so with `Accept=no` it would bound nothing. (U5's socket carries
+it with `Accept=no` too, where it is equally inert; that is not changed
+here.)
 
 Consequences for the hardening rules:
 
@@ -103,16 +127,56 @@ Consequences for the hardening rules:
   `ServiceProfile.__post_init__` and `docs/runtime-boundary.md` must say so.
 - No `CAP_SYS_ADMIN`, no `CAP_NET_ADMIN`, no `CAP_NET_BIND_SERVICE`, no root,
   no AppArmor profile name, no privileged `ExecStartPre`.
-- The unit is pinned whole by a `_check_tripwire_unit`, as `_check_ui_unit`
-  pins U5.
-- At start the service checks fd 3 with `getsockname` and `SO_BINDTODEVICE`:
-  an `AF_INET` stream socket, bound to the expected address, on a listed
-  port, on `br0`. Anything else (`0.0.0.0`, loopback, the WAN, an unlisted
-  port, a missing device binding) is refused, recorded as `tripwire_refused`
-  with a fixed reason code, and the service exits.
+- Both units are pinned whole by a `_check_tripwire_unit`, as
+  `_check_ui_unit` pins U5. This is the primary binding control: a socket
+  unit with a wildcard or loopback address, an unlisted port, more than three
+  `ListenStream=` lines, or no `BindToDevice=` cannot be rendered, so it
+  cannot be installed.
+- The runtime check is defence in depth behind it, for a unit edited on the
+  host after install. At start the service requires `LISTEN_PID` to be its
+  own pid and `LISTEN_FDS` to equal the configured port count (never more
+  than three), then checks every fd from 3 to `3 + LISTEN_FDS - 1` with
+  `getsockname` and `SO_BINDTODEVICE`: an IPv4 stream socket, bound to the
+  expected address, on a listed port, on `br0`. If any one fd fails
+  (`0.0.0.0`, loopback, the WAN, an unlisted port, a missing device binding,
+  a count mismatch), the service accepts on none of them, sends one `refused`
+  record with a fixed reason code, and exits.
 - No name collides with the retired residue (`azazel-decoy*`, `azdecoy`,
   `var/lib/azazel/decoy`, the `azazel_decoy` table), so the residue checks
   keep their meaning without exceptions.
+
+## Lifecycle and activation
+
+The service starts with its socket, not lazily on the first contact. The
+operator enables and starts both units, and `BindsTo=` ties the service to the
+socket, so stopping or disabling the socket stops the service. Consequences:
+
+- **`listening`** is written once per service start, after every fd has
+  passed the check and before the first `accept`. It proves that the checks
+  passed for that start. It is not the start of the listening window: the
+  kernel listens from the moment systemd binds the socket, which can be a
+  moment earlier. The status line therefore takes "listening" from the
+  socket unit's state as systemd reports it (the same way the UI's state is
+  read), and shows the latest `listening` record beside it. A socket that is
+  active while its service is not running is shown as a mismatch, not as
+  "listening".
+- **`stopping`** is written when the service receives `SIGTERM`, which
+  `BindsTo=` delivers when the socket is stopped. A crash or `SIGKILL` writes
+  nothing; the gap is visible as a start without a matching `stopping`, and
+  the socket's state in status says whether the port is still open.
+- **After a refusal.** The service exits after one `refused` record. Because
+  the socket is still listening, systemd would start the service again on the
+  next connection. `StartLimitBurst=1` within `StartLimitIntervalSec=1d`
+  makes that second start fail the start limit; systemd then puts the socket
+  into the failed state (`service-start-limit-hit`) and closes the listening
+  port. So a refusal costs one `refused` record per day, the port closes, and
+  status shows the socket as failed. The operator clears it by hand
+  (`systemctl reset-failed`) after fixing the unit. Nexus never restarts or
+  repairs it. The same limit means an ordinary manual restart within a day
+  also needs `reset-failed`; for a tripwire that is acceptable.
+- **Restarts within one boot** give each start its own `start_id` (systemd's
+  `$INVOCATION_ID`), so `(boot_id, start_id, seq)` is unique even though
+  `seq` restarts at 0. The service keeps nothing on disk.
 
 Where the address comes from: for the demo the socket unit on the proto
 branch carries the pilot's bridge address. Before acceptance the address
@@ -136,6 +200,7 @@ Tripwire to intake, one JSON line per connection, at most 1 KiB:
 {
   "schema": "azazel-nexus/tripwire-contact/v1",
   "boot_id": "<this boot>",
+  "start_id": "<$INVOCATION_ID of this service start>",
   "seq": 42,
   "observed_at": 1765420800.125,
   "listener": {"address": "172.16.0.254", "port": 2323, "transport": "tcp"},
@@ -160,21 +225,38 @@ Tripwire to intake, one JSON line per connection, at most 1 KiB:
 Lifecycle, same route:
 
 ```json
-{"schema": "azazel-nexus/tripwire-state/v1", "boot_id": "...", "seq": 0,
+{"schema": "azazel-nexus/tripwire-state/v1", "boot_id": "...",
+ "start_id": "...", "seq": 0,
  "observed_at": 1765420790.0, "state": "listening",
  "ports": [2323], "reason": null}
 ```
 
 `state` is one of `listening`, `refused` (with a fixed `reason` code such as
-`wildcard_address`, `wrong_device`, `unlisted_port`) or `stopping`.
+`wildcard_address`, `wrong_device`, `unlisted_port`, `fd_count_mismatch`)
+or `stopping`. Intake treats `(boot_id, start_id, seq)` as the record's
+identity; `(boot_id, seq)` alone is not unique.
 
 Intake side: the route is chosen by peer uid (`aztripwire`), exactly as
 `passive` and `gateway` are now. Intake writes each accepted line to the
 existing hash-chained evidence ledger with `route: "tripwire"`, then feeds an
-incident keyed by `(origin "nexus_tripwire", peer address, listener port)`
-with the existing idle close (`INCIDENT_IDLE_S`) and the existing per-source
-opening budgets. Tripwire incidents count as ordinary, never severe, so a
-flood of contacts cannot take the severe allowance Edge events rely on.
+incident.
+
+- **A separate table and budget.** Tripwire incidents live in their own
+  tracker, not in Edge's. Its key is `(peer address, "nexus_tripwire",
+  listener port)`, so the first element is the source address, as the
+  existing tracker's per-source count and `src_ip` field assume. It uses the
+  existing idle close (`INCIDENT_IDLE_S`) but its own opening budget (a
+  global and a per-peer cap per minute, values set in the implementation PR).
+  Edge's ordinary and severe budgets are never debited by a tripwire contact,
+  so no volume of tripwire contacts can rate-limit an Edge incident.
+- **No severity.** The row's `most_severe` is `null`, never a sentinel
+  number. Status and the UI aggregate severity over Edge rows only, and show
+  tripwire rows under their own heading, so nothing reads a tripwire row as
+  a Nexus-chosen severity.
+- **Readiness.** The tripwire route is not a passive acquisition, so it
+  carries no acquisition route or epoch and is not gated by intake's
+  `_ready_state` observation check. It is gated by the peer uid alone, and
+  its rows carry no acquisition fields.
 
 Explanation (deterministic template, no model):
 
@@ -199,10 +281,11 @@ this list is to be run until the owner says so.
 1. Record the baseline: `nft list ruleset` and `ip route` output saved, and
    `azazel-nexus status` showing the tripwire as disabled.
 2. The operator enables the tripwire: `systemctl enable --now
-   azazel-tripwire.socket`. The gateway's own firewall must already accept
-   TCP 2323 on `br0` input; Nexus does not open it. Status now shows
-   "tripwire listening on 2323 (protected LAN)", and the audit chain has a
-   `listening` record.
+   azazel-tripwire.socket azazel-tripwire.service`. The gateway's own
+   firewall must already accept TCP 2323 on `br0` input; Nexus does not open
+   it. The service starts with the socket and checks its fds. Status now
+   shows "tripwire listening on 2323 (protected LAN)" from the socket's
+   state, and the audit chain has a `listening` record for this start.
 3. The phone joins the AP and gets a protected address by DHCP.
 4. On the phone, open `http://172.16.0.254:2323/` in a browser, or run a
    port scan of the gateway with a scanner app. The browser shows a failed
@@ -217,11 +300,20 @@ this list is to be run until the owner says so.
 7. Audit: run the existing chain verification and show the contact record,
    then show that `nft list ruleset` and `ip route` match the baseline from
    step 1. This is the part of the demo that shows the authority boundary.
-8. Negative check: from a host on the WAN side, connect to the gateway's WAN
-   address on 2323. The connection is refused by the kernel and nothing is
-   recorded.
-9. Disable again (`systemctl disable --now azazel-tripwire.socket`). The
-   audit chain has a `stopping` record.
+8. Negative checks. (a) From a host on the WAN side, connect to the
+   gateway's WAN address on 2323: refused by the kernel, nothing recorded.
+   This alone proves little, because the socket is not bound there. (b) The
+   check that matters: from a WAN-side host with a static route to the
+   protected prefix via the gateway's WAN address, connect to
+   `172.16.0.254:2323`. Linux's weak host model would deliver that packet
+   locally; only `BindToDevice=br0` and `IPAddressAllow=` keep it from the
+   tripwire. Expect no accept and no record. (c) Optionally, from a source
+   address outside the protected prefix on `br0`, which exercises
+   `IPAddressAllow=`: expect no accept and no record.
+9. Disable again (`systemctl disable --now azazel-tripwire.socket
+   azazel-tripwire.service`). Stopping the socket stops the service through
+   `BindsTo=`, the audit chain has a `stopping` record, and status shows the
+   tripwire as disabled from the socket's state.
 
 What this demo shows is the loop and the boundary. It does not show that the
 tripwire catches real intruders, and nobody should describe it that way.
@@ -232,9 +324,10 @@ tripwire catches real intruders, and nobody should describe it that way.
   including a compromised one, can reach it. Accept-and-close with no read
   keeps the surface to the kernel's TCP stack and one `accept` loop, but it
   is still a surface the product did not have.
-- **Flooding.** A host can open connections as fast as it likes.
-  `MaxConnections`, the 10-second aggregation, the service's own budget and
-  intake's opening budgets bound the cost; the evidence ledger sees counts,
+- **Flooding.** A host can open connections as fast as it likes. The
+  socket's `Backlog=16`, the service's single accept-and-close loop with its
+  own budget, `LimitNOFILE=64` and `TasksMax=8`, the 10-second aggregation
+  and the tripwire's own opening budget in intake bound the cost; the evidence ledger sees counts,
   not one row per SYN. These are friction, and the design relies on them only
   for resource use, not for safety.
 - **Benign contacts.** Network inventory apps, a phone's own service
@@ -270,6 +363,10 @@ tripwire catches real intruders, and nobody should describe it that way.
    the loop units, which ties it to commissioning but adds a pass dependency.
 4. Hardware gate. Whether the tripwire's confinement (reachable on `br0`
    only, never from the WAN) needs a new HG identifier before acceptance.
+5. ADR-0015. Is a tripwire that Edge does not direct acceptable, given
+   ADR-0015's "Deception, when it comes back, is directed by Edge decisions"?
+   If yes, that sentence is amended as below; if no, this ADR is rejected or
+   waits for an Edge-directed design.
 
 ## What would change on acceptance
 
@@ -278,7 +375,7 @@ tripwire catches real intruders, and nobody should describe it that way.
 > - Do not add decoy, deception, exposure-tier or redirect code, units,
 >   accounts or documents, except the tripwire of
 >   ADR-0023 (`docs/adr/0023-deception-small-reintroduction.md`): one
->   socket-activated, unprivileged service that accepts on up to three ports
+>   unprivileged service, bound to its socket unit, that accepts on up to three ports
 >   of the protected bridge address, records the contact and closes. It
 >   reads nothing, answers nothing and redirects nothing. Anything beyond
 >   that needs its own ADR.
@@ -299,14 +396,37 @@ a tripwire is reintroduced. The removal of the decoy design, I4, HG-06,
 the exposure tier and approval v3 stands, and so does the residue check."
 The body is not rewritten.
 
-**ADR-0015.** The Deception open question gets a pointer: "First answer:
-ADR-0023 (tripwire, not driven by Edge redirects)."
+**ADR-0015.** This is an owner decision, not a pointer (open question 5).
+If the owner accepts the undirected tripwire, the "What does not change"
+sentence is amended to: "Deception, when it comes back, changes no
+authority; a part that moves traffic (a redirect to a decoy) is directed by
+Edge decisions. An undirected observer such as the tripwire of ADR-0023 is
+allowed." The Deception open question gets a pointer: "First answer:
+ADR-0023 (tripwire, not driven by Edge redirects)." The amendment is
+recorded with its date; earlier text is not rewritten silently.
 
 **Code and documents touched by the implementation**, for the next worker:
-`runtime/src/azazel_nexus_runtime/hardening.py` (profile, socket rendering,
-`_check_tripwire_unit`, the listening comment), `tools/render_units.py`
-output, a new `runtime/src/azazel_nexus_runtime/tripwired.py` and a parser
-module under `src/azazel_nexus/`, the peer route in `edge_intaked.py`, the
-incident origin, the explanation template, the status read model with its
-goldens and vectors, `docs/runtime-boundary.md`, `docs/operator-ui.md` and
+`runtime/src/azazel_nexus_runtime/hardening.py` (the profile, socket
+rendering, `_check_tripwire_unit`, the `no_install` tuple in
+`ServiceProfile.__post_init__` and its comment, the `SHARED_HARDENING`
+comment "Nothing here listens on a network" and the overlap error text
+"Nothing in this product listens on a network"), `tools/render_units.py`
+output, `packaging/azazel-nexus.preset` (both units `disable`),
+`packaging/install.sh` (the `aztripwire` account), a new
+`runtime/src/azazel_nexus_runtime/tripwired.py` and a parser module under
+`src/azazel_nexus/`, the peer route and the `aztripwire` uid lookup in
+`edge_intaked.py` (`main()`), the separate incident tracker and its budget
+in `edge_intake.py`, the explanation template, the status read model with
+its goldens and vectors, `docs/runtime-boundary.md` (the section "Nothing
+listens on a network" and its `HG-01` wording), `docs/operator-ui.md` and
 `docs/operations.md`.
+
+`tests/unit/test_runtime_boundary.py` pins one adopted listener today
+(`ADOPTED_LISTENER = "ui_serve.py"`) and scans the runtime for `AF_INET`. The
+tripwire becomes a second adopted listener, pinned by its full path, not by
+a basename that any file could share. It must still name no address family
+for construction: it adopts fds with `socket.socket(fileno=fd)` and checks
+the family from the adopted socket. How that check is written without the
+scan flagging it (for example a comparison the test allows for this one
+path, never a construction) is settled in the implementation PR's review,
+and the exemption must not widen to any other module.
