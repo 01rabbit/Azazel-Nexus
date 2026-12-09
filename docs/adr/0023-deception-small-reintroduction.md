@@ -44,7 +44,8 @@ incident ledger, the explainer, status, the UI and auditd.
 **In scope:** `azazel-tripwire.socket` and `azazel-tripwire.service` under a
 new account `aztripwire`; a contact record sent to the existing intake as a
 third peer route beside `passive` and `gateway`; an incident of origin
-`nexus_tripwire` with a fixed explanation, a status line and a UI row.
+`nexus_tripwire` with a fixed explanation, and a tripwire section in status
+and the UI built from counters and unit states.
 
 **Out of scope:** any interaction or banner (open question 1); namespaces,
 bridges, `nft` or `ip` calls; any redirect (an Edge `redirect` is still
@@ -94,8 +95,8 @@ fails the socket, status shows it, and nothing retries.
 
 **Off.** Without the drop-in the vendor socket cannot load ("no Listen
 setting"), which is the intended fail-closed state on every host that has
-not opted in, first-light hosts included. Status reads units only with
-`GetUnit` and `Properties.Get`, and `GetUnit` loads nothing, so a disabled,
+not opted in, first-light hosts included. `az-units-observe` reads units
+only with `GetUnit` and `Properties.Get`, and `GetUnit` loads nothing, so a disabled,
 unreferenced socket normally reads as the reader's own `not-loaded` whether
 or not the drop-in exists. Status therefore does not tell "not configured"
 from "disabled": for these two units only, `not-loaded`, `not-found` or
@@ -134,8 +135,9 @@ values file is generated (open question 6).
 At start the service reads the values file, requires `LISTEN_PID` to be its
 own pid and `LISTEN_FDS` to be 1, and checks fd 3: `getsockname` returns a
 two-element IPv4 tuple equal to the file's address and port, and
-`SO_BINDTODEVICE` reads `br0`. It adopts the fd with `socket.socket(fileno=3)`
-and names no address family. Because the absolute rules never allow a
+`SO_BINDTODEVICE` reads `br0`. It adopts the fd through a named constant,
+`socket.socket(fileno=LISTEN_FD)`, and names no address family (the UI's
+form; the boundary test refuses a literal `fileno=3`). Because the absolute rules never allow a
 wildcard or loopback address in the file, a socket bound to one fails the
 equality.
 
@@ -143,8 +145,8 @@ Lifecycle records are best effort, once per start, with no retry:
 `listening` after the check and before the first `accept`; `refused` with a
 reason code (`address_mismatch`, `port_mismatch`, `wrong_device`,
 `fd_count_mismatch`) before exiting. Neither says whether the port is open;
-status takes that from the socket unit's state over the existing read-only
-D-Bus path.
+status takes that from the socket unit's state in the tripwire units
+snapshot (see Downstream path).
 
 **After a refusal** (and on a missing or invalid values file) the service
 exits non-zero, so it is `failed`. The socket is still bound, and with `Accept=no` the
@@ -156,9 +158,10 @@ Nexus may not stop a unit. Status therefore shows a tripwire socket that is
 active while its service is `failed` as **socket still bound, service
 failed**, a distinct operator alert that needs no record to arrive; a
 service that is still starting or running raises nothing, so a normal boot
-does not alert. If a `refused` record for the latest start did arrive, it
-names the reason. The
-operator stops the socket and fixes the drop-in.
+does not alert. The alert comes from unit states alone and can lag by one
+`az-units-observe` period (30 s); status does not show the `refused`
+record's reason, which is read from the ledger. The operator stops the
+socket and fixes the drop-in.
 
 Each start carries `boot_id` and `start_id` (`$INVOCATION_ID`);
 `(boot_id, start_id, seq)` identifies a record. The service keeps nothing on
@@ -183,7 +186,8 @@ or `refused` with a reason above), and `port`, always the file's port.
 **Rate and losses.** The service sends one record at a time, at most 5 per
 second (a token bucket, burst 20, over the whole service). That is its only
 rate control. `dropped_since_last` counts only losses the sender can see: an
-empty bucket, or a failed connect or send. Intake replies nothing, so a
+empty bucket, or a failed connect or send. It survives only in a stored
+contact record; status does not sum it. Intake replies nothing, so a
 record it closes after accepting (a second concurrent tripwire connection,
 overload, a validation refusal) is counted by intake in the `tripwire`
 field described below, which status shows.
@@ -204,19 +208,23 @@ state record, `port` equals the file's; integers within fixed bounds;
 their formats. A refused record is counted, never stored or shown.
 
 **Intake status.** `edge-intake-status/v1` gains one optional field,
-`tripwire` (`accepted`, `refused`, `busy`, `capped`), which its readers and
+`tripwire` (`accepted`, `refused`, `busy`, `capped`, `open`; counters of the
+current intake run, reset when intake restarts; `open` is the tracker's
+open incident count), which its readers and
 `status_view` accept as an optional key. The `refused` keys stay exactly
 `REFUSAL_CODES`. Tripwire records never advance `accepted`, `processed`,
 `last_accepted_at`, `last_processed_at` or `open_incidents`, so contacts
 cannot make a stopped Edge look alive.
 
-**Readiness.** Intake gates Edge routes on observation readiness in three
+**Readiness.** Intake checks observation readiness for Edge routes in three
 places, and the tripwire route skips all three: the accept-time
 `_ready_state(route)` check (which would read `observation_reader` and close
-the connection), the `ready_epoch` and `acquisition_epoch` of `_Arrival`
-(unset for this route), and the worker's re-check of a queued
-`_QueuedObservation`. Tripwire records are queued as their own item type,
-written without that re-check. The route is gated by the peer uid alone.
+the connection), the receive-time re-check after `parse_edge_line`, and the
+worker's re-check of a queued `_QueuedObservation`. Tripwire lines take
+their own receive branch and never reach `parse_edge_line`; their arrivals
+carry no `ready_epoch` or `acquisition_epoch`; they are queued as their own
+item type, written without the worker's re-check. The route is gated by the
+peer uid alone.
 
 ## Downstream path
 
@@ -228,14 +236,20 @@ written without that re-check. The route is gated by the peer uid alone.
   existing `INCIDENT_IDLE_S` close, writes `nexus.tripwire.{opened,closed}`
   into the chain (`incident_id`, `src_ip`, `target_port`, `count`,
   `first_seen`, `last_seen`, `first_evidence`, `reason` on close; Edge
-  fields absent, not null). There is no `updated` row; the running count
-  lives in intake's status. A state record becomes `nexus.tripwire.state`
-  and opens no incident.
+  fields absent, not null). There is no `updated` row; an incident's count
+  is known only on its `closed` row. A state record becomes
+  `nexus.tripwire.state` and opens no incident. When intake stops, the
+  tracker closes its open incidents with reason `shutdown`, as Edge's
+  tracker does; after an unclean stop, the `edge.incident.reset` row that
+  intake writes on start closes any tripwire incident still open in the
+  explainer and auditd.
 - **Fixed caps, its own and not Edge's:** at most 16 tripwire incidents open
-  at once and 256 opened per UTC day. A contact that would open one beyond
-  either cap is counted in `tripwire.capped` and stores nothing. That bounds
-  tripwire writes to about 256 evidence records and 512 ledger rows plus
-  state rows a day, far below `SEGMENT_BYTES` and `INCIDENT_SEGMENT_BYTES`,
+  at once and 256 opened per UTC day, held in memory for one intake run. A
+  contact that would open one beyond either cap is counted in
+  `tripwire.capped` and stores nothing. That bounds tripwire writes per
+  intake run to about 256 evidence records and 512 ledger rows plus state
+  rows a day (a restart starts the count again, and is itself a reset row),
+  far below `SEGMENT_BYTES` and `INCIDENT_SEGMENT_BYTES`,
   so a host repeating connections cannot use up the day's segment that
   Edge's evidence and incidents share. Edge's opening budgets are never
   debited.
@@ -251,19 +265,29 @@ written without that re-check. The route is gated by the peer uid alone.
   `recent-incidents/v1`, whose strict rows require Edge fields. The handoff
   labels its own section `"authority": "nexus_observation"` with no severity
   summary. Status gains an additive tripwire section of `status-view/4`
-  (on/off, socket and service state, port, open incidents, contacts this
-  boot, last contact, the `tripwire` intake counters, drops, the alert), and
-  the UI row is built from that section alone; `operator-view/3` is
+  with only what two existing producers write: on/off, socket and service
+  state and the alert from the tripwire units snapshot below; the
+  `tripwire` intake counters (including `open`); and, when `capped` is
+  non-zero, a separate line "evidence not stored: tripwire caps reached".
+  There is no per-incident row, last contact or drop count in status or
+  the UI; the incident, its count and its explanation are read from the
+  ledger and auditd. The UI shows that section alone; `operator-view/3` is
   untouched; goldens and vectors are regenerated with a `history` entry.
-- **Units snapshot:** `OBSERVED_UNITS` and `units-status/v1` are unchanged
-  (they stay the packaged services). The two tripwire units are read through
-  a separate fixed list for the tripwire section only.
+- **Units snapshot:** `OBSERVED_UNITS` and `units-status/v1` are unchanged.
+  `az-units-observe` also writes a separate `tripwire-units/v1` snapshot of
+  the two tripwire units into the same leaf, read only for the tripwire
+  section; `systemd_bus._STATE_READ_UNITS` and its path allow-list gain the
+  two units, and the exclusion set of
+  `test_the_observed_units_are_exactly_the_packaged_services` gains
+  `azazel-tripwire.service`. Unit states in status lag by up to one timer
+  period and go stale after `UNITS_STALE_S`.
 
 > A host on the protected LAN (<peer>) connected to port <port> on the
 > gateway, where no service is offered. Nexus recorded the contact and
-> closed the connection. Nothing was blocked.
+> closed the connection. Nexus did not redirect it or send it any data.
 
-The stored explanation says nothing about Edge. The "Edge decision" line
+The stored explanation speaks only of Nexus's own action and says nothing
+about blocking or about Edge. The "Edge decision" line
 of the Authority section is added by status and the UI at read time from
 Edge's own records, so a later Edge report is never contradicted by a
 chained record.
@@ -284,10 +308,13 @@ on the observe-only loop as first light leaves it.
    azazel-tripwire.service`: status shows it listening, and the ledger has a
    `listening` row.
 3. A phone on the AP connects to the port. The connection fails.
-4. Status shows the contact; the UI shows a `nexus_tripwire` incident with
-   the explanation. Repeats raise the count, not the number of incidents.
+4. Status and the UI show `tripwire.accepted` at 1 and `open` at 1.
+   Repeats raise `accepted`; `open` stays 1. After `INCIDENT_IDLE_S` (15
+   minutes) without contact, `open` returns to 0 and the ledger's
+   `nexus.tripwire.closed` row carries the count; the explainer's record
+   carries the fixed explanation.
 5. An Edge event for the same source, if any, is shown in Edge's words.
-6. Verify auditd's chain (`state`, `opened`) and the incident ledger's chain
+6. Verify auditd's chain (`state`, `opened`, `closed`) and the incident ledger's chain
    with the contact record that `first_evidence` names; the ruleset and
    routes match step 1.
 7. Negative checks with counters before and after: (a) WAN host to the WAN
@@ -312,6 +339,12 @@ intruders.
   writable path. Backlog, file and task limits, the send bucket, intake's
   single slot and the tripwire's own incident caps only bound resource use;
   none of them draws on Edge's share.
+- **The caps can be used up on purpose.** One LAN host holding several
+  addresses in `prefix`, or a few hosts together, can keep 16 incidents open
+  or spend the 256 a day; after that, contacts are only counted and no
+  evidence is stored until a slot frees, the day rolls over or intake
+  restarts. Status shows a non-zero `capped` as its own line so the
+  operator sees that evidence is no longer being stored.
 - **Benign contacts** (inventory apps, service discovery, an admin's scan),
   hence "contact", not "attack". Accept-and-close is also easy to
   fingerprint, which a concept demo can accept.
