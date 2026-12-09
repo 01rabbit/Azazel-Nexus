@@ -120,7 +120,7 @@ vertically.
 ┌ SUSTAINMENT 作戦持続 ─────────────────────────────────────────────────────────┐
 │ ┌保存容量 ◔ 50.0% ┐┌unit の状態マップ ●●●●○○ ──────────────────────────────┐ │
 │ ┌任務サービスの継続 ？ unknown: no independent service observation ──────────┐ │
-│ ┌資源テレメトリー（未計測）  電源 │ CPU │ メモリ │ I/O │ 温度 : NOT MEASURED ┐ │
+│ ┌資源テレメトリー  電源 │ CPU 待ち │ メモリ │ I/O 待ち │ 温度 │ throttle ━━ ┐ │
 │ ┌能力の状態 CORE（権限ではない）・HG-05・維持 [chips]・喪失 [chips] ─────────┐ │
 │ ▸ 詳細ビュー：保存容量・サービス・M.I.O. の上限                                │
 └──────────────────────────────────────────────────────────────────────────────┘
@@ -131,7 +131,7 @@ vertically.
 | Storage | `storage.locations[]` (`statvfs_at_read`) | measured at status time |
 | Units | `services.snapshot.units[]` | inactive is not a fault (governed units stay masked until activation) |
 | Mission continuity | — | unknown by design: appliance uptime is not mission continuity |
-| Resource gaps | — | NOT MEASURED; candidate sources listed; UI-04 |
+| Resources | `resources` (`host_files_at_read`, ADR-0020) | values as read, each group with its own state; a group not read is NOT MEASURED with its reason; a read model without the section shows all as NOT MEASURED; bars are the number in 5% steps; no threshold, score or remaining time |
 | Capability | `capability.state/retained/lost/source`, `setup.hg05` | HG-05 unmeasured is shown as such; no threshold or remaining time |
 | M.I.O. ceiling | `operator_view` (S-04) | profile, provider, confirmations; displayed, never actionable |
 

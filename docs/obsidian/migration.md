@@ -147,7 +147,7 @@ that operators do better with OBSIDIAN.
 | Change | [ADR-0020](../adr/0020-resource-telemetry-at-read.md) (proposed), [resource-telemetry-review.md](resource-telemetry-review.md); the SUSTAINMENT gauge note names ADR-0020 |
 | Investigation | CF-20, 2026-12-09, unprivileged and read-only: PSI, meminfo, AC and battery, `x86_pkg_temp`, throttle counters are world-readable and cost about 1.6 ms wall per round; ACPI zones cost about 29 ms; RAPL is root-only |
 | Not done | Any implementation; the in-sandbox read check on the pilot (an acceptance item) |
-| Go/No-Go | No-Go for implementation until the owner accepts ADR-0020 and the review. |
+| Go/No-Go | No-Go for implementation until the owner accepts ADR-0020 and the review. (Accepted 2026-12-09; see "ADR-0020 implementation" below.) |
 
 ### UI-05
 
@@ -171,4 +171,17 @@ that operators do better with OBSIDIAN.
 | Plan | [ui06-cf20-test-plan.md](ui06-cf20-test-plan.md), registered before measuring (`406e86f`) |
 | Results | [ui06-cf20-results.md](ui06-cf20-results.md): A1, A2, C1–C3, D1, D2, E1–E5, F1 pass; C4, C5 reported; operator, touch, on-device browser, battery and fault cases NOT RUN |
 | Node state | OBSIDIAN served on the pilot through the preview drop-in; v2 backup kept; installed Nexus unchanged |
-| Go/No-Go | Go for review of UI-01…06 as a series. Definition of Done for #523 **not** met: operator evaluation, touch, on-device cost, fault tolerance and ADR-0020 remain open. |
+| Go/No-Go | Go for review of UI-01…06 as a series. Definition of Done for #523 **not** met: operator evaluation, touch, on-device cost and fault tolerance remain open. |
+
+### ADR-0020 implementation
+
+| Item | Value |
+| --- | --- |
+| Issue | #523 (follows UI-04) |
+| Base | UI-06 branch (`test/523-ui06-cf20`, PR #532), because the SUSTAINMENT screen it changes is UI-05's |
+| Authority | Owner accepted ADR-0020, 2026-12-09 |
+| Change | `azazel_nexus.host_resources` (read-only reader), status-view section `resources` (additive, schema unchanged), one `resources:` line on the text screen, `ui_model.UI_SECTIONS`; SUSTAINMENT shows the values, the constraint strip and the continuity matrix count what was read |
+| Acceptance check | CF-20 under the UI unit's sandbox: every source readable; 2.5 ms wall, 1.9 ms CPU per read (budget 5 ms / 2 ms) |
+| Tests | `test_host_resources.py` (read-only opens, no identity file, failure reasons, none for missing), allowlist and demo fixture extended, golden texts gain one line, two static UI checks |
+| Not done | Installing a build with the section on the pilot (the installed Nexus stays pinned); history, trends, thresholds, endurance |
+| Go/No-Go | Go for review. Not merged. |

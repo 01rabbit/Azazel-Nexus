@@ -920,7 +920,7 @@
       ["監査", audit ? word(auditStatus.status).ja : null, "health：audit", audit ? word(auditStatus.status).tone : "unknown"],
       ["到達性", null, "能動確認なし（受動観測のみ）", "unknown"],
       ["任務サービスの健全性", null, "独立したサービス観測なし", "unknown"],
-      ["電力・温度・負荷", null, "この読取 API に無い（UI-04）", "unknown"]].forEach(function (c) {
+      resourceConstraint()].forEach(function (c) {
       var li = el("li", "constraint tone-" + c[3]);
       add(li, el("span", "c-name", c[0]), el("span", "c-value", c[1] === null ? "NOT MEASURED" : c[1]),
         el("span", "c-note", c[2]));
@@ -997,7 +997,7 @@
         facts: ["通信：" + word((s.communication || {}).status).ja, "出来事：" + word((s.events || {}).status).ja,
           "自動対処：" + word((s.response || {}).status).ja],
         limits: ["Edge の判断は would（未実行）。Nexus は執行しない", "到達性と任務サービスの健全性は測っていない",
-          "資源（電力・温度・負荷）はこの読取 API に無い"]
+          resourceCounts() ? "資源（電力・温度・負荷）は読取時点の値で、閾値で判断しない" : "資源（電力・温度・負荷）はこの読取 API に無い"]
       };
     },
     soc: function () {
@@ -1026,7 +1026,7 @@
       var setup = state.model.setup || {};
       return {
         facts: ["能力の状態：" + text(cap.state) + "（権限ではない）", "HG-05：" + (setup.hg05 ? word(setup.hg05).ja : "未取得")],
-        limits: ["電力・PSI・温度は測っていない（ADR-0020 提案中、未承認）", "残り時間や閾値は推定しない",
+        limits: ["資源の値は読み取った時点のもので、閾値で良し悪しを判断しない（ADR-0020）", "残り時間は推定しない",
           "装置の稼働は任務の継続の証拠ではない"]
       };
     },
@@ -1116,28 +1116,99 @@
     add(panel, twin, overlap, ops, sus, nextCard(s.next));
   }
 
-  /* Resources the sustainment screen needs and the read model does not carry.
-     Each is shown as not measured with the work unit that would add it; no
-     value, threshold or remaining time is made up (docs/obsidian/screens.md). */
-  var RESOURCE_GAPS = [
-    ["電源", "AC／バッテリー駆動・残量・消費電力", "/sys/class/power_supply"],
-    ["CPU", "使用率と処理待ち（PSI cpu）", "/proc/stat・/proc/pressure/cpu"],
-    ["メモリ", "使用状況と memory pressure", "/proc/meminfo・/proc/pressure/memory"],
-    ["I/O", "I/O pressure", "/proc/pressure/io"],
-    ["温度", "温度と熱による性能低下の兆候", "/sys/class/thermal・hwmon"]
-  ];
+  /* Host resources as read when the view was built (ADR-0020). Each group
+     keeps its own state: a group that was not read says NOT MEASURED with
+     its reason, never 0. No threshold, score or remaining time is derived;
+     a bar is a drawing of the number beside it, in 5% steps. */
+  function resourceGroup(g) { return g && g.status === "measured"; }
 
-  function resourceGaps() {
-    var box = el("article", "card wide tone-unknown");
-    box.appendChild(el("h3", null, "資源テレメトリー（未計測）"));
-    var grid = el("ul", "gaps");
-    RESOURCE_GAPS.forEach(function (g) {
-      var li = el("li", "gap");
-      add(li, el("span", "gap-name", g[0]), el("span", "gap-value", "NOT MEASURED"), el("span", "gap-what", g[1]),
-        el("span", "fact-src", "候補の取得元：" + g[2]));
-      grid.appendChild(li);
+  function resourceRow(name, value, what, level, g) {
+    var li = el("li", "gap" + (resourceGroup(g) ? " is-measured" : ""));
+    var v = resourceGroup(g) ? value : "NOT MEASURED";
+    add(li, el("span", "gap-name", name), el("span", "gap-value", v), el("span", "gap-what", what));
+    if (resourceGroup(g) && typeof level === "number") {
+      var meter = el("div", "hmeter");
+      meter.setAttribute("aria-hidden", "true");
+      meter.appendChild(el("span", "fill lv-" + Math.max(0, Math.min(20, Math.round(level * 20)))));
+      li.appendChild(meter);
+    }
+    if (!resourceGroup(g)) { li.appendChild(el("span", "fact-src", reasonText(g && g.reason_code) || "この読取 API に無い")); }
+    return li;
+  }
+
+  function psi(g) { return g.some.avg60.toFixed(2) + "%"; }
+
+  function powerText(p) {
+    var mains = (p.mains || []).map(function (m) { return m.online; });
+    var ac = mains.indexOf(true) !== -1 ? "AC 接続" : mains.length && mains.indexOf(null) === -1 ? "AC 未接続" : "AC 不明";
+    var bats = (p.batteries || []).map(function (b) {
+      return "電池 " + (b.capacity_percent === null ? "残量不明" : b.capacity_percent + "%") + (b.charge_state ? "（" + BATTERY_WORDS[b.charge_state] + "）" : "");
     });
-    add(box, grid, el("p", "small", "この読取 API はこれらを持ちません。取得の設計は ADR-0020（提案中、未承認）とそのセキュリティレビューにあり、承認まで取得しません。残り時間や閾値は表示しません。"));
+    return [ac].concat(bats).join("・");
+  }
+
+  var BATTERY_WORDS = { "Unknown": "状態不明", "Charging": "充電中", "Discharging": "放電中", "Not charging": "充電していない", "Full": "満充電" };
+
+  /* One line for the matrix and the constraint strip: what was read, and
+     how many groups were not. */
+  function resourceCounts() {
+    var r = section("resources");
+    if (!r || !r.pressure) { return null; }
+    var groups = [r.pressure.cpu, r.pressure.memory, r.pressure.io, r.memory, r.power, r.thermal, r.throttle];
+    var read = groups.filter(resourceGroup).length;
+    return { read: read, all: groups.length };
+  }
+
+  function resourceSummary() {
+    var n = resourceCounts();
+    return n ? "電源・負荷・温度は " + n.all + " 項目中 " + n.read + " 項目を読取" : "電源・負荷・温度は未計測（読取 API に無い）";
+  }
+
+  function resourceConstraint() {
+    var n = resourceCounts();
+    if (!n) { return ["電力・温度・負荷", null, "この読取 API に無い", "unknown"]; }
+    return ["電力・温度・負荷", n.read + " / " + n.all + " 項目", n.read === n.all ? "読取時点の値。閾値で判断しない" : "読めない項目は NOT MEASURED",
+      n.read === n.all ? "info" : "unknown"];
+  }
+
+  function resourcesCard() {
+    var r = section("resources");
+    var box = el("article", "card wide tone-" + word(r ? r.status : "not_collected").tone);
+    box.appendChild(el("h3", null, "資源テレメトリー"));
+    if (!r || !r.pressure) {
+      add(box, badge(r ? r.status : "not_collected"),
+        el("p", "small", "この読取 API は資源の値を持っていません（ADR-0020 より前の版か、読取に失敗）。電源・負荷・温度は NOT MEASURED です。"));
+      return box;
+    }
+    var pr = r.pressure, mem = r.memory, pw = r.power, th = r.thermal, tr = r.throttle;
+    var grid = el("ul", "gaps");
+    var bat = (pw.batteries || [])[0];
+    add(grid,
+      resourceRow("電源", resourceGroup(pw) ? powerText(pw) : null, "AC と電池の状態・残量",
+        bat && typeof bat.capacity_percent === "number" ? bat.capacity_percent / 100 : undefined, pw),
+      resourceRow("CPU の処理待ち", resourceGroup(pr.cpu) ? psi(pr.cpu) : null, "PSI cpu some（直近 60 秒の平均）",
+        resourceGroup(pr.cpu) ? pr.cpu.some.avg60 / 100 : undefined, pr.cpu),
+      resourceRow("メモリ", resourceGroup(mem) ? humanBytes(mem.available_bytes) + " 利用可能 / " + humanBytes(mem.total_bytes) : null,
+        "MemAvailable / MemTotal", resourceGroup(mem) && mem.total_bytes > 0 ? mem.available_bytes / mem.total_bytes : undefined, mem),
+      resourceRow("メモリの処理待ち", resourceGroup(pr.memory) ? psi(pr.memory) : null, "PSI memory some（直近 60 秒の平均）",
+        resourceGroup(pr.memory) ? pr.memory.some.avg60 / 100 : undefined, pr.memory),
+      resourceRow("I/O の処理待ち", resourceGroup(pr.io) ? psi(pr.io) : null, "PSI io some（直近 60 秒の平均）",
+        resourceGroup(pr.io) ? pr.io.some.avg60 / 100 : undefined, pr.io),
+      resourceRow("CPU パッケージの温度", resourceGroup(th) ? th.package_celsius.map(function (c) { return c.toFixed(1) + " ℃"; }).join(" / ") : null,
+        "x86_pkg_temp。ACPI の温度は読まない（遅いため）", undefined, th),
+      resourceRow("熱による性能低下", resourceGroup(tr) ? "core " + tr.core_events + " 回・package " + tr.package_events + " 回" : null,
+        "起動からの throttle の回数（CPU " + (tr.cpus_read || 0) + " 個分）", undefined, tr));
+    var notes = [];
+    if (bat && bat.power_now_uw === 0 && (pw.mains || []).some(function (m) { return m.online === true; })) {
+      notes.push("消費電力は 0 と報告されています。AC 接続中で放電していない電池は 0 を報告するため、消費が無いという意味ではありません。");
+    }
+    add(box, grid,
+      el("p", "small", "表示用の値です。閾値・合計点・残り時間は出しません。棒は横の数値を 5% 刻みで描いたものです。負荷の平均（load average）は "
+        + (resourceGroup(r.load) ? r.load.avg1.toFixed(2) + " / " + r.load.avg5.toFixed(2) + " / " + r.load.avg15.toFixed(2) : "NOT MEASURED")
+        + "（1・5・15 分）で、使用率ではありません。"),
+      notes.length ? el("p", "small", notes.join("")) : null,
+      el("p", "small", "読まないもの：ACPI の温度、RAPL の電力量（root 専用）、電源の識別情報、他の unit の cgroup（ADR-0020）。"),
+      when("読取時刻", r.source && typeof r.source.observed_at === "number" ? new Date(r.source.observed_at * 1000).toISOString() : null, null));
     return box;
   }
 
@@ -1210,7 +1281,7 @@
       continuityRow("通信経路", (s.communication || {}).status, "受動観測の既定経路", "到達性・サービスに届くことは測っていない"),
       continuityRow("任務必須サービス", "unknown", "独立したサービス観測は無い", "未知を正常として扱わない"),
       continuityRow("資源の制約", storage ? storage.status : "not_collected",
-        root && root.total_bytes > 0 ? "状態の保存先の空き " + (root.available_bytes / root.total_bytes * 100).toFixed(1) + "%。電力・PSI・温度は未計測（ADR-0020 提案中）" : "保存容量の観測なし",
+        root && root.total_bytes > 0 ? "状態の保存先の空き " + (root.available_bytes / root.total_bytes * 100).toFixed(1) + "%。" + resourceSummary() : "保存容量の観測なし",
         "残り時間は推定しない"),
       continuityRow("観測の確度", fr.other ? "unknown" : "fresh", "新しい情報源 " + fr.fresh + "・それ以外（古い・不明・未取得）" + fr.other,
         "新しいことは正しいことではない"),
@@ -1231,7 +1302,7 @@
       el("p", "small", "攻撃進行の抑制・対応時間・正常サービスへの影響・獲得した時間・復旧時間・防御に要した資源は、First Defense（#513）以後に、#4／Azazel #67 の比較実験で独立に観測されてから表示します。")] }));
     out.push(card("継続可能時間の条件付き推定", "unknown", { time: evaluatedAt(), children: [
       el("p", null, "出しません。推定に要る実測（放電の推移、宣言した負荷、任務必須サービスの観測）がありません。"),
-      el("p", "small", "電池残量は ADR-0020 が承認されれば読めますが、それだけでは残り時間になりません。")] }));
+      el("p", "small", "電池の残量は読めていても、それだけでは残り時間になりません。")] }));
     return out;
   }
 
@@ -1306,7 +1377,7 @@
     add(grid, card("任務サービスの継続", "unknown", { wide: true, time: evaluatedAt(), children: [
       el("p", null, "任務に必須のサービスを独立に観測する仕組みはまだありません。Nexus や link が動いていることは、任務が続いている証拠になりません。"),
       el("p", "small", "装置の稼働・通信経路・資源は下と NOC 画面に分けて示します。")] }),
-      resourceGaps(), capabilityCard());
+      resourcesCard(), capabilityCard());
     effectCards().forEach(function (c) { grid.appendChild(c); });
     panel.appendChild(grid);
     var c = detailCards();

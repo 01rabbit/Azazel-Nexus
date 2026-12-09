@@ -89,6 +89,7 @@ operator snapshots (each written by its own daemon or observer):
     unit states (units-observe): unavailable (snapshot_absent_or_refused); never read
     passive NOC (noc-observe): unavailable (snapshot_absent_or_refused); never read
     storage: measured
+    resources: measured; cpu pressure some avg60 0.12; memory pressure some avg60 0.12; io pressure some avg60 0.12; memory available 5859 of 7812 MiB; AC online; battery 0 99 %; package 41.0 C; throttle events core 0 package 0
     an observer that is not enabled writes nothing: its line says never read (azazel-nexus setup, step operator-observers)
 
 operator view: partial (inputs_not_all_read)

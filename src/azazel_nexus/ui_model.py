@@ -66,6 +66,8 @@ UI_SECTIONS = (
     # The operator snapshots (U2) and the passive NOC observation (U3): what
     # an account that is not root reads in place of the root-only sources.
     "knowledge_status", "mio_status", "services", "storage", "noc",
+    # Host resources read when the view is built (ADR-0020).
+    "resources",
     # The M.I.O. profile, provider and confirmation (S-04), as the versioned
     # section `operator_view_source` builds.
     "operator_view",
