@@ -52,6 +52,26 @@ only: the same `ui-model/1` document, the same requests, the same rights.
 Any detail is two taps away: a tile or a map group opens its screen (one), the
 detail view or a card there (two).
 
+## Second pass: fewer words, larger signs (owner review, 2026-12-09)
+
+On the pilot the owner found the field view usable but unrefined and too wordy
+for someone new to operations ("iPhone and Android are not all text"); the
+spacing of the buttons was right. The field INTEGRATED screen now reads like a
+phone's status screen:
+
+- a status hero: one icon and a short phrase per tone, the areas concerned, and
+  a chip with the number of things not known;
+- one large action, the next step as a short verb phrase with its icon and who
+  acts; its guided step is folded beside it;
+- four tiles as widgets: an area icon, the area, the tone in one word with its
+  icon (the full state word stays for a screen reader and in the detail view),
+  one large number and one short line of context.
+
+Icons are a vendored subset of Lucide 1.89.0 (ISC; `third_party/lucide`), built
+by `tools/ui_icon_sprite.py` into an inline sprite in `index.html`: geometry
+only, the license text beside it, no file or request added. Every icon sits
+beside a word; none carries meaning alone.
+
 ## Palette
 
 The owner specified this palette on 2026-12-09. It replaces the eight colours

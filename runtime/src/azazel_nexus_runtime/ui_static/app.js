@@ -46,6 +46,27 @@
     return parent;
   }
 
+  /* An icon from the inline sprite in index.html (Lucide, third_party/lucide).
+     Decorative: the word beside it carries the meaning. Returns null where SVG
+     cannot be made, so a missing icon never hides text. */
+  var SVG_NS = "http://www.w3.org/2000/svg";
+
+  function icon(name, cls) {
+    if (!document.createElementNS) { return null; }
+    try {
+      var svg = document.createElementNS(SVG_NS, "svg");
+      var use = document.createElementNS(SVG_NS, "use");
+      use.href.baseVal = "#i-" + name;
+      svg.appendChild(use);
+      svg.classList.add("ic");
+      if (cls) { svg.classList.add(cls); }
+      svg.setAttribute("aria-hidden", "true");
+      return svg;
+    } catch (e) {
+      return null;
+    }
+  }
+
   function clear(node) { while (node.firstChild) { node.removeChild(node.firstChild); } }
 
   // -- vocabulary ------------------------------------------------------------
@@ -1145,39 +1166,58 @@
     var free = root && root.total_bytes > 0 && typeof root.available_bytes === "number" ? (root.available_bytes / root.total_bytes * 100).toFixed(0) + "%" : null;
     return [
       { key: "service", en: "SERVICE", ja: "サービス", status: services ? services.status : "not_collected", screen: "sustainment",
-        value: units.length ? running + " / " + units.length : null, unit: "動いている unit",
+        value: units.length ? running + " / " + units.length : null, unit: "動いている機能",
         note: failed.length ? "失敗：" + failed.map(function (u) { return plainUnit(u.unit); }).join("・")
-          : running < units.length ? "止まっているのは異常ではありません（使う前は止めてあります）" : "任務に必須のサービスは見ていません" },
+          : running < units.length ? "停止は異常ではありません（使う前の状態）" : "任務のサービスは見ていません" },
       { key: "security", en: "SECURITY", ja: "脅威", status: (s.events || {}).status, screen: "soc",
-        value: total ? total.count : null, unit: "まだ閉じていないインシデント",
-        note: "Edge は判断しただけで、実行はしていません" },
+        value: total ? total.count : null, unit: "未解決のインシデント",
+        note: "Edge は判断のみで、実行していません" },
       { key: "network", en: "NETWORK", ja: "通信", status: (s.communication || {}).status, screen: "noc",
-        value: v4 === null && v6 === null ? null : "IPv4 " + fam(v4) + "・IPv6 " + fam(v6), unit: "外への経路",
-        note: "経路があっても、相手に届くかは確かめていません" },
+        value: v4 === null && v6 === null ? null : "IPv4 " + fam(v4).replace(" 本", "") + "・IPv6 " + fam(v6).replace(" 本", ""), unit: "外への経路（本）",
+        note: "相手に届くかは確かめていません" },
       counts ? { key: "resource", en: "RESOURCE", ja: "資源", status: res.status, screen: "sustainment",
-        value: counts.read + " / " + counts.all, unit: "読めた項目（電源・負荷・温度）", note: "良し悪しの判断はしていません" }
+        value: counts.read + " / " + counts.all, unit: "読めた項目", note: "電源・負荷・温度。良し悪しは判断しません" }
         : { key: "resource", en: "RESOURCE", ja: "資源", status: "not_collected", screen: "sustainment",
-        value: null, unit: "電源・負荷・温度", note: free ? "保存先の空きは " + free + "（測定済み）" : "保存先の空きも未取得" }
+        value: null, unit: "電源・負荷・温度", note: free ? "保存先の空き " + free : "保存先の空きも未取得" }
     ];
+  }
+
+  var TONE_ICON = { ok: "circle-check", warn: "triangle-alert", bad: "octagon-x", unknown: "circle-help", info: "info" };
+  var AREA_ICON = { service: "server", security: "shield", network: "network", resource: "gauge" };
+
+  /* The tone in one word with its icon; the full state word stays for a screen
+     reader and in the detail view. */
+  function toneChip(status) {
+    var w = word(status);
+    var tone = w.tone;
+    var chip = el("span", "tchip tone-" + tone);
+    add(chip, icon(TONE_ICON[tone] || "circle-help"),
+      el("span", null, state.labels && state.labels.tones[tone] ? state.labels.tones[tone].ja : "不明"),
+      el("span", "sr-only", "：" + w.ja));
+    return chip;
   }
 
   function awarenessTile(a) {
     var b = goButton("aw tone-" + toneOf(a.status), a.screen);
     b.dataset.focusKey = "aw-" + a.key;
     var known = a.value !== null && a.value !== undefined;
+    var head = el("span", "aw-head");
+    var glyph = el("span", "aw-glyph");
+    add(glyph, icon(AREA_ICON[a.key]));
+    add(head, glyph, el("span", "aw-ja", a.ja), toneChip(a.status));
     var num = el("span", "aw-num");
-    add(num, el("span", "aw-value" + (known ? "" : " is-unknown"), known ? String(a.value) : "NOT MEASURED"),
+    add(num, el("span", "aw-value" + (known ? (String(a.value).length > 7 ? " is-long" : "") : " is-unknown"), known ? String(a.value) : "NOT MEASURED"),
       el("span", "aw-unit", a.unit));
-    add(b, el("span", "aw-ja", a.ja), badge(a.status), num, el("span", "aw-note", a.note));
+    add(b, head, num, el("span", "aw-note", a.note));
     return b;
   }
 
   var HEADLINES = {
-    bad: "異常が観測されています。赤い領域から確認してください。",
-    warn: "注意が必要な領域があります。",
-    unknown: "確かめられていないことがあります。不明は正常ではありません。",
-    info: "観測できた範囲では、注意や異常の表示はありません。",
-    ok: "観測できた範囲では、注意や異常の表示はありません。"
+    bad: "異常があります",
+    warn: "注意が必要です",
+    unknown: "確かめられていないことがあります",
+    info: "見えている範囲では、いつもどおりです",
+    ok: "見えている範囲では、いつもどおりです"
   };
 
   function fieldHeadline(areas) {
@@ -1185,11 +1225,14 @@
     var tone = Object.keys(TONE_RANK).filter(function (t) { return TONE_RANK[t] === top; })[0];
     var hit = areas.filter(function (a) { return TONE_RANK[toneOf(a.status)] === top; }).map(function (a) { return a.ja; });
     var box = el("div", "headline tone-" + tone);
-    var mark = el("span", "headline-mark", state.labels.tones[tone] ? state.labels.tones[tone].mark : "？");
-    mark.setAttribute("aria-hidden", "true");
-    var where = (top >= TONE_RANK.unknown ? "該当する領域：" + hit.join("・") + "　" : "") +
-      "分かっていないこと " + unknownItems(areas).length + " 件（下に一覧）";
-    add(box, mark, el("p", "headline-text", HEADLINES[tone]), el("p", "headline-where", where));
+    var mark = el("span", "headline-mark");
+    add(mark, icon(TONE_ICON[tone] || "circle-help", "ic-lg"));
+    var body = el("div", "headline-body");
+    add(body, el("p", "headline-text", HEADLINES[tone]),
+      top >= TONE_RANK.unknown ? el("p", "headline-where", hit.join("・")) : null);
+    var unk = el("span", "unk-chip");
+    add(unk, icon("circle-help"), el("span", null, "分からないこと " + unknownItems(areas).length));
+    add(box, mark, body, unk);
     return box;
   }
 
@@ -1255,43 +1298,58 @@
     keep_monitoring: { who: "", changes: false, expect: "", otherwise: "" }
   };
 
+  var NEXT_ICON = {
+    read_model_unavailable: "eye", check_uplink: "wifi-off", review_incidents_and_hand_off: "send",
+    check_failed_units: "server", enable_observers: "eye", check_unreadable_sources: "lock",
+    check_stale_sources: "clock", continue_setup: "settings", keep_monitoring: "circle-check"
+  };
+  var NEXT_SHORT = {
+    read_model_unavailable: "この画面が状態を読めない", check_uplink: "外への経路を確かめる",
+    review_incidents_and_hand_off: "インシデントを専門家へ引き継ぐ", check_failed_units: "止まった機能を管理者に伝える",
+    enable_observers: "観測を有効にする", check_unreadable_sources: "読めない情報を管理者に伝える",
+    check_stale_sources: "古い情報を管理者に伝える", continue_setup: "セットアップを進める",
+    keep_monitoring: "このまま見守る"
+  };
+
   function fieldNext() {
     var s = state.model.summary || {};
     var a = s.next || { status: null, items: [] };
     var item = (a.items || [])[0];
-    var box = el("article", "card field-next tone-" + toneOf(a.status));
-    add(box, el("h3", null, "次に何をするか"));
+    var box = el("article", "field-next tone-" + toneOf(a.status));
+    box.appendChild(el("h3", "sr-only", "次に何をするか"));
     if (!item) {
       box.appendChild(el("p", "field-step", "この画面が求めている手順はありません。"));
       return box;
     }
     var g = STEP_GUIDE[item.code] || { who: "", changes: false, expect: "", otherwise: "" };
     var more = (a.items || []).length - 1;
-    var whoText = (g.who ? "誰が：" + g.who : "") + (more > 0 ? (g.who ? "　" : "") + "ほかに " + more + " 件（詳細表示に一覧）" : "");
-    add(box, el("p", "field-step", label("next", item.code)), whoText ? el("p", "field-who", whoText) : null);
     var to = screenFor(item);
-    if (to) {
-      var go = goButton("primary field-go", to);
-      go.dataset.focusKey = "field-next";
-      go.textContent = state.labels.sections[to] + " を開く";
-      box.appendChild(go);
-    }
-    // The guidance folds away so the first screen stays one screen; it is kept
-    // open across the 5-second repaint, like the detail views.
-    if (item.command || g.expect) {
-      var changes = !!item.command && (g.changes || /^sudo\b/.test(item.command));
-      var guide = el("details", "field-cmd" + (changes ? " changes" : ""));
-      add(guide, el("summary", "field-cmd-kind", !item.command ? "◆ 手順を見る"
-          : changes ? "▲ 端末での手順を見る（ノードを変える操作です）" : "◆ 端末での手順を見る（読むだけの操作です）"),
-        item.command ? el("p", "small", changes ? "管理者の権限（sudo）が要ります。" : "何も変えません。") : null,
-        item.command ? el("code", "cmd", item.command) : null,
-        g.expect ? el("p", "small", (item.command ? "うまくいけば：" : "") + g.expect) : null,
-        g.otherwise ? el("p", "small", (item.command ? "違ったら：" : "") + g.otherwise) : null);
-      var okey = "field-cmd-" + item.code;
-      guide.open = state.open[okey] === true;
-      guide.addEventListener("toggle", function () { state.open[okey] = guide.open; });
-      box.appendChild(guide);
-    }
+    var okey = "field-cmd-" + item.code;
+    // One large action: it opens the step's screen, or, when the step is a
+    // terminal command, the guided step below it.
+    var act = to ? goButton("primary field-go", to) : el("button", "primary field-go");
+    act.type = "button";
+    act.dataset.focusKey = "field-next";
+    var words = el("span", "go-words");
+    add(words, el("span", "go-kicker", "次にすること"), el("span", "field-step", NEXT_SHORT[item.code] || label("next", item.code)),
+      el("span", "go-sub", (g.who ? "誰が：" + g.who.replace(/が$/, "") : "") + (more > 0 ? (g.who ? "・" : "") + "ほかに " + more + " 件" : "")));
+    add(act, icon(NEXT_ICON[item.code] || "chevron-right", "ic-lg"), words, icon("chevron-right"));
+    if (!to) { act.addEventListener("click", function () { state.open[okey] = true; render(); }); }
+    box.appendChild(act);
+    var guide = el("details", "field-cmd");
+    var changes = !!item.command && (g.changes || /^sudo\b/.test(item.command));
+    if (changes) { guide.className = "field-cmd changes"; }
+    add(guide, el("summary", "field-cmd-kind", !item.command ? "手順と注意を見る"
+        : changes ? "▲ 端末での手順を見る（ノードを変える操作です）" : "◆ 端末での手順を見る（読むだけの操作です）"),
+      el("p", null, label("next", item.code)),
+      item.command ? el("p", "small", changes ? "管理者の権限（sudo）が要ります。" : "何も変えません。") : null,
+      item.command ? el("code", "cmd", item.command) : null,
+      g.expect ? el("p", "small", (item.command ? "うまくいけば：" : "") + g.expect) : null,
+      g.otherwise ? el("p", "small", (item.command ? "違ったら：" : "") + g.otherwise) : null);
+    // Kept open across the 5-second repaint, like the detail views.
+    guide.open = state.open[okey] === true;
+    guide.addEventListener("toggle", function () { state.open[okey] = guide.open; });
+    box.appendChild(guide);
     return box;
   }
 

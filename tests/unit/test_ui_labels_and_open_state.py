@@ -1,5 +1,6 @@
 """Static checks of the read-only UI: tab/summary names and kept open state."""
 import json
+import re
 import os
 import shutil
 import subprocess
@@ -17,8 +18,10 @@ def _t(name):
 def test_names_are_distinct():
     """Five screens (ADR-0019), each with one name; the folded views say they are detail views."""
     html, labels, js = _t("index.html"), _t("labels.json"), _t("app.js")
-    for tab in ("INTEGRATED 統合", "SOC セキュリティ", "NOC ネットワーク", "SUSTAINMENT 持続", "RECOVERY 復旧"):
-        assert tab + "</button>" in html, tab
+    # Each tab's visible text, with its icon and the spans that set its two lines removed.
+    tabs = [re.sub(r"<[^>]+>", "", body).strip()
+            for body in re.findall(r'<button type="button" role="tab"[^>]*>(.*?)</button>', html, flags=re.S)]
+    assert tabs == ["INTEGRATED 統合", "SOC セキュリティ", "NOC ネットワーク", "SUSTAINMENT 持続", "RECOVERY 復旧"]
     assert '"detail": "専門情報"' not in labels and "「専門情報」画面" not in js and "「詳細」画面" not in js
     assert js.count('"詳細ビュー：') >= 7
     assert "案内の詳細（競合説明" in js and "詳細（競合説明" not in js.replace("案内の詳細（競合説明", "")

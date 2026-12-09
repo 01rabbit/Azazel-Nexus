@@ -569,14 +569,6 @@ button.aw:hover { border-color: var(--accent); }
 .field-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 1rem; align-items: start; }
 .field-side { display: flex; flex-direction: column; gap: 1rem; }
 /* The next step reads across: what and who on the left, the one button on the right. */
-article.field-next { display: grid; grid-template-columns: minmax(0, 1fr) minmax(12rem, 16rem); grid-template-areas: "h go" "step go" "who go" "rest rest";
-  column-gap: 1rem; align-items: center; }
-.field-next > h3 { grid-area: h; margin: 0; } .field-next > .field-step { grid-area: step; } .field-next > .field-who { grid-area: who; }
-.field-next > button.field-go { grid-area: go; margin: 0; align-self: stretch; }
-.field-next > :not(h3):not(.field-step):not(.field-who):not(.field-go) { grid-column: 1; }
-.field-next > button.field-go { grid-row: 1 / span 4; }
-.field-next > details.field-cmd { grid-row: 4; margin: .25rem 0 0; padding: 0 .75rem; }
-.field-next > details.field-cmd[open] { grid-column: 1 / -1; padding: .4rem .75rem .6rem; }
 .field-step { font-size: 1.15rem; font-weight: 700; margin: .25rem 0 .35rem; }
 .field-who { margin: 0 0 .5rem; color: var(--muted); }
 details.field-cmd > summary { min-height: 60px; display: flex; align-items: center; cursor: pointer; font-weight: 700; }
@@ -663,12 +655,8 @@ button.smap-group { display: flex; flex-direction: column; align-items: flex-sta
 .pointer-coarse .headline-where { flex: 0 1 auto; padding-left: 0; }
 .pointer-coarse .headline { flex-wrap: nowrap; gap: .75rem; }
 .pointer-coarse .headline-text { flex: 0 1 auto; }
-/* On touch the card's own title gives its height to the step; the step itself starts with 次に. */
-.pointer-coarse .field-next > h3 { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
-.pointer-coarse .field-next > .field-step::before { content: "次に："; color: var(--muted); font-weight: 700; }
 .pointer-coarse .aw-note { line-height: 1.35; }
 .pointer-coarse button.aw { padding: .55rem .8rem; gap: .1rem .5rem; }
-.pointer-coarse .field-next { padding-block: .6rem; }
 .pointer-coarse .aw-row { gap: 15px; }
 .pointer-coarse .field { gap: .75rem; }
 .pointer-coarse .headline { padding: .55rem 1rem; }
@@ -678,7 +666,6 @@ button.smap-group { display: flex; flex-direction: column; align-items: flex-sta
 @media (max-width: 62rem) {
   .aw-row { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .field-grid { grid-template-columns: minmax(0, 1fr); }
-  article.field-next { grid-template-columns: minmax(0, 1fr); grid-template-areas: "h" "step" "who" "go" "rest"; }
   .smap { grid-template-columns: minmax(0, 1fr); }
   .smap .cop-link { height: 2.2rem; border-top: 0; border-left: 3px dashed var(--control); margin-left: 50%; }
   .smap .cop-link.is-observed { border-left-style: solid; border-left-color: var(--data); }
@@ -686,3 +673,80 @@ button.smap-group { display: flex; flex-direction: column; align-items: flex-sta
 }
 /* The field view reads in words: the machine code beside a state word is the analyst's. */
 .view-field .field .badge .en, .view-field .field .cop-node .en, .view-field .origin .en { display: none; }
+
+/* -- Icons (Lucide subset, inline sprite; third_party/lucide) -------------------------
+   Icons carry no meaning alone: a word always stands beside them. */
+.sprite { position: absolute; width: 0; height: 0; overflow: hidden; }
+.ic { width: 1.25em; height: 1.25em; flex: none; fill: none; stroke: currentColor; stroke-width: 2;
+  stroke-linecap: round; stroke-linejoin: round; vertical-align: -.2em; }
+.ic-lg { width: 2rem; height: 2rem; }
+.tabs [role=tab] .ic { width: 22px; height: 22px; }
+.segctl button { display: inline-flex; align-items: center; gap: .35rem; }
+.segctl button .ic { width: 18px; height: 18px; }
+
+/* -- Field view, second pass: fewer words, larger signs (2026-12-09 owner review) --- */
+.headline { display: flex; align-items: center; gap: .9rem; padding: .7rem 1rem; flex-wrap: nowrap; }
+.headline-mark { display: grid; place-items: center; width: 3rem; height: 3rem; border-radius: 50%; background: var(--card-2); flex: none; }
+.headline.tone-bad .headline-mark { background: var(--bad); color: var(--bg); }
+.headline.tone-warn .headline-mark { background: var(--warn); color: var(--bg); }
+.headline.tone-unknown .headline-mark { color: var(--unknown); border: 2px dashed var(--unknown); background: transparent; }
+.headline.tone-info .headline-mark, .headline.tone-ok .headline-mark { color: var(--ok); }
+.headline-body { flex: 1 1 auto; min-width: 0; }
+.headline-text { margin: 0; font-size: 1.35rem; font-weight: 700; line-height: 1.3; }
+.headline-where { margin: .1rem 0 0; padding: 0; font-size: .95rem; color: var(--muted); }
+.unk-chip { display: inline-flex; align-items: center; gap: .35rem; flex: none; padding: .3rem .75rem; border: 1px dashed var(--unknown);
+  border-radius: 999px; color: var(--fg); font-size: .9rem; white-space: nowrap; }
+.unk-chip .ic { color: var(--unknown); }
+
+button.field-go { display: flex; align-items: center; gap: 1rem; width: 100%; min-height: 100px; padding: .8rem 1.2rem; text-align: left;
+  border-radius: 14px; font-size: 1rem; margin: 0; }
+button.field-go .go-words { display: flex; flex-direction: column; gap: .1rem; flex: 1 1 auto; min-width: 0; }
+.go-kicker { font-size: .8rem; font-weight: 700; letter-spacing: .06em; opacity: .8; }
+button.field-go .field-step { margin: 0; font-size: 1.3rem; font-weight: 800; line-height: 1.25; }
+.go-sub { font-size: .9rem; opacity: .85; }
+details.field-cmd > summary { min-height: 60px; font-weight: 700; color: var(--accent); }
+
+button.aw { display: flex; flex-direction: column; align-items: stretch; gap: .35rem; min-height: 100px; padding: .8rem .9rem;
+  border-radius: 14px; border-top-width: 1px; }
+.aw-head { display: flex; align-items: center; gap: .5rem; }
+.aw-glyph { display: grid; place-items: center; width: 2.25rem; height: 2.25rem; border-radius: 10px; background: var(--card-2); color: var(--accent); flex: none; }
+.aw-ja { font-size: 1.05rem; font-weight: 700; flex: 1 1 auto; }
+.tchip { display: inline-flex; align-items: center; gap: .25rem; padding: .15rem .55rem; border-radius: 999px; font-size: .85rem; font-weight: 700;
+  border: 1px solid var(--line-strong); white-space: nowrap; }
+.tchip.tone-ok { color: var(--ok); border-color: var(--ok); }
+.tchip.tone-warn { color: var(--bg); background: var(--warn); border-color: var(--warn); }
+.tchip.tone-bad { color: var(--bg); background: var(--bad); border-color: var(--bad); }
+.tchip.tone-unknown { color: var(--unknown); border-style: dashed; border-color: var(--unknown); }
+.tchip.tone-info { color: var(--info); }
+.aw-num { display: flex; flex-wrap: wrap; align-items: baseline; gap: .1rem .5rem; margin-top: .25rem; }
+.aw-value { font-family: var(--mono); font-size: 1.9rem; font-weight: 700; line-height: 1.1; }
+.aw-value.is-unknown { font-size: 1rem; color: var(--unknown); }
+.aw-note { font-size: .9rem; color: var(--muted); line-height: 1.35; }
+button.aw.tone-bad { border-color: var(--bad); border-top-color: var(--bad); }
+button.aw.tone-warn { border-color: var(--warn); border-top-color: var(--warn); }
+button.aw.tone-unknown { border-style: dashed; border-top-style: dashed; }
+.pointer-coarse .tchip, .pointer-coarse .go-kicker { font-size: .875rem; }
+.pointer-coarse button.aw { padding: .6rem .75rem; }
+.tab-label { display: block; }
+.aw-value.is-long { font-size: 1.3rem; }
+.aw-glyph { width: 2rem; height: 2rem; }
+.aw-head { gap: .4rem; }
+.aw-ja { white-space: nowrap; }
+.tab-label .tab-en, .tab-label .tab-ja { display: block; }
+.tab-label .tab-en { font-size: .78em; letter-spacing: .06em; }
+.pointer-coarse .tabs [role=tab] { text-align: center; }
+.pointer-coarse .tab-label .tab-en { font-size: .875rem; }
+/* The next action and its guide sit side by side; an open guide takes the full width below. */
+article.field-next { display: grid; grid-template-columns: minmax(0, 1fr) 10rem; gap: .75rem; align-items: stretch; padding: 0; border: 0; background: transparent; }
+article.field-next > details.field-cmd { margin: 0; padding: 0; border: 1px solid var(--line-strong); border-radius: 14px; }
+article.field-next > details.field-cmd > summary { min-height: 100px; justify-content: center; text-align: center; padding: .5rem; }
+article.field-next > details.field-cmd[open] { grid-column: 1 / -1; padding: 0 1rem .7rem; }
+article.field-next > details.field-cmd[open] > summary { min-height: 60px; justify-content: flex-start; }
+article.field-next > button.field-go { grid-area: auto; grid-column: 1; grid-row: 1; align-self: stretch; }
+article.field-next > details.field-cmd { grid-column: 2; grid-row: 1; }
+article.field-next > details.field-cmd[open] { grid-column: 1 / -1; grid-row: 2; }
+@media (max-width: 62rem) {
+  article.field-next { grid-template-columns: minmax(0, 1fr); }
+  article.field-next > details.field-cmd, article.field-next > details.field-cmd[open] { grid-column: 1; grid-row: auto; }
+  article.field-next > details.field-cmd > summary { min-height: 60px; }
+}

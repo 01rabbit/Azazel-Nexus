@@ -208,7 +208,8 @@ def test_the_field_view_invents_no_state_value_or_dependency():
     body = _body(script, "var TONE_RANK", "  function integrated(panel)")
     # A missing count is written as NOT MEASURED, and the unknowns stay listed.
     assert 'known ? String(a.value) : "NOT MEASURED"' in body
-    assert "まだ分かっていないこと" in body and "不明は正常ではありません" in body
+    assert "まだ分かっていないこと" in body and "正常とも異常とも扱いません" in body
+    assert 'unknown: "確かめられていないことがあります"' in body
     # The map's lines are the product's structure, and it says so; mission services are unobserved.
     assert "観測した依存関係ではありません" in body
     assert "依存関係も健全性も観測していません" in body
@@ -243,3 +244,33 @@ def test_a_command_is_a_guided_step_that_says_whether_it_changes_the_node():
     assert "ノードを変える操作です" in body and "読むだけの操作です" in body
     assert '/^sudo\\b/.test(item.command)' in body
     assert "誰が：" in body
+
+
+
+# -- Icons (Lucide subset, third_party/lucide) ----------------------------------------------------
+
+
+def test_the_icon_sprite_is_built_from_the_vendored_icons_and_carries_the_license():
+    import subprocess
+    import sys
+
+    tool = REPO / "tools" / "ui_icon_sprite.py"
+    assert subprocess.run([sys.executable, str(tool), "--check"], capture_output=True).returncode == 0
+    page = (STATIC / "index.html").read_text(encoding="utf-8")
+    sprite = page[page.index("<!-- icons:begin -->"):page.index("<!-- icons:end -->")]
+    assert "ISC License" in sprite and "Lucide Icons and Contributors" in sprite
+    # Geometry only: no script, no style, no link out of the page.
+    for forbidden in ("<script", "style=", "http://", "https://", "href=", "on"+"load", "<image", "<foreignObject"):
+        assert forbidden not in sprite.split("-->", 1)[1], forbidden
+    assert (REPO / "third_party" / "lucide" / "LICENSE").is_file()
+
+
+def test_icons_are_decorative_and_always_sit_beside_a_word():
+    script = (STATIC / "app.js").read_text(encoding="utf-8")
+    body = _body(script, "  function icon(name, cls) {", "  function clear(node) {")
+    assert 'svg.setAttribute("aria-hidden", "true")' in body
+    assert "use.href.baseVal" in body and "return null" in body
+    page = (STATIC / "index.html").read_text(encoding="utf-8")
+    for tab in ("integrated", "soc", "noc", "sustainment", "recovery"):
+        start = page.index(f'id="tab-{tab}"')
+        assert 'class="tab-label"' in page[start:page.index("</button>", start)], tab
