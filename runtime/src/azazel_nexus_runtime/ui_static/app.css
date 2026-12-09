@@ -781,3 +781,27 @@ button.aw.tone-bad { border: 2px solid var(--bad); }
   background: var(--card-2); color: var(--fg); border: 2px solid var(--warn); border-left-width: 10px; }
 .mode-night article.field-next.tone-bad button.field-go { border-color: var(--bad); }
 .mode-night article.field-next.tone-warn button.field-go .ic, .mode-night article.field-next.tone-bad button.field-go .ic { color: var(--fg); }
+
+/* -- Colour by meaning (owner, 2026-12-09) -------------------------------------------
+   green = checked and fine, yellow = attention, red = warning, grey = not checked.
+   Every colour keeps its icon shape and word. Heat bars draw what is left. */
+.tchip.tone-ok { color: var(--bg); background: var(--ok); border-color: var(--ok); }
+button.aw.tone-ok { border: 2px solid var(--ok); }
+.headline.tone-ok { border-left-color: var(--ok); }
+.headline.tone-ok .headline-mark { background: var(--ok); color: var(--bg); }
+.heats { display: flex; flex-direction: column; gap: .3rem; margin-top: .2rem; }
+.heat { display: grid; grid-template-columns: 6.5rem minmax(0, 1fr) 3.2rem; align-items: center; gap: .5rem; font-size: .9rem; }
+.heat-name { color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.heat-val { text-align: right; font-family: var(--mono); font-weight: 700; }
+.heat .hmeter { height: .6rem; margin: 0; border-radius: 3px; }
+.heat.tone-unknown .hmeter { background: transparent; border: 1px dashed var(--unknown); }
+.hmeter .fill { background: var(--data); }
+.tone-ok > .hmeter .fill, .gap.tone-ok .hmeter .fill { background: var(--ok); }
+.tone-warn > .hmeter .fill, .gap.tone-warn .hmeter .fill { background: var(--warn); }
+.tone-bad > .hmeter .fill, .gap.tone-bad .hmeter .fill { background: var(--bad); }
+.heat.tone-bad .heat-val, .heat-temp.tone-bad { color: var(--bad); }
+.heat.tone-warn .heat-val, .heat-temp.tone-warn { color: var(--warn); }
+.pointer-coarse .heat { font-size: .875rem; }
+.heat { grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "name val" "bar bar"; row-gap: .15rem; }
+.heat-name { grid-area: name; } .heat-val { grid-area: val; } .heat .hmeter { grid-area: bar; height: .5rem; }
+.gap .hmeter { height: .6rem; }

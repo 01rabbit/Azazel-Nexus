@@ -94,6 +94,29 @@ states. Controls stand out by luminance and shape.
 - Warning and fault tiles take a 2 px edge in their tone.
 - The violet is left to the brand mark (the selected screen used it before).
 
+## Colour by meaning (owner, 2026-12-09)
+
+Green = checked and fine, yellow = attention, red = warning, grey = not
+checked. Every colour keeps its icon shape (● ▲ ■ ？) and its word, for readers
+who cannot tell red from green. "All green" can only appear when everything
+that can be checked was checked and found fine; what this build cannot check
+(reachability, mission services) stays grey and is counted in the headline.
+
+| Area | Green when | Otherwise |
+| --- | --- | --- |
+| Service | the unit observation is read and fresh, and no unit failed | a failed unit: yellow; not read or stale: grey |
+| Security | no open incidents (`no_open_incidents`) | open incidents: yellow; not read: grey |
+| Network | a default path is observed (`path_observed`); reachability stays a grey item | link down: red; no default route: yellow; not read: grey |
+| Resources | every value read is 60% or more left and the temperature is fine | the worst value read decides; nothing read: grey |
+
+Resource thresholds and the temperature rule are recorded in the
+[ADR-0020 amendment](../adr/0020-resource-telemetry-at-read.md#amendment-colour-thresholds-owner-2026-12-09).
+The resource tile shows heat bars of what is left (battery, state storage,
+memory, CPU headroom) and the CPU temperature with the CPU's own limit.
+
+DAY is the default display mode (owner, 2026-12-09): the pilot is used outdoors
+and in bright rooms.
+
 ## Palette
 
 The owner specified this palette on 2026-12-09. It replaces the eight colours

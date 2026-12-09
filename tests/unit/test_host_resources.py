@@ -123,7 +123,8 @@ def test_an_out_of_range_temperature_is_not_shown(tmp_path):
     root = _tree(tmp_path)
     (root / "sys" / "class" / "thermal" / "thermal_zone1" / "temp").write_text("999000\n")
     assert read_resources(root)["thermal"] == {"status": "unknown", "reason_code": "unparsable",
-                                               "package_celsius": []}
+                                               "package_celsius": [], "high_celsius": 100.0,
+                                               "crit_celsius": 100.0}
 
 
 def test_a_failing_group_leaves_the_others(monkeypatch):
@@ -154,3 +155,14 @@ def test_no_group_measured_is_unknown_with_a_code(tmp_path, monkeypatch):
     section = status_view._resources(1.0)
     assert (section["status"], section["reason_code"]) == ("unknown", "no_resource_measured")
     assert "no_resource_measured" in status_view.REASON_CODES
+
+
+def test_the_cpu_package_limits_are_the_hardwares_own(tmp_path):
+    r = read_resources(FIXTURE)["thermal"]
+    assert (r["high_celsius"], r["crit_celsius"]) == (100.0, 100.0)
+    root = _tree(tmp_path)
+    hwmon = root / "sys" / "class" / "hwmon" / "hwmon2"
+    (hwmon / "temp1_crit").unlink()
+    (hwmon / "name").write_text("acpitz\n")
+    limits = read_resources(root)["thermal"]
+    assert limits["high_celsius"] is None and limits["crit_celsius"] is None

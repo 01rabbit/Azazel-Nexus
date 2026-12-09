@@ -18,7 +18,7 @@
     lastOk: null, timer: null, announced: "", failing: false, open: {}, gen: 0, fail: null, epoch: 0, hseq: 0, handoff: null,
     observationWindows: {}, observationTimers: [],
     socLayout: true, incidentFilter: "all", incidentSort: "severity", selectedIncident: null,
-    tput: [], view: "field", mode: "standard" };
+    tput: [], view: "field", mode: "day" };
 
   var LOGIN_ERRORS = {
     login_refused: "コードが違うか、使用済み・期限切れです。端末で azazel-nexus ui-login をもう一度実行してください。",
@@ -1018,7 +1018,7 @@
         facts: ["通信：" + word((s.communication || {}).status).ja, "出来事：" + word((s.events || {}).status).ja,
           "自動対処：" + word((s.response || {}).status).ja],
         limits: ["Edge の判断は would（未実行）。Nexus は執行しない", "到達性と任務サービスの健全性は測っていない",
-          resourceCounts() ? "資源（電力・温度・負荷）は読取時点の値で、閾値で判断しない" : "資源（電力・温度・負荷）はこの読取 API に無い"]
+          resourceCounts() ? "資源（電力・温度・負荷）は読取時点の値。色は残りが 3 割未満で赤、6 割未満で黄" : "資源（電力・温度・負荷）はこの読取 API に無い"]
       };
     },
     soc: function () {
@@ -1047,7 +1047,7 @@
       var setup = state.model.setup || {};
       return {
         facts: ["能力の状態：" + text(cap.state) + "（権限ではない）", "HG-05：" + (setup.hg05 ? word(setup.hg05).ja : "未取得")],
-        limits: ["資源の値は読み取った時点のもので、閾値で良し悪しを判断しない（ADR-0020）", "残り時間は推定しない",
+        limits: ["資源の値は読み取った時点のもの。色は残りが 3 割未満で赤、6 割未満で黄、温度は CPU の上限で決める（ADR-0020 の追記）", "残り時間は推定しない",
           "装置の稼働は任務の継続の証拠ではない"]
       };
     },
@@ -1152,6 +1152,72 @@
 
   function plainUnit(name) { return text(name).replace(/^azazel-/, "").replace(/\.service$/, ""); }
 
+  /* Colour by meaning (owner, 2026-12-09; ADR-0020 amendment): green = checked
+     and fine, yellow = attention, red = warning, grey = not checked. Green is
+     given only on the conditions below; anything not read stays grey. */
+  var LEVEL_RED = 30, LEVEL_YELLOW = 60;
+
+  function levelTone(leftPct) {
+    if (typeof leftPct !== "number" || !isFinite(leftPct)) { return "unknown"; }
+    return leftPct < LEVEL_RED ? "bad" : leftPct < LEVEL_YELLOW ? "warn" : "ok";
+  }
+
+  /* Each resource as "what is left", in percent, with its colour. */
+  function resourceLevels() {
+    var r = section("resources");
+    var storage = section("storage");
+    var root = storage && Array.isArray(storage.locations) ? storage.locations.filter(function (l) { return l.label === "state_root"; })[0] : null;
+    var out = [];
+    function push(key, name, pct, text) { out.push({ key: key, name: name, pct: pct, tone: levelTone(pct), text: text }); }
+    var bat = r && r.power && resourceGroup(r.power) ? (r.power.batteries || [])[0] : null;
+    push("battery", "電池", bat && typeof bat.capacity_percent === "number" ? bat.capacity_percent : null,
+      bat && typeof bat.capacity_percent === "number" ? bat.capacity_percent + "%" : "未取得");
+    var free = root && root.total_bytes > 0 && typeof root.available_bytes === "number" ? root.available_bytes / root.total_bytes * 100 : null;
+    push("storage", "保存先の空き", free, free === null ? "未取得" : free.toFixed(0) + "%");
+    var mem = r && resourceGroup(r.memory) && r.memory.total_bytes > 0 ? r.memory.available_bytes / r.memory.total_bytes * 100 : null;
+    push("memory", "メモリの空き", mem, mem === null ? "未取得" : mem.toFixed(0) + "%");
+    [["cpu", "CPU の余裕"], ["memory", "メモリ待ちの余裕"], ["io", "I/O の余裕"]].forEach(function (p) {
+      var g = r && r.pressure ? r.pressure[p[0]] : null;
+      var room = resourceGroup(g) ? 100 - g.some.avg60 : null;
+      push("psi-" + p[0], p[1], room, room === null ? "未取得" : room.toFixed(0) + "%");
+    });
+    // Temperature: the CPU's own limits, and its own throttle count.
+    var th = r && r.thermal, tr = r && r.throttle;
+    var t = th && resourceGroup(th) && th.package_celsius.length ? Math.max.apply(null, th.package_celsius) : null;
+    var tone = "unknown";
+    if (t !== null) {
+      if (typeof th.crit_celsius === "number" && t >= th.crit_celsius) { tone = "bad"; }
+      else if ((typeof th.high_celsius === "number" && t >= th.high_celsius) || (resourceGroup(tr) && (tr.core_events > 0 || tr.package_events > 0))) { tone = "warn"; }
+      else if (typeof th.high_celsius === "number" || resourceGroup(tr)) { tone = "ok"; }
+    }
+    out.push({ key: "temp", name: "CPU の温度", pct: null, tone: tone,
+      text: t === null ? "未取得" : t.toFixed(0) + " ℃" + (typeof th.crit_celsius === "number" ? "（上限 " + th.crit_celsius.toFixed(0) + " ℃）" : "") });
+    return out;
+  }
+
+  var TONE_ORDER = ["bad", "warn", "unknown", "ok"];
+
+  function worstTone(tones) {
+    for (var i = 0; i < TONE_ORDER.length; i++) { if (tones.indexOf(TONE_ORDER[i]) !== -1) { return TONE_ORDER[i]; } }
+    return "unknown";
+  }
+
+  function areaTone(key, status) {
+    var t = toneOf(status);
+    if (key === "service") {
+      var services = section("services");
+      if (t === "bad" || t === "warn") { return t; }
+      return services && services.status === "read" && services.freshness === "fresh" ? "ok" : "unknown";
+    }
+    if (key === "security") { return status === "no_open_incidents" ? "ok" : t === "info" ? "unknown" : t; }
+    if (key === "network") { return status === "path_observed" ? "ok" : t === "info" ? "unknown" : t; }
+    if (key === "resource") {
+      var read = resourceLevels().filter(function (l) { return l.tone !== "unknown"; });
+      return read.length ? worstTone(read.map(function (l) { return l.tone; })) : "unknown";
+    }
+    return t;
+  }
+
   function awareness() {
     var s = state.model.summary || {};
     var services = section("services");
@@ -1175,11 +1241,9 @@
       { key: "network", en: "NETWORK", ja: "通信", status: (s.communication || {}).status, screen: "noc",
         value: v4 === null && v6 === null ? null : "IPv4 " + fam(v4).replace(" 本", "") + "・IPv6 " + fam(v6).replace(" 本", ""), unit: "外への経路（本）",
         note: "相手に届くかは確かめていません" },
-      counts ? { key: "resource", en: "RESOURCE", ja: "資源", status: res.status, screen: "sustainment",
-        value: counts.read + " / " + counts.all, unit: "読めた項目", note: "電源・負荷・温度。良し悪しは判断しません" }
-        : { key: "resource", en: "RESOURCE", ja: "資源", status: "not_collected", screen: "sustainment",
-        value: null, unit: "電源・負荷・温度", note: free ? "保存先の空き " + free : "保存先の空きも未取得" }
-    ];
+      { key: "resource", en: "RESOURCE", ja: "資源", status: counts ? res.status : "not_collected", screen: "sustainment",
+        value: null, unit: "", note: counts ? "" : "電源・負荷・温度は未取得", levels: resourceLevels() }
+    ].map(function (a) { a.tone = areaTone(a.key, a.status); return a; });
   }
 
   var TONE_ICON = { ok: "circle-check", warn: "triangle-alert", bad: "octagon-x", unknown: "circle-help", info: "info" };
@@ -1187,9 +1251,9 @@
 
   /* The tone in one word with its icon; the full state word stays for a screen
      reader and in the detail view. */
-  function toneChip(status) {
+  function toneChip(status, toneOverride) {
     var w = word(status);
-    var tone = w.tone;
+    var tone = toneOverride || w.tone;
     var chip = el("span", "tchip tone-" + tone);
     add(chip, icon(TONE_ICON[tone] || "circle-help"),
       el("span", null, state.labels && state.labels.tones[tone] ? state.labels.tones[tone].ja : "不明"),
@@ -1197,14 +1261,38 @@
     return chip;
   }
 
+  /* A heat bar: the share left, drawn in 5% steps and coloured by its level. */
+  function heatRow(l) {
+    var row = el("span", "heat tone-" + l.tone);
+    var bar = el("span", "hmeter");
+    if (typeof l.pct === "number") { bar.appendChild(el("span", "fill lv-" + Math.max(0, Math.min(20, Math.round(l.pct / 5))))); }
+    add(row, el("span", "heat-name", l.name), bar, el("span", "heat-val", l.text));
+    return row;
+  }
+
   function awarenessTile(a) {
-    var b = goButton("aw tone-" + toneOf(a.status), a.screen);
+    if (a.levels) {
+      var rb = goButton("aw aw-res tone-" + a.tone, a.screen);
+      rb.dataset.focusKey = "aw-" + a.key;
+      var rhead = el("span", "aw-head");
+      var rg = el("span", "aw-glyph");
+      add(rg, icon(AREA_ICON[a.key]));
+      add(rhead, rg, el("span", "aw-ja", a.ja), toneChip(a.status, a.tone));
+      var list = el("span", "heats");
+      a.levels.filter(function (l) { return ["battery", "storage", "memory", "psi-cpu"].indexOf(l.key) !== -1; })
+        .forEach(function (l) { list.appendChild(heatRow(l)); });
+      var temp = a.levels.filter(function (l) { return l.key === "temp"; })[0];
+      add(rb, rhead, list, temp ? el("span", "aw-note heat-temp tone-" + temp.tone, "温度 " + temp.text) : null,
+        a.note ? el("span", "aw-note", a.note) : null);
+      return rb;
+    }
+    var b = goButton("aw tone-" + a.tone, a.screen);
     b.dataset.focusKey = "aw-" + a.key;
     var known = a.value !== null && a.value !== undefined;
     var head = el("span", "aw-head");
     var glyph = el("span", "aw-glyph");
     add(glyph, icon(AREA_ICON[a.key]));
-    add(head, glyph, el("span", "aw-ja", a.ja), toneChip(a.status));
+    add(head, glyph, el("span", "aw-ja", a.ja), toneChip(a.status, a.tone));
     var num = el("span", "aw-num");
     add(num, el("span", "aw-value" + (known ? (String(a.value).length > 7 ? " is-long" : "") : " is-unknown"), known ? String(a.value) : "NOT MEASURED"),
       el("span", "aw-unit", a.unit));
@@ -1217,13 +1305,13 @@
     warn: "注意が必要です",
     unknown: "確かめられていないことがあります",
     info: "見えている範囲では、いつもどおりです",
-    ok: "見えている範囲では、いつもどおりです"
+    ok: "確かめた範囲では、すべて正常です"
   };
 
   function fieldHeadline(areas) {
-    var top = areas.reduce(function (m, a) { return Math.max(m, TONE_RANK[toneOf(a.status)] || 0); }, 0);
+    var top = areas.reduce(function (m, a) { return Math.max(m, TONE_RANK[a.tone] || 0); }, 0);
     var tone = Object.keys(TONE_RANK).filter(function (t) { return TONE_RANK[t] === top; })[0];
-    var hit = areas.filter(function (a) { return TONE_RANK[toneOf(a.status)] === top; }).map(function (a) { return a.ja; });
+    var hit = areas.filter(function (a) { return TONE_RANK[a.tone] === top; }).map(function (a) { return a.ja; });
     var box = el("div", "headline tone-" + tone);
     var mark = el("span", "headline-mark");
     add(mark, icon(TONE_ICON[tone] || "circle-help", "ic-lg"));
@@ -1240,7 +1328,7 @@
      unknowns. Each is a fact, not an alarm. */
   function unknownItems(areas) {
     var items = ["相手に届くか（確かめる機能がない）", "任務に必須のサービスの状態（見る機能がない）"];
-    areas.forEach(function (a) { if (toneOf(a.status) === "unknown") { items.push(a.ja + "：" + word(a.status).ja); } });
+    areas.forEach(function (a) { if (a.tone === "unknown") { items.push(a.ja + "：" + word(a.status).ja); } });
     var counts = resourceCounts();
     if (counts && counts.read < counts.all) { items.push("資源 " + (counts.all - counts.read) + " 項目（読めなかった）"); }
     var fr = sourceFreshness();
@@ -1261,8 +1349,8 @@
   /* What it touches: the failed units and the open incidents by name or count,
      not only the area. */
   function affected(areas) {
-    var hit = areas.filter(function (a) { var t = toneOf(a.status); return t === "bad" || t === "warn"; });
-    var box = el("article", "card field-affected tone-" + (hit.length ? toneOf(hit[0].status) : "info"));
+    var hit = areas.filter(function (a) { return a.tone === "bad" || a.tone === "warn"; });
+    var box = el("article", "card field-affected tone-" + (hit.length ? hit[0].tone : "info"));
     box.appendChild(el("h3", null, "何に影響しているか"));
     var lines = [];
     unitsOf().filter(function (u) { return u.active_state === "failed"; }).forEach(function (u) {
@@ -1271,7 +1359,11 @@
     });
     var total = basisOf((state.model.summary || {}).events, "open_incidents_total");
     if (total && total.count) { lines.push("まだ閉じていないインシデント：" + total.count + " 件"); }
-    hit.forEach(function (a) { if (a.key !== "service" && a.key !== "security") { lines.push(a.ja + "：" + word(a.status).ja); } });
+    hit.forEach(function (a) {
+      if (a.key === "resource") {
+        a.levels.forEach(function (l) { if (l.tone === "bad" || l.tone === "warn") { lines.push(l.name + "：" + l.text); } });
+      } else if (a.key !== "service" && a.key !== "security") { lines.push(a.ja + "：" + word(a.status).ja); }
+    });
     if (!lines.length) {
       box.appendChild(el("p", null, "注意や異常が出ている所はありません。分からないことは「まだ分かっていないこと」に示します。"));
       return box;
@@ -1449,8 +1541,8 @@
      a bar is a drawing of the number beside it, in 5% steps. */
   function resourceGroup(g) { return g && g.status === "measured"; }
 
-  function resourceRow(name, value, what, level, g) {
-    var li = el("li", "gap" + (resourceGroup(g) ? " is-measured" : ""));
+  function resourceRow(name, value, what, level, g, tone) {
+    var li = el("li", "gap" + (resourceGroup(g) ? " is-measured" : "") + (tone ? " tone-" + tone : ""));
     var v = resourceGroup(g) ? value : "NOT MEASURED";
     add(li, el("span", "gap-name", name), el("span", "gap-value", v), el("span", "gap-what", what));
     if (resourceGroup(g) && typeof level === "number") {
@@ -1463,7 +1555,9 @@
     return li;
   }
 
-  function psi(g) { return g.some.avg60.toFixed(2) + "%"; }
+  function psi(g) { return "処理待ち " + g.some.avg60.toFixed(2) + "%・余裕 " + (100 - g.some.avg60).toFixed(0) + "%"; }
+
+  function levelOf(key) { return resourceLevels().filter(function (l) { return l.key === key; })[0] || {}; }
 
   function powerText(p) {
     var mains = (p.mains || []).map(function (m) { return m.online; });
@@ -1494,7 +1588,7 @@
   function resourceConstraint() {
     var n = resourceCounts();
     if (!n) { return ["電力・温度・負荷", null, "この読取 API に無い", "unknown"]; }
-    return ["電力・温度・負荷", n.read + " / " + n.all + " 項目", n.read === n.all ? "読取時点の値。閾値で判断しない" : "読めない項目は NOT MEASURED",
+    return ["電力・温度・負荷", n.read + " / " + n.all + " 項目", n.read === n.all ? "読取時点の値。色はオーナーの決めた閾値" : "読めない項目は NOT MEASURED",
       n.read === n.all ? "info" : "unknown"];
   }
 
@@ -1512,17 +1606,17 @@
     var bat = (pw.batteries || [])[0];
     add(grid,
       resourceRow("電源", resourceGroup(pw) ? powerText(pw) : null, "AC と電池の状態・残量",
-        bat && typeof bat.capacity_percent === "number" ? bat.capacity_percent / 100 : undefined, pw),
+        bat && typeof bat.capacity_percent === "number" ? bat.capacity_percent / 100 : undefined, pw, levelOf("battery").tone),
       resourceRow("CPU の処理待ち", resourceGroup(pr.cpu) ? psi(pr.cpu) : null, "PSI cpu some（直近 60 秒の平均）",
-        resourceGroup(pr.cpu) ? pr.cpu.some.avg60 / 100 : undefined, pr.cpu),
+        resourceGroup(pr.cpu) ? 1 - pr.cpu.some.avg60 / 100 : undefined, pr.cpu, levelOf("psi-cpu").tone),
       resourceRow("メモリ", resourceGroup(mem) ? humanBytes(mem.available_bytes) + " 利用可能 / " + humanBytes(mem.total_bytes) : null,
-        "MemAvailable / MemTotal", resourceGroup(mem) && mem.total_bytes > 0 ? mem.available_bytes / mem.total_bytes : undefined, mem),
+        "MemAvailable / MemTotal", resourceGroup(mem) && mem.total_bytes > 0 ? mem.available_bytes / mem.total_bytes : undefined, mem, levelOf("memory").tone),
       resourceRow("メモリの処理待ち", resourceGroup(pr.memory) ? psi(pr.memory) : null, "PSI memory some（直近 60 秒の平均）",
-        resourceGroup(pr.memory) ? pr.memory.some.avg60 / 100 : undefined, pr.memory),
+        resourceGroup(pr.memory) ? 1 - pr.memory.some.avg60 / 100 : undefined, pr.memory, levelOf("psi-memory").tone),
       resourceRow("I/O の処理待ち", resourceGroup(pr.io) ? psi(pr.io) : null, "PSI io some（直近 60 秒の平均）",
-        resourceGroup(pr.io) ? pr.io.some.avg60 / 100 : undefined, pr.io),
+        resourceGroup(pr.io) ? 1 - pr.io.some.avg60 / 100 : undefined, pr.io, levelOf("psi-io").tone),
       resourceRow("CPU パッケージの温度", resourceGroup(th) ? th.package_celsius.map(function (c) { return c.toFixed(1) + " ℃"; }).join(" / ") : null,
-        "x86_pkg_temp。ACPI の温度は読まない（遅いため）", undefined, th),
+        "x86_pkg_temp。色は CPU が報告する上限（high・crit）と熱による速度低下の記録で決める", undefined, th, levelOf("temp").tone),
       resourceRow("熱による性能低下", resourceGroup(tr) ? "core " + tr.core_events + " 回・package " + tr.package_events + " 回" : null,
         "起動からの throttle の回数（CPU " + (tr.cpus_read || 0) + " 個分）", undefined, tr));
     var notes = [];
@@ -1530,7 +1624,7 @@
       notes.push("消費電力は 0 と報告されています。AC 接続中で放電していない電池は 0 を報告するため、消費が無いという意味ではありません。");
     }
     add(box, grid,
-      el("p", "small", "表示用の値です。閾値・合計点・残り時間は出しません。棒は横の数値を 5% 刻みで描いたものです。負荷の平均（load average）は "
+      el("p", "small", "棒は残り（余裕）を 5% 刻みで描いたもので、3 割未満で赤、6 割未満で黄、6 割以上で緑です（オーナーの決定、ADR-0020 の追記）。合計点と残り時間は出しません。負荷の平均（load average）は "
         + (resourceGroup(r.load) ? r.load.avg1.toFixed(2) + " / " + r.load.avg5.toFixed(2) + " / " + r.load.avg15.toFixed(2) : "NOT MEASURED")
         + "（1・5・15 分）で、使用率ではありません。"),
       notes.length ? el("p", "small", notes.join("")) : null,

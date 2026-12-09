@@ -1249,6 +1249,8 @@
       },
       "status": "measured",
       "thermal": {
+        "crit_celsius": 100.0,
+        "high_celsius": 100.0,
         "package_celsius": [
           41.0
         ],

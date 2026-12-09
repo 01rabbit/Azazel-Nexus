@@ -164,19 +164,34 @@ def test_correlation_pairs_by_time_only_and_says_it_is_not_a_cause():
 # -- ADR-0020: resource telemetry ------------------------------------------------------------------
 
 
-def test_resources_are_shown_as_read_with_no_threshold_or_estimate():
+def test_resources_are_coloured_by_the_owners_thresholds_and_never_estimated():
+    """ADR-0020 amendment (owner, 2026-12-09): under 30% red, under 60% yellow, 60% or more
+    green, on what is left; temperature by the CPU's own limits; unread stays grey."""
     script = (STATIC / "app.js").read_text(encoding="utf-8")
+    rules = _body(script, "var LEVEL_RED", "  function areaTone(key, status)")
+    assert "var LEVEL_RED = 30, LEVEL_YELLOW = 60;" in rules
+    assert 'return "unknown"; }' in rules  # a value not read is grey
+    assert "100 - g.some.avg60" in rules  # pressure read as headroom
+    assert "th.crit_celsius" in rules and "th.high_celsius" in rules and "tr.core_events > 0" in rules
     body = _body(script, "function resourceGroup(g)", "  function chips(items, cls)")
-    # A group that was not read says so with its reason, never a number.
     assert 'var v = resourceGroup(g) ? value : "NOT MEASURED";' in body
     assert "reasonText(g && g.reason_code)" in body
-    assert 'section("resources")' in body
-    for forbidden in ("score", "remaining", "残り時間を", "> 80", ">= 90", "\"warn\"", "\"bad\"", "正常"):
+    for forbidden in ("score", "remaining_time", "残り時間を", "正常"):
         assert forbidden not in body, forbidden
-    # power_now 0 on AC is not "no consumption".
     assert "消費が無いという意味ではありません" in body
     assert "RAPL" in body and "ACPI" in body
     assert "ADR-0020（提案中" not in script and "未承認" not in script
+
+
+def test_green_is_given_only_on_stated_conditions():
+    script = (STATIC / "app.js").read_text(encoding="utf-8")
+    body = _body(script, "  function areaTone(key, status)", "  function awareness()")
+    # service: read and fresh; security: no open incidents; network: a path observed.
+    assert 'services.status === "read" && services.freshness === "fresh" ? "ok" : "unknown"' in body
+    assert 'status === "no_open_incidents" ? "ok"' in body
+    assert 'status === "path_observed" ? "ok"' in body
+    # The reachability caveat stays beside a green network tile.
+    assert "相手に届くかは確かめていません" in script
 
 
 def test_the_resource_meter_is_quantized_without_inline_style():
@@ -214,8 +229,10 @@ def test_the_field_view_invents_no_state_value_or_dependency():
     assert "観測した依存関係ではありません" in body
     assert "依存関係も健全性も観測していません" in body
     assert 'badge("unknown")' in body
-    for forbidden in ("score", "Math.random", "remaining", "健全です", "問題ありません", "正常です"):
+    for forbidden in ("score", "Math.random", "remaining", "健全です", "問題ありません"):
         assert forbidden not in body, forbidden
+    # "正常です" only as the qualified all-green sentence.
+    assert body.count("正常です") == 1 and 'ok: "確かめた範囲では、すべて正常です"' in body
 
 
 def test_touch_targets_and_modes_are_declared():
@@ -274,3 +291,11 @@ def test_icons_are_decorative_and_always_sit_beside_a_word():
     for tab in ("integrated", "soc", "noc", "sustainment", "recovery"):
         start = page.index(f'id="tab-{tab}"')
         assert 'class="tab-label"' in page[start:page.index("</button>", start)], tab
+
+
+def test_day_is_the_default_display_mode():
+    script = (STATIC / "app.js").read_text(encoding="utf-8")
+    page = (STATIC / "index.html").read_text(encoding="utf-8")
+    assert 'view: "field", mode: "day" }' in script
+    assert '<button type="button" id="mode-day" aria-pressed="true">' in page
+    assert '<button type="button" id="mode-standard" aria-pressed="false">' in page
