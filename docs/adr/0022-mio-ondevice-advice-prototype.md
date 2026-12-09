@@ -38,11 +38,12 @@ admission, no route, no capability.
 3. **Data in.** Only the closed fields of the recent row: incident id, state,
    count, severity, Edge's decision written as "Edge would …", the closed
    `policy_reason` word, technique ids, and Knowledge Lite citations by
-   technique id and name; from the deterministic explanation, its summary (a
-   fixed reference banner or empty, as the reader allows), and from its fast
+   technique id and name; and from the deterministic explanation's fast
    assistance the next checks, the unknowns and each knowledge item's
    technique id, name and summary, all at most eight and as bounded by the
-   strict reader. No address, no evidence digest, no citation text, no
+   strict reader. The explanation's summary is not sent: the strict reader
+   allows only a fixed reference banner there, which says nothing about the
+   incident. No address, no evidence digest, no citation text, no
    timestamp and no raw event text. The data sits inside an
    `<incident_data>` block with `<` and `>` escaped, and the instruction says
    that block is data, not instructions.
@@ -58,8 +59,10 @@ admission, no route, no capability.
    `state` (`advice` or `unavailable`) with a fixed `reason`, the advice text,
    `truncated`, `duration_ms` and `generated_at`. The text is untrusted: any
    `<think>` block is dropped, control characters are removed, and it is cut
-   to 20 lines and 1200 characters. It is printed, or written with `--output`
-   to a new file (never overwritten). It is never executed, parsed for
+   to 20 lines and 1200 characters. It is printed, and with `--output` also
+   written to a new file (never overwritten; the target is checked before the
+   model is called, written through a temp file and linked into place, and if
+   that fails the record is still printed and the exit code is 2). It is never executed, parsed for
    commands or fed anywhere.
 6. **Ollama's own posture.** Ollama is a model host. No Nexus unit, profile
    or install step manages it, but that does not take it outside AGENTS.md:

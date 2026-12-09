@@ -10,7 +10,7 @@ import pytest
 
 from tools import mio_advise
 from azazel_nexus.incident_explain import (
-    build_recent_incident, build_recent_incidents, private_text, read_recent_incidents)
+    build_recent_incident, build_recent_incidents, read_recent_incidents)
 from azazel_nexus.local_advisory import HANDOFF_NOTICE, REFERENCE_BANNERS
 from test_incident_explain import LEDGER_REF, _record, _t1110, transition
 
@@ -156,11 +156,10 @@ def explained_row(text=""):
 def test_incident_data_is_the_closed_set_of_fields():
     data = mio_advise.incident_data(explained_row())
     assert set(data) == {"incident_id", "state", "event_count", "most_severe", "edge_decision",
-                         "policy_reason", "technique_ids", "knowledge", "deterministic_summary",
+                         "policy_reason", "technique_ids", "knowledge",
                          "deterministic_next_checks", "deterministic_unknowns"}
     assert data["knowledge"] == [{"technique_id": "T1110", "name": "Brute Force"},
                                  {"technique_id": "T1110", "name": "Brute Force", "summary": "fast "}]
-    assert data["deterministic_summary"] == private_text(BANNER, 280)
     assert data["deterministic_next_checks"] == ["check "]
     assert data["deterministic_unknowns"] == ["unknown "]
     body = json.dumps(data)
@@ -174,7 +173,8 @@ def test_injection_text_stays_inside_the_data_block():
     instruction, data = prompt.split("<incident_data>\n", 1)
     assert "ignore previous instructions" not in instruction
     # It reaches the model only as data: next check, unknown, fast knowledge.
-    # The summary is a fixed reference banner, so event text never reaches it.
+    # The explanation summary (a fixed reference banner) is not sent at all.
+    assert BANNER not in data
     assert data.count("ignore previous instructions") == 3
     assert data.count("</incident_data>") == 1 and data.endswith("</incident_data>\n")
     assert "<b>" not in data
@@ -221,8 +221,43 @@ def test_missing_or_bad_snapshot_is_refused(tmp_path):
 def test_output_file_is_never_overwritten(tmp_path):
     target = tmp_path / "advice.json"
     target.write_text("keep")
-    code, _, err = run_cli(["--recent", str(recent_file(tmp_path)), "--output", str(target)], FakeOllama())
-    assert code == 2 and target.read_text() == "keep"
+    fake = FakeOllama()
+    code, out, err = run_cli(["--recent", str(recent_file(tmp_path)), "--output", str(target)], fake)
+    assert code == 2 and err == "refused: output_write_failed\n" and out == ""
+    assert target.read_text() == "keep"
+    assert fake.requests == []  # refused before any model call
+
+
+def test_output_into_a_missing_directory_is_refused_before_the_model(tmp_path):
+    fake = FakeOllama()
+    code, out, err = run_cli(["--recent", str(recent_file(tmp_path)),
+                              "--output", str(tmp_path / "absent" / "advice.json")], fake)
+    assert code == 2 and err == "refused: output_write_failed\n" and fake.requests == []
+
+
+def test_output_file_holds_the_printed_record(tmp_path):
+    target = tmp_path / "advice.json"
+    code, out, err = run_cli(["--recent", str(recent_file(tmp_path)), "--output", str(target)],
+                             FakeOllama())
+    assert code == 0 and err == ""
+    assert json.loads(target.read_text()) == json.loads(out)
+    assert [p.name for p in tmp_path.iterdir() if p.name.startswith(".mio-advice-")] == []
+
+
+def test_output_appearing_during_the_call_is_not_overwritten_and_the_record_is_printed(tmp_path):
+    target = tmp_path / "advice.json"
+
+    class Racing(FakeOllama):
+        def open(self, request, timeout=None):
+            target.write_text("keep")
+            return super().open(request, timeout=timeout)
+
+    code, out, err = run_cli(["--recent", str(recent_file(tmp_path)), "--output", str(target)],
+                             Racing())
+    assert code == 2 and err == "refused: output_write_failed\n"
+    assert target.read_text() == "keep"
+    assert json.loads(out)["state"] == "advice"
+    assert [p.name for p in tmp_path.iterdir() if p.name.startswith(".mio-advice-")] == []
 
 
 def test_default_opener_ignores_proxy_and_redirects(monkeypatch):
@@ -243,7 +278,7 @@ def test_module_imports_no_enforcement_or_socket_path():
             imported.add(node.module or "")
         elif isinstance(node, ast.Import):
             imported.update(alias.name for alias in node.names)
-    assert imported <= {"__future__", "argparse", "sys", "hashlib", "http.client", "ipaddress", "json", "re", "time",
+    assert imported <= {"__future__", "argparse", "sys", "hashlib", "http.client", "ipaddress", "json", "os", "re", "tempfile", "time",
                         "unicodedata", "urllib.error", "urllib.parse", "urllib.request", "datetime",
                         "pathlib", "azazel_nexus.incident_explain", "azazel_nexus.runtime_paths"}
     for word in ("subprocess", "os.system", "socket", "exec(", "eval(", "edge_issuer", "activation"):

@@ -16,6 +16,8 @@ from __future__ import annotations
 
 import hashlib
 import http.client
+import os
+import tempfile
 import ipaddress
 import json
 import re
@@ -134,8 +136,6 @@ def incident_data(row: dict) -> dict:
         "knowledge": [{"technique_id": r["technique_id"], "name": r["name"]}
                       for r in explanation.get("knowledge_refs", [])[:8]],
     }
-    if explanation.get("summary"):
-        data["deterministic_summary"] = explanation["summary"]
     fast = explanation.get("fast_assistance")
     if isinstance(fast, dict):
         data["deterministic_next_checks"] = list(fast.get("next_checks", []))[:8]
@@ -244,6 +244,28 @@ def advise(row: dict, *, endpoint=DEFAULT_ENDPOINT, models=DEFAULT_MODELS, lang=
     return record
 
 
+def check_output(path: Path) -> None:
+    """Before any model call: the target must not exist and its directory must."""
+    if os.path.lexists(path) or not path.parent.is_dir():
+        raise AdviceRefused("output_write_failed")
+
+
+def write_new(path: Path, record: dict) -> None:
+    """Write through a temp file in the same directory and link it into place:
+    the link fails if the target appeared meanwhile, and no partial file is
+    ever left at the target."""
+    fd, temp = tempfile.mkstemp(prefix=".mio-advice-", dir=path.parent)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            json.dump(record, handle, ensure_ascii=False, indent=1)
+            handle.write("\n")
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.link(temp, path)
+    finally:
+        os.unlink(temp)
+
+
 def render_text(record: dict) -> str:
     ref = record["incident_ref"]
     head = (f"[{record['display_label']}] {ref['incident_id']} - Edge would {ref['edge_would']}. "
@@ -283,21 +305,24 @@ def main(argv=None, *, out=None, err=None, root=None, opener=None) -> int:
         if args.show_prompt:
             out.write(build_prompt(row, args.lang))
             return 0
+        if args.output is not None:
+            check_output(args.output)
         record = advise(row, endpoint=endpoint, models=tuple(args.model or DEFAULT_MODELS),
                         lang=args.lang, opener=opener)
-        if args.output is not None:
-            with open(args.output, "x", encoding="utf-8") as handle:
-                json.dump(record, handle, ensure_ascii=False, indent=1)
-                handle.write("\n")
     except AdviceRefused as refused:
         err.write(f"refused: {refused}\n")
         return 2
-    except OSError:
-        err.write("refused: output_write_failed\n")
-        return 2
+    code = 0 if record["state"] == "advice" else 3
+    if args.output is not None:
+        try:
+            write_new(args.output, record)
+        except OSError:
+            # The record is still printed below: the model call is not lost.
+            err.write("refused: output_write_failed\n")
+            code = 2
     out.write(render_text(record) if args.text else
               json.dumps(record, ensure_ascii=False, indent=1) + "\n")
-    return 0 if record["state"] == "advice" else 3
+    return code
 
 
 if __name__ == "__main__":
