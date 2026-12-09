@@ -4,11 +4,10 @@ import json
 
 import pytest
 from azazel_nexus_runtime import hil_capture, virtualization_observation
-from azazel_nexus_runtime import model_admission_evidence as loader
 from nacl.signing import SigningKey
+from test_hil_gateway_evidence import gateway_protocol_fixture
 from test_hil_integration import BASELINE_HOST
-from test_hil_records import fixture_record
-from test_model_admission_evidence import collected_store
+from test_hil_records import fixture_campaign, fixture_record
 
 from azazel_nexus.audit import canonical_event_bytes
 from azazel_nexus.hil_records import (
@@ -16,12 +15,14 @@ from azazel_nexus.hil_records import (
     CAMPAIGN_SCHEMA,
     DRILL_SCHEMA,
     GATE_SCHEMA,
+    GATEWAY_HG07_SCHEMA,
     MIO_CAMPAIGN_SCHEMA,
     SCHEMAS,
     Status,
     validate_record,
 )
 from azazel_nexus.hil_records.evidence import attestation_bytes
+from azazel_nexus.hil_records.gateway import REFS
 from azazel_nexus.virtualization import SENSORS, virtualization_not_observed
 
 LAB_DOMAIN = b"azazel-nexus-lab/v1\0"
@@ -55,10 +56,15 @@ def signed_bundle(record, *, domain=None, manifest_schema=None):
     records = [record, *record.get("runs", [])]
     files = {f"artifacts/record-{i}.json": canonical_event_bytes(value)
              for i, value in enumerate(records)}
+    gate_ids = ["HG-01"]
+    if record.get("schema") == GATEWAY_HG07_SCHEMA:
+        gate_ids = ["HG-07"]
+        for field in REFS:
+            files["artifacts/" + record["observations"][field]] = ("Test observation " + field).encode()
     manifest = {
         "schema": manifest_schema or "azazel-nexus/hil-evidence/v1",
         "run_id": "unit-test", "attestation_ref": "hil-evidence:unit-test",
-        "gate_ids": ["HG-01"], "dut_id": record["dut_id"], "B": {"notes": "test only"},
+        "gate_ids": gate_ids, "dut_id": record["dut_id"], "B": {"notes": "test only"},
         "A": {"artifacts": {path.removeprefix("artifacts/"): {"path": path, "sha256": hashlib.sha256(raw).hexdigest()}
                             for path, raw in files.items()}},
     }
@@ -69,18 +75,53 @@ def signed_bundle(record, *, domain=None, manifest_schema=None):
     return {"bundle_files": files, "public_key": bytes(key.verify_key)}
 
 
+#: A synthetic DUT fingerprint for the protocol fixtures; never an identity.
+H = "hmac-sha256:" + "1" * 64
+
+
+def _campaign():
+    """An accepted-shape M.I.O. campaign record, built only at test time.
+
+    It used to come from the local model admission store's fixture, which
+    left with the model path (ADR-0016). The record is a HIL protocol shape
+    and is still validated; the digests here are synthetic placeholders.
+    """
+    from azazel_nexus.core_reserve import RESERVE_SCHEMA_V4
+
+    observations = dict.fromkeys(SENSORS, "clear")
+    campaign = fixture_campaign()
+    campaign.update(schema=MIO_CAMPAIGN_SCHEMA, dut_fingerprint=H, hardware_class="16GiB",
+                    provenance="measured", synthetic=False, physical_hardware=True,
+                    operator_attestation_ref="hil-evidence:unit-test",
+                    virtualization_not_observed=True, virtualization_observations=observations,
+                    embedding_runtime={"peak_rss_mib": 900, "startup_ms": 100, "retrieval_p50_ms": 10,
+                                       "retrieval_p95_ms": 20,
+                                       "runtime_binary_digest": "sha256:" + "2" * 64,
+                                       "model_digest": "sha256:" + "3" * 64,
+                                       "argv_digest": "sha256:" + "4" * 64})
+    for index, run in enumerate(campaign["runs"]):
+        run.update(provenance="measured", synthetic=False, physical_hardware=True,
+                   hardware_class="16GiB", dut_fingerprint=H, operator_attestation_ref="hil-evidence:unit-test")
+        measurement = run["measurement"]
+        measurement.update(schema=RESERVE_SCHEMA_V4, provenance="measured", profile="lite", host_digest=H,
+                           boot_fingerprint=run["boot_fingerprint"], run_sequence=index + 1,
+                           build_commit="a" * 40, kernel_release="test-linux",
+                           virtualization_not_observed=True, virtualization_observations=observations,
+                           architecture="amd64", platform_profile_id="debian-13-amd64-cp313")
+        measurement["samples"][0]["resident_mib"] += index
+    return json.loads(canonical_event_bytes(campaign))
+
+
 @pytest.fixture
-def protocol_record(tmp_path, monkeypatch, private_os):
-    private_os(loader)
-    collected_store(tmp_path, monkeypatch)
-    campaign = json.loads((tmp_path / "etc/azazel/model-admission/evidence/artifacts/campaign.json").read_bytes())
+def protocol_record():
+    campaign = _campaign()
 
     def make(schema):
         if schema in (CAMPAIGN_SCHEMA, MIO_CAMPAIGN_SCHEMA):
             record = json.loads(json.dumps(campaign))
             record["schema"] = schema
             return record
-        record = fixture_record(schema)
+        record = gateway_protocol_fixture() if schema == GATEWAY_HG07_SCHEMA else fixture_record(schema)
         # In-memory protocol acceptance control, never emitted as evidence.
         record.update(provenance="measured", synthetic=False, physical_hardware=True,
                       operator_attestation_ref="hil-evidence:unit-test")

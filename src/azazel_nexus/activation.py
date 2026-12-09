@@ -57,8 +57,6 @@ __all__ = [
     "common_withholding_reason",
     "lease_refusal",
     "ACTIVATION_CONTROLLER_UNIT",
-    "ARTIFACT_TRANSPORT",
-    "LOCAL_MODEL_PROVIDER",
     "ActivationLease",
     "EdgeBaselineState",
     "CORE_UNITS",
@@ -173,26 +171,12 @@ class UnitDefinition:
 ACTIVATION_CONTROLLER_UNIT = "azazel-activated.service"
 
 
-#: The capability `azazel-model-fetchd.service` needs wired: a Source Registry
-#: that resolves at least one source symbol to an endpoint.
-#:
-#: A name rather than a boolean so that a withholding reason says *what* is
-#: missing, and so that a second unit needing something else cannot satisfy
-#: its requirement by satisfying this one.
-ARTIFACT_TRANSPORT = "artifact_transport"
-
-#: The capability `azazel-mio-locald.service` needs wired: an admitted local
-#: model provider, including verified runtime and production admission evidence.
-#: This build has no admission-evidence loader, so the unit is not granted.
-#:
-#: Separate from `ARTIFACT_TRANSPORT` and not implied by it. Fetching weights
-#: and running them are different capabilities held by different accounts, and
-#: a node that gained one must not be read as having gained the other.
-LOCAL_MODEL_PROVIDER = "local_model_provider"
-
-
-
-
+#: No unit in this build needs a wiring capability. The two that did left
+#: with the local model path (ADR-0016): `azazel-model-fetchd.service`
+#: (`artifact_transport`) and `azazel-mio-locald.service`
+#: (`local_model_provider`). Neither was ever granted, because nothing ever
+#: wired either. `UnitDefinition.wiring` stays, so a later unit that needs
+#: one states it the same way.
 
 
 #: The governed set for the CORE slice.
@@ -241,6 +225,10 @@ CORE_UNITS = (
         "degradation coordinator; never restarts into a broader authority state",
     ),
     UnitDefinition(
+        "azazel-edge-gateway.service", UnitTier.EDGE_BASELINE, "azedgegateway",
+        "signed gateway transit capture on the protected bridge",
+    ),
+    UnitDefinition(
         "azazel-edge-core.service",
         UnitTier.EDGE_BASELINE,
         "azedge",
@@ -272,44 +260,6 @@ CORE_UNITS = (
         "one-shot Edge health and running probe; reads, never starts",
     ),
     UnitDefinition(
-        "azazel-model-fetchd.service",
-        # SUPPORTING for the same reason the probe is: it observes and moves
-        # bytes, and it grants nothing. A fetched artifact is not admitted,
-        # not activated, and reaches the store only through the same
-        # verification an offline import goes through.
-        #
-        # Governed like every other operational unit, which is what keeps it
-        # masked after installation. The one unit permitted an internet
-        # address family is the last one that should start unbidden.
-        UnitTier.SUPPORTING,
-        "azfetch",
-        "artifact fetch service; the only unit with egress, and it admits nothing",
-        # The Source Registry ships empty, so this build resolves no source
-        # symbol to an endpoint and the service exits rather than listen for
-        # work it cannot do. Granting it would enable a unit that fails at the
-        # next boot -- and a node whose systemd reports `degraded` for a thing
-        # that is working as designed is a node where the next real failure
-        # looks like this one.
-        #
-        # A commissioned Source Registry is what wires it. That is deployment
-        # data, signed and reviewed, never a change to this file.
-        wiring=ARTIFACT_TRANSPORT,
-    ),
-    UnitDefinition(
-        "azazel-mio-locald.service",
-        # SUPPORTING for the same reason the others are: it decides nothing
-        # the arbiter decides. A started, crashed or rolled-back model runtime
-        # moves no authority -- `FULL -> LITE -> CORE` is a capability state,
-        # never an authority state.
-        UnitTier.SUPPORTING,
-        "azmio",
-        "local model runtime host; the only unit that could start a model, "
-        "and it starts none",
-        # A pinned runtime alone is insufficient. The unit is not granted
-        # until a model is admitted; HG-05 and operator approval remain closed.
-        wiring=LOCAL_MODEL_PROVIDER,
-    ),
-    UnitDefinition(
         "azazel-mio-entryd.service",
         UnitTier.SUPPORTING,
         "azmioentry",
@@ -321,8 +271,7 @@ CORE_UNITS = (
         # capability for it to need. It reads verified playbooks and answers
         # the entry service's reference verb, so the deterministic handoff
         # can show reviewed playbook text on a node with no admitted model.
-        # It is not the model host and does not stand in for one: the
-        # `local_model_provider` gate on azazel-mio-locald is unchanged.
+        # There is no model host (ADR-0016); this does not stand in for one.
         UnitTier.SUPPORTING,
         "azmioref",
         "model-free playbook reference for the deterministic handoff; "
@@ -449,6 +398,7 @@ class EdgeBaselineState:
     observed_at: Optional[str] = None
     package_version: Optional[str] = None
     package_digest: Optional[str] = None
+    gateway_package_authenticated: bool = False
 
     @property
     def launchable(self) -> bool:
@@ -1024,6 +974,14 @@ class ActivationController:
             return None
 
         if definition.tier is UnitTier.EDGE_BASELINE:
+            if definition.name == "azazel-edge-gateway.service":
+                evidence = self._commissioning_evidence
+                if (type(evidence) is not CommissioningEvidence
+                        or evidence.gateway_topology is None
+                        or commissioning_evidence_binding is None
+                        or evidence.binding != commissioning_evidence_binding
+                        or self._lease.commissioning_evidence_binding != evidence.binding):
+                    return "gateway_topology_unverified: signed gateway path required"
             if self._edge is None:
                 return (
                     "edge_unknown: nothing has established anything about a "
@@ -1032,6 +990,9 @@ class ActivationController:
                 )
             if not self._edge.launchable:
                 return "edge_not_ready: " + ",".join(self._edge.missing_for_launch())
+            if (definition.name == "azazel-edge-gateway.service"
+                    and self._edge.gateway_package_authenticated is not True):
+                return "gateway_package_unverified: authenticated gateway support required"
             return None
 
         # ENFORCEMENT adds a complete commissioning record to all of the above.

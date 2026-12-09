@@ -28,12 +28,12 @@ def test_progressive_observations_advance_next_step(count):
     assert next_step(evaluate(facts)).name == ORDER[count]
 
 
-def test_hg05_is_unmeasured_even_if_caller_marks_everything_complete():
+def test_provider_admission_stays_blocked_even_if_caller_marks_everything_complete():
     steps = evaluate(populated())
     gate = next_step(steps)
     assert gate.name == "provider-admission"
     assert gate.status == "blocked"
-    assert gate.reason == "HG-05: unmeasured; provider admission blocked"
+    assert gate.reason == "no AI provider in this build (ADR-0016); provider admission blocked"
 
 
 def test_optional_steps_are_skipped_and_refusal_is_retained():
@@ -53,7 +53,7 @@ def test_flow_has_no_io_or_runtime_imports():
                    for name in modules)
 
 
-@pytest.mark.parametrize("name", ["host-preflight", "commissioning", "commission-review", "model-import-fetched"])
+@pytest.mark.parametrize("name", ["host-preflight", "commissioning", "commission-review"])
 def test_lab_keeps_complete_reads_and_advances(name):
     facts = populated()
     step = next(step for step in evaluate(facts, lab_host=True) if step.name == name)

@@ -39,12 +39,14 @@ Rosetta 変換によるコンテナ）で同じ digest になることを確認�
 | `audit.chain` | 同じ 4 イベントから同じ監査チェーン（各 link、head、ファイルの sha256）になること。改変 5 種（イベントの編集、前の hash の差替え、hash の改変、sequence の飛び、sequence の重複）を 3 か所（1・2・4 番目）に入れ、検証が壊れたと報告する sequence（`broken_at`）と固定文を記録する | 監査 |
 | `status.read_model` | `azazel-nexus status --json` の read model。[`test_status_view.py`](../tests/unit/test_status_view.py) の golden 10 場面 | 状態表示 |
 | `platform_profile.selection` | `select_profile` の入力 12 通りに対する profile と拒否理由、production use ごとの可否、境界名の対応と読取りの拒否 | 認可（実行基盤） |
-| `mio.route` | route の `select` 5 場面（local のみ）と `fallback_once`、`outcome_for`、`terminal_for` | M.I.O. の経路判定 |
+| `mio.route` | 決定論の引き継ぎの `select`（profile 3 × privacy class 4）と `outcome_for`、`terminal_for` | M.I.O. の経路判定 |
 | `mio.consent`（退役） | 対象の `ConsentStore` は ADR-0014 で削除した。計算はせず、固定値と履歴を `digests.json` の `retired_vectors` に残す | （削除済み）M.I.O. の同意ゲート |
 
 `mio.route` からは、remote の許可の組合せ（`admissions`）と、remote を許可した
 2 場面（`remote_faster`・`tie_to_narrower`）を外した。リモートの候補を経路モデルから
-削除したため（ADR-0014 の PR3b）。理由は `digests.json` の history にある。
+削除したため（ADR-0014 の PR3b）。続いて local の 5 場面と `fallback_once` を外した。
+ローカルモデル経路を削除し、経路が決定論の引き継ぎだけになったため（ADR-0016）。
+理由は `digests.json` の history にある。
 
 ## 3. 比較条件と除外したもの
 
@@ -77,9 +79,9 @@ allow_nan=False)` を UTF-8 にしたもの。`audit.canonical_event_bytes` や
 | ID | 製品が digest から導く ID（incident_id、inbox の entry_id、bundle_digest）は比較する。乱数の ID を作る経路（uuid4 を使う commissioning_draft・operator_enrollment・proposal_export・model_admission_cli）はベクトルに含めない | — |
 | 入力の float | golden 観測の Edge の f64 の時刻は、整数値であることを確かめて整数として入力する。整数値でない float や、ほかの float が現れたらベクトルは止まる | `$.enforcement.metadata.release_due_epoch`、`$.normalized.ingest_epoch`（`GOLDEN_FLOAT_FIELDS`） |
 | 出力の float | 文書から取り除き、取り除いた path をその文書の `excluded_floats` に記録する。path の一覧も digest に入るので、新しい float が現れれば digest が変わる | 下の表 |
-| 測定値 | 含めない。resource の読取り（usable memory）は status の場面で固定値を注入し、ファイルシステムの空きは固定の statvfs を注入する。route の予測に使う elapsed_ms は固定の整数の入力で、実測ではない | — |
-| 埋め込み類似度 | 含めない（ADR-0003 R8。llama.cpp の SIMD 実装によって CPU 間で一致しない可能性がある）。M.I.O. の `gate_frame` の範囲判定はこのベクトルの対象外 | — |
-| 時間に依存する M.I.O. の処理 | 含めない。`MioRouter` の期限計算と試行、send gate の drain の待ち時間は実時間に依存する。判定の部分（`select`・`fallback_once`・`outcome_for`・`terminal_for`・`remote_admission`・同意の世代）だけを含める | — |
+| 測定値 | 含めない。resource の読取り（usable memory）は status の場面で固定値を注入し、ファイルシステムの空きは固定の statvfs を注入する | — |
+| 埋め込み類似度 | 含めない（ADR-0003 R8）。埋め込みはローカルモデル経路とともに撤去した（ADR-0016）。M.I.O. の `gate_frame` の範囲判定はこのベクトルの対象外 | — |
+| 時間に依存する M.I.O. の処理 | 含めない。`MioRouter` の期限計算は実時間に依存する。判定の部分（`select`・`outcome_for`・`terminal_for`）だけを含める。`fallback_once`・`remote_admission`・同意の世代は AI 経路とともに撤去した（ADR-0014、ADR-0016） | — |
 | 例外の文 | 他の package や標準ライブラリの例外文（tar・JSON の decoder など）は Python の版で変わるので含めない。拒否は型名と固定のコード（`gate`・`code`）で比べる。製品が固定文で書く理由（失効の `reason_for`、`RevocationRefused` の固定文）は比べる | `refused_reading` の `reason`（拒否の detail を含む）は外す |
 | パス・uid | 含めない。status の場面では一時ディレクトリの path が出力に無いことを確かめる。実行ユーザー（root か uid 1001 か）で digest は変わらない | — |
 | lab host の印 | `knowledge_lite.lookup` は producer の公開 fixture 鍵を pin するので、印の無い host では `PUBLIC_FIXTURE_KEY` で拒否される。ベクトルは一時ディレクトリに `LAB-HOST` の印を置いて lab を宣言する（`tests/unit/conftest.py` の `lab_host` と同じ）。拒否そのものは緩めず、単体試験で確かめる | `_commissioned_lite` |
@@ -90,7 +92,7 @@ allow_nan=False)` を UTF-8 にしたもの。`audit.canonical_event_bytes` や
 | ベクトル | path |
 | --- | --- |
 | `knowledge_lite.verify` | `$.sample_served[].agg_raw_confidence`（Knowledge の行の信頼度。製品は値を変えずに渡すだけ） |
-| `status.read_model` | `$.sections.edge_loop.evaluated_at`、`$.sections.edge_loop.explainer.snapshot.written_at`、`$.sections.edge_loop.explainer.source.written_at`、`$.sections.edge_loop.intake.snapshot.decoy.last_accepted_at`、`$.sections.edge_loop.intake.snapshot.edge_forward.reported_at`、`$.sections.edge_loop.intake.snapshot.last_accepted_at`、`$.sections.edge_loop.intake.snapshot.last_processed_at`、`$.sections.edge_loop.intake.snapshot.written_at`、`$.sections.edge_loop.intake.source.written_at`、`$.sections.edge_loop.recent.snapshot.incidents[].first_seen`、`$.sections.edge_loop.recent.snapshot.incidents[].last_seen`、`$.sections.edge_loop.recent.snapshot.written_at`、`$.sections.edge_loop.recent.source.written_at`、`$.sections.health[].source.written_at`、`$.sections.storage.source.observed_at`（いずれも注入した時刻を float の epoch 秒で写したもの。鮮度の判定結果は文字列の欄として比較に残る） |
+| `status.read_model` | `$.sections.edge_loop.evaluated_at`、`$.sections.edge_loop.explainer.snapshot.written_at`、`$.sections.edge_loop.explainer.source.written_at`、`$.sections.edge_loop.intake.snapshot.decoy.last_accepted_at`、`$.sections.edge_loop.intake.snapshot.edge_forward.reported_at`、`$.sections.edge_loop.intake.snapshot.last_accepted_at`、`$.sections.edge_loop.intake.snapshot.last_processed_at`、`$.sections.edge_loop.intake.snapshot.written_at`、`$.sections.edge_loop.intake.source.written_at`、`$.sections.edge_loop.recent.snapshot.incidents[].first_seen`、`$.sections.edge_loop.recent.snapshot.incidents[].last_seen`、`$.sections.edge_loop.recent.snapshot.written_at`、`$.sections.edge_loop.recent.source.written_at`、`$.sections.health[].source.written_at`、`$.sections.storage.source.observed_at`、`$.sections.resources.source.observed_at`（ここまでは注入した時刻を float の epoch 秒で写したもの。鮮度の判定結果は文字列の欄として比較に残る）。`$.sections.resources.pressure.cpu.some.avg10`、`$.sections.resources.pressure.cpu.some.avg60`、`$.sections.resources.pressure.cpu.some.avg300`、`$.sections.resources.pressure.cpu.full.avg10`、`$.sections.resources.pressure.cpu.full.avg60`、`$.sections.resources.pressure.cpu.full.avg300`、`$.sections.resources.pressure.memory.some.avg10`、`$.sections.resources.pressure.memory.some.avg60`、`$.sections.resources.pressure.memory.some.avg300`、`$.sections.resources.pressure.memory.full.avg10`、`$.sections.resources.pressure.memory.full.avg60`、`$.sections.resources.pressure.memory.full.avg300`、`$.sections.resources.pressure.io.some.avg10`、`$.sections.resources.pressure.io.some.avg60`、`$.sections.resources.pressure.io.some.avg300`、`$.sections.resources.pressure.io.full.avg10`、`$.sections.resources.pressure.io.full.avg60`、`$.sections.resources.pressure.io.full.avg300`、`$.sections.resources.load.avg1`、`$.sections.resources.load.avg5`、`$.sections.resources.load.avg15`、`$.sections.resources.thermal.package_celsius[]`（資源の測定値。場面では固定ツリーを読むので値は決まっているが、測定値は比べない方針（§3）に従って外す。整数の欄（バイト数・回数・電池の値）と各群の状態は比較に残る） |
 
 ## 4. 実行
 
@@ -170,7 +172,7 @@ digest、両者の一致、固定値との一致を持ち、終了コードは�
 [ADR-0003 D7](adr/0003-arm-software-verification-profile.md#decision) と
 [既知の差](adr/0003-arm-software-verification-profile.md#known-differences-and-follow-up-changes)）。
 
-- **binary**：llama runtime、native 拡張 `_bootstrap_deadline`、wheel、Edge Core の
+- **binary**：native 拡張 `_bootstrap_deadline`、wheel、Edge Core の
   binary の digest。各 module が CPU ごとに固定し、固定値の無い CPU は拒否する。
 - **ABI**：LP64、`SO_PEERGROUPS` など。CPU ごとに確認済みとして記録し、未確認の CPU は
   狭い方の挙動になる。

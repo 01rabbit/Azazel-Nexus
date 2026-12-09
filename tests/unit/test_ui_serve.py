@@ -290,6 +290,47 @@ def test_static_files_are_the_packaged_bytes(ui):
 # -- login, CSRF, Origin -------------------------------------------------------------
 
 
+@pytest.mark.parametrize("route", ["observation", "gateway_observation"])
+def test_positive_observation_lifetime_is_not_reissued_from_the_view_cache(tmp_path, route):
+    class ObservationSource(ui_serve.FixtureSource):
+        kind = "live"
+        reads = 0
+
+        def read(self):
+            self.reads += 1
+            result = super().read()
+            view = result["view"]
+            sections = dict(view["sections"])
+            if self.reads == 1:
+                sections[route] = {
+                    "available": True, "status": "ready",
+                    "reason_code": "unique_signed_observation_match", "valid_for_ms": 500,
+                }
+                if route == "observation":
+                    sections["enforcement"] = dict(sections["enforcement"],
+                                                   commissioning_record="verified_observation")
+            result["view"] = dict(view, sections=sections)
+            return result
+
+    source = ObservationSource(DEMO)
+    harness = Harness(tmp_path, source=source)
+    try:
+        sid, _ = harness.login()
+        first = harness.view(sid).json()["sections"]
+        assert first[route]["valid_for_ms"] == 500
+        commissioning = "verified_observation" if route == "observation" else "not_read"
+        assert first["enforcement"]["commissioning_record"] == commissioning
+        harness.clock.advance(1.5)  # still inside the ordinary two-second cache
+        second = harness.view(sid).json()["sections"]
+        assert source.reads == 2
+        assert second[route]["available"] is False
+        assert second["enforcement"]["commissioning_record"] == "not_read"
+        harness.view(sid)
+        assert source.reads == 2  # non-ready responses can still be cached
+    finally:
+        harness.close()
+
+
 def test_the_view_needs_a_session_and_login_issues_a_strict_cookie(ui):
     assert ui.request("GET", "/api/view").status == 401
     token = ui.login_token()
@@ -756,7 +797,7 @@ def test_unknown_unmeasured_and_stale_words_are_never_healthy():
     for word in UNKNOWNISH:
         assert labels["words"][word][1] != "ok", word
     healthy = {w for w, (_, tone) in labels["words"].items() if tone == "ok"}
-    assert healthy == {"attested", "available", "current", "done", "fresh", "running",
+    assert healthy == {"attested", "available", "current", "done", "fresh", "ready", "running",
                        "verified-ready", "ok"}
 
 
@@ -776,7 +817,7 @@ def test_the_mio_liveness_words_are_labelled_and_never_healthy(tmp_path, monkeyp
             tsv._absent(root, patch)
             tsv._mio_snapshot(root, written_at=written_at)
             mio = tsv._mio_view(root, patch)
-            model = ui_model.project({"schema": "azazel-nexus/status-view/2",
+            model = ui_model.project({"schema": "azazel-nexus/status-view/4",
                                       "sections": {"mio": mio}},
                                      origin={"kind": "fixture"}, served_at="t")
             assert model["sections"]["mio"]["liveness"] == mio["liveness"]
@@ -797,7 +838,7 @@ def test_a_future_observation_reaches_the_page_without_a_period(tmp_path, monkey
 
     tsv._absent(tmp_path, monkeypatch)
     mio = tsv._mio_view(tmp_path, monkeypatch, observed_at="2026-09-21T04:05:00+00:00")
-    model = ui_model.project({"schema": "azazel-nexus/status-view/2", "sections": {"mio": mio}},
+    model = ui_model.project({"schema": "azazel-nexus/status-view/4", "sections": {"mio": mio}},
                              origin={"kind": "fixture"}, served_at="t")
     assert model["sections"]["mio"]["age_s"] is None
     assert model["sections"]["mio"]["reason_code"] == "observed_at_in_future"
@@ -1106,9 +1147,9 @@ def test_storage_is_a_table_and_direct_and_snapshot_cards_say_where_they_read():
     same thing say which path they are, and say so when they disagree."""
     script = _code((STATIC / "app.js").read_text(encoding="utf-8"))
     assert 'storageCard("保存容量", storage)' in script
-    assert 'storageCard("保存容量（場所ごと）", storage)' in script
     assert "function humanBytes(" in script
-    assert script.count("pairNotes(") >= 4  # the helper, two pairs on the overview, one on Knowledge
+    # The helper, the M.I.O. pair and the Knowledge Lite pair (both on SOC, ADR-0019).
+    assert script.count("pairNotes(") >= 3
     reasons = _labels()["reasons"]
     assert "この情報源" in reasons["access_permission_denied"]
 
@@ -1153,7 +1194,7 @@ def test_the_document_carries_the_operator_and_noc_sections(tmp_path, monkeypatc
     """A non-root UI reads these sections, not the root-only sources."""
     view = json.loads(DEMO.read_text(encoding="utf-8"))
     model = ui_model.project(view, origin={"kind": "fixture"}, served_at="t")
-    for name in ("knowledge_status", "mio_status", "services", "storage", "noc"):
+    for name in ("knowledge_status", "mio_status", "services", "storage", "noc", "resources"):
         assert model["sections"][name] == view["sections"][name], name
     assert model["pending"] == {}
 
@@ -1244,7 +1285,7 @@ def test_the_live_source_runs_the_real_status_command(tmp_path, monkeypatch):
     """No stand-in: the CLI's own `status --json` and `setup --json`."""
     monkeypatch.setenv("AZAZEL_ROOT", str(tmp_path))
     read = ui_serve.LiveSource().read()
-    assert read["view"]["schema"] == "azazel-nexus/status-view/2"
+    assert read["view"]["schema"] == "azazel-nexus/status-view/4"
     assert read["setup"]["schema"] == "azazel-nexus/setup/1"
     model = ui_model.project(read["view"], origin=read["origin"], served_at="t",
                              setup=read["setup"], access=read["access"])

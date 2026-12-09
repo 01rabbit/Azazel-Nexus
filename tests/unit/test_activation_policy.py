@@ -64,10 +64,11 @@ def test_allowlist_is_code_fixed_to_the_loop_units():
     # addition: it runs no model, so it is none of the excluded hosts.
     # The loop's audit writer (2026-10-30, ADR 0008) is the second; the
     # bootstrap helper pair stays outside. The Knowledge Context broker and
-    # its observation service were removed (ADR-0013).
+    # its observation service were removed (ADR-0013). Gateway capture is an
+    # explicit Edge baseline, with its own signed topology and runtime guard.
     assert ACTIVATION_UNIT_ALLOWLIST == tuple(sorted(
-        SUPPORTING + ["azazel-edge-core.service", "azazel-mio-referenced.service",
-                      "azazel-auditd-loop.service"]))
+        SUPPORTING + ["azazel-edge-core.service", "azazel-edge-gateway.service",
+                      "azazel-mio-referenced.service", "azazel-auditd-loop.service"]))
     for removed in ("azazel-knowledge-contextd.service", "azazel-mio-contextobsd.service"):
         assert removed not in ACTIVATION_UNIT_ALLOWLIST
     for excluded in ("azazel-model-fetchd.service", "azazel-mio-remoted.service"):

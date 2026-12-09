@@ -104,30 +104,45 @@ def _is_loopback(name: str) -> bool:
     return True
 
 
-def _interfaces(permanent_mac_reader):
+def _is_gateway_bridge(item) -> bool:
+    if item.kernel_name != "br0" or item.is_commissionable:
+        return False
+    entry = Path("/sys/class/net/br0")
+    bridge = entry.resolve(strict=True)
+    return (entry.is_symlink() and bridge == Path("/sys/devices/virtual/net/br0")
+            and (bridge / "bridge").is_dir() and not (bridge / "bridge").is_symlink())
+
+
+def _interfaces(permanent_mac_reader, *, gateway=False):
     included, excluded = [], []
+    bridge = False
     for item in read_interfaces(permanent_mac_reader=permanent_mac_reader, strict_enumeration=True):
         if _is_loopback(item.kernel_name):
             excluded.append(item.kernel_name)
+        elif gateway and _is_gateway_bridge(item):
+            bridge = True
         else:
             included.append(item)
-    return tuple(included), tuple(excluded)
+    return tuple(included), tuple(excluded), bridge
 
 
-def collect_hardware_observations(*, permanent_mac_reader) -> HardwareObservation:
+def collect_hardware_observations(*, permanent_mac_reader, gateway=False) -> HardwareObservation:
     """Keep even refused NICs for callers to handle; never drop silently."""
     try:
         platform = _platform()
         storage, omitted = _storage()
-        interfaces, loopbacks = _interfaces(permanent_mac_reader)
+        observed_links = _interfaces(permanent_mac_reader, gateway=gateway)
+        interfaces, loopbacks, bridge = observed_links
         if (platform != _platform() or (storage, omitted) != _storage()
-                or (interfaces, loopbacks) != _interfaces(permanent_mac_reader)):
+                or observed_links != _interfaces(permanent_mac_reader, gateway=gateway)):
             raise HardwareUnavailable("hardware changed during collection")
         limitations = ["read-only-snapshot-not-authenticated", "snapshot-not-atomic"]
         if any(value is None for value in platform.values()):
             limitations.append("platform-fields-unavailable")
         if omitted:
             limitations.append("virtual-storage-and-partitions-excluded")
+        if bridge:
+            limitations.append("kernel-gateway-bridge-excluded")
         if loopbacks:
             limitations.append("kernel-loopback-excluded")
         if any(item["serial"] is None or item["model_name"] is None for item in storage):

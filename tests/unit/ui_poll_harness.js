@@ -13,11 +13,13 @@ class N {
   setAttribute(k, v) { this.attrs[k] = v; } getAttribute(k) { return this.attrs[k]; }
   addEventListener(t, f) { this.ls[t] = f; } focus() {} closest() { return null; } querySelectorAll() { return []; }
 }
-const nodes = {}; const doc = { getElementById: id => nodes[id] || (nodes[id] = new N(id)), createElement: t => new N(t),
+const listeners = {};
+const nodes = {}; const doc = { hidden: false, getElementById: id => nodes[id] || (nodes[id] = new N(id)), createElement: t => new N(t),
   createTextNode: s => { const n = new N("#t"); n._t = String(s); return n; }, addEventListener() {} };
-let clock = 1e12, timers = [];
+let clock = 1e12, timers = [], timerSequence = 0;
 const sandbox = { Node: N, document: doc, window: { scrollY: 0, scrollTo() {} }, console,
-  setTimeout: (f, ms) => { const t = { f, at: clock + ms, id: timers.length + 1 }; timers.push(t); return t.id; },
+  performance: { now: () => clock - 1e12 },
+  setTimeout: (f, ms) => { const t = { f, at: clock + ms, id: ++timerSequence }; timers.push(t); return t.id; },
   clearTimeout: id => { timers = timers.filter(t => t.id !== id); },
   Date: class extends Date { static now() { return clock; } }, AbortController, Promise, JSON, Object, Array, Math, String, Number, isNaN, isFinite, Error };
 let script = {}; // path -> async function(opts) -> {status, body|invalid}
@@ -27,17 +29,29 @@ vm.createContext(sandbox); vm.runInContext(fs.readFileSync(jsPath, "utf8"), sand
 const flush = async () => { for (let i = 0; i < 20; i++) await new Promise(r => setImmediate(r)); };
 const advance = async ms => { clock += ms; const due = timers.filter(t => t.at <= clock); timers = timers.filter(t => t.at > clock); for (const t of due) t.f(); await flush(); };
 const T = id => doc.getElementById(id).textContent;
-const panelChars = () => ["overview", "incidents", "noc", "knowledge", "detail", "setup"].map(n => T("panel-" + n).length).reduce((a, b) => a + b, 0);
+// The page's screens (ADR-0019). The environment may name others; the checks
+// themselves do not change.
+const env = process.env;
+const PANELS = (env.UI_PANELS || "integrated,soc,noc,sustainment,recovery").split(",");
+const OBS_PANELS = (env.UI_OBSERVATION_PANELS || "soc,noc").split(",");
+const SOC_PANEL = env.UI_SOC_PANEL || "soc";
+const LAYOUT_ON = env.UI_LAYOUT_ON || "全件をカードで表示";   // shown while the incident table is on
+const LAYOUT_OFF = env.UI_LAYOUT_OFF || "一覧表に戻す";       // shown while it is off
+const TABLE_BY_DEFAULT = (env.UI_TABLE_BY_DEFAULT || "1") === "1";
+const panelChars = () => PANELS.map(n => T("panel-" + n).length).reduce((a, b) => a + b, 0);
+const obsText = () => OBS_PANELS.map(n => T("panel-" + n)).join("\n");
 const ok = (b) => ({ status: 200, body: b });
 const res = {};
 (async () => {
   let view = () => ok(MODEL), gate = null;
   script = { "/static/labels.json": async () => ok(LABELS), "/api/session": async () => ok({ authenticated: true, csrf: "c" }),
     "/api/view": async () => (gate ? gate() : view()), "/api/logout": async () => ok({ authenticated: false }) };
-  sandbox.document.getElementById("logout"); doc.getElementById("tab-overview");
+  sandbox.document.getElementById("logout"); doc.getElementById("tab-" + PANELS[0]);
   // fire DOMContentLoaded handler registered via document.addEventListener: grab it by re-running with spy
-  let start; doc.addEventListener = (t, f) => { start = f; }; vm.runInContext(fs.readFileSync(jsPath, "utf8"), sandbox);
-  ["overview","incidents","noc","knowledge","detail","setup"].forEach(n => { doc.getElementById("tab-" + n); doc.getElementById("panel-" + n); });
+  doc.addEventListener = (type, listener) => { listeners[type] = listener; };
+  vm.runInContext(fs.readFileSync(jsPath, "utf8"), sandbox);
+  const start = listeners.DOMContentLoaded;
+  PANELS.forEach(n => { doc.getElementById("tab-" + n); doc.getElementById("panel-" + n); });
   if (process.env.MODE === "start_retry") {
     let n = 0; script["/static/labels.json"] = async () => (n++ < 1 ? { reject: true } : ok(LABELS));
     script["/api/session"] = async () => ok({ authenticated: false, login_token: "t" });
@@ -55,21 +69,52 @@ const res = {};
     res.s401_login_and_cleared = doc.getElementById("login").hidden === false && panelChars() === 0 && T("live") === "" && doc.getElementById("panels").hidden === true;
     console.log(JSON.stringify(res)); return;
   }
+  if (process.env.MODE === "observation_freshness") {
+    const fresh = Object.assign({}, MODEL, { sections: Object.assign({}, MODEL.sections, {
+      enforcement: { commissioning_record: "verified_observation" },
+      observation: { available: true, status: "ready", reason_code: "unique_signed_observation_match", valid_for_ms: 1000 },
+    }) });
+    const verified = () => obsText().includes("verified_observation");
+    const ready = () => obsText().includes("unique_signed_observation_match");
+    view = () => ok(fresh);
+    start(); await flush();
+    res.fresh_observation_shown = verified() && ready();
+    await advance(1000);
+    res.readiness_expires_before_poll = !verified() && !ready() && obsText().includes("observation_status_stale");
+
+    let release;
+    gate = () => new Promise(done => { release = done; });
+    await advance(4000);
+    res.in_flight_poll_still_unavailable = !verified() && !ready();
+    await advance(1200);
+    gate = null; release(ok(fresh)); await flush();
+    res.delayed_response_cannot_extend_readiness = !verified() && !ready();
+
+    listeners.visibilitychange(); await flush();
+    res.visible_tab_uses_fresh_response = verified() && ready();
+    doc.hidden = true; listeners.visibilitychange();
+    res.hidden_tab_withdraws_ready_immediately = !verified() && !ready();
+    view = () => ({ status: 503, body: {} });
+    doc.hidden = false; listeners.visibilitychange(); await flush();
+    res.failed_resume_poll_keeps_observation_unavailable = !verified() && !ready() && /更新停止/.test(T("conn"));
+    console.log(JSON.stringify(res)); return;
+  }
   if (process.env.MODE === "soc_state") {
     // #419 selection/layout state and #416 stale/refusal handling must not leak into one another.
     const row = id => ({ incident_id: id, state: "open", most_severe: 1, last_seen: 1 });
     const withRows = ids => { const m = JSON.parse(JSON.stringify(MODEL)); m.sections = m.sections || {};
       m.sections.edge_loop = { intake: { status: "ok" }, recent: { status: "ok", snapshot: { incidents: ids.map(row) } } }; return m; };
     const find = (n, f) => { if (f(n)) return n; for (const c of n.children) { const r = find(c, f); if (r) return r; } return null; };
-    const panel = () => doc.getElementById("panel-incidents");
+    const panel = () => doc.getElementById("panel-" + SOC_PANEL);
     const click = key => find(panel(), n => n.dataset && n.dataset.focusKey === key).ls.click();
     const shows = (w) => panel().textContent.includes(w);
     view = () => ok(withRows(["inc-a", "inc-b"]));
     start(); await flush();
-    click("layout"); click("incident:inc-a");
-    res.selected_detail_shown = shows("インシデント inc-a") && shows("従来の表示に戻す");
+    if (!TABLE_BY_DEFAULT) click("layout");
+    click("incident:inc-a");
+    res.selected_detail_shown = shows("インシデント inc-a") && shows(LAYOUT_ON);
     view = () => ({ status: 503, body: {} }); await advance(5000);
-    res.temp_failure_keeps_selection_and_layout = shows("インシデント inc-a") && shows("従来の表示に戻す") && /更新停止/.test(T("conn"));
+    res.temp_failure_keeps_selection_and_layout = shows("インシデント inc-a") && shows(LAYOUT_ON) && /更新停止/.test(T("conn"));
     view = () => ok(withRows(["inc-b"])); await advance(5000);
     res.vanished_target_not_replaced = shows("現在の保持一覧にありません") && !shows("インシデント inc-a") && !shows("インシデント inc-b");
     view = () => ok(withRows(["inc-a", "inc-b"])); await advance(5000);
@@ -77,8 +122,9 @@ const res = {};
     view = () => ({ status: 403, body: {} }); await advance(5000);
     res.s403_clears_everything = panelChars() === 0;
     view = () => ok(withRows(["inc-a", "inc-b"])); await advance(5000);
-    res.after403_layout_and_selection_reset = shows("SOC 一覧レイアウトを試す") && !shows("従来の表示に戻す");
-    click("layout");
+    res.after403_layout_and_selection_reset = TABLE_BY_DEFAULT ? shows(LAYOUT_ON) && !shows(LAYOUT_OFF)
+      : shows(LAYOUT_OFF) && !shows(LAYOUT_ON);
+    if (!TABLE_BY_DEFAULT) click("layout");
     res.after403_no_selected_detail = shows("一覧からインシデントを選んで") && !shows("選択した行は現在の保持一覧にありません");
     click("incident:inc-b"); view = () => ({ status: 401, body: {} }); script["/api/session"] = async () => ok({ authenticated: false, login_token: "t" });
     await advance(5000);

@@ -25,7 +25,29 @@ command.
 azazel-nexus hil-preflight
 ```
 
-**Nothing else.** No operator, no timestamp, no identifier.
+For the gateway campaign, select its topology explicitly.
+
+```
+azazel-nexus hil-preflight --gateway
+```
+
+The gateway workflow asks for separate WAN, protected wired and protected AP
+assignments. Confirm transit capture on `br0`, management over the protected
+LAN, and recovery from the local console. The gateway commissioning draft
+and full proposal include these three scope choices for the operator to sign.
+A dedicated passive observation adapter is optional. Before
+writing the encrypted gateway preflight record, the runtime verifies the
+running `br0` has exactly the selected wired and AP ports, the WAN has no
+bridge master, and the wireless device is up in AP mode. An unavailable
+topology blocks the preflight. This check leaves links, forwarding and AP
+configuration untouched. Signature review, capture and traffic acceptance
+remain separate steps.
+
+The command takes no operator, timestamp or identifier.
+
+Run the installed command in a local interactive terminal. Choose each role
+from the options shown. Type `CONFIRM` or `NO` when asked to confirm.
+The terminal hides the host label and approval ID as you enter them.
 
 A command line is read by everyone on the host — `ps`,
 `/proc/<pid>/cmdline`, the shell's history file — so a name passed as an
@@ -44,7 +66,7 @@ record and printed nowhere. The boot ID reaches the audit only inside the
 HMAC: two runs on separate boots have to be distinguishable there, and the
 boot ID itself is raw identity that may not appear.
 
-The options that remain are paths the node reads itself from, and every one
+The internal path options are paths the node reads itself from, and every one
 of them is hidden — an operator who had to name them could name one that
 describes a different machine.
 
@@ -84,7 +106,7 @@ say by how much they differ.
 | | established by | items |
 | --- | --- | --- |
 | `A-1` … `A-11` | the node, read-only | memory class, architecture, distribution, kernel, capacity, free space, LUKS, TPM, wired and wireless inventory, connectivity |
-| `B-1` … `B-9` | the operator, explicitly | management and observation interfaces, every remaining interface left unassigned, whether external communication is forbidden, who, when, the asset or anonymous host ID, approval for reboots, administrative rights |
+| `B-1` … `B-9` | the operator, explicitly | management and observation in the passive campaign, protected LAN administration, console recovery and the three gateway paths in the gateway campaign, every remaining interface left unassigned, whether external communication is forbidden, who, when, the asset or anonymous host ID, approval for reboots, administrative rights |
 
 **No role is inferred.** An interface with no answer is *unanswered*, which
 blocks; it is not *unassigned*, which is something an operator chose.
@@ -123,9 +145,10 @@ The audit receives the closed list of §4 of that document: the anonymous host
 ID, the record generation, the transitions, the approval ID, the HMAC
 fingerprint, and the outcome with the classification of what blocked it.
 
-**The record is the existing one.** `commissioning.CommissioningRecord`, the
-format the wizard already produces, stored as the document its own digest
-covers. A second format would be a second identity policy.
+Both modes store the fields covered by the commissioning record digest. The
+passive record retains its original format. The gateway preflight record has
+schema `azazel-nexus/hil-preflight-record/v2` and includes the three confirmed
+gateway paths. Both use the same composite interface identity policy.
 
 ## 8. A refusal writes nothing
 
@@ -142,14 +165,14 @@ function that writes raw identity, so the next caller cannot route around it.
 
 ## 9. How the node reads itself
 
-Every source is a file or a `stat`. Nothing is executed.
+The command reads files and kernel metadata without invoking external commands.
 
 | fact | source |
 | --- | --- |
 | LUKS | `dm/uuid` under `/sys/dev/block/<major>:<minor>`, which device-mapper sets to `CRYPT-LUKS…` |
 | TPM | the presence of a device under `/sys/class/tpm` — presence only; the TPM's identity is raw identity and is not read |
 | memory class | `/proc/meminfo`, through `resource_profile`, which already owns that reading |
-| interfaces | `azazel_nexus.inventory`, which already owns that reading |
+| interfaces | `azazel_nexus.inventory` for sysfs and the runtime's read-only Netlink reader for the kernel's permanent MAC |
 
 A LUKS check that shelled out to `cryptsetup` would report "not encrypted" on
 a host where the tool is merely absent — the wrong answer in the one direction

@@ -1,0 +1,1 @@
+{"ceiling":"LITE","observed_at":"2026-12-03T09:50:00+00:00","reasons":{"health":{"local":"not_admitted"},"profile":"LITE","resource":"core_reserve_unmeasured"},"record_uncertain":false,"recorded":true,"schema":"azazel-nexus/mio-status/v2","state":"CORE","written_at":1796291422.0}

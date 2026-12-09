@@ -64,7 +64,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable, Mapping, Optional, Sequence
 
-from .commissioning import CommissioningRecord, Proposal
+from .commissioning import GATEWAY_ROLES, CommissioningRecord, Proposal
 from .inventory import InterfaceReadout
 from .resource_profile import ResourceProfile, select_profile
 from .wizard import Answer
@@ -594,13 +594,19 @@ class OperatorDecisions:
     approval_id: str = ""
     reboot_approved: bool = False
     administrative_rights: bool = False
+    gateway: bool = False
 
     def missing(self, *, commissionable: int) -> tuple[str, ...]:
         roles = {role.role for role in self.record.roles} if self.record else set()
         missing: list[str] = []
-        if "management" not in roles:
+        gateway = self.record.gateway_topology if self.gateway and self.record else None
+        protected_management = gateway is not None and gateway.scope.management_path == "protected_lan"
+        if "management" not in roles and not protected_management:
             missing.append("B-1")
-        if "observation" not in roles:
+        if self.gateway:
+            if gateway is None:
+                missing.append("B-2")
+        elif "observation" not in roles:
             missing.append("B-2")
         if len(self.answers) != commissionable or commissionable == 0:
             missing.append("B-3")
@@ -683,7 +689,7 @@ def record_as_document(
     generation: int = 1,
     boot_id: Optional[str] = None,
 ) -> Mapping[str, object]:
-    """The commissioning record as stored. One format, the existing one.
+    """Encode the passive record or the versioned gateway preflight record.
 
     Built from the same fields `CommissioningRecord.digest` covers, so a
     stored record and its digest cannot disagree. `generation` and `boot_id`
@@ -709,6 +715,9 @@ def record_as_document(
         "digest": record.digest(),
         "generation": generation,
     }
+    if record.gateway_topology is not None:
+        document["schema"] = "azazel-nexus/hil-preflight-record/v2"
+        document["gateway_topology"] = record.gateway_topology.document()
     if boot_id is not None:
         document["boot_id"] = boot_id
     return document
@@ -874,6 +883,8 @@ def evaluate(
     roles: dict[str, int] = {}
     for confirmed in decisions.record.roles:
         roles[confirmed.role] = roles.get(confirmed.role, 0) + 1
+    if decisions.record.gateway_topology is not None:
+        roles.update(dict.fromkeys(GATEWAY_ROLES, 1))
     runbook = "hil-8gib-" + fingerprint(
         f"{digest}:{generation}", key=key
     ).split(":", 1)[1][:12]

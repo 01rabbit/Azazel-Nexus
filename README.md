@@ -4,13 +4,48 @@
 
 Obsidian can be shaped into a blade or polished into a mirror. The name reflects an operator’s resolve to protect what matters, reflect on what they see, and act with clarity.
 
-**Azazel-Nexus** is the architecture and implementation space for a field-deployable Azazel system: a rugged Linux PC that can observe a network boundary, make deterministic defensive decisions locally, enforce approved actions, and explain what it did.
+## Cyber Operational Sustainment System
 
-The system is designed around a simple operational rule:
+**Preserve Capability. Extend Endurance. Sustain the Mission.**
 
-> The field node remains safe and useful when disconnected.
+Azazel-Nexus is a field-deployable, integrated SOC/NOC system designed to sustain mission-critical operations under cyber threats, disruption, and resource constraints. Cyber Operational Sustainment is its purpose; security operations (SOC) and network operations (NOC) are its coequal foundational functions. Its target is a self-contained rugged Linux gateway that remains safe and useful when disconnected, preserves legitimate service, and provides auditable evidence for defensive and recovery decisions.
 
-Azazel-Edge is the core decision and enforcement node. Every Nexus contains an embedded tactical knowledge cache, so it is a complete field node rather than a dependent controller. AZ-04 Azazel-Knowledge extends retained context when present and adds no authority the node did not already have. Deception (the embedded Deception Lite and the external AZ-06 module) was removed from this repository on 2026-12-02 and is not a goal here.
+The objective is not maximum feature count, attack detection volume, or uptime at any cost. It is to maintain trustworthy mission capability for as long as required and feasible, within explicit security, safety, authority and resource limits. When continuation is unsafe, a controlled withdrawal and trusted recovery take precedence.
+
+Temporal Advantage remains the defensive mechanism: slow harmful activity, accelerate correct defender response, and preserve legitimate service. Operational Sustainment is the higher-level outcome to be evaluated.
+
+### Integrated SOC/NOC foundation (target contract)
+
+| Function | Scope |
+| --- | --- |
+| SOC | Threat observation, detection, incident analysis, evidence and audit, and policy-bound Edge response when admitted. |
+| NOC | Commissioned network observation, connectivity, interface and service-health evidence, fault diagnosis and recovery support within approved scope. |
+| Operational Sustainment | Correlate security and network evidence with essential-service requirements, resource constraints and recovery options; report uncertainty and tradeoffs to the operator. |
+
+Neither SOC nor NOC is an optional presentation layer. The integration must preserve their independent observations and expose conflicts without inventing a second decision authority. This is a bounded field capability, not a claim of parity with enterprise SOC/NOC suites or of implemented active network management. See [NOC observation](docs/noc-observation.md) and the capability table below for current evidence.
+
+### Design principles (target contract)
+
+- Minimalism: reuse existing mechanisms before adding features; require evidence of mission benefit and affordable lifecycle cost.
+- Mission-first: identify essential services, minimum acceptable performance and interruption limits with the operator.
+- Economy of defense: preserve scarce power, compute, storage, bandwidth and operator attention; protect the deterministic core reserve.
+- Freedom of action: preserve authorized, reversible options rather than treating isolation as the universal response.
+- Controlled degradation: shed optional work before essential functions; never weaken trust checks or expand authority.
+- Trusted reconstitution: recover from independently verified artifacts and explicitly re-establish commissioning; never migrate trust blindly.
+- Evidence before claims: measure mission outcomes externally where feasible, disclose missing observations, and distinguish software tests from physical evidence.
+
+Nexus integrates, observes, records, explains and reports. **Azazel-Edge alone holds deterministic decision and enforcement authority.** M.I.O. and Knowledge provide advisory context; no model or sustainment estimator may authorize network actions. Azazel-Fabric owns shared contracts.
+
+See [Operational Sustainment research and design proposal](docs/operational-sustainment.md) for the research lineage, scope, measures and staged validation. This is a target contract, not a claim of measured endurance or deployed enforcement.
+
+## Product topology correction (target contract)
+
+The gateway observes traffic crossing an explicitly commissioned WAN and protected wired LAN or wireless AP. Its signing and boot procedures bind capture to the protected bridge. A dedicated passive sensor can run independently. Pilot acceptance includes both wired and AP clients, withdrawal on path loss and the I0–I3 audit trail. The planned pilot addition is an AP-capable USB Wi-Fi adapter. Physical acceptance is pending. [Gateway procedure](docs/hil-runbooks/gateway-transit.md) · [Issue #511](https://github.com/01rabbit/Azazel-Nexus/issues/511)
+
+
+Azazel-Edge is the core decision and enforcement node. Every Nexus contains an embedded tactical knowledge cache, so it is a complete field node rather than a dependent controller. AZ-04 Azazel-Knowledge extends retained context when present and adds no authority the node did not already have. Deception (the embedded Deception Lite and the external AZ-06 module) was removed on 2026-12-02 and is outside First Light. The post-first-light standalone target is Edge + M.I.O. (including admitted on-premises AI) + Knowledge Lite + newly designed Deception Lite; external full nodes are optional extensions. This is a target contract, not a current capability. See [ADR-0015](docs/adr/0015-after-first-light-linked-loop.md) and the [Temporal Advantage execution handoff](docs/temporal-advantage-handoff.md). The objective is to slow the adversary, accelerate correct defender response, and preserve legitimate service; prefer simpler containment when more effective.
+
+The planned [Operational Sustainment Console (#523)](https://github.com/01rabbit/Azazel-Nexus/issues/523) replaces the demo-oriented presentation with a field operator workflow, retaining existing safety boundaries. It is a design target, not a deployed UI.
 
 ## Current focus: first light
 
@@ -35,14 +70,14 @@ operational evidence exist). See the
 | --- | --- |
 | **Edge Core verification and activation** | software implementation complete; hardware-unverified. The package check, the generation, the audit chain and the activation controller with its privilege boundary are implemented and tested; no claim about what systemd enforces has been evidenced ([hardware gates](docs/hardware-gates.md)) |
 | **Knowledge Lite** | functional: a correct bundle is imported offline by an operator and its claims served read-only. Not a release, and not a statement about this node's cryptographic implementation ([the consumer](docs/knowledge-lite-consumer.md)) |
-| **Integrated Edge loop** | I0–I3 implemented: the shipped Edge Core is observe-only, its alerts flow one way into intake, evidence and an incident ledger, are explained locally (a deterministic reference banner until a model is admitted) with Knowledge citations when available, shown by `azazel-nexus status` as "Edge would …" and forwarded to the audit chain. The end-to-end stage runs in a Linux container; the run on the pilot machine and the x86_64 Edge package path are pending ([integrated defensive loop](docs/integration-loop.md)) |
-| **M.I.O. (Mission Intelligence Operator)** | The model-free `FAST_ASSESS` and deterministic reference path are available in the current mainline; local or remote model execution remains separately gated by commissioning, admission and hardware evidence. This candidate pins the optional shared MIO advice runtime to `0.1.0.dev20261108+gitguidance8` ([pin record](docs/adr/0009-fabric-pin-v0-10-0.md)); the updated candidate still needs its wheelhouse and integration gates. The explainer also stores a model-free deterministic guidance (`content_kind=deterministic_guidance`, `model_calls=0`, built by `azazel_mio.guidance`) beside each explanation record; the incident card and the handoff package show it as advisory material, never as a model output or an executable recommendation. Knowledge Lite uses a local socket. The full-node Context broker was removed on 2026-12-02 ([ADR-0013](docs/adr/0013-remove-knowledge-context.md)); the incident UI still reads full-node facts an older build recorded ([runtime control plane](docs/mio-runtime.md)). M.I.O. output remains advisory and cannot change Edge's deterministic decision. Optional generation-budget receipts distinguish selected inputs, unverified legacy results and provider cleanup status; production generation admission remains closed ([generation boundary](docs/mio-generation-admission-boundary.md)). |
+| **Integrated Edge loop** | I0–I3 implemented: the shipped Edge Core is observe-only, its alerts flow one way into intake, evidence and an incident ledger, are explained locally (a deterministic reference banner; this build has no AI provider) with Knowledge citations when available, shown by `azazel-nexus status` as "Edge would …" and forwarded to the audit chain. The end-to-end stage runs in a Linux container; the run on the pilot machine and the x86_64 Edge package path are pending ([integrated defensive loop](docs/integration-loop.md)) |
+| **M.I.O. (Mission Intelligence Operator)** | The model-free `FAST_ASSESS` and deterministic reference path are available in the current mainline. This build has no AI provider: remote inference was removed on 2026-12-02 ([ADR-0014](docs/adr/0014-remove-remote-inference.md)) and the local model path (fetching, import, admission and locald) on 2026-12-03 ([ADR-0016](docs/adr/0016-remove-local-model-path.md)); M.I.O. advice is to be designed anew after first light. This candidate pins the optional shared MIO advice runtime to `0.1.0.dev20261108+gitguidance8` ([pin record](docs/adr/0009-fabric-pin-v0-10-0.md)); the updated candidate still needs its wheelhouse and integration gates. The explainer also stores a model-free deterministic guidance (`content_kind=deterministic_guidance`, `model_calls=0`, built by `azazel_mio.guidance`) beside each explanation record; the incident card and the handoff package show it as advisory material, never as a model output or an executable recommendation. Knowledge Lite uses a local socket. The full-node Context broker was removed on 2026-12-02 ([ADR-0013](docs/adr/0013-remove-knowledge-context.md)); the incident UI still reads full-node facts an older build recorded ([runtime control plane](docs/mio-runtime.md)). M.I.O. output remains advisory and cannot change Edge's deterministic decision. |
 | **Platform baseline** | **Debian 13 / amd64**, fixed for v1 ([program plan §15 OF-07](https://github.com/01rabbit/Azazel/blob/main/docs/roadmaps/nexus-boot-program-plan.md), adopted in [ADR-0002](docs/adr/0002-debian-13-baseline.md)). Nothing has been installed from it: no host, no image, no measurement. Ubuntu, Fedora and the RHEL family are a [future evaluation profile](https://github.com/01rabbit/Azazel/blob/main/docs/roadmaps/future-platform-profiles.md), not a v1 support target |
 | **Installer and HIL preflight** | target-local preflight implemented (`azazel-nexus hil-preflight`), and it refuses a host off the baseline; **8 GiB target evidence pending** ([HIL preflight](docs/hil-preflight.md), [Nexus #115](https://github.com/01rabbit/Azazel-Nexus/issues/115)) |
 | **AZ-04 Knowledge** | optional expansion. It extends depth and endurance through explicit contracts and **does not increase the baseline node's authority** ([integrated-node doctrine](docs/nexus-integrated-node.md)) |
 
 **What this does not say.** No measurement of the Core reserve exists on any
-memory class, so every local model provider is refused at the resource gate
+memory class, so a Mission Pack is refused at the resource gate
 ([`HG-05`](docs/hardware-gates.md)). Nothing here has been run on the target
 hardware — a generic rugged x86_64 Linux PC at the resource class deployed,
 which is what every hardware gate means by the phrase. A green pipeline is
@@ -70,11 +105,10 @@ The operator CLI, `azazel-nexus`, answers every subcommand with no network:
 | `installed-files-check` | compare selected files, declared-directory membership and v3 leaf links with a separately pinned manifest from stdin (`--manifest-digest sha256:…`); read-only, not dependency closure or admission |
 | `installed-files-candidate` | prepare a candidate from explicit sorted installed-file JSON on stdin; optional sorted `--directory` / `--link` arguments add membership / leaf-link records; read-only, requires independent review and pin admission |
 | `pack` | offline signed selection inspect/verify/stage/activate/rollback, with dry-run; [Mission Pack lifecycle](docs/mission-pack.md) |
-| `model-import-fetched` | root copies a completed fetch into the #95 verifier and promotes it with `MODEL_ID [--acknowledge-license]`; no network or admission |
 | `status` | everything above, as it currently stands |
 | `health` | units and the audit chain |
 | `ui-login` | print the read-only UI's current one-use login code (operator group only) |
-| `handoff` | `export --incident ID --output-dir DIR` (ID may be `latest`): write one incident's offline expert handoff package (JSON + Japanese Markdown + digest manifest); sensitive identifiers suppressed, nothing uploaded. Validated advisory binding IDs, withholding reasons and unavailable unknowns after restart remain visible ([generation boundary](docs/mio-generation-admission-boundary.md)); [handoff package](docs/handoff-package.md) |
+| `handoff` | `export --incident ID --output-dir DIR` (ID may be `latest`): write one incident's offline expert handoff package (JSON + Japanese Markdown + digest manifest); sensitive identifiers suppressed, nothing uploaded; [handoff package](docs/handoff-package.md) |
 | `hil-preflight` | whether the 8 GiB HG-05 campaign may start on this node. It takes **no arguments**, no sample, and reboots or activates nothing |
 
 The privileged half is a **separate distribution**, `azazel-nexus-runtime`
@@ -116,15 +150,15 @@ This division is intentional. It keeps the authority to change the field boundar
 ```text
                          Mission operator
                                 |
-                        Touch UI / voice alerts
+                        Operator UI / console
                                 |
      +---------------------------------------------------------+
-     | AZAZEL-NEXUS — rugged Linux integrated node            |
+     | AZAZEL-NEXUS — operational sustainment node            |
      |                                                         |
      |  AZ-01 Edge: Observe -> Evidence -> Core -> Arbiter     |
      |                                   |             |       |
      |                            M.I.O. cognition    Enforce  |
-     |                              local / remote    tc/nft   |
+     |                              model-free now    target   |
      |                     Knowledge Lite                      |
      +-----------------------+--------------------+------------+
                              |                    |

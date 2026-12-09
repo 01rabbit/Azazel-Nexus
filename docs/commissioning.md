@@ -1,5 +1,10 @@
 # Commissioning and Activation
 
+## Gateway commissioning
+
+Use the gateway commissioning mode to sign the WAN, protected wired and protected AP identities, the bridge capture scope, protected administration and console recovery. At startup and during operation, a separate watcher checks the admitted path. Old passive signatures retain their existing scope. The zero-transmit procedure below applies when a dedicated passive interface is assigned. [Gateway observation contract](adr/0018-gateway-observation.md) · [Operator procedure](hil-runbooks/gateway-transit.md)
+
+
 Status: **partially implemented contract**. Read-only inventory, commissioning
 records, generation verification, and the activation decision model exist.
 The production activation composition connects the one-shot controller to
@@ -229,6 +234,9 @@ activation or admission is implied by re-commissioning.
 An interface commissioned to the `observation` role is Layer-3 unnumbered and
 transmits nothing. It MUST emit zero DHCP, router solicitation, mDNS, LLDP,
 Wi-Fi probe, or any other frame.
+For the Debian 13 pilot, use the
+[observation link preparation](hil-runbooks/observation-link-preparation.md)
+before raising that adapter.
 
 This is verified, not assumed: the observation interface is held under a
 transmit-count check across link flap, suspend/resume, and driver reload. A

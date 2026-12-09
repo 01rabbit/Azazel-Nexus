@@ -7,17 +7,21 @@ M.I.O.: recorded ceiling: unknown; capability state: unknown; source: entryd rou
 
 CLI baseline capability state: CORE (fixed CORE component set; no live provider assessment)
     continuing: arbiter_interface, audit, deterministic_explanations, evaluators, evidence, operator_plane
-    not available: extended_knowledge, knowledge_lite, local_cognition
+    not available: extended_knowledge, knowledge_lite
 
 enforcement ready: no
 edge-baseline-ready: no
-    no commissioning record exists on this node
+passive observation: unavailable (observation_watch_unavailable)
+gateway observation gate: unavailable (observation_watch_unavailable)
+gateway capture service: unknown
+gateway producer service: unknown
+commissioning: inaccessible
 
 interfaces:
-if-1  not commissionable
+if-1  role_not_verified
     bus_path=devices/pci0000:00/0000:04:00.0, physical_label=LAN1
     blocked: permanent_mac could not be read
-if-2  not commissionable
+if-2  role_not_verified
     bus_path=devices/pci0000:00/0000:05:00.0, physical_label=LAN2
     blocked: permanent_mac could not be read
 
@@ -59,7 +63,7 @@ integration:
     freshness [knowledge_lite]: unavailable
         trust_unreadable | freshness: absent
     cognition_route [mio]: CORE ONLY; local M.I.O. control-plane-only
-        the control plane is implemented and the functional layer is not: the Core reserve is unmeasured (HG-05), so the resource gate refuses every local model provider and none is ever admitted (Nexus#68). This is an embedded feature that cannot supply its capability, which is not the same fact as an external peer being absent | no local model provider is declared; deterministic explanations continue unchanged | resource: envelope 'core'; headroom undecidable because the Core reserve is unmeasured for Nexus (docs/hardware-gates.md HG-05). The envelope is a hardware class and never evidence that a capability fits | trust: no provider is running, so there is no health window to report; an absent provider is not an unhealthy one
+        the control plane is implemented and the functional layer is not: this build has no AI provider: local model inference was removed (ADR-0016), and the advice designed after first light (ADR-0015) is not built yet (Nexus#478). This is an embedded feature that cannot supply its capability, which is not the same fact as an external peer being absent | no local model provider is declared; deterministic explanations continue unchanged | resource: envelope 'core'; headroom undecidable because the Core reserve is unmeasured for Nexus (docs/hardware-gates.md HG-05). The envelope is a hardware class and never evidence that a capability fits | trust: no provider is running, so there is no health window to report; an absent provider is not an unhealthy one
     knowledge_supplier [knowledge]: none
         nothing is supplying this capability; AZ-04 peer is a capability extension and its absence is unavailable, not a defect
     edge [edge_core]: absent
@@ -86,17 +90,12 @@ operator snapshots (each written by its own daemon or observer):
     unit states (units-observe): unavailable (snapshot_absent_or_refused); never read
     passive NOC (noc-observe): unavailable (snapshot_absent_or_refused); never read
     storage: measured
+    resources: measured; cpu pressure some avg60 0.12; memory pressure some avg60 0.12; io pressure some avg60 0.12; memory available 5859 of 7812 MiB; AC online; battery 0 99 %; package 41.0 C; throttle events core 0 package 0
     an observer that is not enabled writes nothing: its line says never read (azazel-nexus setup, step operator-observers)
 
 operator view: partial (inputs_not_all_read)
-    provider: not admitted; refusing gates: admission_switched_off_in_build, core_reserve_unmeasured, admission_record_unread
-    admission build switch: off
-    catalog: absent
+    provider: unavailable (no_provider_in_build)
     inputs not read or not usable here: mio_entry_record
 
 next:
-    No operator has confirmed what this node is attached to. Commission it before anything is activated.
-        azazel-nexus commission
-    if-1 cannot be commissioned as read: permanent_mac could not be read
-    if-2 cannot be commissioned as read: permanent_mac could not be read
-    No interface on this host has a readable permanent MAC, so none can be commissioned. Reading it requires a privileged driver query that this build does not perform: see docs/hardware-gates.md HG-04.
+    nothing is outstanding.

@@ -26,6 +26,8 @@ import pytest
 from azazel_nexus.cli import main
 
 GOLDEN = Path(__file__).resolve().parents[1] / "fixtures" / "status-view"
+#: A fixed /proc and /sys tree for the resources section (ADR-0020).
+HOST_RESOURCES = Path(__file__).resolve().parents[1] / "fixtures" / "host-resources"
 AS_OF = "2026-09-21T04:01:00Z"
 NOW = datetime.fromisoformat(AS_OF).timestamp()
 BOOT = "0f0e0d0c-0b0a-4908-8706-050403020100"
@@ -66,6 +68,13 @@ def _explainer(tmp_path, written_at, **extra):
     return value
 
 
+def _reference_summary():
+    from azazel_nexus.incident_explain import private_text
+    from azazel_nexus.local_advisory import REFERENCE_BANNERS
+
+    return private_text(sorted(REFERENCE_BANNERS)[0][:280], 280)
+
+
 def _recent(written_at):
     from azazel_nexus.incident_explain import build_recent_incident, build_recent_incidents
     from azazel_nexus.local_advisory import HANDOFF_NOTICE
@@ -73,10 +82,12 @@ def _recent(written_at):
 
     explained = build_recent_incident(transition(edge_would="isolate", incident_id="inc-00000000000000a1",
                                                  first_seen=NOW - 300, last_seen=NOW - 20))
+    # This build's shown explanation is deterministic (ADR-0016): a playbook
+    # reference with its fixed banner and the handoff notice.
     explained["explanation"] = {
-        "state": "explained", "route": "local", "outcome": "answered",
-        "summary": "Inspect the interpreter launch", "failure_codes": [],
-        "content_kind": "ai_advice",
+        "state": "reference_shown", "route": "deterministic handoff", "outcome": "refused",
+        "summary": _reference_summary(), "failure_codes": [],
+        "content_kind": "deterministic_reference", "notice": HANDOFF_NOTICE["en"],
         "knowledge_refs": [{"technique_id": "T1059", "name": "Command and Scripting Interpreter",
                             "claim_id": "T1059"}]}
     notice = build_recent_incident(transition(edge_would="notify", incident_id="inc-00000000000000b2",
@@ -172,6 +183,7 @@ def _fixed_storage(monkeypatch):
     usage = SimpleNamespace(f_blocks=1000, f_bfree=600, f_bavail=500, f_frsize=4096, f_flag=0)
     monkeypatch.setattr(status_view, "_storage_probes",
                         (lambda path: usage, lambda path: SimpleNamespace(st_dev=7)))
+    monkeypatch.setattr(status_view, "_resources_root", HOST_RESOURCES)
 
 
 def _base(tmp_path, monkeypatch, *, lab=False, fabric="absent", measured=True):
@@ -342,7 +354,7 @@ SCENARIOS = {
 }
 
 
-def run_scenario(name, tmp_path, monkeypatch, *, json_flag=False):
+def run_scenario(name, tmp_path, monkeypatch, *, json_flag=False, commissioning="inaccessible"):
     """`(exit code, stdout, stderr)` of `status` in the named scenario.
 
     Every scene is a deployment-baseline (x86_64) node, whatever CPU runs the
@@ -355,6 +367,11 @@ def run_scenario(name, tmp_path, monkeypatch, *, json_flag=False):
 
     monkeypatch.setattr(edge_package, "host_architecture", lambda: "x86_64")
     monkeypatch.setattr(edge_package, "PIN", edge_package.PINS["x86_64"])
+    monkeypatch.setattr("azazel_nexus.observation_status.STATUS_PATH",
+                        tmp_path / "runtime" / "azazel-observation" / "status.json")
+    monkeypatch.setattr("azazel_nexus.observation_status.GATEWAY_STATUS_PATH",
+                        tmp_path / "runtime" / "azazel-gateway-observation" / "status.json")
+    monkeypatch.setattr("azazel_nexus.status_view.retained_inputs_status", lambda: commissioning)
     options = SCENARIOS[name](tmp_path, monkeypatch)
     out, err = io.StringIO(), io.StringIO()
     code = main(_argv(tmp_path, *options.get("extra", ()), edge_root=options.get("edge_root"),
@@ -377,10 +394,24 @@ def test_text_matches_the_pre_read_model_golden(name, tmp_path, monkeypatch):
 # -- the read model --------------------------------------------------------
 
 
-def _view(name, tmp_path, monkeypatch):
-    code, out, err = run_scenario(name, tmp_path, monkeypatch, json_flag=True)
+def _view(name, tmp_path, monkeypatch, **options):
+    code, out, err = run_scenario(name, tmp_path, monkeypatch, json_flag=True, **options)
     assert code == 0
     return json.loads(out), out, err
+
+
+def test_observation_readiness_is_independent_from_the_edge_package(tmp_path, monkeypatch):
+    from azazel_nexus import observation_status
+
+    monkeypatch.setattr(observation_status, "observation_state", lambda route="passive": (
+        observation_status.ObservationState("unavailable", "observation_status_stale")
+    ))
+    view, _, _ = _view("edge-ready-lab-host", tmp_path, monkeypatch)
+    assert view["sections"]["enforcement"]["edge_baseline_ready"] is True
+    assert view["sections"]["observation"] == {
+        "available": False, "status": "unavailable", "reason_code": "observation_status_stale",
+        "valid_for_ms": None,
+    }
 
 
 #: Every key the read model may carry, by path (list items are `[]`). The
@@ -393,6 +424,12 @@ ALLOWED = {
     "authority", "authority.decision_and_enforcement", "authority.nexus",
     "authority.edge_decisions", "authority.execution_results", "authority.reason_code",
     "sections",
+    "sections.observation", "sections.observation.available",
+    "sections.observation.status", "sections.observation.reason_code",
+    "sections.observation.valid_for_ms",
+    "sections.gateway_observation", "sections.gateway_observation.available",
+    "sections.gateway_observation.status", "sections.gateway_observation.reason_code",
+    "sections.gateway_observation.valid_for_ms",
     # profile
     "sections.profile", *(f"sections.profile.{k}" for k in (
         "status", "reason_code", "profile", "usable_mib", "source", "source.kind",
@@ -554,6 +591,28 @@ ALLOWED |= {"sections.knowledge_status.content_freshness_evaluated_at",
                 "source", "source.kind", "source.observed_at", "source.withheld",
                 "source.withheld[]"))}
 
+# The resources section (ADR-0020): every field `host_resources` can write.
+_PRESSURE_LINE = ("avg10", "avg60", "avg300", "total_us")
+_BATTERY = ("index", "charge_state", "capacity_percent", "capacity_level", "energy_now_uwh",
+            "energy_full_uwh", "power_now_uw", "voltage_now_uv", "not_reported", "not_reported[]")
+ALLOWED |= {"sections.resources", *(f"sections.resources.{k}" for k in (
+    "status", "reason_code", "source", "source.kind", "source.observed_at", "source.not_read",
+    "source.not_read[]", "pressure",
+    *(f"pressure.{r}.{k}" for r in ("cpu", "memory", "io") for k in (
+        "", "status", "reason_code", "some", "full",
+        *(f"{line}.{f}" for line in ("some", "full") for f in _PRESSURE_LINE))),
+    "memory", *(f"memory.{k}" for k in ("status", "reason_code", "total_bytes", "available_bytes",
+                                         "swap_total_bytes", "swap_free_bytes")),
+    "load", *(f"load.{k}" for k in ("status", "reason_code", "avg1", "avg5", "avg15")),
+    "power", *(f"power.{k}" for k in ("status", "reason_code", "mains", "mains[]", "mains[].index",
+                                       "mains[].online", "batteries", "batteries[]",
+                                       *(f"batteries[].{f}" for f in _BATTERY))),
+    "thermal", *(f"thermal.{k}" for k in ("status", "reason_code", "package_celsius",
+                                           "package_celsius[]")),
+    "throttle", *(f"throttle.{k}" for k in ("status", "reason_code", "cpus_read", "core_events",
+                                             "package_events"))))}
+ALLOWED = {path.rstrip(".") for path in ALLOWED}
+
 # The NOC section (U3). Its snapshot below the top level is the closed shape
 # `noc_status.read_noc_status` checks; test_noc_status covers it.
 ALLOWED |= {"sections.noc", "sections.noc.status", "sections.noc.reason_code", "sections.noc.freshness",
@@ -612,7 +671,7 @@ def _paths(value, prefix=""):
 @pytest.mark.parametrize("name", sorted(SCENARIOS))
 def test_every_key_in_the_view_is_on_the_allowlist(name, tmp_path, monkeypatch):
     view, _, _ = _view(name, tmp_path, monkeypatch)
-    assert view["schema"] == "azazel-nexus/status-view/2"
+    assert view["schema"] == "azazel-nexus/status-view/4"
     extra = sorted(set(_paths(view)) - ALLOWED)
     assert not extra, extra
 
@@ -707,7 +766,7 @@ def test_unknown_is_never_reported_as_healthy(tmp_path, monkeypatch):
     assert health["systemd units"]["reason_code"] == "service_manager_not_queried"
     assert health["audit"]["status"] == "unknown"
     assert health["audit"]["reason_code"] == "snapshot_absent_or_refused"
-    assert s["enforcement"]["reason_code"] == "no_commissioning_record"
+    assert s["enforcement"]["reason_code"] == "commissioning_storage_inaccessible"
 
 
 def test_stale_and_future_snapshots_carry_their_reason(tmp_path, monkeypatch):
@@ -767,7 +826,7 @@ def test_edge_decisions_are_would_and_nothing_was_executed(tmp_path, monkeypatch
         assert row["execution_result"] == {"status": "none",
                                            "reason_code": "nexus_accepts_observe_only"}
     advice = rows[0]["explanation"]
-    assert advice["content_kind"] == "ai_advice"
+    assert advice["content_kind"] == "deterministic_reference"
     assert advice["knowledge_refs"] == [{"technique_id": "T1059",
                                          "name": "Command and Scripting Interpreter",
                                          "claim_id": "T1059"}]
@@ -846,7 +905,7 @@ def test_json_on_a_lab_host_keeps_stdout_parseable(tmp_path, monkeypatch):
     assert err == "LAB HOST\n" and "LAB HOST" not in raw
     assert view["lab_host"] is True
     steps = [a["lab_host_unavailable_step"] for a in view["sections"]["next_actions"]]
-    assert "commissioning" in steps
+    assert "commissioning" not in steps
     edge = view["sections"]["edge_core"]
     assert edge["status"] == "verified-ready" and edge["ready"] is True
     assert edge["probe"]["result"] == "loaded" and edge["probe"]["boot_id"] == "read"
@@ -1079,7 +1138,7 @@ def test_huge_counters_and_ages_stay_exact_or_say_so(tmp_path, monkeypatch):
 
 
 def test_a_lab_host_refused_step_carries_no_command(tmp_path, monkeypatch):
-    view, _, _ = _view("edge-ready-lab-host", tmp_path, monkeypatch)
+    view, _, _ = _view("edge-ready-lab-host", tmp_path, monkeypatch, commissioning="absent")
     actions = view["sections"]["next_actions"]
     refused = [a for a in actions if a["lab_host_unavailable_step"]]
     assert refused and all(a["command"] is None for a in refused)
@@ -1549,7 +1608,11 @@ def test_without_a_snapshot_a_recent_record_still_counts(tmp_path, monkeypatch):
     assert mio["liveness"]["evidence"] == "route_ledger_record"
 
 
-def test_recent_view_preserves_checked_slow_projection():
+def test_an_older_slow_analysis_is_accepted_and_not_shown():
+    # The slow lane left with ADR-0016. An older build's checked slow
+    # projection is still read (and still refused when malformed), and the
+    # view drops it.
+    from azazel_nexus.incident_explain import read_recent_incidents
     from azazel_nexus.status_view import _recent_extra
     recent = _recent(NOW - 2)
     slow = {'state': 'degraded', 'usage': 'unknown', 'budget': {
@@ -1560,15 +1623,18 @@ def test_recent_view_preserves_checked_slow_projection():
                      {'task': 'identify_evidence_gaps', 'dispatched': False},
                      {'task': 'recommend', 'dispatched': False}]}}
     recent['incidents'][0]['explanation']['slow_analysis'] = slow
+    read = read_recent_incidents(json.dumps(recent).encode())
+    assert read is not None
+    assert 'slow_analysis' not in read['incidents'][0]['explanation']
     snapshot = {}
-    _recent_extra(recent, snapshot)
-    from azazel_nexus.incident_explain import SLOW_WITHHOLD_REASONS
-    assert snapshot['incidents'][0]['explanation']['slow_analysis'] == {
-        **slow, 'reason_code': 'no_current_slow_result',
-        'reason_ja': SLOW_WITHHOLD_REASONS['no_current_slow_result']}
+    _recent_extra(read, snapshot)
+    assert 'slow_analysis' not in snapshot['incidents'][0]['explanation']
     slow['budget']['reasons'].append('private payload')
-    with pytest.raises(Exception):
-        _recent_extra(recent, {})
+    try:
+        refused = read_recent_incidents(json.dumps(recent).encode())
+    except ValueError:
+        refused = None
+    assert refused is None
 
 
 def _recent_fast(fast):
@@ -1609,3 +1675,25 @@ def test_recent_row_without_fast_assistance_has_no_key(tmp_path):
     assert "fast_assistance" not in _recent_fast(None)
 
 
+
+
+def test_gateway_readiness_is_separate_from_passive_and_redacts_epoch(tmp_path, monkeypatch):
+    from azazel_nexus import observation_status
+
+    epoch = "01020304-0506-4708-890a-0b0c0d0e0f00"
+
+    def read(route="passive"):
+        if route == "gateway":
+            return observation_status.ObservationState(
+                "ready", "unique_signed_observation_match", (1, 2, 3, 4, 5),
+                valid_for_ms=850, acquisition_epoch=epoch,
+            )
+        return observation_status.ObservationState("unavailable", "observation_status_stale")
+
+    monkeypatch.setattr(observation_status, "observation_state", read)
+    view, raw, _ = _view("edge-ready-lab-host", tmp_path, monkeypatch)
+    assert view["sections"]["gateway_observation"]["available"] is True
+    assert view["sections"]["gateway_observation"]["valid_for_ms"] == 850
+    assert view["sections"]["observation"]["available"] is False
+    assert view["sections"]["enforcement"]["commissioning_record"] != "verified_observation"
+    assert epoch not in raw

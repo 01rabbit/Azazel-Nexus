@@ -145,10 +145,11 @@ READINESS: Mapping[str, Readiness] = {
         feature="mio",
         functional=False,
         missing=(
-            "the Core reserve is unmeasured (HG-05), so the resource gate refuses "
-            "every local model provider and none is ever admitted"
+            "this build has no AI provider: local model inference was removed "
+            "(ADR-0016), and the advice designed after first light (ADR-0015) "
+            "is not built yet"
         ),
-        issue="Nexus#68",
+        issue="Nexus#478",
     ),
 }
 

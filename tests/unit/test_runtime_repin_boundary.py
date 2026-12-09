@@ -1,7 +1,6 @@
 """Enumerate all repin call sites; operator status and network cannot reach it."""
 
 import ast
-import hashlib
 import tomllib
 from pathlib import Path
 
@@ -71,39 +70,15 @@ def _graph_roots(graph):
     operator_tools = {"az-nexus-commission", "az-nexus-bootstrap", "az-core-reserve-probe"}
     roots = {target.split(":")[0] for name, target in scripts.items()
              if name not in operator_tools and name != "az-commissiond"}
-    roots |= {"azazel_nexus.cli", "azazel_nexus_runtime.artifact_egress",
-              "azazel_nexus_runtime.inference_egress"}
+    roots |= {"azazel_nexus.cli", "azazel_nexus_runtime.inference_egress"}
     roots |= {module for module in graph if module.rsplit(".", 1)[-1] in {
         "operator", "operator_view", "status", "remote_trust", "remote_envelope",
-        "mio_locald", "mio_remoted", "model_fetchd", "auditd", "watchdog"}}
+        "mio_remoted", "auditd", "watchdog"}}
     return roots
 
 
 def _check_graph(sources):
     graph = {_module(path): _imports(path, source) for path, source in sources.items()}
-    # activated's existing evidence loader imports only this read-only helper.
-    # Pin the helper source so this exception cannot acquire a repin/main call.
-    # This is a symbol-specific edge, not an exemption for either whole module.
-    loader = ast.parse(sources[RUNTIME / "commissioning_input.py"])
-    cli_imports = [node for node in ast.walk(loader) if isinstance(node, ast.ImportFrom)
-                   and node.module in {"commission_cli", "azazel_nexus_runtime.commission_cli"}]
-    assert len(cli_imports) == 1
-    assert [(alias.name, alias.asname) for alias in cli_imports[0].names] == [
-        ("_PermanentAddresses", None)]
-    cli = ast.parse(sources[RUNTIME / "commission_cli.py"])
-    helper = next(node for node in cli.body if isinstance(node, ast.ClassDef)
-                  and node.name == "_PermanentAddresses")
-    assert hashlib.sha256(ast.get_source_segment(
-        sources[RUNTIME / "commission_cli.py"], helper).encode()).hexdigest() == (
-        "697a828c9cdd56092251df27fdcf378fb7660ffc7345e353e28b1448206e9575")
-    # Repin imports must stay deferred inside main; importing the helper alone
-    # must never load the confirmation module.
-    assert all(not (isinstance(node, ast.ImportFrom)
-                    and "repin_confirmation" in (node.module or "")) for node in cli.body)
-    graph["azazel_nexus_runtime.commissioning_input"] -= {
-        "azazel_nexus_runtime.commission_cli",
-        "azazel_nexus_runtime.commission_cli._PermanentAddresses"}
-
     # activated's bootstrap inventory decoder also imports the existing
     # commissioning inventory limit. Pin this exact constant-only edge.
     inventory = ast.parse(sources[RUNTIME / "bootstrap_commission_inventory.py"])
@@ -198,7 +173,7 @@ def test_exact_modules_import_repin_confirmation():
 ])
 def test_the_scans_would_notice_a_planted_importer(source):
     sources = _sources()
-    path = RUNTIME / "mio_locald.py"
+    path = RUNTIME / "mio_entryd.py"
     sources[path] += "\n" + source + "\n"
     for check in (_check_graph, _check_repin_names, _check_importers):
         with pytest.raises(AssertionError):
@@ -232,8 +207,8 @@ def test_only_commission_cli_calls_interactive_client():
 def test_the_scans_would_notice_widened_read_only_cli_edge(change):
     sources = _sources()
     if change == "helper":
-        path = RUNTIME / "commission_cli.py"
-        sources[path] = sources[path].replace("return self.snapshot is not None", "return main() and self.snapshot is not None")
+        path = RUNTIME / "netlink.py"
+        sources[path] += "\nfrom .commission_cli import main\n"
     else:
         path = RUNTIME / "commissioning_input.py"
         sources[path] += "\nfrom .commission_cli import main\n"

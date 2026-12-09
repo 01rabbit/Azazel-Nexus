@@ -369,7 +369,8 @@ def test_no_line_anywhere_calls_an_absent_module_connected(tmp_path):
 def test_status_does_not_claim_enforcement_ready_on_an_uncommissioned_node(tmp_path):
     _, text = _run(["status"], tmp_path)
     assert "enforcement ready: no" in text
-    assert "no commissioning record exists on this node" in text
+    assert "commissioning: " in text
+    assert "no commissioning record exists on this node" not in text
 
 
 def test_status_never_prints_a_kernel_name(tmp_path):
@@ -699,6 +700,9 @@ def _verified_package(tmp_path):
     root.mkdir()
     payload = archive({"bin/azazel-edge-core": elf_stub(PIN.architecture),
                        "config/redirect_policy.yaml": POLICY})
+    # Pin the synthetic archive's gzip OS byte for text goldens. CPython
+    # 3.13 writes 255 here, while the older Linux zlib path writes 3.
+    payload = payload[:9] + b"\x03" + payload[10:]
     (root / PIN.artifact_name).write_bytes(payload)
     (root / PIN.manifest_name).write_text(
         json.dumps(
@@ -1028,14 +1032,17 @@ def test_the_status_screen_says_which_kind_of_gap_each_embedded_feature_has(tmp_
 
     Knowledge Lite is **functional** (#67): a correct bundle can be imported
     offline and its claims served, so it reports its own state -- on a node
-    with no bundle, `unavailable`. Local M.I.O. has no functional layer.
+    with no bundle, `unavailable`. Local M.I.O. has no functional layer: this
+    build has no AI provider (ADR-0016), and the screen names the issue that
+    tracks what comes after first light.
     """
 
     text = _status(tmp_path)
     assert "freshness [knowledge_lite]: unavailable" in text
     assert "local M.I.O. control-plane-only" in text
     assert "freshness [knowledge_lite]: control-plane-only" not in text
-    assert "Nexus#68" in text, "Nexus#68 is not named on the screen"
+    assert "Nexus#478" in text, "Nexus#478 is not named on the screen"
+    assert "ADR-0016" in text
 
 
 def test_the_screen_does_not_describe_an_embedded_gap_as_an_absent_peer(tmp_path):
@@ -1129,16 +1136,13 @@ def test_a_defect_row_is_marked_on_the_screen(tmp_path):
     from azazel_nexus.capability import CapabilityState
     from azazel_nexus.cli import _render_integration
     from azazel_nexus.cognition import read_cognition
-    from azazel_nexus.compatibility import TestedTupleSet
     from azazel_nexus.integration import EdgePresence, build_view
     from azazel_nexus.resource_profile import ResourceProfile
 
     view = build_view(
         capability=CapabilityState.CORE,
         knowledge=None,  # the embedded feature is not there at all
-        cognition=read_cognition(
-            [], profile=ResourceProfile.CORE, tested=TestedTupleSet(), host=None
-        ),
+        cognition=read_cognition(profile=ResourceProfile.CORE),
         edge=EdgePresence.ABSENT,
     )
     out = io.StringIO()
@@ -1157,6 +1161,7 @@ def test_status_vm_lab_guidance_and_unknown_mio(tmp_path, monkeypatch):
     marker = tmp_path / "LAB-HOST"
     marker.touch()
     monkeypatch.setattr(lab_host, "LAB_HOST_MARKER", marker)
+    monkeypatch.setattr("azazel_nexus.status_view.retained_inputs_status", lambda: "absent")
     monkeypatch.setenv("AZAZEL_ROOT", str(tmp_path))
     code, text = _run(["status"], tmp_path)
     assert code == 0

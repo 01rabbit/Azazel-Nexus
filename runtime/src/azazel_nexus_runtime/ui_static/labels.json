@@ -24,6 +24,11 @@
     }
   },
   "words": {
+    "inaccessible": ["読み取り不可", "unknown"],
+    "legacy": ["旧形式の入力", "unknown"],
+    "verified_observation": ["署名済み観測役割を確認", "info"],
+    "ready": ["準備完了", "ok"],
+    "commissioning_required": ["コミッショニングが必要", "warn"],
     "absent": [
       "なし（未構成）",
       "unknown"
@@ -458,6 +463,17 @@
     ]
   },
   "reasons": {
+    "commissioning_storage_inaccessible": "保護されたコミッショニング領域を確認できない",
+    "legacy_commissioning_unverified": "旧形式の入力を検出したが署名済みの割当は未確認",
+    "commissioning_not_read": "この読み取り元では保護された入力を開かない",
+    "signed_commissioning_unverified": "署名済みコミッショニング用の入力を検出したが内容は未検証",
+    "observation_commissioning_verified": "起動時に検証された観測役割を現在の監視状態から確認した",
+    "unique_signed_observation_match": "署名済みコミッショニングに一致する観測インターフェースが 1 つある",
+    "observation_identity_changed": "観測インターフェースの識別情報が変わった",
+    "observation_not_commissioned": "観測インターフェースがコミッショニングされていない",
+    "observation_watch_unavailable": "観測インターフェースの現在の状態を確認できない",
+    "observation_status_stale": "観測インターフェースの状態の有効期間が過ぎた",
+    "observation_grant_changed": "観測状態に対応する起動許可を確認できない",
     "access_permission_denied": "UI のアカウント（azui）にはこの情報源を読む権限がない",
     "access_absent": "ファイルが無い（daemon が書いていない、または停止中）",
     "audit_chain_failed": "監査チェーンの検証に失敗",
@@ -516,6 +532,8 @@
     "unit_failed": "失敗した unit がある",
     "unit_state_unread": "状態を読めなかった unit がある",
     "no_location_measured": "どの保存場所も測定できなかった",
+    "no_resource_measured": "どの資源の値も読めなかった",
+    "unparsable": "読めたが、決まった形式ではなかった",
     "status_unrecognised": "Knowledge Lite の応答が既知の語彙に無い",
     "bus_unavailable": "systemd のバスに接続できない",
     "read_refused": "unit 状態の読取が拒否された",
@@ -529,6 +547,7 @@
     "netlink_malformed": "netlink の応答が壊れている",
     "socket_not_netlink": "netlink ではないソケットが渡された",
     "not_reported": "カーネルが値を報告していない",
+    "permission_denied": "この account には読む権限が無い",
     "file_absent": "ファイルが無い",
     "file_not_regular": "通常ファイルではない",
     "file_unparsable": "ファイルを解釈できない",
@@ -572,15 +591,15 @@
     "catalog_unreadable": "catalog を読めない（入出力の失敗）",
     "section_version_unsupported": "この画面が対応していない版の節（誤読を避けて表示しない）",
     "integrity_not_reverified": "導入時に digest を確認した記録はあるが、この画面では再検証していない",
-    "incident_list_ahead_of_intake": "一覧の未解決の件数が受信側の総数より多い（終了の反映遅れの可能性。「なし」とは言わない）"
+    "incident_list_ahead_of_intake": "一覧の未解決の件数が受信側の総数より多い（終了の反映遅れの可能性。「なし」とは言わない）",
+    "no_provider_in_build": "このビルドには AI の提供元が無い（ADR-0016）"
   },
   "sections": {
-    "overview": "概況（4 つの問い）",
-    "incidents": "インシデント",
-    "noc": "NOC",
-    "knowledge": "Knowledge",
-    "detail": "専門情報",
-    "setup": "セットアップ・復旧"
+    "integrated": "INTEGRATED 統合状況",
+    "soc": "SOC セキュリティ運用",
+    "noc": "NOC ネットワーク運用",
+    "sustainment": "SUSTAINMENT 作戦持続",
+    "recovery": "RECOVERY 復旧・証拠・引継ぎ"
   },
   "keys": {
     "active_checks": "能動確認",
@@ -759,7 +778,10 @@
     "not shown: the model store was not read by this account. Run azazel-nexus status as root on the terminal": "表示しない：このアカウントではモデルの保存場所を読んでいない。端末で root として azazel-nexus status を実行する",
     "not shown: the profile or the remote consent was not read by this account. Run azazel-nexus status as root on the terminal": "表示しない：このアカウントでは上限またはリモート利用の同意を読んでいない。端末で root として azazel-nexus status を実行する",
     "the catalog was refused; nothing from it is shown, and it is not shown as absent": "catalog は拒否された。中身は表示せず、「提示されていない」とも表示しない",
-    "not available: the catalog was refused. Inspect it on the terminal before any import": "利用できない：catalog が拒否された。導入の前に端末で確認する"
+    "not available: the catalog was refused. Inspect it on the terminal before any import": "利用できない：catalog が拒否された。導入の前に端末で確認する",
+    "M.I.O. answers with the deterministic handoff; this build has no AI provider (ADR-0016)": "M.I.O. は決定論的な引き渡しで答える。このビルドには AI の提供元が無い（ADR-0016）",
+    "this build has no AI provider: local model inference, with its fetch, import and admission, was removed (ADR-0016). The deterministic handoff answers, and the profile does not change that": "このビルドには AI の提供元が無い。ローカルモデルの推論は、取得・導入・承認とともに撤去された（ADR-0016）。決定論的な引き渡しが答え、上限（profile）を変えてもそれは変わらない",
+    "displayed": "表示のみ"
   },
   "summary": {
     "basis": {
@@ -786,11 +808,11 @@
     "next": {
       "read_model_unavailable": "状態を読めない。端末で azazel-nexus status を実行して確認する",
       "check_uplink": "通信の経路を確認する（NOC 画面。必要ならネットワーク担当へ連絡）",
-      "review_incidents_and_hand_off": "インシデント画面で内容を確認し、専門家へ引き継ぐ",
-      "check_failed_units": "失敗している unit を確認する（セットアップ・復旧画面）",
+      "review_incidents_and_hand_off": "SOC 画面でインシデントを確認し、専門家へ引き継ぐ",
+      "check_failed_units": "失敗している unit を確認する（RECOVERY 画面）",
       "enable_observers": "観測器（NOC・unit 状態）が有効化されていない。端末で次のコマンドを実行して有効化する",
       "check_unreadable_sources": "この画面で読めない情報源がある。端末で azazel-nexus status を確認し、必要なら install.sh を再実行する",
-      "check_stale_sources": "古くなった情報源がある。書き手の daemon が止まっていないか確認する（詳細画面）",
+      "check_stale_sources": "古くなった情報源がある。書き手の daemon が止まっていないか確認する（その情報源の画面の詳細ビュー）",
       "continue_setup": "セットアップの次の手順を進める",
       "keep_monitoring": "対応が必要な項目はない。この画面で監視を続ける"
     },
@@ -804,7 +826,7 @@
       "recent": "インシデント一覧"
     },
     "ov_section": {
-      "cognition": "M.I.O.（提供元の承認）",
+      "cognition": "M.I.O.（提供元）",
       "resources": "資源",
       "catalog": "モデル catalog",
       "import": "オフライン導入"

@@ -9,7 +9,6 @@ from azazel_nexus_runtime.mio_capability import read_capability
 from azazel_nexus_runtime.mio_router import MioRouter
 from azazel_nexus_runtime.protocol import RequestRefused
 
-from azazel_nexus import model_admission
 from azazel_nexus.audit import AuditChainBroken, AuditUnavailable
 from azazel_nexus.mio_profile import MioProfile
 
@@ -61,7 +60,6 @@ def test_each_changed_reason_records_once_even_at_same_state(owner):
         "profile": "FULL", "resource": "core_reserve_unmeasured",
         "health": {"local": "not_admitted"},
     }
-    assert model_admission.LOCAL_MODEL_ADMISSION_ENABLED is False
 
 
 def test_restart_uses_last_transition_not_ledger_head(owner):
@@ -185,7 +183,7 @@ def test_a_request_probes_the_local_daemon_once_and_both_records_agree(owner):
     events = [item.event for item in service.router.ledger]
     availability = next(e for e in events if e["event_type"] == "mio.entry.availability")
     assert availability["local"] == "local_not_admitted"
-    assert set(availability) == {"event_type", "local", "local_refusal", "occurred_at"}
+    assert set(availability) == {"event_type", "local", "occurred_at"}
     assert transitions(service)[0]["reasons"]["health"]["local"] == "not_admitted"
 
 

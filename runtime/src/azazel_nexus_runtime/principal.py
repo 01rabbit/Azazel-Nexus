@@ -104,7 +104,8 @@ class Principal:
         }
 
 
-#: The service accounts `IMPLEMENTATION_SPEC.md` §3 names, except `azui`.
+#: The service accounts `IMPLEMENTATION_SPEC.md` §3 names, except `azui` and
+#: `azmio` (the local model host's, removed with ADR-0016).
 #:
 #: Listed rather than discovered so that an account created by something other
 #: than the package does not become a service principal by existing.
@@ -113,8 +114,8 @@ class Principal:
 #: reads snapshots and holds no service authority of its own (the
 #: specification's UI -> arbiter row is "`azui` plus operator authorization",
 #: never service authority). Listing it here made it a SERVICE principal at
-#: every daemon that uses the default `PrincipalPolicy.resolve()` -- the model
-#: fetcher (`model.fetch`, outbound acquisition) and auditd (`audit.append`,
+#: every daemon that uses the default `PrincipalPolicy.resolve()` -- such as
+#: auditd (`audit.append`,
 #: forged audit events). It stays in `DAEMON_ACCOUNTS`, so it is never an
 #: operator either: a UI process is neither a service nor an operator at any
 #: daemon unless that daemon names it explicitly.
@@ -124,7 +125,6 @@ SERVICE_ACCOUNTS = (
     "azeval",
     "azarbiter",
     "azenforce",
-    "azmio",
     "azknowledge",
     "azmodule",
     "azvoice",
@@ -139,7 +139,7 @@ SERVICE_ACCOUNTS = (
 #: keeps the two in step). None of them is ever an operator, whatever groups
 #: its process carries. A unit's `SupplementaryGroups=azazel-operator` lets
 #: entryd reach provider sockets; it must not make entryd an operator at
-#: commissiond, auditd, watchdog or the fetcher, which do not list it as a
+#: commissiond, auditd or watchdog, which do not list it as a
 #: service. Before `SO_PEERGROUPS` was read on Linux this could not happen,
 #: because no supplementary group was ever seen.
 DAEMON_ACCOUNTS = tuple(dict.fromkeys((
@@ -149,10 +149,18 @@ DAEMON_ACCOUNTS = tuple(dict.fromkeys((
     "azintake",
     "azexplain",
     "azedge",
+    # No longer created (ADR-0016), but an older host may still have them:
+    # they stay here so a leftover process under either is never read as an
+    # operator. Neither is a service principal any more.
     "azfetch",
+    "azmio",
     "azmioentry",
     "azmioref",
     "aznoc",
+    "azobserve",
+    "azedgegateway",
+    "azgatewaycapture",
+    "azgatewaywatch",
 )))
 
 #: Who may reach a daemon socket at all.

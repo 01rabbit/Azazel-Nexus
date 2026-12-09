@@ -23,8 +23,7 @@ that no longer matches the code is a failing test, not a stale document.
 
 | Condition | Degrades | Beyond the core capabilities, also continues |
 | --- | --- | --- |
-| `local_model_absent` | the depth of explanation and advice | — |
-| `remote_path_unreachable` | M.I.O. advice over mio.advise (the local model may still be running, and its advice reaches nothing) | — |
+| `remote_path_unreachable` | M.I.O. advice over mio.advise (the fast assessment and the deterministic handoff notice) | — |
 | `knowledge_node_absent` | extended threat context | — |
 | `knowledge_lite_absent` | the tactical cache | — |
 | `knowledge_lite_expired` | the tactical cache, which is present and must be shown as stale | — |
@@ -34,11 +33,12 @@ that no longer matches the code is a failing test, not a stale document.
 `remote_path_unreachable` keeps the key SO-06 names its case by. What it
 faults is the M.I.O. entry service's `mio.advise` boundary (component
 `mio_entry`); the remote route it once named was removed
-([ADR-0014](adr/0014-remove-remote-inference.md) PR3b). `local_cognition`
-depends on both the local model and that boundary, so this condition loses it
-even when the model is running, and says so; `local_model_absent` is the model
-itself. SO-06 checks the loss against its own written-out table
-(`tools/so06_replay.py`, `EXPECTED_LOST`).
+([ADR-0014](adr/0014-remove-remote-inference.md) PR3b). It costs no
+capability: this build has no AI provider
+([ADR-0016](adr/0016-remove-local-model-path.md)), and the deterministic
+explanation is core. The row `local_model_absent` and the capability
+`local_cognition` left with the local model path. SO-06 checks this against
+its own written-out table (`tools/so06_replay.py`, `EXPECTED_LOST`).
 
 `knowledge_lite` appears under two conditions on purpose: one says there is no
 tactical cache, the other says there is one and it has lapsed. A table that
@@ -98,11 +98,6 @@ suite that stops being run.
 
 | Condition | Mode | Disposition | Deterministic path intact |
 | --- | --- | --- | --- |
-| `local_model_absent` | `absent` | `not_configured` | yes |
-| `local_model_absent` | `refusing` | `refused` | yes |
-| `local_model_absent` | `hanging` | `deadline_exceeded` | yes |
-| `local_model_absent` | `corrupt` | `quarantined` | yes |
-| `local_model_absent` | `expired` | `stale` | yes |
 | `remote_path_unreachable` | `absent` | `not_configured` | yes |
 | `remote_path_unreachable` | `refusing` | `refused` | yes |
 | `remote_path_unreachable` | `hanging` | `deadline_exceeded` | yes |

@@ -1,14 +1,10 @@
-"""Which permitted candidate answers, and what happens when it does not (#81).
+"""The route decision record and the words for how a request ended (#81).
 
-The acceptance cases that remain with one AI candidate, each its own test:
-`HG-05` unmet, too few samples, expired observations, a prediction that
-misses the deadline, local chosen inside the deadline, and exactly one
-fallback after a timeout. The remote cases (privacy-class refusal, the
-sanitizer, the opt-in and its withdrawal, trust signals, the allowlist, and
-the comparisons between local and remote) left with the remote route
-(ADR-0014, PR3b).
-
-Over all of them, the Edge answer does not move. M.I.O. is an advisory plane.
+There is one candidate, the deterministic handoff: the remote route left with
+ADR-0014 (PR3b) and the local model with ADR-0016 (PR4), and the fallback rule
+with them. What stays checked is that the decision is still recorded with a
+reason and no request, that no ending but answering reports a route as having
+answered, and that the module reaches nowhere.
 """
 
 from __future__ import annotations
@@ -20,232 +16,52 @@ import pytest
 
 from azazel_nexus import route_selection
 from azazel_nexus.mio_profile import MioProfile
-from azazel_nexus.route_evidence import MIN_SAMPLES, Observation, Outcome, SizeClass, predict
 from azazel_nexus.route_selection import (
-    MAX_FALLBACKS,
     NEVER_ANSWERED,
     Disposition,
     RequestOutcome,
     Selection,
     SelectionRefused,
     TerminalEvent,
-    fallback_once,
     outcome_for,
     select,
 )
-from azazel_nexus.routing import ROUTE_ORDER, Route
+from azazel_nexus.routing import Route
 from azazel_nexus.sanitizer import PrivacyClass
 
-NOW = "2026-09-21T12:00:00Z"
-HG05 = "the Core reserve is unmeasured (HG-05), so no local provider is admitted"
+
+def a_selection(*, profile=MioProfile.FASTEST_PERMITTED,
+                privacy_class=PrivacyClass.P0_PUBLIC, deadline_ms=1000):
+    return select(profile=profile, privacy_class=privacy_class, deadline_ms=deadline_ms)
 
 
-def samples(*, candidate: str, elapsed: int, count: int = MIN_SAMPLES, at: str = "2026-09-21T11:59:00Z"):
-    return [
-        Observation(
-            candidate=candidate,
-            at=at,
-            elapsed_ms=elapsed,
-            outcome=Outcome.ANSWERED,
-            request_size=SizeClass.SMALL,
-            response_size=SizeClass.SMALL,
-            queue_depth=0,
-            cold_start=False,
-        )
-        for _ in range(count)
-    ]
+# -- the one candidate ------------------------------------------------------
 
 
-def predictions_for(*, local=None):
-    """`local=(elapsed, count, at)` -> the prediction map `select` takes."""
-
-    if local is None:
-        return {}
-    elapsed, count, at = local
-    return {Route.LOCAL: predict(samples(candidate="local", elapsed=elapsed, count=count, at=at),
-                                 candidate="local", as_of=NOW)}
-
-
-def a_selection(
-    *,
-    local_admitted=True,
-    privacy_class=PrivacyClass.P0_PUBLIC,
-    predictions=None,
-    deadline_ms=1000,
-    profile=MioProfile.FASTEST_PERMITTED,
-):
-    return select(
-        profile=profile,
-        privacy_class=privacy_class,
-        local_admitted=local_admitted,
-        local_refusal=HG05,
-        predictions=predictions or {},
-        deadline_ms=deadline_ms,
-    )
-
-
-# -- the candidates ---------------------------------------------------------
-
-
-def test_there_are_two_candidates_and_no_remote() -> None:
-    """The remote route was removed (ADR-0014, PR3b)."""
-
-    assert [route.value for route in Route] == ["deterministic handoff", "local"]
-    assert ROUTE_ORDER == (Route.DETERMINISTIC_HANDOFF, Route.LOCAL)
-    with pytest.raises(ValueError):
-        Route("remote")
-    with pytest.raises(TypeError):
-        select(profile=MioProfile.FASTEST_PERMITTED, privacy_class=PrivacyClass.P0_PUBLIC,
-               remote=object(), local_admitted=True, local_refusal=HG05,
-               predictions={}, deadline_ms=1000)
-
-
-def test_the_remote_only_endings_are_gone() -> None:
-    values = {event.value for event in TerminalEvent}
-    for retired in ("remote opt-in withdrawn", "mutual TLS did not hold",
-                    "sanitisation did not hold"):
-        assert retired not in values
-
-
-# -- permission, checked before speed --------------------------------------
-
-
-def test_hg05_unmet_excludes_local() -> None:
-    """The state of every node in this build."""
-
-    selection = a_selection(local_admitted=False)
+@pytest.mark.parametrize("profile", list(MioProfile))
+@pytest.mark.parametrize("privacy_class", list(PrivacyClass))
+def test_every_request_is_answered_by_the_deterministic_handoff(profile, privacy_class) -> None:
+    selection = a_selection(profile=profile, privacy_class=privacy_class)
     assert selection.route is Route.DETERMINISTIC_HANDOFF
-    local = selection.reading_for(Route.LOCAL)
-    assert local.disposition is Disposition.EXCLUDED
-    assert "HG-05" in local.reason
     assert selection.permitted == (Route.DETERMINISTIC_HANDOFF,)
+    [reading] = selection.candidates
+    assert reading.candidate is Route.DETERMINISTIC_HANDOFF
+    assert reading.disposition is Disposition.SELECTED
+    assert reading.reason.strip()
 
 
-# -- evidence --------------------------------------------------------
+def test_the_fallback_rule_is_gone() -> None:
+    for name in ("fallback_once", "FallbackDecision", "MAX_FALLBACKS"):
+        assert not hasattr(route_selection, name), name
 
 
-def test_too_few_samples_is_unpredictable_not_excluded() -> None:
-    """A permission an operator can grant, versus evidence nobody has."""
-
-    selection = a_selection(
-        predictions=predictions_for(local=(10, MIN_SAMPLES - 1, "2026-09-21T11:59:00Z")),
-    )
-    local = selection.reading_for(Route.LOCAL)
-    assert local.disposition is Disposition.UNPREDICTABLE
-    assert local.disposition is not Disposition.EXCLUDED
-    assert selection.route is Route.DETERMINISTIC_HANDOFF
+def test_a_deadline_is_a_positive_number_of_milliseconds() -> None:
+    with pytest.raises(SelectionRefused):
+        a_selection(deadline_ms=0)
 
 
-def test_expired_observations_make_a_candidate_unpredictable() -> None:
-    """A stale answer is a permanent setting, so it is not kept."""
-
-    selection = a_selection(
-        predictions=predictions_for(local=(10, MIN_SAMPLES * 2, "2026-09-21T09:00:00Z")),
-    )
-    assert selection.reading_for(Route.LOCAL).disposition is Disposition.UNPREDICTABLE
-    assert selection.route is Route.DETERMINISTIC_HANDOFF
-
-
-def test_a_prediction_that_misses_the_deadline_is_not_chosen() -> None:
-    """And it is a different word from unpredictable."""
-
-    selection = a_selection(
-        deadline_ms=100,
-        predictions=predictions_for(local=(5000, MIN_SAMPLES, "2026-09-21T11:59:00Z")),
-    )
-    local = selection.reading_for(Route.LOCAL)
-    assert local.disposition is Disposition.MISSES_DEADLINE
-    assert local.predicted_ms == 5000
-    assert selection.route is Route.DETERMINISTIC_HANDOFF
-
-
-def test_nothing_predictable_claims_nothing_is_fastest() -> None:
-    """The degradation reason, rather than a guess."""
-
-    selection = a_selection(local_admitted=True)
-    assert selection.route is Route.DETERMINISTIC_HANDOFF
-    assert "not gathered" in selection.reading_for(Route.DETERMINISTIC_HANDOFF).reason
-    assert "fastest" not in selection.reason.lower() or "Nothing" in selection.reason
-
-
-# -- the choice -----------------------------------------------------------
-
-
-def test_local_is_chosen_inside_the_deadline() -> None:
-    selection = a_selection(
-        predictions=predictions_for(local=(200, MIN_SAMPLES, "2026-09-21T11:59:00Z")),
-    )
-    assert selection.route is Route.LOCAL
-    assert selection.reading_for(Route.LOCAL).disposition is Disposition.SELECTED
-    assert selection.permitted == (Route.DETERMINISTIC_HANDOFF, Route.LOCAL)
-
-
-def test_the_same_readings_give_the_same_route() -> None:
-    """A decision that does not replay cannot be audited."""
-
-    def once():
-        return a_selection(
-            predictions=predictions_for(local=(300, MIN_SAMPLES, "2026-09-21T11:59:00Z")),
-        )
-
-    assert once().as_event() == once().as_event()
-
-
-# -- after the decision ----------------------------------------------------
-
-
-def test_exactly_one_fallback_after_a_timeout() -> None:
-    """The second failure is evidence, not a third chance."""
-
-    selection = a_selection(
-        predictions=predictions_for(local=(200, MIN_SAMPLES, "2026-09-21T11:59:00Z")),
-    )
-    first = fallback_once(selection=selection, failed=Route.LOCAL, already_spent=False)
-    assert first.route is Route.DETERMINISTIC_HANDOFF and first.spent is True
-    second = fallback_once(selection=selection, failed=Route.LOCAL, already_spent=True)
-    assert second.route is Route.DETERMINISTIC_HANDOFF
-    assert MAX_FALLBACKS == 1
-
-
-def test_a_fallback_never_returns_to_the_route_that_failed() -> None:
-    """A retry to the same provider is the same attempt again."""
-
-    selection = a_selection(
-        predictions=predictions_for(local=(200, MIN_SAMPLES, "2026-09-21T11:59:00Z")),
-    )
-    decision = fallback_once(selection=selection, failed=Route.LOCAL, already_spent=False)
-    assert decision.route is not Route.LOCAL
-
-
-def test_a_fallback_never_leaves_the_permitted_set() -> None:
-    """Widening on failure is the direction that must be impossible."""
-
-    selection = a_selection(
-        predictions=predictions_for(local=(200, MIN_SAMPLES, "2026-09-21T11:59:00Z")),
-    )
-    decision = fallback_once(selection=selection, failed=Route.LOCAL, already_spent=False)
-    assert decision.route is Route.DETERMINISTIC_HANDOFF
-    assert decision.route in selection.permitted
-
-
-def test_a_caller_cannot_widen_the_fallback_by_supplying_a_wider_set() -> None:
-    """`still_permitted` may only narrow.
-
-    The case that reaches the membership check is a caller passing a route
-    the decision never permitted -- which is how a failure would become a
-    reason to widen. Here local was never admitted, the handoff "failed",
-    and the caller offers local anyway.
-    """
-
-    selection = a_selection(local_admitted=False)
-    assert Route.LOCAL not in selection.permitted
-    decision = fallback_once(
-        selection=selection,
-        failed=Route.DETERMINISTIC_HANDOFF,
-        already_spent=False,
-        still_permitted=(Route.DETERMINISTIC_HANDOFF, Route.LOCAL),
-    )
-    assert decision.route is Route.DETERMINISTIC_HANDOFF
+def test_the_same_inputs_give_the_same_record() -> None:
+    assert a_selection().as_event() == a_selection().as_event()
 
 
 # -- the word that must not exist -----------------------------------------
@@ -299,35 +115,19 @@ def test_not_advice_is_its_own_ending() -> None:
 # -- the record ------------------------------------------------------------
 
 
-def test_every_candidate_appears_with_a_reason() -> None:
-    """An operator who cannot see why a candidate was not used cannot act on it."""
-
-    for local_admitted in (True, False):
-        selection = a_selection(
-            local_admitted=local_admitted,
-            predictions=predictions_for(local=(200, MIN_SAMPLES, "2026-09-21T11:59:00Z")),
-        )
-        assert Route.LOCAL in {r.candidate for r in selection.candidates}
-        for reading in selection.candidates:
-            assert reading.reason.strip()
-
-
 def test_the_record_is_bounded_and_carries_no_request() -> None:
-    selection = a_selection(
-        predictions=predictions_for(local=(200, MIN_SAMPLES, "2026-09-21T11:59:00Z")),
-    )
-    event = selection.as_event()
+    event = a_selection().as_event()
     assert len(event["candidates"]) <= len(Route)
     flattened = repr(event).lower()
     for forbidden in ("prompt", "body", "endpoint", "identifier", "evidence", "token", "secret",
-                      "remote"):
+                      "remote", "local"):
         assert forbidden not in flattened, forbidden
 
 
 def test_a_decision_naming_a_route_it_did_not_consider_is_refused() -> None:
     with pytest.raises(SelectionRefused):
         Selection(
-            route=Route.LOCAL,
+            route=Route.DETERMINISTIC_HANDOFF,
             reason="r",
             candidates=(),
             profile=MioProfile.CORE,
@@ -341,7 +141,7 @@ def test_a_candidate_with_no_reason_is_refused() -> None:
 
     with pytest.raises(SelectionRefused):
         CandidateReading(
-            candidate=Route.LOCAL, disposition=Disposition.EXCLUDED, reason="  "
+            candidate=Route.DETERMINISTIC_HANDOFF, disposition=Disposition.SELECTED, reason="  "
         )
 
 
@@ -387,23 +187,10 @@ def test_no_decision_moves_the_edge_answer() -> None:
     assert baseline == (False, "absent", False)
     for privacy_class in PrivacyClass:
         for profile in MioProfile:
-            for local_admitted in (True, False):
-                selection = a_selection(
-                    profile=profile,
-                    privacy_class=privacy_class,
-                    local_admitted=local_admitted,
-                    predictions=predictions_for(
-                        local=(200, MIN_SAMPLES, "2026-09-21T11:59:00Z"),
-                    ),
-                )
-                fallback_once(
-                    selection=selection,
-                    failed=selection.route,
-                    already_spent=False,
-                )
-                for event in TerminalEvent:
-                    outcome_for(event, fallback_available=True)
-                assert edge_answer() == baseline
+            a_selection(profile=profile, privacy_class=privacy_class)
+            for event in TerminalEvent:
+                outcome_for(event, fallback_available=True)
+            assert edge_answer() == baseline
 
 
 @pytest.mark.parametrize("fallback_available", [False, True])

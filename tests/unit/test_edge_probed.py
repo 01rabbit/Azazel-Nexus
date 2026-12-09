@@ -1083,3 +1083,23 @@ def test_every_outcome_shape_carries_the_boot(tmp_path):
 def test_the_defaults_are_the_fixed_locations():
     assert edge_probed.probe.__defaults__[0] == EDGE_PACKAGE_ROOT
     assert PROBE_STATE_PATH == Path("/var/lib/azazel/run/edge-probe/edge-probe.json")
+
+
+def test_gateway_probe_binds_health_to_the_selected_release(tmp_path):
+    from _edge_package_fixture import write_package
+    from azazel_nexus.edge_package import GATEWAY_PINS
+
+    root = tmp_path / "edge"
+    pin = GATEWAY_PINS[PIN.architecture]
+    digest, _ = write_package(root, pin=pin)
+    report = json.dumps({"contract": pin.health_contract, "status": "healthy", "version": pin.version})
+
+    def probe(stdout):
+        return edge_probed.probe(
+            root, clock=_clock(), runner=_runner(stdout), unit_reader=_units(), boot_id=BOOT,
+        )
+
+    outcome = probe(report)
+    assert outcome.health is Evidence.PASSED
+    assert (outcome.package_version, outcome.package_digest) == (pin.version, digest)
+    assert probe(HEALTHY).health is Evidence.FAILED

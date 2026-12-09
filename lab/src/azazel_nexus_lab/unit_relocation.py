@@ -97,7 +97,7 @@ def relocate(properties: Properties, scratch: Path, name: str, *, prefix="azazel
 
 
 def build_command(name: str, properties: Properties, *, prefix="azazel-smoke-") -> list[str]:
-    if name not in {"azazel-mio-entryd", "azazel-knowledge-lited", "azazel-mio-locald"}:
+    if name not in {"azazel-mio-entryd", "azazel-knowledge-lited"}:
         raise ValueError("unknown smoke unit")
     # Validate again for callers that did not use parse_service.
     properties = parse_service("[Service]\n" + "\n".join(f"{k}={v}" for k, v in properties))

@@ -1,4 +1,7 @@
-"""One bounded Linux process path through entryd, locald and Knowledge Lite.
+"""One bounded Linux process path through entryd and Knowledge Lite.
+
+locald, which once sat between them, left with the local model path
+(ADR-0016): entryd runs the shared model-free core in its own process.
 
 This uses real service UIDs, SO_PEERCRED, the public runtime frame protocol
 and production daemons. The knowledge-builder case imports unmodified output
@@ -143,32 +146,6 @@ except Exception as error:
     return result
 
 
-def _poll_generation_child(env: dict[str, str], user: str, groups: tuple[int, ...]):
-    """Exercise the explainer-only entry socket and expose only terminal state."""
-    code = r'''
-import json
-from azazel_nexus_runtime.mio_socket_client import _exchange
-trace = "mio-0123456789abcdef-1"
-reply = _exchange("mio-advise", "azmioentry", "mio.generation.result", {
-  "deadline_ms": 50, "result_handle": "a" * 64,
-  "generation_id": "process-generation", "frame_id": trace + ":frame",
-  "trace_id": trace,
-}, deadline_s=.25)
-value = reply["slow_analysis"]
-print(json.dumps({"outcome": reply["outcome"], "state": value["state"],
-                  "usage": value["usage"]}, sort_keys=True))
-'''
-    proc = subprocess.run(
-        [sys.executable, "-B", "-c", code], cwd=ROOT, env=env,
-        stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-        timeout=3, check=False, preexec_fn=_credentials(user, groups), text=True,
-    )
-    assert proc.returncode == 0, (proc.stdout + proc.stderr)[:80]
-    result = json.loads(proc.stdout)
-    assert set(result) == {"outcome", "state", "usage"}
-    return result
-
-
 def _send_edge_alert(env: dict[str, str], socket_path: Path, groups: tuple[int, ...]) -> None:
     """Send one fixed producer fixture through the public intake socket as azedge."""
     from tools.e2e_loop import golden_lines
@@ -223,7 +200,8 @@ for leaf, account, verb, arguments in calls:
 @pytest.mark.parametrize("real_producer", [False, True], ids=["synthetic-reader", "knowledge-builder"])
 @pytest.mark.skipif(sys.platform != "linux", reason="SO_PEERCRED is required")
 def test_edge_intake_normal_process_reaches_explainer_mio_and_knowledge(request, monkeypatch, real_producer):
-    """One producer-shaped alert follows both production daemon entrypoints."""
+    """One producer-shaped alert follows the daemon processes with fixture readiness."""
+    from tools.e2e_harness import EDGE_INTAKE_FIXTURE_COMMAND
     package_installed = importlib.util.find_spec("azazel_mio") is not None
     import test_knowledge_lited as knowledge_tests
     from test_knowledge_lookup import _producer_manifest, admit_rows
@@ -232,10 +210,9 @@ def test_edge_intake_normal_process_reaches_explainer_mio_and_knowledge(request,
     if os.geteuid() != 0:
         pytest.skip("requires root only inside the disposable test container")
     ids = {name: _identity(name) for name in (
-        "azknowledge", "azmio", "azmioentry", "azintake", "azedge", "azexplain")}
+        "azknowledge", "azmioentry", "azintake", "azedge", "azexplain")}
     groups = {name: _group(name) for name in (
-        "azazel-operator", "azknowledge-read", "azincident-read", "azedge", "azmio-advise",
-        "azmission-read")}
+        "azazel-operator", "azknowledge-read", "azincident-read", "azedge", "azmio-advise")}
     runtime_root = Path(tempfile.mkdtemp(prefix="nxs-edge-mio-", dir="/tmp"))
     runtime_root.chmod(0o755)
     request.addfinalizer(lambda: shutil.rmtree(runtime_root, ignore_errors=True))
@@ -259,7 +236,6 @@ def test_edge_intake_normal_process_reaches_explainer_mio_and_knowledge(request,
     run = azazel / "run"
     _owned_dir(run / "knowledge", ids["azknowledge"].pw_uid, groups["azazel-operator"], 0o2710)
     _owned_dir(run / "knowledge-read", ids["azknowledge"].pw_uid, groups["azknowledge-read"], 0o2710)
-    _owned_dir(run / "mio", ids["azmio"].pw_uid, groups["azazel-operator"], 0o2710)
     _owned_dir(run / "mio-entry", ids["azmioentry"].pw_uid, groups["azazel-operator"], 0o2710)
     _owned_dir(run / "mio-advise", ids["azmioentry"].pw_uid, groups["azmio-advise"], 0o2710)
     _owned_dir(run / "edge-intake", ids["azintake"].pw_uid, groups["azedge"], 0o2710)
@@ -272,7 +248,6 @@ def test_edge_intake_normal_process_reaches_explainer_mio_and_knowledge(request,
     _owned_dir(azazel / "state", 0, 0, 0o711)
     _owned_dir(azazel / "state/knowledge", ids["azknowledge"].pw_uid, ids["azknowledge"].pw_gid, 0o700)
     _owned_dir(azazel / "state/mio", ids["azmioentry"].pw_uid, 0, 0o700)
-    _owned_dir(azazel / "mio", ids["azmio"].pw_uid, ids["azmio"].pw_gid, 0o750)
     _owned_dir(azazel / "edge-intake", ids["azintake"].pw_uid, 0, 0o700)
     _owned_dir(azazel / "edge-incidents", ids["azintake"].pw_uid, groups["azincident-read"], 0o2750)
     _owned_dir(azazel / "incident-explain", ids["azexplain"].pw_uid, 0, 0o700)
@@ -296,7 +271,6 @@ def test_edge_intake_normal_process_reaches_explainer_mio_and_knowledge(request,
         launch_specs = (
             ("azknowledge", (groups["azazel-operator"],) +
              ((groups["azaudit-submit"],) if real_producer else ()), "azazel_nexus_runtime.knowledge_lited"),
-            ("azmio", (groups["azknowledge-read"], groups["azmission-read"]), "azazel_nexus_runtime.mio_locald"),
             ("azmioentry", (groups["azazel-operator"],), "azazel_nexus_runtime.mio_entryd"),
             ("azintake", (groups["azincident-read"],), "azazel_nexus_runtime.edge_intaked"),
             ("azexplain", (groups["azincident-read"], groups["azknowledge-read"], groups["azmio-advise"]),
@@ -305,26 +279,24 @@ def test_edge_intake_normal_process_reaches_explainer_mio_and_knowledge(request,
         if real_producer:
             launch_specs += (("azaudit", (), "azazel_nexus_runtime.auditd"),)
         for account, extra_groups, module in launch_specs:
-            script = f"from {module} import main; raise SystemExit(main())"
+            script = (EDGE_INTAKE_FIXTURE_COMMAND if account == "azintake" else
+                      f"from {module} import main; raise SystemExit(main())")
             children.append(subprocess.Popen(
                 [sys.executable, "-B", "-c", script], cwd=ROOT, env=env,
                 stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
                 preexec_fn=_credentials(account, extra_groups)))
         for path, child in ((run / "knowledge/knowledge.sock", children[0]),
                             (run / "knowledge-read/knowledge-read.sock", children[0]),
-                            (run / "mio/mio.sock", children[1]),
-                            (run / "mio-entry/mio-entry.sock", children[2]),
-                            (run / "edge-intake/edge-intake.sock", children[3])):
+                            (run / "mio-entry/mio-entry.sock", children[1]),
+                            (run / "edge-intake/edge-intake.sock", children[2])):
             _wait_socket(path, child, time.monotonic() + 6)
-        _wait_socket(run / "mio-advise/mio-advise.sock", children[2], time.monotonic() + 6)
-        poll = _poll_generation_child(env, "azexplain", (groups["azmio-advise"],))
-        assert poll == {"outcome": "generation_result", "state": "stale", "usage": "unknown"}
+        _wait_socket(run / "mio-advise/mio-advise.sock", children[1], time.monotonic() + 6)
+        assert not (run / "mio").exists()  # no model host (ADR-0016)
         if real_producer:
             _wait_socket(run / "audit-submit/audit-submit.sock", children[-1], time.monotonic() + 6)
             for leaf, account, group in (
                 ("knowledge", "azknowledge", "azazel-operator"),
                 ("knowledge-read", "azknowledge", "azknowledge-read"),
-                ("mio", "azmio", "azazel-operator"),
                 ("mio-entry", "azmioentry", "azazel-operator"),
                 ("mio-advise", "azmioentry", "azmio-advise"),
                 ("edge-intake", "azintake", "azedge"),
@@ -433,30 +405,9 @@ def test_edge_intake_normal_process_reaches_explainer_mio_and_knowledge(request,
                    and all(char in "0123456789abcdef" for char in ref["bundle_digest"][7:])
                    for ref in record["knowledge_refs"])
         assert all(child.poll() is None for child in children)
-        if real_producer and package_installed:
-            # Same real imported bundle, authenticated locald, ordinary public
-            # advise entrypoint. A larger legal request budget funds optional
-            # context without stealing the 500ms incident path's reserves.
-            claim = _request_child(env, "azexplain", (groups["azmio-advise"],), deadline_ms=1500)
-            assert claim["knowledge_status"] == "available"
-            assert claim["knowledge_count"] == 1
-            assert claim["knowledge_technique"] == "T1110"
-            assert claim["knowledge_generation"] == "5"
-            assert claim["knowledge_source_kind"] == "knowledge_lite"
-            assert claim["knowledge_trust_check"] == "verified"
-            assert claim["knowledge_revocation_status"] == "clear"
-            assert claim["empty_summary"] is True
-            assert claim["canonical_citation"] is True
-            assert claim["source_citation_preserved"] is True
-            assert claim["same_handoff"] is True
-            assert claim["route"] == "deterministic handoff"
-            children[0].terminate()
-            children[0].wait(timeout=2)
-            degraded = _request_child(env, "azexplain", (groups["azmio-advise"],), deadline_ms=1500)
-            assert degraded["knowledge_status"] == "unavailable"
-            assert degraded["knowledge_count"] == 0
-            assert degraded["route"] == "deterministic handoff"
-            assert children[1].poll() is None
+        # The fast assessment's own Knowledge lookup was locald's (removed,
+        # ADR-0016); Knowledge Lite reaches the record through the explainer's
+        # independent query above.
         private_markers = (b"SSH brute-force observations", b"redacted test fixture")
         for path in (azazel / "state").rglob("*"):
             if path.is_file():
@@ -486,10 +437,9 @@ def test_500ms_explainer_process_reaches_shared_core_and_readonly_knowledge(
     if os.geteuid() != 0:
         pytest.skip("requires root only inside the disposable test container")
     ids = {name: _identity(name) for name in
-           ("azknowledge", "azmio", "azmioentry", "azoperator", "azexplain")}
+           ("azknowledge", "azmioentry", "azoperator", "azexplain")}
     operator_gid = _group("azazel-operator")
     knowledge_read_gid = _group("azknowledge-read")
-    mission_read_gid = _group("azmission-read")
     advise_gid = _group("azmio-advise")
     runtime_root = Path(tempfile.mkdtemp(prefix="nxs-mio-", dir="/tmp"))
     runtime_root.chmod(0o755)
@@ -517,7 +467,6 @@ def test_500ms_explainer_process_reaches_shared_core_and_readonly_knowledge(
     _owned_dir(run, 0, 0, 0o755)
     _owned_dir(run / "knowledge", ids["azknowledge"].pw_uid, operator_gid, 0o2710)
     _owned_dir(run / "knowledge-read", ids["azknowledge"].pw_uid, knowledge_read_gid, 0o2710)
-    _owned_dir(run / "mio", ids["azmio"].pw_uid, operator_gid, 0o2710)
     _owned_dir(run / "mio-entry", ids["azmioentry"].pw_uid, operator_gid, 0o2710)
     _owned_dir(run / "mio-advise", ids["azmioentry"].pw_uid, advise_gid, 0o2710)
     _owned_dir(run / "knowledge-status", ids["azknowledge"].pw_uid, operator_gid, 0o2750)
@@ -525,7 +474,6 @@ def test_500ms_explainer_process_reaches_shared_core_and_readonly_knowledge(
     _owned_dir(azazel / "state", 0, 0, 0o755)
     _owned_dir(azazel / "state/knowledge", ids["azknowledge"].pw_uid, ids["azknowledge"].pw_gid, 0o700)
     _owned_dir(azazel / "state/mio", ids["azmioentry"].pw_uid, 0, 0o700)
-    _owned_dir(azazel / "mio", ids["azmio"].pw_uid, ids["azmio"].pw_gid, 0o750)
     _own_tree(store, ids["azknowledge"].pw_uid, operator_gid)
     _own_tree(trust, ids["azknowledge"].pw_uid, ids["azknowledge"].pw_gid)
 
@@ -539,7 +487,6 @@ def test_500ms_explainer_process_reaches_shared_core_and_readonly_knowledge(
     try:
         launch_specs = (
             ("azknowledge", (operator_gid,), "azazel_nexus_runtime.knowledge_lited"),
-            ("azmio", (knowledge_read_gid, mission_read_gid), "azazel_nexus_runtime.mio_locald"),
             ("azmioentry", (operator_gid,), "azazel_nexus_runtime.mio_entryd"),
         )
         for account, extra_groups, module in launch_specs:
@@ -552,8 +499,7 @@ def test_500ms_explainer_process_reaches_shared_core_and_readonly_knowledge(
 
         _wait_socket(run / "knowledge/knowledge.sock", children[0], time.monotonic() + 5)
         _wait_socket(run / "knowledge-read/knowledge-read.sock", children[0], time.monotonic() + 2)
-        _wait_socket(run / "mio/mio.sock", children[1], time.monotonic() + 5)
-        _wait_socket(run / "mio-entry/mio-entry.sock", children[2], time.monotonic() + 5)
+        _wait_socket(run / "mio-entry/mio-entry.sock", children[1], time.monotonic() + 5)
         result = _request_child(root_env, "azexplain", (advise_gid,))
         # The route deadline is 500 ms; the public caller gives 250 ms for
         # connection/framing/delivery. This asserts the documented 750 ms
@@ -567,7 +513,7 @@ def test_500ms_explainer_process_reaches_shared_core_and_readonly_knowledge(
             assert result["knowledge_count"] == 0
             assert children[1].poll() is None
             # A second normal public request proves a missing shared wheel
-            # degraded the verb without killing the locald daemon.
+            # degraded the verb without killing the entry daemon.
             second = _request_child(root_env, "azexplain", (advise_gid,))
             assert second["route"] == result["route"]
             assert second["knowledge_status"] == "unavailable"
@@ -578,8 +524,8 @@ def test_500ms_explainer_process_reaches_shared_core_and_readonly_knowledge(
             # The 500ms path has no optional lookup share after reserves.
             assert result["knowledge_status"] == "not_queried"
             assert result["knowledge_count"] == 0
-            # The production build keeps model admission disabled; the route
-            # remains a deterministic handoff even with trusted Knowledge.
+            # This build has no AI provider (ADR-0016); the route remains a
+            # deterministic handoff even with trusted Knowledge.
             assert result["route"] == "deterministic handoff"
 
         # No input prompt/context makes it into the bounded persistent ledgers.
@@ -601,8 +547,9 @@ def test_500ms_explainer_process_reaches_shared_core_and_readonly_knowledge(
 
 @pytest.mark.real_process
 @pytest.mark.skipif(sys.platform != "linux", reason="SO_PEERCRED is required")
-def test_entryd_without_locald_runs_shared_core_or_degrades_explicitly(request):
-    """Only entryd runs (locald absent): one ordinary advise request, no socket to locald."""
+def test_entryd_alone_runs_shared_core_or_degrades_explicitly(request):
+    """Only entryd runs: one ordinary advise request. No other M.I.O. daemon exists
+    (locald left with ADR-0016)."""
     if os.geteuid() != 0:
         pytest.skip("requires root only inside the disposable test container")
     ids = {name: _identity(name) for name in ("azmioentry", "azexplain")}
@@ -620,8 +567,7 @@ def test_entryd_without_locald_runs_shared_core_or_degrades_explicitly(request):
     azazel.mkdir(parents=True, exist_ok=True)
     azazel.chmod(0o755)
 
-    # The same account/group/mode contract as the 500 ms test; no locald
-    # directory exists, so the mio socket is absent for this process.
+    # The same account/group/mode contract as the 500 ms test.
     run = azazel / "run"
     _owned_dir(run, 0, 0, 0o755)
     _owned_dir(run / "mio-entry", ids["azmioentry"].pw_uid, operator_gid, 0o2710)
@@ -645,7 +591,6 @@ def test_entryd_without_locald_runs_shared_core_or_degrades_explicitly(request):
     try:
         _wait_socket(run / "mio-entry/mio-entry.sock", child, time.monotonic() + 5)
         _wait_socket(run / "mio-advise/mio-advise.sock", child, time.monotonic() + 5)
-        assert not (run / "mio/mio.sock").exists()
         result = _request_child(root_env, "azexplain", (advise_gid,))
         assert result["elapsed_ms"] < 750
         assert result["route"] == "deterministic handoff"

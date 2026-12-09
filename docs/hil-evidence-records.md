@@ -68,6 +68,12 @@ The integrated tools are:
   `python -m tools.hil_evidence bundle DIRECTORY --run-id RUN --gate-id HG-01 --dut-id DUT --artifact capture.json=PATH --operator-input B.json`,
   then `lint DIRECTORY`, `sign DIRECTORY --key-file EXTERNAL_SEED`, and
   `verify DIRECTORY --operator-key EXTERNAL_PUBLIC_KEY` using the same module.
+  Verify one record and its signed bundle with
+  `validate-record DIRECTORY --record PATH --operator-key EXTERNAL_PUBLIC_KEY`.
+  Use `--expect-schema` and `--expect-gate` when a runbook requires a specific
+  record; successful HG-07 validation reports the passive or gateway scope.
+  First Light gateway acceptance additionally requires
+  [`accept-gateway-trial` against the owner's current receipt](hil-runbooks/hg-07.md#accept-the-trial-for-the-nominated-first-light-candidate).
   Repeat `--gate-id` and `--artifact` as needed. The seed is an external
   32-byte Ed25519 seed encoded as lowercase hex; generate real keys only on
   the authorised target/operator system. A signature uses the distinct domain
@@ -75,20 +81,22 @@ The integrated tools are:
   returns `shape_only`, including when a signature file exists.
 - [azazel_nexus.hil_records](../src/azazel_nexus/hil_records/__init__.py):
   `validate_record(record, bundle_directory=root, operator_key=external_key)` validates
-  `azazel-nexus/hil-gate/v1` (`gate_id`), `azazel-nexus/hil-on-host/v1`
-  (`behaviour`), `azazel-nexus/hil-degraded-drill/v1` (`drill`),
-  `azazel-nexus/core-reserve-campaign/v1` (`runs`), and
-  `azazel-nexus/hil-mio-campaign/v1` (`runs` plus `embedding_runtime`; the only admission input, see
-  [M.I.O. admission](hil-runbooks/mio-admission.md)). The admission loader calls
-  it with `bundle_files=` and `public_key=` (enrolled key bytes) instead of a
-  directory and key path. Only verification of a signed bundle with an out-of-band public key can yield
-  an admissible result; status constants and callbacks are not accepted. These are Python APIs.
-  The six behaviour values are `local_inference`, `remote_fallback`,
-  `network_loss`, `model_crash`, `resource_pressure` (shed order), and `revocation`.
+  `azazel-nexus/hil-gate/v1` (`gate_id`), `azazel-nexus/hil-gateway-hg07/v1`
+  (commissioned gateway), `azazel-nexus/hil-degraded-drill/v1`
+  (`drill`), and `azazel-nexus/core-reserve-campaign/v1` (`runs`).
+  It also validates archived `azazel-nexus/hil-mio-campaign/v1` records
+  (`runs` plus `embedding_runtime`) from local embedding admission and
+  archived `azazel-nexus/hil-on-host/v1` records (`behaviour`) from provider
+  exercises. Both schemas are retained for historical validation
+  ([ADR-0016](adr/0016-remove-local-model-path.md)).
+  A caller may pass `bundle_files=` and `public_key=` (enrolled key bytes) instead of a
+  directory and key path. Only
+  verification of a signed bundle with an out-of-band public key can yield an
+  admissible result. The six historical behaviour values are `local_inference`,
+  `remote_fallback`, `network_loss`, `model_crash`, `resource_pressure` (shed
+  order), and `revocation`.
 - The runtime console scripts are `az-core-reserve-probe`, `az-hil-readiness`,
-  and `az-hil-capture hg-01` / `az-hil-capture hg-04`; admission adds the
-  read-only `az-nexus-model-admission request` / `verify` and the root
-  pre-start `az-mio-identity`. Readiness is read-only
+  and `az-hil-capture hg-01` / `az-hil-capture hg-04`. Readiness is read-only
   and reports required subsystem units, `azazel.slice`, commissioning key and
   pilot class. Use the [on-device key initialization procedure](core-reserve-measurement.md#commissioning-key-initialization-root-only).
   Probe and preflight arguments remain unchanged.
@@ -160,9 +168,10 @@ observation of the platform they were taken on: the declared `platform`
 (`rugged-x86_64-linux`) must name the observed profile, that profile must be
 the deployment baseline (`debian-13-amd64-cp313`), and `uname_machine` and
 `dpkg_architecture` must be its CPU (`x86_64`, `amd64`); otherwise the record
-is refused. Gates without a capture
-tool (HG-02, HG-06, HG-07), behaviour and drill records still carry only the
-declared string. Its `observations` must still supply all gate-specific
+is refused. Legacy gate envelopes without a capture tool, behaviour and drill records
+carry only the declared string. The [gateway HG-07 envelope](hil-runbooks/hg-07.md#gateway-evidence)
+adds the observed deployment platform, authenticated path and separate phase
+observations linked to named artifacts in the attested bundle. Its `observations` must still supply all gate-specific
 outcomes and artifact references. Do not fill unobserved outcomes to make
 validation pass. The observation is what the host reported, not attestation
 (ADR-0003, "Limits of host observation").
@@ -245,12 +254,10 @@ prove the workload, the boot, isolation, silence, privilege refusal or Core
 continuation happened. Neither validators nor a bundle grant operational
 activation, provider approval, model quality or support certification.
 
-No run record is promoted to the legacy `core-reserve.json`; the admission
-loader never reads it. Admission consumes only the attested
-`azazel-nexus/hil-mio-campaign/v1` bundle placed under
-`/etc/azazel/model-admission/evidence/`, in which the aggregate and every run
-are canonical artifacts of one manifest signed by an enrolled operator who is
-not the approver. Runs of both `azazel-nexus/core-reserve-campaign/v1` and
+No run record is promoted to the legacy `core-reserve.json`. (The removed
+admission loader consumed only an attested `azazel-nexus/hil-mio-campaign/v1`
+bundle, in which the aggregate and every run were canonical artifacts of one
+manifest signed by an enrolled operator who was not the approver.) Runs of both `azazel-nexus/core-reserve-campaign/v1` and
 `azazel-nexus/hil-mio-campaign/v1` require `azazel-nexus/core-reserve/4`
 (previously `/2` and `/3`; those records still parse but carry no
 architecture and are refused, ADR-0003 R2), whose observed profile must be the

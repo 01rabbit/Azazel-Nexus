@@ -8,7 +8,7 @@ This runbook walks the operator flow from an installed node to entryd reading a
 verified LITE/FULL ceiling: encrypted commissioning storage, the signed role
 draft, the full commissioning proposal with its M.I.O. ceiling, review and
 publication, and entryd's credential snapshot. It records the substitutions a
-VM needs. Like [§17 of the admission runbook](mio-admission.md#17-vm-rehearsal-never-evidence),
+VM needs. Like [the VM rehearsal rules](vm-rehearsal.md),
 a VM rehearses **mechanics only**: nothing here is HIL evidence, nothing is
 attested for a campaign, and every artefact is labelled `rehearsal`.
 
@@ -18,8 +18,8 @@ is selected ([M.I.O. runtime](../mio-runtime.md), [operations §0](../operations
 
 ## 1. Keys and who does what
 
-- **Use a rehearsal operator**, as §17 of the admission runbook requires for
-  any VM rehearsal: enroll a key generated for the VM only
+- **Use a rehearsal operator**, as the [VM rehearsal rules](vm-rehearsal.md)
+  require for any VM rehearsal: enroll a key generated for the VM only
   (`python -m azazel_nexus.operator_enrollment`, see
   [Debian installation](../debian-live-install.md)), never enroll it on a real
   node, and destroy its seed when the rehearsal ends. The 2026-10-19 run used
@@ -218,7 +218,7 @@ ceiling needs a new proposal.
 
 ## 6. entryd reads the ceiling
 
-Start entryd by hand as in [§17](mio-admission.md#17-vm-rehearsal-never-evidence)
+Start entryd by hand as in [the VM rehearsal rules](vm-rehearsal.md)
 (no regular path admits entryd on this node yet, #206). entryd starts only
 with this boot's grant marker (`ConditionPathExists=`, #206 §5); for the
 rehearsal create it by hand. It is not a grant and vanishes at reboot:

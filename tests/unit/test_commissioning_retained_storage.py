@@ -84,6 +84,14 @@ def test_retention_writes_canonical_equal_copies_and_reads_manual_signature(cont
     )
 
 
+def test_boot_reader_refuses_valid_looking_files_on_encrypted_parent(context, protected_dir):
+    _retain_with_signature(context, protected_dir)
+    assert commissioning_draft.read_proposal_review_inputs()
+
+    with pytest.raises(DraftRefused, match="dedicated commissioning mount is required"):
+        commissioning_draft.read_proposal_review_inputs(require_mountpoint=True)
+
+
 @pytest.mark.parametrize("missing_index", [0, 1, 2])
 def test_reader_requires_all_three_inputs(context, protected_dir, missing_index):
     files = _retain_with_signature(context, protected_dir)

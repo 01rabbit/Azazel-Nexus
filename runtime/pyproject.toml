@@ -30,11 +30,12 @@ requires-python = ">=3.11"
 dependencies = ["azazel-nexus", "dbus-next==0.2.3", "PyYAML==6.0.3"]
 
 [project.scripts]
-az-nexus-model-admission = "azazel_nexus_runtime.model_admission_cli:main"
 az-nexus-commission = "azazel_nexus_runtime.commission_cli:main"
 az-nexus-bootstrap = "azazel_nexus_runtime.bootstrap_cli:main"
 az-activation = "azazel_nexus_runtime.activation_cli:main"
 az-commissiond = "azazel_nexus_runtime.commissiond:main"
+az-gateway-observation-watch = "azazel_nexus_runtime.observation_watch:gateway_main"
+az-observation-watch = "azazel_nexus_runtime.observation_watch:main"
 az-activated = "azazel_nexus_runtime.activated:main"
 az-auditd = "azazel_nexus_runtime.auditd:main"
 az-auditd-loop = "azazel_nexus_runtime.auditd:main"
@@ -42,9 +43,6 @@ az-watchdog = "azazel_nexus_runtime.watchdog:main"
 az-incident-explaind = "azazel_nexus_runtime.incident_explaind:main"
 az-edge-intaked = "azazel_nexus_runtime.edge_intaked:main"
 az-edge-probed = "azazel_nexus_runtime.edge_probed:main"
-az-model-fetchd = "azazel_nexus_runtime.model_fetchd:main"
-az-mio-identity = "azazel_nexus_runtime.model_identity:main"
-az-mio-locald = "azazel_nexus_runtime.mio_locald:main"
 az-mio-entryd = "azazel_nexus_runtime.mio_entryd:main"
 az-mio-referenced = "azazel_nexus_runtime.mio_referenced:main"
 az-knowledge-lited = "azazel_nexus_runtime.knowledge_lited:main"
@@ -56,6 +54,9 @@ az-nexus-noc = "azazel_nexus_runtime.noc_observe:main"
 az-units-observe = "azazel_nexus_runtime.units_observe:main"
 az-noc-observe = "azazel_nexus_runtime.noc_snapshot:main"
 az-ui = "azazel_nexus_runtime.ui_serve:main"
+
+[project.entry-points."azazel_nexus.operator"]
+hil-preflight = "azazel_nexus_runtime.commission_cli:run_hil_preflight"
 
 [tool.setuptools.packages.find]
 where = ["src"]

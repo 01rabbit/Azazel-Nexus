@@ -32,8 +32,7 @@ def _flat() -> str:
         "software implementation complete; hardware-unverified",
         "a correct bundle is imported offline by an operator and its claims served read-only",
         "The model-free `FAST_ASSESS` and deterministic reference path are available in the "
-        "current mainline; local or remote model execution remains separately gated by "
-        "commissioning, admission and hardware evidence.",
+        "current mainline. This build has no AI provider",
         "target-local preflight implemented",
         "**8 GiB target evidence pending**",
         "**does not increase the baseline node's authority**",
@@ -92,6 +91,12 @@ def test_every_shipped_unit_is_one_the_runtime_provides():
     entry_points = (REPO / "runtime" / "pyproject.toml").read_text(encoding="utf-8")
     assert "azazel-edge-core" in shipped
     shipped.remove("azazel-edge-core")  # The verified Edge package supplies its binary.
+    for unit, mode in (("azazel-edge-gateway", "core"), ("azazel-edge-gateway-source", "source")):
+        shipped.remove(unit)
+        path = REPO / "packaging" / "systemd" / f"{unit}.service"
+        assert f"ExecStart=/opt/azazel/edge-core/bin/azazel-edge-core --gateway-{mode}\n" in path.read_text(
+            encoding="utf-8"
+        )
     # The boot preflight runs the probe's own entry point (#206 P5).
     assert "azazel-edge-probe-preflight" in shipped
     shipped.remove("azazel-edge-probe-preflight")

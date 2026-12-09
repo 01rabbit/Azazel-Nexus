@@ -312,7 +312,7 @@ measurement, not by a contributor choosing a plausible value.
 | --- | --- | --- |
 | Kernel series | Bounded, not declared: whatever Debian 13 ships. No series, minimum or maximum is stated, and a point release changes it without changing the baseline | as the `os_abi` of the first tested compatibility tuple |
 | Minimum versions of systemd, nftables, `tc`, cgroup v2 tooling, TPM 2.0 tooling, LUKS2 | The components are named; no version floor is stated anywhere | with the first tested tuple |
-| Required CPU feature set | The tuple carries `cpu_features` ([contract ownership](contract-ownership.md) §4.1); no values are declared, and model admission is expected to constrain them | with the first admitted model and the first tuple |
+| Required CPU feature set | The tuple carries `cpu_features` ([contract ownership](contract-ownership.md) §4.1); no values are declared. Local model admission was expected to constrain them and was removed ([ADR-0016](adr/0016-remove-local-model-path.md)) | with the first tested tuple, or with a provider admission if one returns |
 | Measured Core reserve | Explicitly **unmeasured** for Nexus ([capability model](capability-model.md) §2) | by measurement on real hardware |
 | Supported NIC, capture, and storage device families | Nothing. Commissioning identifies interfaces by composite identity; no device family is declared compatible | per qualified entry, §5.1 |
 | Security epoch values and `max_rollback_version` policy | The fields exist in the tested tuple; no values or numbering scheme are declared | with the release-admission policy ([update channel](update-channel.md) §3) |

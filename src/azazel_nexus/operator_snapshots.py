@@ -301,21 +301,24 @@ UNITS_STALE_S = 120
 #: The packaged services, by name. Fixed here so the reader refuses any
 #: other name; `tests/unit/test_operator_snapshots.py` keeps it equal to
 #: `hardening.ALL_PROFILES`. The observer asks for these and nothing else.
+GATEWAY_OBSERVED_UNITS = (
+    "azazel-edge-gateway-source.service",
+    "azazel-edge-gateway.service",
+)
 OBSERVED_UNITS = (
     "azazel-activated.service",
     "azazel-auditd-loop.service",
     "azazel-auditd.service",
     "azazel-commissiond.service",
     "azazel-edge-core.service",
+    *GATEWAY_OBSERVED_UNITS,
     "azazel-edge-intaked.service",
     "azazel-edge-probe-preflight.service",
     "azazel-edge-probed.service",
     "azazel-incident-explaind.service",
     "azazel-knowledge-lited.service",
     "azazel-mio-entryd.service",
-    "azazel-mio-locald.service",
     "azazel-mio-referenced.service",
-    "azazel-model-fetchd.service",
     "azazel-noc-observe.service",
     "azazel-ui.service",
     "azazel-units-observe.service",
@@ -337,8 +340,11 @@ _UNIT_KEYS = ("unit", "status", "load_state", "active_state", "sub_state", "reas
 
 def _check_units(value: dict) -> None:
     units = value["units"]
-    if type(units) is not list or [u.get("unit") if type(u) is dict else None
-                                   for u in units] != list(OBSERVED_UNITS):
+    if type(units) is not list:
+        raise ValueError("units")
+    names = tuple(u.get("unit") if type(u) is dict else None for u in units)
+    legacy = tuple(name for name in OBSERVED_UNITS if name not in GATEWAY_OBSERVED_UNITS)
+    if names not in (OBSERVED_UNITS, legacy):
         raise ValueError("units")
     for item in units:
         if set(item) != set(_UNIT_KEYS):
@@ -405,7 +411,7 @@ STORAGE_LOCATIONS = (
     ("state_root", "var/lib/azazel"),
     ("audit", "var/lib/azazel/state/audit"),
     ("edge_incidents", "var/lib/azazel/edge-incidents"),
-    ("models", "var/lib/azazel/models"),
+    # No `models`: the model store left with the local model path (ADR-0016).
     ("mission_data", "data/azazel"),
 )
 #: Why a location could not be measured.

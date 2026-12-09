@@ -40,6 +40,7 @@ import os
 from typing import Optional
 
 from .activation_store import _approval_directory, _private_directory, _read_file_at
+from .grant_marker import EDGE_GATEWAY_UNIT
 from .operator_store import _unique_object
 from .operator_trust import _OPERATOR, ApprovalRefused
 
@@ -69,6 +70,7 @@ ACTIVATION_POLICY_SCHEMA = "azazel-nexus/activation-policy/v1"
 ACTIVATION_UNIT_ALLOWLIST = (
     "azazel-auditd-loop.service",
     "azazel-edge-core.service",
+    EDGE_GATEWAY_UNIT,
     "azazel-edge-intaked.service",
     "azazel-edge-probed.service",
     "azazel-incident-explaind.service",

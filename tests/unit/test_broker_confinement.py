@@ -180,7 +180,7 @@ def test_shared_baseline_matches_runtime_declaration_without_importing_runtime()
     assert ast.literal_eval(baseline) == SHARED_HARDENING
 
 
-def test_baseline_matches_every_committed_unit_except_declared_controller_capability():
+def test_baseline_matches_every_committed_unit_except_declared_exceptions():
     units = sorted((ROOT / "packaging/systemd").glob("*.service"))
     assert units
     for path in units:
@@ -189,6 +189,9 @@ def test_baseline_matches_every_committed_unit_except_declared_controller_capabi
             if path.name == "azazel-activated.service" and key == "CapabilityBoundingSet":
                 # The controller, with its single capability.
                 assert "CapabilityBoundingSet=CAP_DAC_READ_SEARCH" in lines
+            elif (path.name == "azazel-edge-gateway-source.service"
+                  and key in ("CapabilityBoundingSet", "AmbientCapabilities")):
+                assert f"{key}=CAP_NET_RAW" in lines
             elif (path.name in ("azazel-decoy-netd.service", "azazel-decoy-verify.service")
                     and key == "CapabilityBoundingSet"):
                 # #196 P1: the one-shot decoy network helper, and (#196 G2)

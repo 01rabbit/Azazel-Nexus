@@ -22,6 +22,7 @@ const gate = { hold: false, pending: [], leaks: [], // leaks: save buttons creat
 const gatedCrypto = { subtle: { digest: (alg, data) => nodeCrypto.webcrypto.subtle.digest(alg, data)
   .then(buf => gate.hold ? new Promise(r => gate.pending.push(() => r(buf))) : buf) } };
 const sandbox = { Node: N, document: doc, window: { scrollY: 0, scrollTo() {}, crypto: gatedCrypto }, crypto: gatedCrypto, TextEncoder, console,
+  performance: { now: () => clock - 1e12 },
   Blob: class { constructor(parts, o) { this.parts = parts; this.type = o && o.type; } },
   URL: { createObjectURL: b => { saved.push(b); return "blob:x"; }, revokeObjectURL() {} },
   setTimeout: (f, ms) => { const t = { f, at: clock + ms, id: timers.length + 1 }; timers.push(t); return t.id; },
@@ -61,7 +62,7 @@ const settled = re => () => re.test(panel().textContent) && !BUSY.test(panel().t
 const hasSave = n => () => saveButtons().length === n;
 const advance = async ms => { clock += ms; const due = timers.filter(t => t.at <= clock); timers = timers.filter(t => t.at > clock); for (const t of due) t.f(); await flush(); };
 const T = id => doc.getElementById(id).textContent;
-const panel = () => doc.getElementById("panel-incidents");
+const panel = () => doc.getElementById("panel-soc");
 const find = (n, f) => { if (f(n)) return n; for (const c of n.children) { const r = find(c, f); if (r) return r; } return null; };
 const findAll = (n, f, out = []) => { if (f(n)) out.push(n); n.children.forEach(c => findAll(c, f, out)); return out; };
 const fetchButtons = () => findAll(panel(), n => n.tag === "button" && n.textContent === "引継ぎを取得");
@@ -90,10 +91,15 @@ let view = () => ok(model());
 const res = {};
 (async () => {
   routes = { "/static/labels.json": () => ok(LABELS), "/api/session": () => ok({ authenticated: true, csrf: "c" }), "/api/view": () => view() };
-  ["overview","incidents","noc","knowledge","detail","setup"].forEach(n => { doc.getElementById("tab-" + n); doc.getElementById("panel-" + n); });
+  ["integrated","soc","noc","sustainment","recovery"].forEach(n => { doc.getElementById("tab-" + n); doc.getElementById("panel-" + n); });
   start(); await flush();
-  // 1. legacy layout: no selected incident, fetch works, save only after verification.
-  assert.equal(fetchButtons().length, 2, "both rows carry a handoff button in the legacy layout");
+  // SOC opens on the table (ADR-0019), and a discarded view returns to it; these
+  // steps exercise the card list, one press away.
+  const toCards = async () => { const b = findAll(panel(), n => n.tag === "button" && n.textContent.includes("全件をカードで表示"))[0];
+    if (b) { b.ls.click(); await flush(); } };
+  await toCards();
+  // 1. card layout: no selected incident, fetch works, save only after verification.
+  assert.equal(fetchButtons().length, 2, "both rows carry a handoff button in the card layout");
   let release; routes["/api/handoff/"] = () => new Promise(r => { release = r; });
   fetchButtons()[0].ls.click(); await flush();
   assert.match(panel().textContent, /取得中/); assert.equal(saveButtons().length, 0);
@@ -117,7 +123,8 @@ const res = {};
   routes["/api/handoff/"] = () => ok(handoff(ID1, b => ({ package: Object.assign({}, b.package, { unconfirmed: Array.from({ length: 11 }, (_, i) => "u" + i),
     ai_assessment: { slow_advisory: { status: "unavailable", unknowns: [], next_checks: [] }, deterministic_guidance: { guidance: { next_checks: [{ id: "a", tier: "required" }, { id: "b", tier: "required" }, { id: "c", tier: "optional" }] } } } }) })));
   fetchButtons()[0].ls.click(); await flush();
-  const ct = panel().textContent;
+  // The incident's own card: the SOC screen also carries other cards with their own counts.
+  const ct = findAll(panel(), n => n.tag === "article" && n.textContent.includes("インシデント " + ID1))[0].textContent;
   assert.match(ct, /未確認事項（引継ぎ資料の unconfirmed）11 件/); assert.match(ct, /必須の確認（決定論案内）2 件/);
   assert.match(ct, /AI 助言の未確認／確認候補なし（AI 回答なし.*status unavailable/); assert.ok(!/0 件/.test(ct), "no misleading 0 件");
   assert.match(ct, /binding 照合不可/); assert.match(ct, /保存物の hash 照合とは別/);
@@ -156,7 +163,7 @@ const res = {};
   w3[0]({ status: 401, body: {} }); await flush(); assert.ok(logins >= 1, "current 401 returns to login (session re-read)");
   res.stale_refusal_ignored_current_obeyed = true;
   // 5. old epoch: discardView (403 on the poll) then a late 200 must not reappear.
-  await advance(5000);
+  await advance(5000); await toCards();
   assert.ok(fetchButtons().length === 2, "app is back");
   const w4 = []; routes["/api/handoff/"] = p => new Promise(r => w4.push(r));
   fetchButtons()[0].ls.click(); await flush();
@@ -165,7 +172,7 @@ const res = {};
   w4[0](ok(handoff(ID1))); await flush(); view = () => ({ status: 403, body: {} });
   assert.ok(!/取得済み/.test(panel().textContent), "late answer after discard did not repaint");
   res.old_epoch_dropped_after_discard = true;
-  view = () => ok(model()); await advance(5000);
+  view = () => ok(model()); await advance(5000); await toCards();
   // 6. timeout keeps the previous good result under an explicit label.
   routes["/api/handoff/"] = () => ok(handoff(ID1)); fetchButtons()[0].ls.click(); await flush();
   assert.match(panel().textContent, /取得済み/); await waitFor("previous result verified (3 save buttons) before the refetch", hasSave(3));
@@ -188,14 +195,14 @@ const res = {};
   assert.match(card("inc-00000000000000d4"), /⊘権限なし：読んでいない（権限なし）not_read/, "detail: not_read keeps the sr-only prefix");
   assert.ok(findAll(panel(), n => n.attrs && n.attrs["aria-hidden"] === "true" && n.textContent === "⊘").length >= 2, "the symbol is aria-hidden");
   assert.ok(!/観測中/.test(card("inc-00000000000000a1")), "incident state no longer uses the generic open word");
-  const toggle = findAll(panel(), n => n.tag === "button" && n.textContent.includes("SOC 一覧")); toggle[0].ls.click(); await flush();
+  const toggle = findAll(panel(), n => n.tag === "button" && n.textContent.includes("一覧表に戻す")); toggle[0].ls.click(); await flush();
   const tableRows = findAll(panel(), n => n.tag === "tr").map(n => n.textContent);
   assert.ok(tableRows.some(t => /◉未解決open/.test(t) && /⊘権限なしpermission_denied/.test(t)), "list: open row with no-permission symbol");
   assert.ok(tableRows.some(t => /○終了（Edge 観測グループ終了）closed/.test(t) && !/⊘/.test(t)));
   assert.ok(tableRows.some(t => /？不明weird_state/.test(t)));
   assert.ok(tableRows.every(t => !/[◉○？⊘]\s*(1|重大)/.test(t)), "severity carries no symbol");
   res.incident_state_and_denied_symbols = true;
-  findAll(panel(), n => n.tag === "button" && n.textContent.includes("従来の表示に戻す"))[0].ls.click(); await flush();
+  findAll(panel(), n => n.tag === "button" && n.textContent.includes("全件をカードで表示"))[0].ls.click(); await flush();
   // 8. capabilities gate (closed): only handoff === true shows the fetch button; nothing else is shown instead of it.
   for (const caps of [undefined, { handoff: false, full_context_from_observation: null }, { handoff: null }, { handoff: "true" }, { handoff: 1 }, "x", {}]) {
     CAPS = caps; view = () => ok(model()); await advance(5000);
@@ -267,7 +274,7 @@ const res = {};
   w5[0](ok(handoff(ID1))); await flush(); assert.ok(!/取得済み/.test(panel().textContent), "late answer after 421 dropped");
   // 13. ADR-0013: an older build's full-node fields are never shown; the Knowledge dependency line stays.
   CAPS = { handoff: true };
-  const refText = async (extra) => { ROWX = extra; view = () => ok(model()); await advance(5000); return panel().textContent; };
+  const refText = async (extra) => { ROWX = extra; view = () => ok(model()); await advance(5000); await toCards(); return panel().textContent; };
   let t13 = await refText({ full_node_reference: "in_window", technique_past_reference: { kind: "past_closed" },
     explanation: { fast_assistance: { knowledge_dependency: "not_queried", full_node_context_status: "received",
       full_node_context: { full_node_context_status: "received", outcome: "partial" } } } });

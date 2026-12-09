@@ -1343,9 +1343,6 @@ def node_scenarios(options: dict) -> dict:
          and "knowledge_reply_refused" in r["failure_codes"], "knowledge-injection")
     fake("azazel-knowledge-lited.service", "azknowledge", "/var/lib/azazel/run/knowledge-read/knowledge-read.sock",
          "garbage", lambda r: r["knowledge_state"] == "unavailable" and not r["citations"], "knowledge-garbage")
-    checks.add("broken.locald", "skip", "locald reply alteration",
-               "not exercised: model admission is closed (LOCAL_MODEL_ADMISSION_ENABLED=False), so entryd never "
-               "contacts locald and azazel-mio-locald.service is never granted; altering a reply nobody reads proves nothing")
 
     def malformed_edge():
         before = fresh_intake_status(time.time())

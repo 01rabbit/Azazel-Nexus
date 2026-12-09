@@ -24,7 +24,7 @@ the answer say so; none is ever a healthy word.
 The browser receives one JSON document, schema `azazel-nexus/ui-model/1`,
 built here from:
 
-* the status read model (`status_view`, schema `azazel-nexus/status-view/2`),
+* the status read model (`status_view`, schema `azazel-nexus/status-view/4`),
   which is already an allowlist of what strict readers checked. Only the
   sections the screens use are copied (`UI_SECTIONS`); the interface list
   is not (NOC belongs to its own section, and interface identity stays on
@@ -61,13 +61,15 @@ SCHEMA = "azazel-nexus/ui-model/1"
 #: The status read model's sections the screens render. Not `interfaces`.
 UI_SECTIONS = (
     "profile", "mio", "capability", "enforcement", "external_modules",
-    "knowledge_lite", "edge_core", "integration", "fabric", "edge_loop",
+    "knowledge_lite", "edge_core", "observation", "gateway_observation", "integration", "fabric", "edge_loop",
     "health", "next_actions",
     # The operator snapshots (U2) and the passive NOC observation (U3): what
     # an account that is not root reads in place of the root-only sources.
     "knowledge_status", "mio_status", "services", "storage", "noc",
-    # The catalog, import, admission gates and confirmations (S-04), as the
-    # versioned section `operator_view_source` builds.
+    # Host resources read when the view is built (ADR-0020).
+    "resources",
+    # The M.I.O. profile, provider and confirmation (S-04), as the versioned
+    # section `operator_view_source` builds.
     "operator_view",
 )
 
@@ -187,6 +189,17 @@ def project(view, *, origin: dict, served_at: str, setup=None,
                 model["pending"][name] = "section_version_unsupported"
             else:
                 model["sections"][name] = copied
+        elif name in {"observation", "gateway_observation"}:
+            from .observation_status import MAX_READY_AGE_MS, read_public_section
+
+            copied = read_public_section(sections[name])
+            if copied is None:
+                model["pending"][name] = "section_version_unsupported"
+            else:
+                valid_for = sections[name].get("valid_for_ms")
+                if copied["available"] and type(valid_for) is int and 0 <= valid_for <= MAX_READY_AGE_MS:
+                    copied["valid_for_ms"] = valid_for
+                model["sections"][name] = copied
         else:
             model["sections"][name] = _copy(sections[name])
     model["summary"] = summarize(model)
@@ -195,13 +208,15 @@ def project(view, *, origin: dict, served_at: str, setup=None,
 
 # -- the operator view section (M23) --------------------------------------------
 
-OPERATOR_VIEW_SCHEMA = "azazel-nexus/status-view/operator-view/2"
-_OV_SCALARS = ("status", "reason_code", "admission_build_switch", "models_omitted",
-               "status_sentence")
-_OV_INPUTS = ("model_store", "core_reserve", "mio_entry_record")
-_OV_ROW = ("axis", "value", "reason", "reason_code", "model_id", "refused_by", "admitted",
+#: `/3` since PR4 (ADR-0016): the model store input, the build switch, the
+#: catalog and import rows and the model operations left with the local
+#: model path. A `/2` section is not copied.
+OPERATOR_VIEW_SCHEMA = "azazel-nexus/status-view/operator-view/3"
+_OV_SCALARS = ("status", "reason_code", "status_sentence")
+_OV_INPUTS = ("core_reserve", "mio_entry_record")
+_OV_ROW = ("axis", "value", "reason", "reason_code",
            "nominal_gib", "profile", "is_this_node", "note")
-_OV_ROW_LISTS = ("reason_codes", "entries")
+_OV_ROW_LISTS = ("reason_codes",)
 _OV_OPERATION = ("confirmation", "available", "reason", "transition")
 
 
@@ -215,7 +230,7 @@ def _strings(value) -> list:
 
 
 def _operator_view(section) -> Optional[dict]:
-    """`operator-view/2`, copied field by field; `None` for any other version."""
+    """`operator-view/3`, copied field by field; `None` for any other version."""
 
     if not isinstance(section, dict) or section.get("schema") != OPERATOR_VIEW_SCHEMA:
         return None

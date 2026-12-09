@@ -3,34 +3,31 @@
 Status: **implemented** (`src/azazel_nexus/operator_view.py`, Nexus#99).
 What an operator sees after installation, and what they may safely do next.
 
-Related: [the model catalog contract](model-catalog.md) ·
-[offline model import](model-import.md) ·
-[online acquisition](model-acquisition.md) ·
-[M.I.O. runtime control plane](mio-runtime.md) ·
-[the route policy](mio-route-policy.md) ·
+Related: [M.I.O. runtime control plane](mio-runtime.md) ·
 [Capability model](capability-model.md) ·
 [Hardware gates](hardware-gates.md) ·
-[Commissioning](commissioning.md)
+[Commissioning](commissioning.md) ·
+[ADR-0016](adr/0016-remove-local-model-path.md)
 
-## 1. One screen, two concerns
+The screen used to carry the model catalog, the offline import stages, the
+network acquisition and five confirmations. The local model path left with
+[ADR-0016](adr/0016-remove-local-model-path.md) (fetching, import, admission
+and inference), and with it the catalog, import and acquisition sections, the
+licence, import, acquisition and provider-admission confirmations, and the
+admission-gate reasons. What remains is what still holds on a node that has no
+AI provider. The read model carries it as `operator-view/3`.
 
-Installer and commissioning UX — what to ask, what not to ask, how to keep
-confirmations apart — and the state of the catalog and its artifacts are
-separate concerns. They land on the same page. Building them apart would
-build two pages, and an operator would have to hold both in their head to
-answer one question.
+## 1. What the screen shows
 
-So this module joins them, and draws the boundary elsewhere: it **displays**
-provider admission, model import and network acquisition as distinct
-operations; it **performs** none of them.
+Two sections:
 
-| shown here | performed by |
+| section | rows |
 | --- | --- |
-| profile, remote consent | `mio_profile` (#82, #84) |
-| catalog and artifact state | `model_catalog` (#94) |
-| inbox, staging, quarantine, promotion, rollback | `model_import` (#95) |
-| provider admission | nothing, in this build — [`HG-05`](hardware-gates.md), then [#97](https://github.com/01rabbit/Azazel-Nexus/issues/97) |
-| network acquisition | nothing, in this build — [#96](https://github.com/01rabbit/Azazel-Nexus/issues/96) |
+| cognition (`M.I.O.`) | the commissioned profile ceiling, the provider state, and the fixed sentence below |
+| resources | usable memory, the selected resource profile, disk, and the memory classes as possibilities |
+
+The inputs it reads are the Core reserve record (`core_reserve`) and the
+entry service's capability snapshot (`mio_entry_record`). It performs nothing.
 
 ## 2. Answers that are mechanical are not questions
 
@@ -56,84 +53,49 @@ Never removed. A screen where options quietly vanish is a screen where an
 operator spends an hour looking for one that was never there.
 
 Every operation carries `available` and a `reason`, and the reason is present
-either way. "Why yes" is as useful as "why no" when the next step is a
-confirmation somebody has to stand behind.
+either way.
 
-## 4. Five confirmations stay five
+## 4. One confirmation
 
 | confirmation | what it consents to | audit transition |
 | --- | --- | --- |
 | `profile` | what route selection may consider | `mio.profile.commissioned` |
-| `license acknowledgement` | the model's terms | `mio.model.license_acknowledged` |
-| `model import` | an artifact is brought in | `mio.model.import.promoted` |
-| `model acquisition` | a model may be fetched onto this disk | `mio.model.acquisition.planned` |
-| `provider admission` | something starts and uses resources | `mio.provider.admitted` |
 
-(The remote opt-in, `mio.remote.opt_in`, left with the remote route,
-[ADR-0014](adr/0014-remove-remote-inference.md) PR3b.) Collapsed into one "yes", an operator consents to five things believing
-they consented to one. `Confirmation` has exactly five members and each maps to a
-**distinct** transition, so "these are five separate consents" is checkable
-rather than asserted: five confirmations that wrote one event would be one
-confirmation with five labels.
+The profile is the ceiling (`core`, `local-only`, `fastest-permitted`) that
+commissioning records. It admits nothing by itself, and in this build there
+is one route whatever it says. A new thing to consent to is added as a new
+member of `Confirmation`, with its own row and its own transition, never
+folded into an existing one's wording. Naming a transition is not writing
+one; reading this screen writes none.
 
-Naming a transition is not writing one. Reading this screen writes none.
+## 5. The provider row says there is none
 
-## 5. Three vocabularies that must not merge
+`ProviderState` has one member, `unavailable`, with the one reason code
+`no_provider_in_build`. No gate is consulted, because there is nothing for a
+gate to admit: whatever the profile, the Core reserve or the entry service's
+recorded health. The sentence below does not move:
 
-`CatalogState` — what the node was told and what it holds:
-`absent` / `empty` / `declared` / `present`.
+> M.I.O. answers with the deterministic handoff; this build has no AI
+> provider (ADR-0016)
 
-`ProviderState` — whether anything may run:
-`unavailable` / `not admitted` / `not activated`.
+M.I.O. advice is to be designed anew after first light
+([ADR-0015](https://github.com/01rabbit/Azazel-Nexus/pull/489), under
+review).
 
-`MioProfile` — the ceiling on what route selection may consider.
-
-They answer different questions, and a `present` artifact is routinely
-`not admitted`. The two state enums share **no word**, so a value of one can
-never appear in the other's row and be read as an answer to the other's
-question. A test asserts the disjointness rather than the discipline.
-
-## 6. `fastest-permitted` does not admit anything
-
-This is the case an operator is most likely to misread. A node may be on
-`fastest-permitted`, have every remote prerequisite set, hold a verified
-artifact, and **still admit no provider**, because the resource gate refuses
-for want of a measured Core reserve ([`HG-05`](hardware-gates.md)).
-
-The screen says so in the admission row, on every profile. And the sentence
-below does not move — not for a profile, not for an imported artifact, not
-for a node with every prerequisite met:
-
-> M.I.O. routing and commissioning control plane implemented; provider
-> execution unavailable pending hardware evidence and provider integration
-
-What is missing is hardware evidence and a provider integration. A screen
-cannot supply either.
-
-## 7. Reading this screen does nothing
+## 6. Reading this screen does nothing
 
 Not by a guard that could be edited. `operator_view` performs **no I/O at
 all**: it imports no `os`, no `pathlib`, no `hashlib`, no socket or HTTP
 module, and calls no `open`. It therefore cannot import, hash, download,
-admit, start anything, or write an audit event — there is nothing in it that
-could.
+admit, start anything, or write an audit event. The read adapter
+(`operator_view_source.read_section`) reads its inputs and writes nothing.
 
-`gather_facts` is the single function that touches a service, and it may call
-only the read verbs in `READ_ONLY_VERBS`. That is checked against the
-module's syntax tree rather than trusted because the function is called
-`gather_facts`: a name is not an enforcement.
+A fact the calling account could not read is passed as `None`, and the row
+says *not read* with a code: never absent or zero, which would each be an
+answer to a question nobody could ask.
 
-End to end, building and rendering the screen three times over a real node
-leaves the tree byte-identical and the audit recorder empty.
-
-A screen that changes something when looked at is a screen an operator stops
-looking at — and this is the screen they are meant to consult before every
-irreversible step.
-
-## 8. No authority
+## 7. No authority
 
 No state of this screen moves Edge authority, the action lease, enforcement
 or activation. Only the Edge-owned deterministic arbiter decides and
 enforces; `FULL → LITE → CORE` is a capability state, not an authority state.
-The Edge answer is held fixed across every profile × catalog state × reserve
-× consent combination the screen can show.

@@ -8,10 +8,12 @@ What remains here is the M.I.O. process suite.
 `test_mio_process_integration.py` is intentionally outside `tests/unit`: it
 needs Linux `SO_PEERCRED`, a root orchestrator only inside a disposable
 container, and temporary service accounts. The 500 ms case launches the
-production `knowledge_lited`, `mio_locald`, and `mio_entryd` mains; an
+production `knowledge_lited` and `mio_entryd` mains (`mio_locald` left with
+the local model path, [ADR-0016](../../docs/adr/0016-remove-local-model-path.md)); an
 `azexplain` peer sends the public `mio.advise` request through entryd. The
-normal-entry case additionally starts production `edge_intaked` and
-`incident_explaind`: it sends one bounded producer-shaped alert as `azedge`
+normal-entry case also runs the intake and explainer processes. The intake
+fixture supplies observation readiness explicitly. It sends one bounded
+producer-shaped alert as `azedge`
 through the public `edge-intake` socket, waits for the persisted explanation,
 and checks the MIO reply's own fast-assistance Knowledge status and T1110 ref
 separately from the explainer's independent Knowledge query and persisted
@@ -46,6 +48,28 @@ DOCKER_CONTEXT=colima-rosetta SUITE_CONTEXT=rosetta \
   bash "$NEXUS_SRC/tests/real_process/run-docker.sh"
 ```
 
+The repository includes a maintained `suite-lock.sh` for Linux with
+util-linux `flock`. Set `SUITE_LOCK` to that file and give all jobs sharing a
+Docker host the same `SUITE_CONTEXT` and `NEXUS_SUITE_LOCK_DIR`. If omitted,
+the directory is under `XDG_RUNTIME_DIR` or `HOME/.cache`; that default
+serializes invocations by the same account. When multiple accounts share the
+suite, use a pre-provisioned directory on a filesystem that supports `flock`
+and give every account write access to the same lock files. Keep the files
+in place while jobs may be using them.
+
+The **ARM64 real-process evidence** workflow is the native GitHub-hosted
+path. Run it from Actions for the branch under test. It checks out the
+event's exact commit and uses the
+`ubuntu-24.04-arm` runner and creates the `nexus-arm64` Docker context, with
+`arm64-real-process` as the suite key. It caches the pinned Linux arm64
+Python 3.12 image before calling `run-docker.sh`. The input preparation
+verifies the test wheelhouse hashes and builds M.I.O. and Fabric from the
+pinned sources and build backend. The workflow runs the entire harness and
+uploads `run.log` and `metadata.txt` as `arm64-real-process-evidence`. The
+metadata includes the exact checkout commit, harness and wheel hashes,
+image identity, exit code and raw log hash. Download the artifact with
+`gh run download <run-id> --name arm64-real-process-evidence`.
+
 Before starting Docker, the wrapper requires a clean Nexus source tree and
 compares the checkout's full HEAD to the supplied commit. The
 container runner checks the SHA-256 of the runtime MIO wheel
@@ -61,8 +85,8 @@ that run. All source and dependency mounts are read-only; the test container
 is removed after the run. Suite phases, including the no-wheel phase, are in
 `run-container.sh`.
 
-The fallback case starts only `mio_entryd` (no `mio_locald`, so its socket is
-absent) and sends one ordinary `mio.advise` request as `azexplain`. The reply
+The entry-alone case starts only `mio_entryd` and sends one ordinary
+`mio.advise` request as `azexplain`. The reply
 must either carry the shared core's result (which queries no Knowledge) or the
 explicit `dependency_unavailable` degradation when the MIO package is absent.
 It is not model admission, and it does not change the route.

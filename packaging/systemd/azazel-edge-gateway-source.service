@@ -1,0 +1,45 @@
+# Generated from azazel_nexus_runtime.hardening. Do not edit by hand:
+# tests/unit/test_runtime_hardening.py compares this file against what
+# the declaration renders, and a hand edit is a difference.
+#
+
+[Unit]
+Description=Azazel Edge capture on the commissioned protected bridge
+Documentation=https://github.com/01rabbit/Azazel-Nexus/issues/511
+After=azazel-activated.service
+After=azazel-gateway-observation-watch.service
+ConditionPathExists=/run/azazel-activation/granted/azazel-edge-gateway.service
+Requires=azazel-activated.service
+BindsTo=azazel-gateway-observation-watch.service
+
+[Service]
+Type=notify
+User=azgatewaycapture
+Group=azedgegateway
+ExecStart=/opt/azazel/edge-core/bin/azazel-edge-core --gateway-source
+RuntimeDirectory=azazel-edge-gateway-source
+RuntimeDirectoryMode=0750
+NotifyAccess=main
+TimeoutStartSec=25s
+RuntimeDirectoryPreserve=yes
+LimitFSIZE=64M
+RestrictAddressFamilies=AF_UNIX AF_NETLINK AF_PACKET
+ReadWritePaths=/run/azazel-gateway-source-proof
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictNamespaces=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+CapabilityBoundingSet=CAP_NET_RAW
+AmbientCapabilities=CAP_NET_RAW
+IPAddressDeny=any
+UMask=0027

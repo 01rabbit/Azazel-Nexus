@@ -145,7 +145,9 @@ def test_preflight_failures_leave_no_staging(node, change, reason):
 
 
 @pytest.mark.parametrize("kind", ["installer", "systemd_unit", "privileged_container", "shell_hook",
-                                 "network_topology", "edge_enforcement", "trust_anchor", "unknown"])
+                                 "network_topology", "edge_enforcement", "trust_anchor", "unknown",
+                                 # A model slice left with the local model path (ADR-0016).
+                                 "model"])
 def test_allowlist_rejects_code_and_authority_before_writes(node, kind):
     ctx, doc, media = node
     bad = json.loads(mp.canonical(doc))
@@ -500,58 +502,6 @@ def _with_lite(ctx, doc, lite, lite_asset):
                                 "size_bytes": lite_asset.size_bytes, "version": lite_asset.version})
     newer["total_size_bytes"] += lite_asset.size_bytes
     return replace(ctx, assets=assets, lite=lite), newer
-
-
-def test_real_model_and_lite_slices_are_reused_and_not_reimported(node, tmp_path):
-    from azazel_nexus.model_catalog import (
-        CATALOG_DOMAIN,
-        CATALOG_FILENAME,
-        ModelEntry,
-        artifact_filename,
-        catalog_payload,
-    )
-    from azazel_nexus.model_import import CommissionedModels, ModelImport, entry_id_for
-
-    ctx, doc, media = node
-    key = SigningKey.generate()
-    root = tmp_path / "models"
-    (root / "trust").mkdir(parents=True)
-    (root / "inbox").mkdir()
-    weights = b"test-only weights"
-    entry = ModelEntry(
-        model_id="advisor", format="gguf", digest=mp.digest(weights), size_bytes=len(weights),
-        provenance="fixture", license_acknowledgement_required=False, runtime_abi="llama.cpp/1",
-        purpose="advice", context_limit=4096, declared_min_ram_mib=4096,
-        declared_min_disk_mib=1, declared_profile=ResourceProfile.LITE, rollback_lineage=())
-    payload = catalog_payload(version=1, commissioning_digest=D, entries=[entry])
-    (root / "trust" / CATALOG_FILENAME).write_bytes(key.sign(CATALOG_DOMAIN + payload).signature + payload)
-    models = ModelImport(CommissionedModels(root, {"catalog": bytes(key.verify_key)}, D))
-    (root / "inbox" / "weights").write_bytes(weights)
-    imported = models.import_entry(entry_id_for(display_name="weights", size=len(weights)),
-                                   "advisor", now=NOW, actor=ACTOR)
-    assert imported.promoted
-    lite, lite_asset = _lite_slice(tmp_path, fixture=False)
-    lite_path = lite_asset.path
-    model_asset = mp.InstalledAsset(models.commissioned.store / artifact_filename(entry),
-                                    entry.digest, entry.size_bytes, "1.0.0", 4096)
-    ctx, newer = _with_lite(ctx, doc, lite, lite_asset)
-    ctx = replace(ctx, assets={**ctx.assets, ("model", "advisor", model_asset.digest): model_asset},
-                  models=models)
-    newer["components"].append({"kind": "model", "id": "advisor", "digest": model_asset.digest,
-                                "size_bytes": model_asset.size_bytes, "version": model_asset.version})
-    newer["total_size_bytes"] += model_asset.size_bytes
-    newer["memory_need_mib"] = 5000
-    service = mp.MissionPack(ctx)
-    before_model = models.current_generation()
-    before_lite = lite_path.read_bytes()
-    stage_activate(service, media(newer))
-    assert models.current_generation() == before_model
-    assert lite_path.read_bytes() == before_lite
-    # A pack cannot revive missing or unverified installed assets.
-    model_asset.path.write_bytes(b"x" * model_asset.size_bytes)
-    newer["rollback_predecessor"] = service.status()["pack_digest"]
-    with pytest.raises(mp.PackRefused, match="model verification"):
-        service.verify(media(newer), now=NOW)
 
 
 def test_a_marked_lab_host_verifies_no_pack(node, tmp_path, lab_host):
@@ -1208,3 +1158,19 @@ def test_an_interrupted_transition_releases_the_host_lock_and_recovers(
     # Both locks were released: a marker writer and a later writer get them.
     with lab_marker.marker_lock():
         pass
+
+
+def test_a_retained_manifest_with_a_model_component_is_read_and_a_candidate_is_refused(node):
+    """ADR-0016: an older build's retained generation may select a `model`
+    component. It is still read (a rollback to it is checked, not refused
+    unread); a new candidate that names one is refused before anything else."""
+    _ctx, doc, _media = node
+    older = json.loads(mp.canonical(doc))
+    older["components"].append({"kind": "model", "id": "advisor", "digest": "sha256:" + "b" * 64,
+                                "size_bytes": 17, "version": "1.0.0"})
+    older["total_size_bytes"] += 17
+    raw = b"\0" * mp.SIGNATURE_BYTES + mp.canonical(older)
+    assert mp._manifest(raw, retained=True)["components"][-1]["kind"] == "model"
+    with pytest.raises(mp.PackRefused, match="allowlisted"):
+        mp._manifest(raw)
+    assert mp.RETIRED_KINDS == frozenset({"model"}) and not mp.RETIRED_KINDS & mp.KINDS

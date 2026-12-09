@@ -11,9 +11,10 @@ image, persistence mode, machine, or release has been tested.
 self-contained installer. The project has two Python distributions:
 
 - `azazel-nexus` provides the `azazel-nexus` operator CLI;
-- `azazel-nexus-runtime` provides the ten service entrypoints named by the
-  packaged systemd units, plus the `az-mio-identity` pre-start helper of
-  `azazel-mio-locald`, and depends on `azazel-nexus`.
+- `azazel-nexus-runtime` provides the service entrypoints named by the
+  packaged systemd units, and depends on `azazel-nexus`. (The
+  `az-mio-identity` pre-start helper left with `azazel-mio-locald`,
+  [ADR-0016](adr/0016-remove-local-model-path.md).)
 
 Both must already be installed in a Python environment. The systemd units
 execute fixed wrappers under `/usr/libexec/azazel`; ordinary Python installs
@@ -77,9 +78,9 @@ For a real host installation, all of the following must hold:
   `/opt/azazel-nexus/venv`;
 - root privileges, `useradd`, `groupadd`, `install`, and a running systemd
   manager at `/run/systemd/system`;
-- the runtime distribution and all eleven module entrypoints (ten services and
-  the locald identity pre-start) are importable
-  from that Python environment (the staging tool checks this before writing).
+- the runtime distribution and every module entrypoint a packaged unit names
+  are importable from that Python environment (the staging tool checks this
+  before writing).
 
 The runtime distribution now includes a small Linux C extension for its fixed
 kernel deadline. Build its wheel on Linux for the target Python/architecture,
@@ -577,6 +578,13 @@ python3 tools/build_offline_bundle.py --target debian-13-aarch64-cp313 \
 # Arm lab host, no network, as root: the same `offline_bundle.py install` as above.
 ```
 
+The [Debian 13 ARM64 offline package workflow](../.github/workflows/offline-arm64.yml)
+builds this wheelhouse and installs the resulting archive in a native ARM64
+container with networking disabled. Dispatch it for the candidate ref and match
+the recorded source commit to the nomination. Its evidence artifact contains
+the wheel and bundle digests, manifest and install report. The separate ARM64
+real-process suite exercises CPython 3.12.
+
 A lab wheelhouse is refused by the baseline bundle builder and the other way
 round; a bundle is checked against the lock of its manifest's target only.
 The lab target may carry only the aarch64 Edge package, checked against
@@ -597,6 +605,12 @@ native aarch64 build, `--network none` install) and on an Arm VM with systemd
 through the service-manager stage
 ([Arm VM record](evidence/offline-install-aarch64-lab-vm-2026-10-29.json):
 VMware Fusion, Debian 13.7 arm64, no default route); not on Arm hardware.
+
+Build with the target architecture's Debian 13 system `python3` linked to
+classic zlib. The builder checks the runtime library under the same isolated
+environment used for the build and refuses zlib-ng before downloading or
+building wheels. zlib-ng can produce different ZIP bytes for identical wheel
+contents. The target locks pin the SHA-256 of the whole source-built wheel.
 
 `build_wheelhouse.py` installs the build backend from
 `packaging/offline/build-backend.lock` (`setuptools==84.0.0`, by file hash),
@@ -633,8 +647,8 @@ reproduced by the Debian CPython 3.13 builder from the exact Git archive with
 umask 022. Nexus PR #400 merged the optional MIO pin and offline locks to main
 `365748f2daa860b3f87947c3798ca453075d1399`; Nexus remains `0.0.1.dev0`, with no
 CORE dependency change. PR #400's offline build and fixed-process evidence
-validates these software inputs only; it is not a release, deployment, or
-production model-admission claim.
+validates these software inputs only; it is not a release or deployment
+claim.
 `build_offline_bundle.py`, `verify`, `recheck` and `install` refuse a
 wheelhouse or bundle that lacks any locked wheel. The two Nexus wheels are
 recorded by the hash this build produced; their reproducibility across
@@ -842,49 +856,21 @@ those systems are otherwise supported.
 
 ### Commissioning storage at boot
 
-The installer does not create, open or mount the commissioning LUKS volume and
-writes nothing to `crypttab` or `fstab`. For the boot-time activation pass to
-read the commissioning evidence, the operator adds both entries
-([commissioning storage at boot](commissioning-storage-at-boot.md), #242).
-The passphrase is typed at boot; a key file and `systemd-creds` with the host
-key are not supported:
+For first light, configure the dedicated LUKS2 commissioning volume with
+Debian 13's UEFI Secure Boot chain, TPM2 PCR enrollment and the manual
+recovery passphrase. Follow the
+[enrollment, mount and recovery procedure](commissioning-storage-at-boot.md#6-debian-13-measured-boot-for-first-light)
+before the first observe-baseline activation boot. On Debian 13 the
+`crypttab` generator is in the separate `systemd-cryptsetup` package.
+The installer does not open the volume, enroll tokens, or edit `crypttab`
+and `fstab`; these are operator steps for the verified commissioning device.
 
-```text
-# /etc/crypttab -- "none": no key file
-azn-commissioning  <device>  none  nofail,timeout=300
-```
-
-```text
-# /etc/fstab
-/dev/mapper/azn-commissioning  /etc/azazel/commissioning  ext4  nodev,nosuid,noexec,nofail,x-systemd.device-timeout=300s  0  0
-```
-
-On Debian 13 the `crypttab` generator ships in the separate `systemd-cryptsetup`
-package (`apt-get install systemd-cryptsetup`); with `cryptsetup-bin` alone
-`/etc/crypttab` is ignored and the mount only waits for a device that never
-appears (VM-confirmed, mechanics only;
-[activation rehearsal](hil-runbooks/activation-rehearsal.md)).
-
-`x-systemd.device-timeout=300s` matches the crypttab `timeout=300`: without it
-the mount job waits for the mapped device only for the default start timeout
-(90 s), and could fail before the prompt ends and not be retried after a later
-unlock.
-
-`azazel-activated.service` is ordered `After=etc-azazel-commissioning.mount`
-and `After=var-lib-azazel-secrets.mount` and has no `Requires=`, `Wants=`,
-`BindsTo=` or `RequiresMountsFor=` on either. A volume left locked, absent or
-failed therefore does not stop the controller: it still remasks, and its pass
-refuses because `/etc/azazel/commissioning` is not LUKS-backed. While a mount
-job is still pending, the controller waits for it, up to that 300 s timeout,
-before it starts. `After=` on a mount that does not exist has no effect. That
-an untyped passphrase leaves the volume locked after 300 s and the boot
-continues is the intended behaviour and is **not yet verified**; the P1 VM
-rehearsal checks it. When `/var/lib/azazel/secrets` shares the device, its
-`fstab` line also carries `nofail` and the same device timeout. The volume
-must be plain LUKS (not LVM on LUKS): `luks_backed` in
-`src/azazel_nexus/hil_preflight.py` reads `dm/uuid` of the directory's own
-device (`st_dev`) and accepts only a `CRYPT-LUKS` prefix, which an LVM volume
-on top of LUKS does not carry.
+`azazel-activated.service` is ordered after the commissioning and secrets
+mount jobs. It still runs when either job fails. The production evidence
+loader requires a dedicated mount at `/etc/azazel/commissioning` on the
+immediate LUKS device. An underlying directory on encrypted Debian root
+cannot substitute for that mount. The pass also checks the protected
+binding key, the signed evidence and the current inventory.
 
 The controller is also ordered `After=data.mount`, under the same
 ordering-only rule (#251 M-7): its pass measures the free space of `/data`
@@ -1071,12 +1057,13 @@ ordinary file, file fsync, atomic replacement, directory fsync and protected
 read-back. The new file is 0600 unless the `azmission-read` group exists; then,
 before any content is written, the descriptor is set root:azmission-read 0640
 and the locked directory descriptor root:azmission-read 0750 (fchown/fchmod,
-no path-based chmod). The store holds only public keys and revocations;
-azazel-mio-locald (azmio with supplementary `azmission-read`) needs read access
-for local model admission. Nothing becomes group/other-writable and the reader
-checks are unchanged. The installer migrates an existing root-owned
-0700/0600 store to the same modes and otherwise refuses without changes; see
-[local model admission](local-model-admission.md#protected-read-only-storage). All application writers must use this lock. A failure after rename
+no path-based chmod). The store holds only public keys and revocations. The
+group read was for locald, which left with
+[ADR-0016](adr/0016-remove-local-model-path.md); entryd receives the store as
+a systemd credential instead. Nothing becomes group/other-writable and
+the reader checks are unchanged. The installer migrates an existing
+root-owned 0700/0600 store to the same modes and otherwise refuses without
+changes. All application writers must use this lock. A failure after rename
 can leave the new state installed even though success was not confirmed; the
 command reports failure and requires inspection before retry, never rollback
 to an older unrevoked trust state. A crash before rename can leave a protected

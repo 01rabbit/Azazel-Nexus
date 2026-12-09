@@ -535,6 +535,14 @@ loop units, edge-core, the reference service and the loop audit writer. A
 policy that names either removed unit is refused as a whole. The text of the
 two changes is on the archive branch named in ADR-0013.
 
+**Change to decision 2, 2026-12-03 (ADR-0016).** Two of the excluded units,
+the artifact fetcher `azazel-model-fetchd.service` and the model host
+`azazel-mio-locald.service`, were removed with the local model path
+([ADR-0016](adr/0016-remove-local-model-path.md)). The allowlist does not
+change: neither was ever in it. A policy that names either is refused as a
+whole, as before. The entries above that list them as excluded are kept as
+written.
+
 ## 7. P2 readers (inert)
 
 Phase P2 adds the readers of §3 without wiring them; `az-activated` imports
@@ -1351,6 +1359,13 @@ units, and neither file is one of them.
   effect at the next boot's pass, which refuses and remasks. Stopping a unit
   at once is an operator action (`systemctl stop` and `mask`), outside
   activation.
+
+  [ADR-0017](adr/0017-live-observation-withdrawal.md) adds an independent,
+  withdrawal-only lifetime for observation on an explicitly commissioned
+  interface. Its unprivileged watcher can withhold Edge and intake in the
+  current boot even while the underlying startup markers remain. Loss is
+  latched until a new boot. The rules here still govern approval expiry,
+  revocation and policy narrowing.
 - **M-4: what a generation does not bind.** The observe-baseline tree
   (§3.2, §8.1) binds the vendor unit files of the policy's units and, when
   edge-core is in scope, the Edge package and its extracted binary and

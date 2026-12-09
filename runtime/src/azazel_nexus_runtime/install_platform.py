@@ -426,7 +426,7 @@ def build_install_plan(
             raise ValueError("Edge Core must use its fixed package executable")
     declared_exec_directories = {
         str(PurePosixPath(service.executable).parent) for service in PROFILES
-        if service.unit != "azazel-edge-core.service"
+        if service.unit not in ("azazel-edge-core.service", "azazel-edge-gateway.service")
     }
     if declared_exec_directories != {profile.libexec_directory}:
         raise ValueError(

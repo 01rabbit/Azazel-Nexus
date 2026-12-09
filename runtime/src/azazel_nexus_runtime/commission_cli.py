@@ -12,37 +12,101 @@ import json
 import sys
 
 from azazel_nexus.cli import main as library_main
+from azazel_nexus.commissioning import GATEWAY_ROLES, GatewayDraft
+from azazel_nexus.hil_preflight import BLOCKED
+from azazel_nexus.inventory import read_interfaces
+from azazel_nexus.wizard import WizardAbandoned
 
+from .gateway_topology import read_gateway_topology
 from .hardware_inventory import HardwareUnavailable, collect_hardware_observations
-from .netlink import NetlinkMalformed, NetlinkUnavailable, read_links
+from .netlink import NetlinkMalformed, NetlinkUnavailable, PermanentAddresses, read_links
 from .resource_assessment import assess_resources
 
 
-class _PermanentAddresses:
+class _PermanentAddresses(PermanentAddresses):
     def __init__(self):
-        self.snapshot = None
+        super().__init__(lambda: read_links())
 
-    @staticmethod
-    def _read():
-        records = read_links()
-        table = {}
-        indices = set()
-        for record in records:
-            if not record.name:
-                continue
-            if record.name in table or record.index in indices:
-                raise NetlinkUnavailable("ambiguous link enumeration")
-            indices.add(record.index)
-            table[record.name] = (record.index, record.permanent_mac)
-        return table
 
-    def __call__(self, name):
-        if self.snapshot is None:
-            self.snapshot = self._read()
-        return self.snapshot.get(name, (None, None))[1]
+def run_hil_preflight(preflight, args, source, out, err) -> int:
+    """Supply terminal input and kernel permanent addresses to the preflight."""
+    import termios
 
-    def unchanged(self):
-        return self.snapshot is not None and self._read() == self.snapshot
+    gateway = getattr(args, "gateway", False)
+    if gateway:
+        from .gateway_dependencies import missing_gateway_dependencies
+
+        missing = missing_gateway_dependencies()
+        if missing:
+            print(BLOCKED, file=out)
+            print("missing gateway prerequisites: " + ", ".join(missing), file=out)
+            return 1
+
+    addresses = _PermanentAddresses()
+
+    def read(prompt):
+        print(prompt, end="", file=out, flush=True)
+        line = source.readline()
+        if not line.endswith("\n"):
+            raise EOFError
+        return line.strip()
+
+    def ask(prompt, choices):
+        return read(prompt + " [" + ", ".join(choices) + "]: ")
+
+    def confirm(prompt):
+        for _ in range(3):
+            answer = read(prompt + "\nType CONFIRM or NO: ")
+            if answer == "NO":
+                return False
+            if answer == "CONFIRM":
+                if not addresses.unchanged():
+                    raise NetlinkUnavailable("link inventory changed during preflight")
+                return True
+        raise WizardAbandoned
+
+    def text(prompt):
+        fd = source.fileno()
+        original = termios.tcgetattr(fd)
+        hidden = original.copy()
+        hidden[3] &= ~(termios.ECHO | termios.ECHONL)
+        termios.tcsetattr(fd, termios.TCSAFLUSH, hidden)
+        try:
+            return read(prompt + " (input hidden): ")
+        finally:
+            termios.tcsetattr(fd, termios.TCSAFLUSH, original)
+            print(file=out, flush=True)
+
+    def gateway_topology(topology, readouts):
+        if (topology is None or args.sysfs is not None or not addresses.unchanged()
+                or readouts != read_interfaces(permanent_mac_reader=addresses, strict_enumeration=True)):
+            return False
+        names = []
+        for role in GATEWAY_ROLES:
+            matched = [
+                item.kernel_name for item in readouts
+                if item.is_commissionable and GatewayDraft.composite(item) == getattr(topology, role)
+            ]
+            if len(matched) != 1:
+                return False
+            names.append(matched[0])
+        try:
+            read_gateway_topology(*names, addresses.snapshot)
+            return (readouts == read_interfaces(permanent_mac_reader=addresses, strict_enumeration=True)
+                    and addresses.unchanged())
+        except ValueError:
+            return False
+
+    try:
+        if gateway:
+            return preflight(args, out, ask, confirm, text, addresses, gateway_topology)
+        return preflight(args, out, ask, confirm, text, addresses)
+    except (NetlinkUnavailable, NetlinkMalformed, OSError, termios.error,
+            EOFError, KeyboardInterrupt, UnicodeError, WizardAbandoned):
+        print(BLOCKED, file=out)
+        print("Preflight stopped because terminal input or kernel link evidence "
+              "was unavailable, interrupted, or changed.", file=err)
+        return 2
 
 
 def main(argv=None) -> int:
@@ -131,10 +195,11 @@ def main(argv=None) -> int:
         return 1
     addresses = _PermanentAddresses()
     observation = None
+    hardware_options = {"gateway": True} if command == "commission" and "--gateway" in args else {}
 
     def proposal_reader():
         nonlocal observation
-        observation = collect_hardware_observations(permanent_mac_reader=addresses)
+        observation = collect_hardware_observations(permanent_mac_reader=addresses, **hardware_options)
         return observation.commissioning_proposal()
 
     def snapshot_unchanged():
@@ -142,7 +207,7 @@ def main(argv=None) -> int:
             return False
         if observation is None:
             return True  # inventory display uses only the general reader
-        latest = collect_hardware_observations(permanent_mac_reader=addresses)
+        latest = collect_hardware_observations(permanent_mac_reader=addresses, **hardware_options)
         matches = all(getattr(latest, field) == getattr(observation, field) for field in (
             "interfaces", "platform", "storage_devices", "limitations", "excluded_loopbacks"
         ))

@@ -20,7 +20,6 @@ from nacl import signing as nacl_signing
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "runtime" / "src"))
 
-from azazel_nexus.model_catalog import CATALOG_DOMAIN  # noqa: E402
 from azazel_nexus.provider_registry import (  # noqa: E402
     MAX_PROVIDER_REGISTRY_BYTES,
     PROVIDER_DOMAIN,
@@ -34,7 +33,11 @@ from azazel_nexus.provider_registry import (  # noqa: E402
     resolve_provider,
 )
 from azazel_nexus.sanitizer import NEVER_REMOTE, PrivacyClass  # noqa: E402
-from azazel_nexus.source_registry import REGISTRY_DOMAIN  # noqa: E402
+#: The domain tags of two other signed roles, kept as literals: the model
+#: catalog and the source registry left with the local model path (ADR-0016),
+#: and a signature under either must still not verify as a provider record.
+CATALOG_DOMAIN = b"azazel-nexus/model-catalog/v1\x00"
+REGISTRY_DOMAIN = b"azazel-nexus/source-registry/v1\x00"
 
 _SEED = b"\x51" * 32
 _OTHER = b"\x52" * 32

@@ -25,7 +25,6 @@ from .compatibility import HostFacts, TestedTupleSet
 from .core_reserve import load_reserve
 from .generation import Generation, GenerationStore, _make_store_root
 from .lite_import import LiteImport
-from .model_import import ModelImport
 from .resource_profile import ResourceReading
 from .signature import SIGNATURE_BYTES, SignatureRefused, verify_detached
 
@@ -35,8 +34,14 @@ ADMISSION_SCHEMA = "azazel-nexus/mission-pack-admission/1"
 MAX_MANIFEST_BYTES = 1024 * 1024
 MAX_COMPONENTS = 128
 MIN_FREE_BYTES = 2 * 1024**3
-KINDS = frozenset({"model", "knowledge_lite", "adapter", "policy", "runbook",
+KINDS = frozenset({"knowledge_lite", "adapter", "policy", "runbook",
                    "reasoning_playbook"})
+#: Kinds an older build's pack could select and this build cannot. A retained
+#: generation naming one is still read (its storage, digest and admission
+#: record verify as before) and is never selected again: every candidate --
+#: a new pack, an activation or a rollback target -- is refused by
+#: `_verify`. `model` left with the local model path (ADR-0016).
+RETIRED_KINDS = frozenset({"model"})
 DIGEST = re.compile(r"sha256:[0-9a-f]{64}\Z")
 NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,127}\Z")
 
@@ -127,7 +132,7 @@ def _regular(path: Path, limit: int) -> bytes:
 class InstalledAsset:
     """Commissioned verified inventory entry, never accepted from a pack.
 
-    Non-model/Lite assets are data or installed adapters. Digest and version
+    Non-Lite assets are data or installed adapters. Digest and version
     pins must come from installation verification, not an operator pack.
     """
     path: Path
@@ -152,7 +157,6 @@ class PackContext:
     commissioning_digest: str
     assets: Mapping[tuple[str, str, str], InstalledAsset]
     allowed_features: frozenset[str] = frozenset()
-    models: ModelImport | None = None
     lite: LiteImport | None = None
     max_selected_bytes: int = 64 * 1024**3
     max_pack_bytes: int = MAX_MANIFEST_BYTES
@@ -187,7 +191,7 @@ def _media(media: Path) -> bytes:
     return _regular(media / "mission-pack.signed", MAX_MANIFEST_BYTES + SIGNATURE_BYTES)
 
 
-def _manifest(raw: bytes) -> dict:
+def _manifest(raw: bytes, *, retained: bool = False) -> dict:
     _require(SIGNATURE_BYTES < len(raw) <= MAX_MANIFEST_BYTES + SIGNATURE_BYTES,
              "manifest size refused")
     try:
@@ -216,7 +220,8 @@ def _manifest(raw: bytes) -> dict:
         identities = set()
         for component in components:
             _fields(component, {"kind", "id", "digest", "size_bytes", "version"})
-            _require(type(component["kind"]) is str and component["kind"] in KINDS,
+            _require(type(component["kind"]) is str
+                     and component["kind"] in KINDS | (RETIRED_KINDS if retained else frozenset()),
                      "component kind not allowlisted")
             _require(type(component["id"]) is str and bool(NAME.fullmatch(component["id"])),
                      "invalid component id")
@@ -323,6 +328,8 @@ class MissionPack:
                          "rollback-unsafe predecessor below tested version floor")
         _require(doc["total_size_bytes"] <= ctx.max_selected_bytes, "selected assets oversized")
         for component in doc["components"]:
+            _require(component["kind"] not in RETIRED_KINDS,
+                     "component kind retired: no model path in this build (ADR-0016)")
             self._asset(component, now)
         floor = sum(ctx.assets[(c["kind"], c["id"], c["digest"])].memory_need_mib
                     for c in doc["components"])
@@ -348,18 +355,6 @@ class MissionPack:
     def _asset(self, component: Mapping, now: str) -> None:
         ctx = self.context
         kind, identity = component["kind"], component["id"]
-        if kind == "model":
-            _require(ctx.models is not None, "model slice not commissioned")
-            entry = ctx.models.commissioned.catalog().entry(identity)
-            _require(entry is not None and entry.digest == component["digest"] and
-                     entry.size_bytes == component["size_bytes"], "model catalog reference mismatch")
-            _require(ctx.models.reading_for(identity).refused_by is None,
-                     "installed model verification refused")
-            _require(component["size_bytes"] <= ctx.max_selected_bytes and
-                     ctx.assets.get((kind, identity, component["digest"])) is not None and
-                     ctx.assets[(kind, identity, component["digest"])].memory_need_mib >= entry.declared_min_ram_mib,
-                     "model memory floor missing from commissioned inventory")
-            # Version pin comes from commissioned inventory as for other assets.
         if kind == "knowledge_lite":
             _require(ctx.lite is not None, "Knowledge Lite slice not commissioned")
             accepted = ctx.lite._admitted_bundle()
@@ -488,7 +483,7 @@ class MissionPack:
         record = self._record(generation)
         raw = self.store.read_tree(generation.number)["mission-pack.signed"]
         _require(record["pack_digest"] == digest(raw), "admission digest mismatch")
-        return VerifiedPack(raw, _manifest(raw), digest(raw))
+        return VerifiedPack(raw, _manifest(raw, retained=True), digest(raw))
 
     def recover(self, *, now: str) -> None:
         """Reconcile a published intent under the writer lock; never move current."""

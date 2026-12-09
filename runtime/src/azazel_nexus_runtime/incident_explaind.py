@@ -3,7 +3,6 @@ from __future__ import annotations
 
 import json
 import copy
-import math
 import os
 import queue
 import re
@@ -26,19 +25,19 @@ from azazel_nexus.incident_explain import (
     record_evidence,
     build_recent_incident, build_recent_incidents, read_recent_incidents, explanation_summary,
     SHOWN_STATES, closed_pairs, read_control, read_retention_boundary, read_mio_reply, read_record, read_transition, read_pending,
-    slow_analysis_projection, guard_public_model_text,
 )
 from azazel_nexus.lite_import import read_knowledge_refs
 from azazel_nexus.store_dirs import fsync_directory, store_directory
 
 from .edge_intaked import DailySegments, EvidenceStore, SegmentFull
 from .knowledge_client import lookup_context
-from .mio_locald import KNOWLEDGE_MAX_S
 from .mio_referenced import REFERENCE_DEADLINE_MS
 from .mio_socket_client import ServiceRefused, _exchange
 from .status_snapshot import UiCopy
 
 POLL_SECONDS = 1
+#: The longest one Knowledge Lite lookup may take for an explanation.
+KNOWLEDGE_MAX_S = 0.25
 POLL_BYTES = 256 * 1024
 POLL_LINES = 64
 CHECKPOINT_BYTES = 2 * 1024 * 1024
@@ -121,214 +120,10 @@ class ExplanationStore(EvidenceStore):
             raise SegmentFull("explanation_segment_full") from None
 
 
-GENERATION_RESULT_STATES = frozenset({"complete", "degraded", "timeout", "cancelled",
-                                      "superseded", "stale", "closed"})
-GENERATION_RESULT_SEGMENT_BYTES = 2 * 1024 * 1024
-GENERATION_RESULT_MAX_BYTES = 8 * 1024 * 1024
-
-
-def read_generation_event(value, *, history=False):
-    """A separate durable record; never an amendment to either incident chain."""
-    if type(value) is not dict:
-        raise ValueError("generation_event_refused")
-    kind = value.get("event_type")
-    binding = {"incident_id", "incident_sequence", "request_id", "frame_id", "trace_id",
-               "generation_id", "result_handle", "recorded_at"}
-    if kind == "mio.generation.receipt":
-        if set(value) != binding | {"event_type"}:
-            raise ValueError("generation_event_refused")
-    elif kind == "mio.generation.result":
-        extra = {'budget_version','generation_budget'} if ('budget_version' in value or 'generation_budget' in value) else set()
-        if set(value) not in (binding | {"event_type", "state", "usage"} | extra,
-                              binding | {"event_type", "state", "usage", "assistance"} | extra):
-            raise ValueError("generation_event_refused")
-        if value.get("state") not in GENERATION_RESULT_STATES:
-            raise ValueError("generation_event_refused")
-        if value.get("usage") not in {"known", "unknown"}:
-            raise ValueError("generation_event_refused")
-        if extra:
-            from azazel_nexus.generation_budget import read_budget
-            if type(value.get('budget_version')) is not int or type(value.get('generation_budget')) is not dict:
-                raise ValueError('generation_event_refused')
-            if value['budget_version'] != 1:
-                if not history or value['generation_budget'].get('version') != value['budget_version']:
-                    raise ValueError('generation_event_refused')
-            else:
-                read_budget(value['generation_budget'],state=value['state'],usage=value['usage'])
-                if value['state']=='complete':
-                    from azazel_nexus.generation_budget import validate_model_assistance
-                    validate_model_assistance(value.get('assistance'),value['frame_id'],value['trace_id'])
-        if value["state"] == "complete":
-            assistance = value.get("assistance")
-            if (type(assistance) is not dict or assistance.get("schema_version") != "mio.assistance.v1"
-                    or assistance.get("generation_method") != "model"
-                    or assistance.get("frame_id") != value["frame_id"]
-                    or assistance.get("trace_id") != value["trace_id"]
-                    or type(assistance.get("hypotheses")) is not list
-                    or len(assistance["hypotheses"]) > 4):
-                raise ValueError("generation_event_refused")
-            for hypothesis in assistance["hypotheses"]:
-                if (type(hypothesis) is not dict
-                        or hypothesis.get("verification") != "model_proposed_unverified"
-                        or type(hypothesis.get("statement")) is not str
-                        or not 0 < len(hypothesis["statement"]) <= 480):
-                    raise ValueError("generation_event_refused")
-            for key, maximum in (("unknowns", 24), ("next_checks", 8)):
-                values = assistance.get(key)
-                if (type(values) is not list or len(values) > maximum
-                        or any(type(item) is not str or not 0 < len(item) <= 480 for item in values)):
-                    raise ValueError("generation_event_refused")
-        elif "assistance" in value:
-            raise ValueError("generation_event_refused")
-    elif kind == 'mio.generation.cleanup':
-        from azazel_nexus.generation_budget import CLEANUP_REASONS
-        if (set(value) != binding | {'event_type','cleanup_version','cleanup_revision','cleanup_state','cleanup_reason'}
-                or type(value['cleanup_version']) is not int or value['cleanup_version'] != 1
-                or type(value['cleanup_revision']) is not int or value['cleanup_revision'] != 1
-                or value['cleanup_state'] not in {'confirmed','unconfirmed'}
-                or value['cleanup_reason'] not in CLEANUP_REASONS
-                or (value['cleanup_state']=='confirmed') != (value['cleanup_reason']=='stop_confirmed')):
-            raise ValueError('generation_cleanup_refused')
-    elif kind == 'mio.generation.superseded':
-        if set(value) != binding | {'event_type'}:
-            raise ValueError('generation_superseded_refused')
-    else:
-        raise ValueError("generation_event_refused")
-    ident, seq = value["incident_id"], value["incident_sequence"]
-    if (type(ident) is not str or not re.fullmatch(r"inc-[0-9a-f]{16}", ident)
-            or type(seq) is not int or not 1 <= seq <= MIO_TRACE_SEQUENCE_MAX
-            or value["request_id"] != f"{ident}:{seq}"):
-        raise ValueError("generation_event_refused")
-    expected_trace = f"mio-{ident[4:]}-{seq}"
-    if (value["trace_id"] != expected_trace or value["frame_id"] != expected_trace + ":frame"
-            or type(value["generation_id"]) is not str
-            or not re.fullmatch(r"[A-Za-z0-9._@:+-]{1,64}", value["generation_id"])
-            or type(value["result_handle"]) is not str
-            or not re.fullmatch(r"[0-9a-f]{64}", value["result_handle"])):
-        raise ValueError("generation_event_refused")
-    stamp = value["recorded_at"]
-    if type(stamp) not in (int, float) or not math.isfinite(stamp) or stamp < 0:
-        raise ValueError("generation_event_refused")
-    if len(canonical(value)) > 128 * 1024:
-        raise ValueError("generation_event_refused")
-    return json.loads(json.dumps(value, allow_nan=False))
-
-
-def fold_generation_events(events, *, allow_legacy_superseded=True):
-    """Validate full bindings and immutable, bounded per-job event transitions."""
-    receipts,terminal,cleanup,superseded = {},{},{},{}
-    binding = ('incident_id','incident_sequence','request_id','frame_id','trace_id','generation_id','result_handle')
-    for event in events:
-        handle,kind = event['result_handle'],event['event_type']
-        if kind == 'mio.generation.receipt':
-            old = receipts.get(handle)
-            if old is not None and old != event:
-                raise ValueError('generation_receipt_conflict')
-            receipts[handle] = event
-            continue
-        receipt = receipts.get(handle)
-        if receipt is None or any(receipt[k] != event[k] for k in binding):
-            raise ValueError('generation_event_unbound')
-        if kind == 'mio.generation.result':
-            old = terminal.get(handle)
-            if old is not None and old != event:
-                if (allow_legacy_superseded and 'budget_version' not in old
-                        and 'budget_version' not in event and event['state']=='superseded'
-                        and old['state']!='superseded' and handle not in superseded):
-                    superseded[handle] = event
-                    continue
-                raise ValueError('generation_result_duplicate')
-            terminal[handle] = event
-        elif kind == 'mio.generation.cleanup':
-            result = terminal.get(handle)
-            if (result is None or result.get('budget_version') != 1
-                    or result['generation_budget']['cleanup']['state'] != 'pending'):
-                raise ValueError('generation_cleanup_transition')
-            old = cleanup.get(handle)
-            if old is not None and old != event:
-                raise ValueError('generation_cleanup_revision_conflict')
-            cleanup[handle] = event
-        elif kind == 'mio.generation.superseded':
-            # Invalidation may precede result arrival; it binds to the receipt.
-            old = superseded.get(handle)
-            if old is not None and old != event:
-                raise ValueError('generation_superseded_duplicate')
-            superseded[handle] = event
-        else:
-            raise ValueError('generation_event_refused')
-    return receipts,terminal,cleanup,superseded
-
-
-class GenerationResultStore(DailySegments):
-    """Private append-only event stream for slow M.I.O. receipts and results."""
-    def __init__(self, root):
-        super().__init__(root, "mio-generation-results", max_bytes=GENERATION_RESULT_MAX_BYTES,
-                         days=14, segment_bytes=GENERATION_RESULT_SEGMENT_BYTES, mode=0o700)
-
-    def prepare(self, now):
-        path = self.path_at(self.bounded(now))
-        self.current = path
-        existed = path.exists()
-        os.close(self.open_segment(path, 0o600))
-        if not existed:
-            path.unlink()
-        self.retain()
-
-    def append_event(self, value, *, segment_at=None):
-        checked = read_generation_event(value)
-        existing = self.events()
-        if checked in existing:
-            return
-        if checked['event_type'] == 'mio.generation.result' and any(
-                row['event_type']=='mio.generation.result' and row['result_handle']==checked['result_handle'] for row in existing):
-            raise ValueError('generation_result_duplicate')
-        if checked['event_type'] != 'mio.generation.receipt' and not any(
-                row['event_type']=='mio.generation.receipt' and row['result_handle']==checked['result_handle'] for row in existing):
-            raise ValueError('generation_result_receipt_segment_missing')
-        fold_generation_events(existing + [checked])
-        if checked['event_type'] != 'mio.generation.receipt':
-            receipt = next(row for row in existing if row['event_type']=='mio.generation.receipt'
-                           and row['result_handle']==checked['result_handle'])
-            if segment_at is not None and self.path_at(self.bounded(segment_at)) != self.path_at(self.bounded(receipt['recorded_at'])):
-                raise ValueError('generation_receipt_segment_mismatch')
-            segment_at = receipt['recorded_at']
-        path = self.path_at(self.bounded(
-            checked["recorded_at"] if segment_at is None else segment_at))
-        self.current = path
-        self.retain()
-        if checked["event_type"] != "mio.generation.receipt" and not path.exists():
-            raise ValueError("generation_result_receipt_segment_missing")
-        data = canonical(checked) + b"\n"
-        if len(data) > 128 * 1024:
-            raise SegmentFull("generation_result_segment_full")
-        fd = self.open_segment(path, 0o600)
-        try:
-            if os.fstat(fd).st_size + len(data) > self.segment_bytes:
-                raise SegmentFull("generation_result_segment_full")
-            if os.write(fd, data) != len(data):
-                raise OSError("generation result append incomplete")
-            os.fsync(fd)
-        finally:
-            os.close(fd)
-        self.retain()
-
-    def events(self):
-        rows = []
-        for path in sorted(self.directory.glob("????-??-??.jsonl")):
-            info = path.lstat()
-            if (not stat.S_ISREG(info.st_mode) or stat.S_IMODE(info.st_mode) != 0o600
-                    or info.st_size > self.segment_bytes):
-                raise ValueError("generation_result_segment_refused")
-            raw = read_file(path, self.segment_bytes)
-            if raw and not raw.endswith(b"\n"):
-                raise ValueError("generation_result_tail_incomplete")
-            for line in raw.splitlines():
-                if not line or len(line) > 128 * 1024:
-                    raise ValueError("generation_result_line_refused")
-                value = json.loads(line.decode("utf-8"), object_pairs_hook=closed_pairs,
-                                   parse_constant=lambda _: (_ for _ in ()).throw(ValueError()))
-                rows.append(read_generation_event(value, history=True))
-        return rows
+#: No generation result store: the slow generation lane left with local
+#: model inference (ADR-0016, PR4). An older build's
+#: `mio-generation-results` segments and its private generation journal are
+#: left where they are, unread; nothing deletes or rewrites them.
 
 
 #: The deadline the explainer gives entry for one `mio.advise`.
@@ -341,61 +136,11 @@ ADVISE_DEADLINE_MS = REFERENCE_DEADLINE_MS
 ADVISE_CALLER_MARGIN_MS = 250
 
 
-def advise(frame, *, caller_epoch=None, private_metadata=None):
+def advise(frame):
     """One `mio.advise`; the caller waits strictly longer than entry's deadline."""
-    if private_metadata is not None:
-        private_metadata.clear()
-    arguments = {"deadline_ms": ADVISE_DEADLINE_MS}
-    if caller_epoch is not None:
-        arguments['caller_epoch'] = caller_epoch
-    reply = _exchange(
-        "mio-advise", "azmioentry", "mio.advise", arguments,
+    return _exchange(
+        "mio-advise", "azmioentry", "mio.advise", {"deadline_ms": ADVISE_DEADLINE_MS},
         payload=frame, deadline_s=(ADVISE_DEADLINE_MS + ADVISE_CALLER_MARGIN_MS) / 1000)
-    if caller_epoch is not None:
-        metadata = reply.pop('generation_metadata', None)
-        if private_metadata is not None:
-            private_metadata.clear()
-            if type(metadata) is dict:
-                private_metadata.update(metadata)
-    return reply
-
-
-def poll_generation_result(receipt, *, deadline_s=0.05, caller_epoch=None, private_metadata=None):
-    """Relay a bound result poll through entryd's explainer-only socket."""
-    stale = {"state": "stale", "usage": "unknown"}
-    if private_metadata is not None:
-        private_metadata.clear()
-    try:
-        arguments = {key: receipt[key] for key in
-                     ("result_handle", "generation_id", "frame_id", "trace_id")}
-        arguments["deadline_ms"] = max(1, min(50, int(deadline_s * 1000)))
-        if caller_epoch is not None:
-            arguments['caller_epoch'] = caller_epoch
-        response = _exchange(
-            "mio-advise", "azmioentry", "mio.generation.result", arguments,
-            deadline_s=deadline_s)
-        if caller_epoch is not None:
-            metadata = response.pop('generation_metadata', None)
-            if private_metadata is not None:
-                private_metadata.clear()
-                if type(metadata) is dict:
-                    private_metadata.update(metadata)
-        if type(response) is not dict or set(response) != {"outcome", "slow_analysis"}:
-            return None
-        from .mio_generation import read_slow_analysis
-        value = read_slow_analysis(response["slow_analysis"])
-        if response["outcome"] != "generation_result":
-            return None
-        if value.get("state") == "stale":
-            return stale
-        if any(value.get(key) != receipt.get(key) for key in
-               ("result_handle", "generation_id", "frame_id", "trace_id")):
-            return stale
-        return value
-    except Exception:
-        # Transport failure is retryable; do not confuse it with an expired
-        # or revoked handle and append a false terminal record.
-        return None
 
 
 #: The builder's order (incident_explain.py); ascending is oldest first.
@@ -415,9 +160,6 @@ def _withhold_path_citations(row):
     return {**row, "explanation": {**explanation, "knowledge_refs": refs}}
 
 
-_SLOW_REDUCED = {"state": "degraded", "usage": "unknown"}
-
-
 def _unavailable_explanation(code):
     return {"state": "unavailable", "route": "unavailable",
             "outcome": "unavailable", "summary": "",
@@ -427,36 +169,17 @@ def _unavailable_explanation(code):
 class Explainer:
     def __init__(self, *, incidents, state, status_path, clock=time.time,
                  monotonic=time.monotonic, mio=None, knowledge=None, store_limits=None, audit=None,
-                 ui_status_path=None, ui_recent_path=None, mio_result=None, guidance=None):
+                 ui_status_path=None, ui_recent_path=None, guidance=None):
         self.incidents, self.state, self.status_path = incidents, state, status_path
         # The read-only UI's byte-identical copies (ADR-0007); optional.
         self.ui_status = UiCopy(ui_status_path, name="az-incident-explaind")
         self.ui_recent = UiCopy(ui_recent_path, name="az-incident-explaind")
         self.clock, self.monotonic = clock, monotonic
-        from .mio_generation_journal import new_epoch
-        self.restart_epoch = new_epoch()
-        self._generation_private = None
-        self._generation_metadata = {}
-        self._generation_bindings = {}
-        self._generation_restart_unknown = set()
-        self._generation_recovered = set()
         from .mio_deterministic_guidance import guidance_for_frame
         self.guidance = guidance or guidance_for_frame
-        self.mio = mio or (lambda frame: advise(frame, caller_epoch=self.restart_epoch,
-                                               private_metadata=self._generation_metadata))
-        self.mio_result = mio_result or (lambda receipt, **kw: poll_generation_result(receipt,
-            caller_epoch=self.restart_epoch, private_metadata=self._generation_metadata, **kw))
+        self.mio = mio or advise
         self.knowledge = knowledge or (lambda ids: lookup_context(ids, deadline_s=KNOWLEDGE_MAX_S))
         self.store_limits = store_limits or {}
-        self.generation_store = None
-        self._generation_store_failed = False
-        self._generation_replay_required = False
-        self._generation_receipts = {}
-        self._generation_terminal = {}
-        self._generation_cleanup = {}
-        self._generation_superseded = {}
-        self._generation_cleanup_deadlines = {}
-        self._generation_current = {}
         self.recent = []
         self.audit_severities = {}
         self.audit_forward_dropped = self.audit_forward_refused = 0
@@ -487,8 +210,9 @@ class Explainer:
                 "cursor_lag": self.cursor_lag, "chain_broken": self.chain_broken,
                 "recovery_hint": "inspect_incident_chain_then_remove_cursor_and_restart" if self.chain_broken else None,
                 "storage_failed": self.storage_failed, "mio_available": self.mio_available,
-                "slow_result_store": ("unavailable" if self._generation_store_failed else
-                                      "available" if self.generation_store is not None else None),
+                # No result store exists (ADR-0016); the field keeps the
+                # snapshot's shape, and None has always meant "none open".
+                "slow_result_store": None,
                 "knowledge_available": self.knowledge_available,
                 "audit_forward_dropped": self.audit_forward_dropped,
                 "audit_forward_refused": self.audit_forward_refused}
@@ -501,14 +225,7 @@ class Explainer:
     def _public_rows(self, rows=None):
         # Guard at the actual public file/UI write boundary as well as during
         # library projection. Never rely on partial binding to hide model text.
-        rows = copy.deepcopy(self.recent if rows is None else rows)
-        for row in rows:
-            slow = row.get("explanation", {}).get("slow_analysis", {})
-            if slow.get("state") == "complete":
-                for field in ("hypotheses", "unknowns", "next_checks"):
-                    if type(slow.get(field)) is list:
-                        slow[field] = [guard_public_model_text(text) for text in slow[field]]
-        return rows
+        return copy.deepcopy(self.recent if rows is None else rows)
 
     def _fits(self, rows, now):
         try:
@@ -524,7 +241,7 @@ class Explainer:
 
         `own` (the row just rewritten) goes first when `own_first`, else it is
         left alone; then the other rows from the oldest in the builder's order.
-        A row's slow analysis is reduced to degraded, then its explanation to
+        A row's explanation is reduced to
         unavailable (status_write_failed) when that is shorter; pending rows are
         left untouched in both steps. The ledger is not touched.
         Returns whether any row changed.
@@ -549,12 +266,6 @@ class Explainer:
             e = row["explanation"]
             if e["state"] == "pending":
                 continue  # pending rows are not reduced (#427 section 5)
-            if ("slow_analysis" in e and e["slow_analysis"] != _SLOW_REDUCED
-                    and len(json.dumps(_SLOW_REDUCED)) < len(json.dumps(e["slow_analysis"]))):
-                row["explanation"] = e = {**e, "slow_analysis": dict(_SLOW_REDUCED)}
-                changed = True
-                if self._fits(rows, now):
-                    return True
             gone = _unavailable_explanation("status_write_failed")
             if len(json.dumps(gone)) < len(json.dumps(e)):
                 row["explanation"] = gone
@@ -601,15 +312,8 @@ class Explainer:
     def observe_transition(self, t, *, sequence=None):
         ident = t["incident_id"]
         try:
-            if sequence is not None:
-                self._supersede_generation_for_transition(ident, sequence)
             previous = next((r for r in self.recent if r["incident_id"] == ident), None)
             row = build_recent_incident(t, previous)
-            if sequence is not None and isinstance(row.get("explanation"), dict):
-                if row["explanation"].get("slow_analysis") is not None:
-                    row["explanation"] = {**row["explanation"],
-                                           "slow_analysis": {"state": "superseded",
-                                                             "usage": "unknown"}}
             candidate = [r for r in self.recent if r["incident_id"] != ident] + [row]
             now = self.clock()  # one reading for the whole pass
             try:
@@ -668,377 +372,6 @@ class Explainer:
                 row["explanation"] = _unavailable_explanation(code)
         self._keep_window(ident, own_first=False)
 
-    @staticmethod
-    def _generation_binding(event):
-        return {key: event[key] for key in
-                ("incident_id", "incident_sequence", "request_id", "frame_id",
-                 "trace_id", "generation_id", "result_handle")}
-
-    def _append_generation_event(self, event, *, segment_at=None):
-        if self._generation_store_failed or self.generation_store is None:
-            return False
-        try:
-            self.generation_store.append_event(event, segment_at=segment_at)
-            return True
-        except Exception:  # noqa: BLE001 - optional result store never blocks Edge intake
-            self._generation_store_failed = True
-            self.refuse("storage_failed")
-            return False
-
-    def _set_generation_projection(self, receipt, value):
-        handle = receipt["result_handle"]
-        if self._generation_current.get(receipt["incident_id"]) != handle:
-            return
-        try:
-            projection = slow_analysis_projection(value)
-        except ValueError:
-            projection = {"state": "degraded", "usage": "unknown"}
-            if value.get('budget_version') not in (None,1):
-                projection['budget'] = dict(version=0,outcome='unsupported',coverage='unknown',
-                    cleanup_state='unconfirmed',superseded=False,omitted_units=0)
-        if handle in self._generation_restart_unknown and 'budget' not in projection:
-            projection = dict(state='degraded', usage='unknown', budget=dict(
-                version=1, outcome='stop_unconfirmed', coverage='unknown', cleanup_state='unconfirmed',
-                superseded=handle in self._generation_superseded, omitted_units=0,
-                reasons=['stop_unconfirmed']))
-        binding = self._generation_bindings.get(handle)
-        if projection.get('state') == 'complete' and binding is not None:
-            if binding['created_at'] <= self.clock() < binding['expires_at']:
-                from azazel_nexus import incident_explain as contract
-                if hasattr(contract, 'valid_handoff_binding'):
-                    projection['binding'] = copy.deepcopy(binding)
-                else:
-                    # Mixed A/base library cannot read B's new projection.
-                    projection = {'state': 'degraded', 'usage': 'unknown'}
-        if (projection.get('state') != 'complete' and (
-                handle in self._generation_recovered or handle in self._generation_restart_unknown
-                or value.get('generation_budget', {}).get('cleanup', {}).get('reason') == 'restart_unconfirmed')):
-            from azazel_nexus.incident_explain import public_unknown_metadata
-            unknowns = []
-            try:
-                observation = self._private_generation_journal().observation(receipt['request_id'])
-                unknowns = public_unknown_metadata(observation['unknowns'])
-            except (OSError, ValueError, KeyError, TypeError):
-                pass  # Report unavailability even when the ID-only sidecar is unreadable.
-            projection['recovery'] = dict(status='unavailable_after_restart', unknowns=unknowns)
-        for row in self.recent:
-            if row["incident_id"] == receipt["incident_id"]:
-                explanation = dict(row["explanation"])
-                explanation["slow_analysis"] = projection
-                row["explanation"] = explanation
-        self._keep_window(receipt["incident_id"])
-
-    def _generation_value(self, handle):
-        if handle in self._generation_restart_unknown:
-            return {'state': 'degraded', 'usage': 'unknown'}
-        value = copy.deepcopy(self._generation_terminal.get(handle))
-        if value is None:
-            return {'state':'superseded' if handle in self._generation_superseded else 'queued','usage':'unknown'}
-        if value.get('budget_version') == 1:
-            from azazel_nexus.generation_budget import project_budget
-            meta = value['generation_budget']
-            cleanup = self._generation_cleanup.get(handle)
-            if cleanup is not None:
-                meta['cleanup'] = dict(state=cleanup['cleanup_state'],reason=cleanup['cleanup_reason'],remaining_ms=0)
-            if handle in self._generation_superseded:
-                meta['superseded'] = True
-            value['state'],value['generation_budget'] = project_budget(meta)
-            if value['state'] != 'complete':
-                value.pop('assistance',None)
-        elif handle in self._generation_superseded:
-            value.update(state='superseded',usage='unknown')
-            value.pop('assistance',None)
-        return value
-
-    def _private_generation_journal(self):
-        if self._generation_private is None:
-            from .mio_generation_journal import GenerationJournal
-            self._generation_private = GenerationJournal(Path(self.state) / 'mio-generation-private')
-        return self._generation_private
-
-    def _capture_private_binding(self, receipt):
-        """Copy the budget caller's body-free manifest after receipt identity checks."""
-        raw = self._generation_metadata
-        try:
-            if (raw.get('epoch') != self.restart_epoch or raw.get('handle') != receipt['result_handle']
-                    or any(raw.get(k) != receipt[k] for k in ('request_id', 'frame_id', 'generation_id'))
-                    or raw.get('template_version') not in {'1.6.0', '1.7.0', '1.8.0', '1.9.0'}):
-                return
-            created, expires = raw['created_at'], raw['expires_at']
-            if (any(type(t) not in (int, float) or not math.isfinite(t) for t in (created, expires))
-                    or not created <= self.clock() < expires or expires-created > 300):
-                return
-            from .mio_generation_journal import unknown_metadata
-            unknowns = raw['unknowns']
-            if (type(unknowns) is not list or len(unknowns) > 24
-                    or unknown_metadata([u['id'] for u in unknowns]) != unknowns):
-                return
-            private = self._private_generation_journal()
-            if private.seen(receipt['request_id']):
-                private.remember_unknowns(receipt['request_id'], [u['id'] for u in unknowns])
-            self._generation_bindings[receipt['result_handle']] = dict(
-                provenance_version=1, incident_id=receipt['incident_id'], request_id=receipt['request_id'],
-                frame_id=receipt['frame_id'], template_version=raw['template_version'],
-                created_at=created, expires_at=expires, unknowns=copy.deepcopy(unknowns),
-                evidence_refs=copy.deepcopy(raw.get('evidence_refs', [])),
-                hypothesis_ids=copy.deepcopy(raw.get('hypothesis_ids', [])),
-                advisory_refs=copy.deepcopy(raw.get('advisory_refs', [])),
-                completeness=raw.get('completeness', 'partial'))
-        except (OSError, KeyError, TypeError, ValueError):
-            return
-
-    def _cleanup_pending(self, handle):
-        value = self._generation_value(handle)
-        return value.get('budget_version') == 1 and value.get('generation_budget',{}).get('cleanup',{}).get('state') == 'pending'
-
-    def _record_generation_cleanup(self, receipt, state, reason):
-        handle = receipt['result_handle']
-        if not self._cleanup_pending(handle) or handle in self._generation_cleanup:
-            return
-        event = dict(event_type='mio.generation.cleanup',**self._generation_binding(receipt),
-            recorded_at=self.clock(),cleanup_version=1,cleanup_revision=1,
-            cleanup_state=state,cleanup_reason=reason)
-        if self._append_generation_event(event, segment_at=receipt['recorded_at']):
-            self._generation_cleanup[handle] = read_generation_event(event)
-            self._generation_cleanup_deadlines.pop(handle,None)
-            self._set_generation_projection(receipt,self._generation_value(handle))
-            return True
-        self._set_generation_projection(receipt,{'state':'degraded','usage':'unknown'})
-        return False
-
-    def _record_generation_superseded(self, receipt):
-        handle = receipt['result_handle']
-        if handle in self._generation_superseded:
-            return True
-        event = dict(event_type='mio.generation.superseded',**self._generation_binding(receipt),recorded_at=self.clock())
-        if self._append_generation_event(event,segment_at=receipt['recorded_at']):
-            self._generation_superseded[handle] = event
-            self._set_generation_projection(receipt,self._generation_value(handle))
-            return True
-        return False
-
-    def _record_generation_terminal(self, receipt, value, *, sent_at=None):
-        handle = receipt['result_handle']
-        if handle in self._generation_restart_unknown:
-            return False  # permanent, including direct late callbacks
-        if handle in self._generation_terminal:
-            if value.get('state') == 'superseded':
-                return self._record_generation_superseded(receipt)
-            if self._cleanup_pending(handle):
-                raw = value.get('generation_budget',{}).get('cleanup',{})
-                if raw.get('state') in ('confirmed','unconfirmed'):
-                    deadline = self._generation_cleanup_deadlines.get(handle,self.monotonic())
-                    if self.monotonic() >= deadline:
-                        return self._record_generation_cleanup(receipt,'unconfirmed','confirmation_deadline')
-                    return self._record_generation_cleanup(receipt,raw['state'],raw['reason'])
-            return
-        value = copy.deepcopy(value)
-        if handle in self._generation_superseded:
-            if value.get('budget_version') == 1:
-                from azazel_nexus.generation_budget import project_budget
-                meta = value['generation_budget']
-                meta['result_state'] = 'superseded'
-                meta['superseded'] = True
-                value['state'],value['generation_budget'] = project_budget(meta)
-            else:
-                value['state'] = 'superseded'
-            value.pop('assistance',None)
-        state = value.get('state') if type(value) is dict else None
-        if state not in GENERATION_RESULT_STATES:
-            state = 'degraded'
-        event = {'event_type':'mio.generation.result',**self._generation_binding(receipt),
-            'state':state,'usage':value.get('usage','unknown'),'recorded_at':self.clock()}
-        if 'generation_budget' in value or 'budget_version' in value:
-            event.update(budget_version=value.get('budget_version'),generation_budget=value.get('generation_budget'))
-        if state == 'complete':
-            event['assistance'] = value.get('assistance')
-        try:
-            checked = read_generation_event(event)
-        except ValueError:
-            checked = read_generation_event({'event_type':'mio.generation.result',
-                **self._generation_binding(receipt),'state':'degraded','usage':'unknown','recorded_at':self.clock()})
-        durable = checked
-        if checked.get('budget_version') == 1 and checked['state'] == 'complete':
-            # Model bodies remain only in this process. Preserve accounting in
-            # the durable receipt, with an explicitly unconfirmed restart view.
-            from .mio_generation_journal import restored_status
-            restored = restored_status(checked['generation_budget'], dict(
-                generation_id=receipt['generation_id'], frame_id=receipt['frame_id'],
-                trace_id=receipt['trace_id'], handle=handle))
-            durable = {**checked, 'state': restored['state'], 'usage': restored['usage'],
-                       'generation_budget': restored['generation_budget']}
-            durable.pop('assistance', None)
-        if not self._append_generation_event(durable,segment_at=receipt['recorded_at']):
-            self._set_generation_projection(receipt,{'state':'degraded','usage':'unknown'})
-            return False
-        self._generation_terminal[handle] = checked
-        if self._cleanup_pending(handle):
-            remaining = checked['generation_budget']['cleanup']['remaining_ms']/1000
-            start = self.monotonic() if sent_at is None else sent_at
-            deadline = min(self._generation_cleanup_deadlines.get(handle,float('inf')),start+remaining)
-            self._generation_cleanup_deadlines[handle] = deadline
-        self._set_generation_projection(receipt,self._generation_value(handle))
-        return True
-
-    def _capture_generation_receipt(self, reply, transition, sequence, *, sent_at=None):
-        if self._generation_store_failed or self.generation_store is None or type(reply) is not dict:
-            return
-        raw = reply.get("slow_analysis")
-        if type(raw) is not dict:
-            return
-        from .mio_generation import read_slow_analysis
-        value = read_slow_analysis(raw)
-        if (value.get("state") not in {"queued", *GENERATION_RESULT_STATES}
-                or "result_handle" not in value):
-            return
-        ident = transition["incident_id"]
-        seq = int(sequence)
-        expected_trace = f"mio-{ident[4:]}-{seq}"
-        if (seq > MIO_TRACE_SEQUENCE_MAX or value.get("trace_id") != expected_trace
-                or value.get("frame_id") != expected_trace + ":frame"
-                or type(value.get("generation_id")) is not str):
-            return
-        receipt = {"event_type": "mio.generation.receipt", "incident_id": ident,
-                   "incident_sequence": seq, "request_id": f"{ident}:{seq}",
-                   "frame_id": value["frame_id"], "trace_id": value["trace_id"],
-                   "generation_id": value["generation_id"],
-                   "result_handle": value["result_handle"], "recorded_at": self.clock()}
-        try:
-            receipt = read_generation_event(receipt)
-        except ValueError:
-            return
-        existing = self._generation_receipts.get(receipt["result_handle"])
-        if existing is not None:
-            if self._generation_binding(existing) != self._generation_binding(receipt):
-                self._generation_store_failed = True
-                self.refuse("storage_failed")
-                return
-            receipt = existing
-        else:
-            try:
-                private = self._private_generation_journal()
-                if private.seen(receipt['request_id']):
-                    observation = private.observation(receipt['request_id'])
-                    if observation.get('epoch') != self.restart_epoch or observation.get('handle') != receipt['result_handle']:
-                        self._generation_restart_unknown.add(receipt['result_handle'])
-                else:
-                    from types import SimpleNamespace
-                    private.reserve(receipt['request_id'], receipt['result_handle'], receipt['generation_id'],
-                        SimpleNamespace(frame_id=receipt['frame_id'], trace_id=receipt['trace_id']), self.restart_epoch, 60)
-            except (OSError, ValueError, KeyError):
-                self._generation_restart_unknown.add(receipt['result_handle'])
-            # Durable receipt first: polling never starts for an unrecorded job.
-            if not self._append_generation_event(receipt):
-                return
-            self._generation_receipts[receipt["result_handle"]] = receipt
-        current = self._generation_current.get(ident)
-        if current is None or self._generation_receipts[current]["incident_sequence"] <= seq:
-            self._generation_current[ident] = receipt["result_handle"]
-        self._capture_private_binding(receipt)
-        if receipt['result_handle'] in self._generation_restart_unknown:
-            self._set_generation_projection(receipt, self._generation_value(receipt['result_handle']))
-            return
-        if value["state"] != "queued":
-            self._record_generation_terminal(receipt, value, sent_at=sent_at)
-        else:
-            self._set_generation_projection(receipt, {"state": "queued", "usage": "unknown"})
-
-    def _restore_generation_results(self):
-        receipts,terminal,cleanup,superseded = fold_generation_events(self.generation_store.events())
-        current = {}
-        for handle,event in receipts.items():
-            ident = event['incident_id']
-            if ident not in current or receipts[current[ident]]['incident_sequence'] <= event['incident_sequence']:
-                current[ident] = handle
-        self._generation_receipts,self._generation_terminal = receipts,terminal
-        self._generation_cleanup,self._generation_superseded = cleanup,superseded
-        self._generation_cleanup_deadlines = {}
-        self._generation_current = current
-        self._generation_recovered.update(receipts)
-        for handle,receipt in receipts.items():
-            if handle not in terminal:
-                # A receipt without a result is never re-adopted after restart,
-                # including legacy receipts without an epoch sidecar.
-                self._generation_restart_unknown.add(handle)
-                try:
-                    private = self._private_generation_journal()
-                    if not private.seen(receipt['request_id']):
-                        from types import SimpleNamespace
-                        private.reserve(receipt['request_id'], handle, receipt['generation_id'],
-                            SimpleNamespace(frame_id=receipt['frame_id'], trace_id=receipt['trace_id']),
-                            'unavailable-before-restart', 60)
-                    private.fence(receipt['request_id'], 'stale_epoch', restart_epoch=self.restart_epoch)
-                except (OSError, ValueError, KeyError):
-                    pass  # absence/corruption also leaves the receipt unknown
-            if self._cleanup_pending(handle):
-                self._record_generation_cleanup(receipt,'unconfirmed','restart_unconfirmed')
-        for ident,handle in current.items():
-            self._set_generation_projection(receipts[handle],self._generation_value(handle))
-
-    def _supersede_generation_for_transition(self, ident, sequence):
-        for handle,receipt in tuple(self._generation_receipts.items()):
-            if receipt['incident_id'] == ident and receipt['incident_sequence'] < sequence:
-                if not self._record_generation_superseded(receipt):
-                    self._generation_replay_required = True
-
-    def _poll_generation_results(self):
-        if self._generation_store_failed:
-            return
-        for handle,receipt in tuple(self._generation_receipts.items()):
-            if handle in self._generation_restart_unknown:
-                continue
-            pending = self._cleanup_pending(handle)
-            if handle in self._generation_terminal and not pending:
-                continue
-            sent_at = self.monotonic()
-            if pending and sent_at >= self._generation_cleanup_deadlines.get(handle,sent_at):
-                self._record_generation_cleanup(receipt,'unconfirmed','confirmation_deadline')
-                return
-            try:
-                value = self.mio_result(receipt,deadline_s=.05)
-            except Exception:
-                value = None
-            if value is None:
-                if pending:
-                    self._record_generation_cleanup(receipt,'unconfirmed','observation_lost')
-                return
-            if type(value) is not dict or value.get('state') in (None,'queued'):
-                if pending:
-                    self._record_generation_cleanup(receipt,'unconfirmed','observation_lost')
-                return
-            if any(value.get(key) != receipt.get(key) for key in ('result_handle','generation_id','frame_id','trace_id')):
-                if pending:
-                    self._record_generation_cleanup(receipt,'unconfirmed','observation_lost')
-                else:
-                    self._record_generation_terminal(receipt,{'state':'stale','usage':'unknown'})
-            elif pending:
-                try:
-                    from .mio_generation import read_slow_analysis
-                    checked = read_slow_analysis(value)
-                    if checked.get('budget_version') != 1:
-                        raise ValueError
-                    original = self._generation_terminal[handle]['generation_budget']
-                    updated = checked['generation_budget']
-                    immutable = set(original)-{'cleanup','outcome','reasons','superseded','result_state'}
-                    if (original['result_state'] != updated['result_state'] and original['result_state'] != 'superseded') or any(original[k] != updated[k] for k in immutable) or not set(original['reasons']).issubset(updated['reasons']) or set(updated['reasons'])-set(original['reasons'])-{'stop_unconfirmed'}:
-                        raise ValueError
-                    raw = updated['cleanup']
-                    if raw['state']=='pending':
-                        deadline = min(self._generation_cleanup_deadlines[handle],sent_at+raw['remaining_ms']/1000)
-                        self._generation_cleanup_deadlines[handle] = deadline
-                        if self.monotonic() >= deadline:
-                            self._record_generation_cleanup(receipt,'unconfirmed','confirmation_deadline')
-                    elif raw['state'] in ('confirmed','unconfirmed'):
-                        self._record_generation_terminal(receipt,checked,sent_at=sent_at)
-                    else:
-                        raise ValueError
-                except (KeyError,TypeError,ValueError):
-                    self._record_generation_cleanup(receipt,'unconfirmed','observation_lost')
-            else:
-                self._capture_private_binding(receipt)
-                self._record_generation_terminal(receipt,value,sent_at=sent_at)
-            return
-
     def forward_audit(self, stopped):
         # Keep the head inside the 256-entry queue during retries. This worker
         # alone removes heads; polling only appends and never waits for auditd.
@@ -1093,8 +426,6 @@ class Explainer:
             self.refuse("status_write_failed")
 
     def checkpoint(self):
-        if self._generation_replay_required:
-            return
         value = {
             "cursor": self.cursor, "pending": list(self.selection.pending),
             "recent": build_recent_incidents(self.recent, 0),
@@ -1141,28 +472,10 @@ class Explainer:
         self.store = ExplanationStore(self.state, **self.store_limits)
         self.store.prepare(self.clock())
         try:
-            self.generation_store = GenerationResultStore(self.state)
-            self.generation_store.prepare(self.clock())
-        except Exception:  # noqa: BLE001 - optional result storage cannot stop Edge intake
-            self._generation_store_failed = True
-            self.refuse("storage_failed")
-        try:
             self.restore()
         except Exception:  # noqa: BLE001 - corrupt durable state must not replay history
             self.refuse("cursor_refused")
             raise ValueError("cursor_refused") from None
-        if not self._generation_store_failed:
-            try:
-                self._restore_generation_results()
-            except Exception:  # noqa: BLE001 - corrupt advisory data closes only this lane
-                self._generation_store_failed = True
-                self._generation_receipts.clear()
-                self._generation_terminal.clear()
-                self._generation_cleanup.clear()
-                self._generation_superseded.clear()
-                self._generation_cleanup_deadlines.clear()
-                self._generation_current.clear()
-                self.refuse("storage_failed")
         self._future()
         self._keep_window(None)  # a reader-valid window the builder would refuse
         self.checkpoint()
@@ -1278,10 +591,6 @@ class Explainer:
                             if event["event_type"] == "edge.incident.truncated":
                                 self.refuse("incident_segment_full")
                             elif event["event_type"] == "edge.incident.reset":
-                                for handle, receipt in tuple(self._generation_receipts.items()):
-                                    if handle not in self._generation_terminal or self._generation_terminal[handle]["state"] != "superseded":
-                                        if not self._record_generation_superseded(receipt):
-                                            self._generation_replay_required = True
                                 self.audit_severities.clear()
                                 for row in self.recent:
                                     row["state"] = "closed"
@@ -1336,7 +645,6 @@ class Explainer:
         mio = {"route": "unavailable", "outcome": "unavailable", "reason": "mio_unavailable", "text": None}
         self.mio_available = False
         try:
-            generation_sent_at = self.monotonic()
             reply = self.mio(frame)
         except Exception:  # noqa: BLE001 - transport failures have no public text
             codes.append("mio_unavailable")
@@ -1344,7 +652,6 @@ class Explainer:
             try:
                 mio = read_mio_reply(reply)
                 self.mio_available = True
-                self._capture_generation_receipt(reply, t, sequence, sent_at=generation_sent_at)
                 if mio["reason"] in {"mio_gated", "mio_handoff", "mio_local_non_advisory"}:
                     codes.append(mio["reason"])
                 elif mio["reason"].startswith("mio_handoff:"):
@@ -1429,12 +736,6 @@ class Explainer:
             if row["incident_id"] == t["incident_id"]:
                 row["explanation"] = summary
         self._keep_window(t["incident_id"])
-        handle = self._generation_current.get(t["incident_id"])
-        if handle is not None:
-            self._set_generation_projection(
-                self._generation_receipts[handle],
-                self._generation_terminal.get(
-                    handle, {"state": "queued", "usage": "unknown"}))
         for code in codes:
             self.refuse(code)
         self.selection.mark(t)
@@ -1464,10 +765,6 @@ class Explainer:
                         self.explanation_unavailable(item[0]["incident_id"], "storage_failed")
                         raise
                     self.checkpoint()
-                # One bounded slow-result IPC per poll tick. It never delays
-                # the deterministic Edge process or waits for model work.
-                self._poll_generation_results()
-                self.checkpoint()
             except Exception:  # noqa: BLE001 - storage fails closed, Edge remains independent
                 self.storage_failed = True
                 self.refuse("storage_failed")

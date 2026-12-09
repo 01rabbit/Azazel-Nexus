@@ -8,7 +8,7 @@ import pytest
 
 from azazel_nexus import observe_baseline
 from azazel_nexus.bootstrap_generation import verify_bootstrap_generation
-from azazel_nexus.edge_package import PIN
+from azazel_nexus.edge_package import GATEWAY_PINS, PIN
 from azazel_nexus.generation import GenerationRefused, GenerationStore, tree_digest
 from azazel_nexus.observe_baseline import (
     OBSERVE_BASELINE_SCHEMA,
@@ -110,25 +110,36 @@ def test_edge_core_in_scope_is_hashed_like_any_unit(tmp_path):
                 package_digest=PACKAGE)
 
 
-def test_edge_core_scope_binds_the_installed_package_digest(tmp_path):
-    tree = build_observe_baseline(units=EDGE_UNITS, unit_files=_unit_files(EDGE_UNITS),
+@pytest.mark.parametrize("units", [
+    EDGE_UNITS,
+    sorted([*UNITS, "azazel-edge-gateway.service"]),
+    sorted([*EDGE_UNITS, "azazel-edge-gateway.service"]),
+], ids=["passive", "gateway", "concurrent"])
+def test_observation_scope_binds_the_installed_package_digest(tmp_path, units):
+    tree = build_observe_baseline(units=units, unit_files=_unit_files(units),
                                   package_digest=PACKAGE, package_components=COMPONENTS)
     pin = json.loads(tree["baseline.json"])["edge_pin"]
-    assert pin == {"version": PIN.version, "contract_digest": edge_pin_digest(),
+    expected_pin = GATEWAY_PINS[PIN.architecture] if "azazel-edge-gateway.service" in units else PIN
+    assert pin == {"version": expected_pin.version, "contract_digest": edge_pin_digest(expected_pin),
                    "package_digest": PACKAGE, "components": COMPONENTS}
+    if expected_pin != PIN:
+        with pytest.raises(GenerationRefused):
+            build_observe_baseline(units=units, unit_files=_unit_files(units),
+                                   package_digest=PACKAGE, package_components=COMPONENTS,
+                                   package_pin=PIN)
     store, generation = _publish(tmp_path, tree)
-    _verify(generation, store.read_tree(1), units=EDGE_UNITS,
-            unit_files=_unit_files(EDGE_UNITS), package_digest=PACKAGE)
+    _verify(generation, store.read_tree(1), units=units,
+            unit_files=_unit_files(units), package_digest=PACKAGE)
     for other in ("sha256:" + "d" * 64, None):
         with pytest.raises(GenerationRefused):
-            _verify(generation, store.read_tree(1), units=EDGE_UNITS,
-                    unit_files=_unit_files(EDGE_UNITS), package_digest=other)
+            _verify(generation, store.read_tree(1), units=units,
+                    unit_files=_unit_files(units), package_digest=other)
     # The extracted binary or redirect policy the unit uses is bound too.
     for name in COMPONENTS:
         changed = {**COMPONENTS, name: "sha256:" + "0" * 64}
         with pytest.raises(GenerationRefused):
-            _verify(generation, store.read_tree(1), units=EDGE_UNITS,
-                    unit_files=_unit_files(EDGE_UNITS), package_digest=PACKAGE,
+            _verify(generation, store.read_tree(1), units=units,
+                    unit_files=_unit_files(units), package_digest=PACKAGE,
                     package_components=changed)
 
 

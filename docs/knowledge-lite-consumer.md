@@ -277,8 +277,8 @@ producer's bytes.
 
 The only exception is a host carrying the persistent lab marker
 `/etc/azazel-lab/LAB-HOST` (`lab_host.py`). A marked host is refused by
-activation health, the bootstrap overlay, commissioning approval, model
-admission and Mission Pack verification (`LAB_HOST_MARKER`; owner-decisions
+activation health, the bootstrap overlay, commissioning approval and
+Mission Pack verification (`LAB_HOST_MARKER`; owner-decisions
 H7, decided 2026-10-30), so a fixture key accepted there never reaches a
 daemon that runs under an activation grant, and no Pack's `knowledge_lite`
 slice can name a fixture-signed bundle; off a marked host that slice refuses
@@ -572,7 +572,8 @@ start of `knowledge-lited`, not through an activation grant.
 `knowledge.status`, with no arguments, and `knowledge.lookup` on
 `/var/lib/azazel/run/knowledge/knowledge.sock`. The verb admits OPERATOR and
 SERVICE; production service principals are limited to `azmioentry`,
-`azarbiter` and `azmio` (the locald systemd User). Lookup admits SERVICE only. Kernel credentials and the shared `PrincipalPolicy`/transport
+`azarbiter` and `azexplain` (`azmio`, locald's systemd User, left with
+[ADR-0016](adr/0016-remove-local-model-path.md)). Lookup admits SERVICE only. Kernel credentials and the shared `PrincipalPolicy`/transport
 perform admission. Protocol refusals go to this daemon's
 `/var/lib/azazel/state/knowledge/refusals.jsonl`, and lookup events to
 `events.jsonl` beside it; both are bounded diagnostic logs (#211, "Refusal

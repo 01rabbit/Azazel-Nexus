@@ -89,7 +89,9 @@ def test_a_lock_owned_by_another_user_is_refused(lock_root, monkeypatch):
     lock.write_text("")
     lock.chmod(0o600)
     monkeypatch.setattr(activation_markers, "_OWNER", os.getuid() + 1)
-    monkeypatch.setattr(activation_markers, "_protected_directory", lambda fd: None)
+    from azazel_nexus import grant_marker
+
+    monkeypatch.setattr(grant_marker, "verify_marker_directory", lambda fd, **kw: None)
     with pytest.raises(PassLockRefused):
         acquire_pass_lock(lock_root)
 

@@ -9,8 +9,6 @@ import azazel_nexus_runtime.runtime_paths as runtime_paths
         ("audit", "audit"),
         ("commission", "commission"),
         ("watchdog", "watchdog"),
-        ("fetch", "fetch"),
-        ("mio", "mio"),
         ("mio-entry", "mio-entry"),
         ("knowledge", "knowledge"),
         ("knowledge-read", "knowledge-read"),
@@ -26,7 +24,8 @@ def test_socket_path_uses_the_installer_owned_service_leaf(tmp_path, monkeypatch
     assert not (tmp_path / "var/lib/azazel/run" / leaf).exists()
 
 
-@pytest.mark.parametrize("name", ["unknown", "audit/other", "", None, []])
+@pytest.mark.parametrize("name", ["unknown", "audit/other", "", None, [],
+                                  "fetch", "mio"])  # fetchd and locald: ADR-0016
 def test_socket_path_rejects_non_declared_names(name):
     with pytest.raises(ValueError, match="not declared"):
         runtime_paths.socket_path(name)

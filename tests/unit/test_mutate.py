@@ -214,7 +214,7 @@ def test_the_live_working_tree_cannot_change_a_result(tmp_path) -> None:
     repository = tmp_path / "repository"
     subprocess.run(["git", "clone", "--quiet", "--no-hardlinks", str(REPOSITORY),
                     str(repository)], check=True, capture_output=True)
-    broken = repository / "src" / "azazel_nexus" / "route_evidence.py"
+    broken = repository / "src" / "azazel_nexus" / "routing.py"
     original = broken.read_text(encoding="utf-8")
     head = subprocess.run(
         ["git", "rev-parse", "HEAD"], cwd=str(repository), capture_output=True, text=True
@@ -227,7 +227,7 @@ def test_the_live_working_tree_cannot_change_a_result(tmp_path) -> None:
         [
             Mutation(
                 identifier="absent-at-target",
-                path="src/azazel_nexus/route_evidence.py",
+                path="src/azazel_nexus/routing.py",
                 old="def not_python(:",
                 new="pass",
             )

@@ -343,8 +343,8 @@ def test_installer_selected_python_preflight_profile_and_stager_are_isolated():
     installer = (ROOT / "packaging" / "install.sh").read_text(encoding="utf-8")
     assert "python_fixed()" in installer
     assert "python_stager()" in installer
-    assert '/usr/bin/env -i PATH="$STAGING_PATH" LANG=C.UTF-8 LC_ALL=C.UTF-8 "$PYTHON" "$@"' in installer
-    assert 'DESTDIR="$DESTDIR" "$PYTHON" "$@"' in installer
+    assert '/usr/bin/env -i PATH="$STAGING_PATH" LANG=C.UTF-8 LC_ALL=C.UTF-8 "$PYTHON" -B "$@"' in installer
+    assert 'DESTDIR="$DESTDIR" "$PYTHON" -B "$@"' in installer
     assert "if ! python_fixed -IS -c" in installer
     assert 'python_fixed --version' in installer
     assert 'python_fixed -IS "$PROFILE_FIELDS"' in installer
@@ -381,7 +381,7 @@ def test_copied_installer_clears_python_environment_and_retains_destdir_for_stag
     destdir = tmp_path / "image"
     env_report = destdir / "stager-environment.json"
     entrypoints = (
-        "az-activated", "az-activation-recheck", "az-commissiond", "az-auditd", "az-auditd-loop", "az-watchdog",
+        "az-activated", "az-activation-recheck", "az-commissiond", "az-observation-watch", "az-gateway-observation-watch", "az-auditd", "az-auditd-loop", "az-watchdog",
         "az-edge-probed", "az-edge-intaked", "az-incident-explaind", "az-model-fetchd", "az-mio-locald", "az-mio-identity", "az-mio-remoted",
         "az-mio-entryd", "az-mio-referenced", "az-mio-contextobsd", "az-knowledge-lited", "az-knowledge-contextd",
         "az-units-observe", "az-noc-observe", "az-ui",
@@ -485,6 +485,8 @@ def test_new_daemon_entrypoints_import_in_isolated_staging_check():
 
     daemons = declared_daemons()
     targets = {
+        "az-observation-watch": "azazel_nexus_runtime.observation_watch:main",
+        "az-gateway-observation-watch": "azazel_nexus_runtime.observation_watch:gateway_main",
         "az-mio-entryd": "azazel_nexus_runtime.mio_entryd:main",
         "az-mio-referenced": "azazel_nexus_runtime.mio_referenced:main",
         "az-edge-intaked": "azazel_nexus_runtime.edge_intaked:main",

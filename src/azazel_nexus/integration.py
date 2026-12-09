@@ -11,7 +11,7 @@ before it is lost on a screen.
 | --- | --- |
 | `capability` | `CORE` / `LITE` / `FULL` |
 | `freshness` | `available` / `stale` / `unavailable` / `quarantined` / `unverified` / `missing` / `control-plane-only` |
-| `cognition_route` | `CORE ONLY` / `LOCAL` |
+| `cognition_route` | `CORE ONLY` (the only state since ADR-0016) |
 | `knowledge_supplier` | `Knowledge Lite` / `AZ-04 peer` / `none` |
 | `edge` | `absent` / `corrupt` / `version-mismatch` / `digest-mismatch` / `unhealthy` / `not-running` / `unknown` / `verified-ready` |
 
@@ -78,7 +78,7 @@ from enum import Enum
 from typing import Optional, Sequence
 
 from .capability import CapabilityState
-from .cognition import CognitionReading, CognitionState
+from .cognition import CognitionReading
 from .functional_readiness import CONTROL_PLANE_ONLY, readiness_for
 from .lite_service import LiteReading, LiteReasonCode, LiteState
 
@@ -347,7 +347,6 @@ def _knowledge_freshness_row(knowledge: Optional[LiteReading]) -> Axis:
 
 
 def _cognition_row(cognition: CognitionReading) -> Axis:
-    local = cognition.state is not CognitionState.CORE_ONLY
     readiness = readiness_for("mio")
     suffix = "" if readiness.functional else f"; local M.I.O. {readiness.value}"
     return Axis(
@@ -359,7 +358,7 @@ def _cognition_row(cognition: CognitionReading) -> Axis:
             + f"{cognition.asset_reason} | resource: {cognition.resource_reason} | "
             f"trust: {cognition.trust_health_reason}"
         ),
-        continues=NEXUS_ALWAYS + (("local M.I.O. explanations",) if local else ()),
+        continues=NEXUS_ALWAYS,
     )
 
 

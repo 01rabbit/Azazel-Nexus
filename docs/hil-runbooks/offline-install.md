@@ -94,6 +94,140 @@ and `azazel-edge-core-0.1.0-x86_64.tar.gz` from Azazel-Edge's packager, as in
 
 `CHECKOUT` below is the reviewed checkout's absolute path.
 
+### Verify the First Light forward delivery
+
+The owner’s 2026-12-05 decision for the First Light terminal authorizes a forward
+scope of the amd64 Nexus install bundle with issuer-signed Gateway Edge,
+its accompanying Edge notice wrapper, and the necessary separately transferred
+Debian prerequisite volume. The operator obtains the Debian Live ISO directly
+from Debian. Gadget, Pi, Zero, Knowledge and model materials are outside this
+terminal delivery. The series audit of existing public releases, source and
+derived assets remains in force. [First Light audit](https://github.com/01rabbit/Azazel/issues/83) ·
+[Gateway scope](https://github.com/01rabbit/Azazel-Nexus/issues/511)
+
+The selected Edge producer is
+`01bd24e6a64287efe76e2fe10723243efd422e65`.
+Its amd64 Gateway payload SHA-256 is
+`79dd1eb07ec71ad1f731cad62f33209e66bc235ae50666ae1b3c8bedc4e8189c`
+and its release wrapper SHA-256 is
+`8c965735eceb1631a9097af9bd8344e05a8e338e3347b46ef961cd5b52be00eb`.
+When staging the Edge slot, copy the [authorized detached signature](../../packaging/offline/edge-gateway-cf20.manifest.json.sig)
+next to the original manifest under the name
+`azazel-edge-core-0.2.0-x86_64.manifest.json.sig`. The signature SHA-256 is
+`51670870fc5613ceb3abac828213866cdcdee2b7a7a75de52bd83efa13707655`.
+Verify the approved `azazel-edge-release` issuer and Ed25519 public key through
+the owner's approval when provisioning the protected issuer configuration.
+The verifier requires the configured anchor to match that approval and
+applies the configured revocation state and rollback floor.
+[Owner issuer approval](https://github.com/01rabbit/Azazel-Edge/issues/424#issuecomment-7432992339)
+
+The signed Edge payload and complete nomination are still required.
+The owner records a `azazel-nexus/cf20-forward-delivery/v1` JSON nomination
+with the following fields. Keep this JSON outside the payload directory.
+Obtain its exact SHA-256 independently from the owner. A hash stored on the
+delivery medium cannot establish the owner's choice.
+
+| Field | Required value |
+| --- | --- |
+| `schema` | `azazel-nexus/cf20-forward-delivery/v1` |
+| `target` | `debian-13-x86_64-cp313` |
+| `nexus_revision`, `edge_revision` | Full reviewed Git commits of both producers |
+| `debian_profile` | `debian-uefi-amd64` or `debian-wifi-amd64`, as nominated for the actual topology |
+| `nexus_wheels` | Object mapping `azazel-nexus` and `azazel-nexus-runtime` to their exact reviewed wheel SHA-256 values |
+| `files` | Object with exactly `nexus`, `edge_notices`, `debian` and `debian_receipt` keys |
+
+Each file record contains only `name` (the flat filename) and `sha256` (the
+lowercase archive or receipt digest). The `debian_receipt` is the independently
+reviewed amd64 recipient source and notice evidence for the selected exact
+volume. It binds the expected and observed binary volume digests and size,
+names the topology profile and exact media filename, and records source files
+and a complete package notice summary, including any Built-Using source. The
+verifier checks the pinned exact recipient receipt and independently reviewed
+Edge notice wrapper before accepting their identities. Replacing these inputs
+requires new reviewed evidence and verifier pins.
+Place exactly the four nominated regular files in the delivery directory.
+Keep the Debian ISO separate and acquire it through Debian's documented process.
+
+Run the operator-side verifier from the exact **clean reviewed Nexus checkout**
+that built the nominated bundle, with its reviewed Gateway Edge digest pin and
+the independently provisioned, protected Edge issuer trust configuration:
+
+```sh
+python3 -B tools/verify_cf20_delivery.py \
+  "$DELIVERY_DIR" "$OWNER_NOMINATION" "$TRUSTED_NOMINATION_SHA256"
+```
+
+The verifier uses the offline extractor and lock checker and compares all source
+entries to the reviewed checkout. The Nexus bundle must have only its Gateway
+Edge slot populated. The existing Edge verification must authenticate the
+detached signature against configured issuer trust and accept the reviewed
+package digest. The companion wrapper and its notice index must match the same
+archived payload. The unsigned Nexus preview with all empty slots is refused.
+The owner's out-of-band digest pins the enclosing Nexus bundle. The existing
+offline bundle format does not authenticate a Nexus archive signature.
+
+A refusal exits 2. Success records scope and byte checks only. It cannot
+establish publication rights, complete the series software gate, replace
+Debian's signed archive checks below, or authorize a physical trial. Verify
+the same nominated bytes again after transfer and before use. Keep all
+[preparation and physical gates](../first-light-preparation.md) in force.
+
+### Gateway prerequisites from offline Debian media
+
+Use the separately transferred Debian 13 amd64 gateway prerequisite media
+whose outer SHA-256 was supplied by the release custodian. It carries Debian's
+unchanged signed `InRelease`, amd64 index, package pool and dependencies.
+The Nexus wheel bundle and its manifest remain separate.
+
+Use the local console on the clean isolated gateway. Before installing these
+packages, persistently mask the Debian `hostapd.service`,
+`hostapd@.service`, `suricata.service` and `nftables.service` units so their
+package maintainer scripts cannot start the corresponding default services.
+Use the `dnsmasq-base` package, which supplies the executable without a
+default daemon service. Keep WAN isolated and the recovery console available.
+
+Verify the transferred archive digest, extract as root with
+`tar --no-same-owner -xf gateway-prereqs-debian13-amd64.tar -C /opt/azn-gateway-debian`
+into a root-owned directory and use a dedicated APT source file:
+
+```text
+deb [arch=amd64 signed-by=/usr/share/keyrings/debian-archive-keyring.pgp] file:/opt/azn-gateway-debian/repo trixie main
+```
+
+With the reviewed Debian archive keyring installed, restrict both the index
+update and package install to that source. The following assumes the source
+above is saved in `/etc/apt/azazel-gateway.list` and runs as root.
+
+```sh
+install -d -m 0755 /var/lib/apt/azazel-gateway-lists
+apt_gateway() {
+    apt-get -o Dir::Etc::sourcelist=/etc/apt/azazel-gateway.list \
+        -o Dir::Etc::sourceparts=- \
+        -o Dir::State::lists=/var/lib/apt/azazel-gateway-lists \
+        -o Acquire::Languages=none "$@"
+}
+apt_gateway update
+apt_gateway -s --no-install-recommends install dnsmasq-base hostapd iproute2 iw nftables suricata
+apt_gateway --no-install-recommends install dnsmasq-base hostapd iproute2 iw nftables suricata
+```
+
+For a wireless WAN, use the `gateway-prereqs-debian13-amd64-wifi.tar` media
+revision. It also includes `wpasupplicant` and its dependencies. Mask the
+distribution's `wpa_supplicant.service`, `wpa_supplicant@.service`,
+`wpa_supplicant-nl80211@.service`, and `wpa_supplicant-wired@.service` before
+installing `wpasupplicant` from the same signed source. Configure the reviewed
+station only as part of the isolated gateway topology. The live topology
+check requires station mode for a wireless WAN and AP mode for the protected
+wireless interface.
+
+Check that the daemon units are still masked and inactive. Keep them masked
+until the isolated topology and its ingress rules have been reviewed. Use
+`--installer-option=--gateway` with `offline_bundle.py install --run-installer`
+to verify the native packages and binaries before staging Nexus wrappers or
+units. For an already verified extraction, pass `--gateway` to
+`packaging/install.sh`. The installed `hil-preflight --gateway` rechecks the
+same prerequisites. Proceed with the [gateway transit runbook](gateway-transit.md).
+
 ## 3. Install refusals
 
 ### 3.1 Not as root
@@ -170,9 +304,9 @@ stat -c '%U %a' /opt/azazel-nexus/venv
 Expect every governed operational unit `masked` and inactive — the
 installer masks `azazel-commissiond.service`, `azazel-auditd.service`,
 `azazel-auditd-loop.service`, `azazel-watchdog.service`, `azazel-edge-core.service`,
+`azazel-edge-gateway.service`,
 `azazel-edge-probed.service`, `azazel-incident-explaind.service`,
-`azazel-edge-intaked.service`, `azazel-model-fetchd.service`,
-`azazel-mio-locald.service`,
+`azazel-edge-intaked.service`,
 `azazel-mio-entryd.service`, `azazel-mio-referenced.service` and
 `azazel-knowledge-lited.service`
 — and only

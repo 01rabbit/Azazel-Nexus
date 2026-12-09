@@ -9,8 +9,8 @@ the decision; a unit without its marker is skipped by PID 1
 (``unmet condition check``) instead of started.
 
 Why not ``/run/azazel/activation``: ``/run/azazel`` is where units' nested
-``RuntimeDirectory=`` leaves (``azazel/mio``,
-``azazel/fetch``) live, and systemd chowns a runtime directory to the
+``RuntimeDirectory=`` leaves live (``azazel/mio`` and ``azazel/fetch``
+did, until ADR-0016), and systemd chowns a runtime directory to the
 starting unit's account (recursively) and removes it when that unit stops.
 When ``/run/azazel`` itself was the shared ``RuntimeDirectory=`` of the
 controller and several loop units, a loop daemon would have come to own the
@@ -39,7 +39,20 @@ from __future__ import annotations
 import os
 from pathlib import Path
 import stat
-from typing import Iterable, NamedTuple
+from typing import Iterable
+
+from azazel_nexus.grant_marker import (
+    GRANT_MARKER_DIRECTORY,
+    GRANT_MARKER_DIRECTORY_FLAGS as _DIR_FLAGS,
+    GRANT_MARKER_LEAF as _LEAF,
+    GrantMarkerRefused,
+    MarkerIdentity,
+    check_marker_unit as _check_unit,
+    grant_marker_path,
+    inspect_grant_marker as _inspect_grant_marker,
+    open_marker_parent,
+    verify_marker_directory,
+)
 
 __all__ = [
     "MarkerIdentity",
@@ -52,6 +65,7 @@ __all__ = [
     "grant_marker_path",
     "reset_grant_markers",
     "write_grant_markers",
+    "withdraw_grant_marker",
 ]
 
 #: The only units a pass may grant and mark: the SUPPORTING loop units
@@ -63,6 +77,7 @@ __all__ = [
 GRANTABLE_UNITS = frozenset({
     "azazel-auditd-loop.service",
     "azazel-edge-core.service",
+    "azazel-edge-gateway.service",
     "azazel-edge-intaked.service",
     "azazel-edge-probed.service",
     "azazel-incident-explaind.service",
@@ -80,62 +95,8 @@ NON_GRANTABLE_MARKER_UNITS = frozenset()
 #: per-boot marker guard. This includes units the pass can never grant.
 MARKER_GUARDED_UNITS = GRANTABLE_UNITS | NON_GRANTABLE_MARKER_UNITS
 
-#: The fixed marker directory; `hardening.py` renders the same path into
-#: each governed loop unit's `ConditionPathExists=`.
-GRANT_MARKER_DIRECTORY = "/run/azazel-activation/granted"
-_PARENT = ("run", "azazel-activation")
-_LEAF = "granted"
-_DIR_FLAGS = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC
-_UNIT_LIMIT = 255
 #: The owner of the marker directories and files. Private test seam only.
 _OWNER = 0
-
-
-class GrantMarkerRefused(Exception):
-    """The marker directory is missing, foreign, or holds unexpected entries."""
-
-
-def grant_marker_path(unit: str) -> str:
-    """The `ConditionPathExists=` value for one governed unit."""
-    _check_unit(unit)
-    return f"{GRANT_MARKER_DIRECTORY}/{unit}"
-
-
-def _check_unit(unit) -> str:
-    if (type(unit) is not str or not 0 < len(unit) <= _UNIT_LIMIT
-            or not unit.endswith(".service") or "/" in unit or unit.startswith(".")
-            or not all(char.isalnum() or char in "-_.@" for char in unit)):
-        raise GrantMarkerRefused("grant marker unit name refused")
-    return unit
-
-
-def _protected_directory(fd: int) -> None:
-    info = os.fstat(fd)
-    if (not stat.S_ISDIR(info.st_mode) or info.st_uid != _OWNER
-            or info.st_mode & 0o022):
-        raise GrantMarkerRefused("grant marker directory protection refused")
-
-
-def _open_parent(root: Path) -> int | None:
-    """`<root>/run/azazel-activation`, without following links; None if absent."""
-    try:
-        fd = os.open(str(root), os.O_RDONLY | os.O_DIRECTORY | os.O_CLOEXEC)
-    except FileNotFoundError:
-        return None  # a relocated root that does not exist holds no marker
-    try:
-        for component in _PARENT:
-            try:
-                child = os.open(component, _DIR_FLAGS, dir_fd=fd)
-            except FileNotFoundError:
-                return None
-            os.close(fd)
-            fd = child
-        _protected_directory(fd)
-        result, fd = fd, None
-        return result
-    finally:
-        if fd is not None:
-            os.close(fd)
 
 
 def reset_grant_markers(root: Path = Path("/")) -> None:
@@ -145,7 +106,7 @@ def reset_grant_markers(root: Path = Path("/")) -> None:
     `granted/` (a directory) refuses rather than being guessed at; the
     caller treats a refusal as a pass that must not proceed.
     """
-    parent = _open_parent(root)
+    parent = open_marker_parent(root, owner_uid=_OWNER)
     if parent is None:
         return
     try:
@@ -169,49 +130,9 @@ def reset_grant_markers(root: Path = Path("/")) -> None:
         os.close(parent)
 
 
-class MarkerIdentity(NamedTuple):
-    """Which file a marker was when it was inspected."""
-
-    device: int
-    inode: int
-    ctime_ns: int
-
-
 def inspect_grant_marker(unit: str, root: Path = Path("/")) -> MarkerIdentity | None:
-    """The identity of a unit's grant marker if it is exactly what a pass writes.
-
-    A regular file owned by root, mode ``0644``, one link, in a ``granted/``
-    directory that is root-owned ``0755``, below the protected parent, with no
-    symbolic link at any step. Anything else, including an entry that is
-    missing or unreadable, is `None`: no grant. Read-only.
-
-    A daemon that compares two readings sees a different identity the second
-    time when the marker was removed, or removed and written again by a later
-    pass: the grant it was admitted under is gone.
-    """
-    name = _check_unit(unit)
-    try:
-        parent = _open_parent(root)
-        if parent is None:
-            return None
-        try:
-            leaf = os.open(_LEAF, _DIR_FLAGS, dir_fd=parent)
-            try:
-                directory = os.fstat(leaf)
-                if (not stat.S_ISDIR(directory.st_mode) or directory.st_uid != _OWNER
-                        or stat.S_IMODE(directory.st_mode) != 0o755):
-                    return None
-                info = os.stat(name, dir_fd=leaf, follow_symlinks=False)
-            finally:
-                os.close(leaf)
-        finally:
-            os.close(parent)
-    except (OSError, GrantMarkerRefused):
-        return None
-    if (not stat.S_ISREG(info.st_mode) or info.st_uid != _OWNER
-            or stat.S_IMODE(info.st_mode) != 0o644 or info.st_nlink != 1):
-        return None
-    return MarkerIdentity(info.st_dev, info.st_ino, info.st_ctime_ns)
+    """Read the same protected marker used by the CORE status readers."""
+    return _inspect_grant_marker(unit, root, owner_uid=_OWNER)
 
 
 def write_grant_markers(units: Iterable[str], root: Path = Path("/")) -> tuple[str, ...]:
@@ -226,7 +147,7 @@ def write_grant_markers(units: Iterable[str], root: Path = Path("/")) -> tuple[s
         return ()
     if not set(names) <= GRANTABLE_UNITS:
         raise GrantMarkerRefused("grant marker for a unit no pass grants")
-    parent = _open_parent(root)
+    parent = open_marker_parent(root, owner_uid=_OWNER)
     if parent is None:
         raise GrantMarkerRefused("grant marker directory unavailable")
     try:
@@ -234,7 +155,7 @@ def write_grant_markers(units: Iterable[str], root: Path = Path("/")) -> tuple[s
         leaf = os.open(_LEAF, _DIR_FLAGS, dir_fd=parent)
         try:
             os.fchmod(leaf, 0o755)
-            _protected_directory(leaf)
+            verify_marker_directory(leaf, owner_uid=_OWNER)
             for name in names:
                 fd = os.open(name, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW
                              | os.O_CLOEXEC, 0o644, dir_fd=leaf)
@@ -250,3 +171,22 @@ def write_grant_markers(units: Iterable[str], root: Path = Path("/")) -> tuple[s
     finally:
         os.close(parent)
     return tuple(names)
+
+
+def withdraw_grant_marker(unit: str, root: Path = Path("/")) -> None:
+    """Withdraw a single route before the controller publishes READY."""
+    name = _check_unit(unit)
+    if name not in GRANTABLE_UNITS:
+        raise GrantMarkerRefused("grant marker for a unit no pass grants")
+    parent = open_marker_parent(root, owner_uid=_OWNER)
+    if parent is None:
+        raise GrantMarkerRefused("grant marker directory unavailable")
+    try:
+        leaf = os.open(_LEAF, _DIR_FLAGS, dir_fd=parent)
+        try:
+            verify_marker_directory(leaf, owner_uid=_OWNER)
+            os.unlink(name, dir_fd=leaf)
+        finally:
+            os.close(leaf)
+    finally:
+        os.close(parent)

@@ -3,7 +3,7 @@
 `build` turns what `status` has read into a `StatusView`:
 
 * `view` -- the read model. A plain, JSON-serialisable dict, schema
-  `azazel-nexus/status-view/2`, built **by allowlist**: every value is copied
+  `azazel-nexus/status-view/4`, built **by allowlist**: every value is copied
   field by field from what a strict reader already checked (the snapshot
   readers in `edge_intake`, `incident_explain` and `audit_status`, the route
   ledger reader in `mio_status`, Knowledge Lite's `status_summary`) or from a
@@ -55,13 +55,20 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import Optional, TextIO
 
+from .commissioning_status import RECORD_REASONS, retained_inputs_status
+from .observation_status import REASON_CODES as OBSERVATION_REASONS
+from .operator import NextAction
+
 __all__ = ["SCHEMA", "StatusView", "build", "dumps", "render_text"]
 
 #: `/2` since PR3b (ADR-0014): the remote route's fields left the read model
 #: (the mio reasons' `trust`, `topology` and `health.remote`, and the
 #: operator view's `inputs.remote_consent`), which ADR-0007 D6 makes a new
-#: major version. A reader of `/1` refuses this one.
-SCHEMA = "azazel-nexus/status-view/2"
+#: major version. `/3` since PR4 (ADR-0016): the operator view went to
+#: `operator-view/3` (no model store, catalog, import or model operations).
+#: /4 distinguishes verified observation from unknown or unread commissioning.
+#: A reader of an earlier version refuses this one.
+SCHEMA = "azazel-nexus/status-view/4"
 
 #: Fixed statement of who decides; the view never derives authority.
 AUTHORITY = {
@@ -110,12 +117,13 @@ REASON_CODES = frozenset({
     # The operator snapshots (U2): their own words, beside Knowledge Lite's.
     "capability_record_uncertain", "unit_failed", "unit_state_unread",
     "no_location_measured", "status_unrecognised",
+    # The resources section (ADR-0020).
+    "no_resource_measured",
     # The NOC section (U3).
     "collection_failed", "active_check_not_performed", "role_evidence_not_provided",
     # The operator_view section (S-04, `operator_view_source`).
-    "inputs_not_all_read", "not_read", "catalog_permission_denied", "catalog_refused",
-    "catalog_absent", "catalog_unsigned", "catalog_invalid", "catalog_unreadable",
-})
+    "inputs_not_all_read", "not_read",
+}) | OBSERVATION_REASONS | frozenset(RECORD_REASONS.values())
 #: Knowledge Lite's closed status shape (`lite_import.status_summary`).
 KNOWLEDGE_STATES = frozenset({"available", "stale", "unavailable", "quarantined"})
 KNOWLEDGE_REASONS = KNOWLEDGE_STATES | frozenset({
@@ -508,16 +516,16 @@ def _capability(report) -> dict:
             "source": {"kind": "fixed_component_set", "live_provider_assessment": False}}
 
 
-def _enforcement(report, edge) -> dict:
+def _enforcement(report, edge, commissioning_status) -> dict:
     record = report.record
     return {
         "enforcement_ready": bool(report.enforcement_ready),
         "edge_baseline_ready": bool(edge is not None and edge.ready),
-        "commissioning_record": "absent" if record is None else "present",
+        "commissioning_record": commissioning_status,
         "missing_profiles": [] if record is None else list(record.missing_profiles),
         "observe_only": None if record is None else bool(record.observe_only),
         "reason_code": None if report.enforcement_ready else (
-            "no_commissioning_record" if record is None else "commissioning_incomplete"),
+            RECORD_REASONS[commissioning_status] if record is None else "commissioning_incomplete"),
     }
 
 
@@ -532,8 +540,10 @@ def _interfaces(report, terminal) -> dict:
             if k in OPERATOR_SCREEN_FIELDS)
         items.append({
             "handle": interface.handle,
-            "state": interface.role or ("unassigned" if interface.commissionable
-                                        else "not commissionable"),
+            "state": interface.role or (
+                "role_not_verified" if report.record is None else
+                ("unassigned" if interface.commissionable else "not commissionable")
+            ),
             "role": interface.role,
             "commissionable": bool(interface.commissionable),
             "blocked_by": list(interface.blocked_by),
@@ -799,7 +809,9 @@ def _recent_extra(value, snapshot, now=None, reader="operator"):
                  and all(TECHNIQUE_ID.fullmatch(t) for t in row["technique_ids"]))
         explanation = row["explanation"]
         _require(explanation["state"] in {"pending", "unavailable"} | SHOWN_STATES
-                 and explanation["route"] in ("local", "deterministic handoff", "unavailable")
+                 # The strict recent reader retires an older build's local
+                 # route (ADR-0016); none reaches the view.
+                 and explanation["route"] in ("deterministic handoff", "unavailable")
                  and explanation.get("content_kind", "none") in (*CONTENT_KINDS, LEGACY_HANDOFF)
                  and explanation.get("notice", HANDOFF_NOTICE["en"]) in HANDOFF_NOTICE.values()
                  and all(code in CODES for code in explanation["failure_codes"]))
@@ -827,13 +839,8 @@ def _recent_extra(value, snapshot, now=None, reader="operator"):
             from .guidance_record import guidance_view, read_guidance
             read_guidance(explanation["guidance"], public=True)
             copy["explanation"]["guidance_view"] = _plain(guidance_view(explanation["guidance"]))
-        if "slow_analysis" in explanation:
-            # Re-run the strict recent reader before forwarding this bounded projection.
-            from .incident_explain import read_recent_incidents
-            _require(read_recent_incidents(json.dumps(value).encode()) == value)
-            from .incident_explain import public_slow_analysis
-            slow = public_slow_analysis(explanation["slow_analysis"], row["incident_id"], now)
-            copy["explanation"]["slow_analysis"] = slow
+        # No slow analysis: an older build's is dropped by the strict recent
+        # reader (ADR-0016), so it never reaches this projection.
         copy["explanation"]["knowledge_refs"] = [
             _knowledge_ref(ref) for ref in explanation["knowledge_refs"]]
         copy["edge_decision"] = {"kind": "would", "action": row["edge_would"],
@@ -1071,6 +1078,30 @@ def _storage(now) -> dict:
                        "withheld": ["path"]}}
 
 
+#: The host files the `resources` section reads; `None` is the host's own
+#: `/`. A test sets it to a fixture tree so every scenario reads the same.
+_resources_root = None
+#: Sources ADR-0020 leaves unread on purpose, named so a reader does not take
+#: their absence for an oversight.
+RESOURCES_NOT_READ = ("acpi_thermal_zones", "rapl_energy", "power_supply_identity",
+                      "battery_design_capacity", "unit_cgroups", "processes")
+
+
+def _resources(now) -> dict:
+    """Host resources read now (ADR-0020). Display only: no threshold, no score."""
+
+    from .host_resources import read_resources
+
+    groups = read_resources(_resources_root)
+    flat = [*groups["pressure"].values(), *(v for k, v in groups.items() if k != "pressure")]
+    measured = any(group["status"] == "measured" for group in flat)
+    return {"status": "measured" if measured else "unknown",
+            "reason_code": None if measured else "no_resource_measured",
+            **groups,
+            "source": {"kind": "host_files_at_read", "observed_at": now,
+                       "not_read": list(RESOURCES_NOT_READ)}}
+
+
 #: The NOC snapshot's top-level fields (U3). Below them the snapshot is the
 #: closed shape `noc_status.read_noc_status` checked, copied as checked.
 NOC_FIELDS = ("collection", "reason_code", "observed_at", "active_checks", "interfaces",
@@ -1107,7 +1138,7 @@ def _noc(now, reader: str = "operator") -> dict:
 
 
 def _operator_view(report, mio_status, storage) -> dict:
-    """The catalog, import, admission and confirmations screen (S-04).
+    """The M.I.O. profile, provider and confirmation screen (S-04).
 
     Built by `operator_view_source` from what this account can read, as a
     versioned section of its own; never raises.
@@ -1126,12 +1157,22 @@ def _guarded_section(build_section, now, reader: str = "operator") -> dict:
         return {"status": "unavailable", "reason_code": "internal_error"}
 
 
-def _next_actions(report, lab_host, terminal) -> list:
+def _next_actions(report, lab_host, terminal, commissioning_status, observation) -> list:
     # Summaries that quote exception text or a path the view withholds.
     private = [text for text in (terminal.get("profile_reason"),
                                  *terminal.get("private_texts", ())) if text]
+    next_actions = list(report.next_actions)
+    if observation.status == "commissioning_required":
+        next_actions.append(NextAction("Review the commissioned observation role on the protected console."))
+    elif commissioning_status == "absent":
+        next_actions.append(NextAction(
+            "No retained commissioning inputs were found on the mounted commissioning volume.",
+            "azazel-nexus commission",
+        ))
+    elif commissioning_status in ("unverified", "legacy"):
+        next_actions.append(NextAction("Verify the signed commissioning inputs on the protected console."))
     actions = []
-    for index, action in enumerate(report.next_actions):
+    for index, action in enumerate(next_actions):
         step = None
         if lab_host and action.command:
             step = next((name for command, name in LAB_HOST_STEPS
@@ -1177,6 +1218,7 @@ def build(
 
     from .lab_host import is_lab_host
     from .mio_status import status_summary as mio_summary
+    from .observation_status import observation_state, public_section
 
     terminal: dict = {"preamble": preamble, "text": {}}
     now = _epoch(as_of)
@@ -1187,19 +1229,33 @@ def build(
         broker = broker_summary(now=wall_now)
         terminal["broker_level"] = broker["status_level"]
     # Read once: the M.I.O. section counts it as entryd's liveness evidence,
-    # and the operator_view section reads the admission record from it.
+    # and the operator_view section reads the recorded ceiling from it.
     mio_status = _guarded_section(_mio_status, now, reader)
     # Measured once: the operator view shows the same free space.
     storage = _guarded_section(_storage, now)
+    observation = observation_state()
+    gateway_observation = observation_state("gateway")
+    if observation.available:
+        commissioning_status = "verified_observation"
+    elif report.record is not None:
+        commissioning_status = "present"
+    elif reader == "operator":
+        commissioning_status = retained_inputs_status()
+    else:
+        commissioning_status = "not_read"
     sections = {
         "profile": _profile(report, terminal),
         "mio": _mio(mio_summary(), now, terminal, mio_status),
         "capability": _capability(report),
-        "enforcement": _enforcement(report, edge),
+        "enforcement": _enforcement(report, edge, commissioning_status),
         "interfaces": _interfaces(report, terminal),
         "external_modules": _modules(report, terminal),
         "knowledge_lite": _knowledge(knowledge, terminal),
         "edge_core": _edge(edge, probe, boot_id, terminal),
+        "observation": {**public_section(observation), "valid_for_ms": observation.valid_for_ms},
+        "gateway_observation": {
+            **public_section(gateway_observation), "valid_for_ms": gateway_observation.valid_for_ms,
+        },
         "integration": _integration(integration, broker, terminal),
         "fabric": _fabric(report),
         "edge_loop": _edge_loop(now, reader),
@@ -1209,9 +1265,10 @@ def build(
         "services": _guarded_section(_services, now, reader),
         "storage": storage,
         "noc": _guarded_section(_noc, now, reader),
+        "resources": _guarded_section(_resources, now),
         "operator_view": _operator_view(report, mio_status, storage),
     }
-    sections["next_actions"] = _next_actions(report, lab_host, terminal)
+    sections["next_actions"] = _next_actions(report, lab_host, terminal, commissioning_status, observation)
     view = {
         "schema": SCHEMA,
         "as_of": (datetime.fromtimestamp(now, timezone.utc).isoformat().replace("+00:00", "Z")
@@ -1255,15 +1312,25 @@ def render_text(status: StatusView, out: TextIO) -> None:
     print("enforcement ready: " + ("yes" if enforcement["enforcement_ready"] else "no"), file=out)
     print("edge-baseline-ready: " + ("yes" if enforcement["edge_baseline_ready"] else "no"),
           file=out)
-    if not enforcement["enforcement_ready"]:
-        if enforcement["commissioning_record"] == "absent":
-            print("    no commissioning record exists on this node", file=out)
-        else:
-            if enforcement["missing_profiles"]:
-                print("    missing profiles: " + ", ".join(enforcement["missing_profiles"]),
-                      file=out)
-            if enforcement["observe_only"]:
-                print("    no interface carries a confirmed role", file=out)
+    for key, label in (("observation", "passive observation"),
+                       ("gateway_observation", "gateway observation gate")):
+        observation = s.get(key)
+        if observation is not None:
+            print(f"{label}: {observation['status']} ({observation['reason_code']})", file=out)
+    from .operator_snapshots import GATEWAY_OBSERVED_UNITS
+
+    services = s.get("services")
+    if services is not None:
+        units = services["snapshot"]["units"] if _fresh(services) else ()
+        active = {row["unit"]: row["active_state"] for row in units}
+        for unit, label in zip(GATEWAY_OBSERVED_UNITS,
+                               ("gateway capture service", "gateway producer service")):
+            print(f"{label}: {active.get(unit) or 'unknown'}", file=out)
+    print(f"commissioning: {enforcement['commissioning_record']}", file=out)
+    if not enforcement["enforcement_ready"] and enforcement["missing_profiles"]:
+        print("    missing profiles: " + ", ".join(enforcement["missing_profiles"]), file=out)
+    if enforcement["observe_only"]:
+        print("    no interface carries a confirmed role", file=out)
     print(file=out)
     print("interfaces:", file=out)
     _text_interfaces(s["interfaces"], terminal, out)
@@ -1448,8 +1515,46 @@ def _text_operator_snapshots(sections, out) -> None:
     storage = sections.get("storage") or {}
     print(f"    storage: {storage.get('status', 'unavailable')}"
           + (f" ({storage['reason_code']})" if storage.get("reason_code") else ""), file=out)
+    _text_resources(sections.get("resources"), out)
     print("    an observer that is not enabled writes nothing: its line says never read "
           "(azazel-nexus setup, step operator-observers)", file=out)
+
+
+def _text_resources(section, out) -> None:
+    """One line of host resources as read; no threshold, no judgement."""
+
+    if not isinstance(section, dict) or "pressure" not in section:
+        print(f"    resources: {(section or {}).get('status', 'unavailable')}", file=out)
+        return
+    parts = []
+    for name in ("cpu", "memory", "io"):
+        group = section["pressure"][name]
+        parts.append(f"{name} pressure some avg60 {group['some']['avg60']:.2f}"
+                     if group["status"] == "measured" else f"{name} pressure {group['reason_code']}")
+    memory = section["memory"]
+    parts.append(f"memory available {memory['available_bytes'] // 1048576} of "
+                 f"{memory['total_bytes'] // 1048576} MiB" if memory["status"] == "measured"
+                 else f"memory {memory['reason_code']}")
+    power = section["power"]
+    if power["status"] == "measured":
+        mains = [m["online"] for m in power["mains"]]
+        parts.append("AC " + ("online" if True in mains else "offline" if mains and None not in mains
+                              else "not reported"))
+        for battery in power["batteries"]:
+            level = battery["capacity_percent"]
+            parts.append(f"battery {battery['index']} "
+                         + (f"{level} %" if level is not None else "not reported"))
+    else:
+        parts.append(f"power {power['reason_code']}")
+    thermal = section["thermal"]
+    parts.append("package " + "/".join(f"{c:.1f} C" for c in thermal["package_celsius"])
+                 if thermal["status"] == "measured" else f"temperature {thermal['reason_code']}")
+    throttle = section["throttle"]
+    parts.append(f"throttle events core {throttle['core_events']} package {throttle['package_events']}"
+                 if throttle["status"] == "measured" else f"throttle {throttle['reason_code']}")
+    print(f"    resources: {section['status']}"
+          + (f" ({section['reason_code']})" if section.get("reason_code") else "")
+          + "; " + "; ".join(parts), file=out)
 
 
 def _text_operator_view(section, out) -> None:
@@ -1460,12 +1565,7 @@ def _text_operator_view(section, out) -> None:
     codes = ", ".join(provider.get("reason_codes") or ()) or "none"
     print(f"operator view: {section['status']}"
           + (f" ({section['reason_code']})" if section.get("reason_code") else ""), file=out)
-    print(f"    provider: {provider.get('state')}; refusing gates: {codes}", file=out)
-    print(f"    admission build switch: {section.get('admission_build_switch')}", file=out)
-    catalog = next((row for sec in section.get("sections") or () if sec.get("key") == "catalog"
-                    for row in sec.get("rows") or () if row.get("axis") == "catalog_state"), {})
-    print(f"    catalog: {catalog.get('value') or 'not read'}"
-          + (f" ({catalog['reason_code']})" if catalog.get("reason_code") else ""), file=out)
+    print(f"    provider: {provider.get('state')} ({codes})", file=out)
     unread = section.get("unread_inputs") or ()
     if unread:
         print("    inputs not read or not usable here: " + ", ".join(unread), file=out)

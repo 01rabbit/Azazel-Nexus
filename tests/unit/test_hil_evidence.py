@@ -267,6 +267,7 @@ def test_fixed_reasons_come_only_from_literals():
     import ast
 
     for relative, names in (("src/azazel_nexus/hil_records/evidence.py", {"require", "refusal"}),
+                            ("src/azazel_nexus/hil_records/candidate.py", {"require", "refusal"}),
                             ("tools/hil_evidence.py", {"require", "refusal"}),
                             ("src/azazel_nexus/hil_records/confidentiality.py",
                              {"require", "ConfidentialityRefused"})):
@@ -292,3 +293,185 @@ def test_fixed_reasons_come_only_from_literals():
                 # whose own messages are checked above.
                 assert relative.endswith("evidence.py") and ast.unparse(message) == "str(exc)", (
                     relative, node.lineno)
+
+
+def test_validate_record_cli_requires_a_valid_record(evidence, keys, tmp_path, capsys):
+    sign(evidence, key_file=keys[1])
+    record = tmp_path / "incomplete.json"
+    record.write_text('{"schema": "azazel-nexus/hil-gateway-hg07/v1"}')
+
+    result = main(["validate-record", str(evidence), "--operator-key", str(keys[2]),
+                   "--record", str(record)])
+
+    assert result == 2
+    report = json.loads(capsys.readouterr().out)
+    assert report["status"] == "refused"
+    assert "record is not a canonical artifact in the verified bundle" in report["reasons"]
+
+
+def test_signed_legacy_hg07_is_not_gateway_evidence(keys, tmp_path, capsys):
+    from test_hil_records import fixture_record
+
+    from azazel_nexus.hil_records import GATEWAY_HG07_SCHEMA
+
+    record = fixture_record()
+    # Synthetic protocol acceptance control with an ephemeral key.
+    record.update(provenance="measured", synthetic=False, physical_hardware=True,
+                  gate_id="HG-07", operator_attestation_ref="hil-evidence:legacy")
+    record["observations"] = {
+        **dict.fromkeys(("edge_build_ref", "installed_package_ref", "probe_ref", "status_ref"), "test"),
+        **dict.fromkeys(("real_packager", "fixed_install_location", "real_binary_health", "real_dbus",
+                         "presence", "version", "digest", "health", "running", "edge_baseline_ready"), True),
+    }
+    source = tmp_path / "legacy.json"
+    source.write_bytes(canonical_event_bytes(record))
+    root = tmp_path / "legacy-bundle"
+    bundle(root, run_id="legacy", gate_ids=["HG-07"], dut_id=record["dut_id"],
+           artifacts={"legacy.json": source}, operator_input={"notes": "unit test"})
+    sign(root, key_file=keys[1])
+    args = ["validate-record", str(root), "--operator-key", str(keys[2]),
+            "--record", str(root / "artifacts" / "legacy.json"), "--expect-gate", "HG-07"]
+
+    assert main(args) == 0
+    accepted = json.loads(capsys.readouterr().out)
+    assert accepted == {"status": "attested", "reasons": [], "schema": record["schema"],
+                        "gate_id": "HG-07", "scope": "passive"}
+
+    assert main([*args, "--expect-schema", GATEWAY_HG07_SCHEMA]) == 2
+    refused = json.loads(capsys.readouterr().out)
+    assert refused == {"status": "refused", "reasons": ["record does not match the expected schema"]}
+
+    assert main(["accept-gateway-trial", *args[1:-2], "--audit-receipt", str(tmp_path / "missing"),
+                 "--current-receipt-digest", "sha256:" + "a" * 64]) == 2
+    assert json.loads(capsys.readouterr().out) == refused
+
+
+@pytest.mark.parametrize(("case", "reason"), [
+    ("matching", None),
+    ("unbound", "does not bind the current audit receipt"),
+    ("wrong_source", "source revision differs"),
+    ("wrong_archive", "Edge package differs"),
+    ("wrong_component", "Edge package differs"),
+    ("wrong_generation", "approval generation differs"),
+    ("different_context_same_tree", "commissioned activation context differs"),
+    ("stale_receipt_file", "differs from the trusted current digest"),
+    ("stale_trial_same_tuple", "does not bind the current audit receipt"),
+    ("open_receipt", "closed First Light gateway audit receipt required"),
+    ("moving_audit_ref", "closed First Light gateway audit receipt required"),
+])
+def test_gateway_acceptance_requires_current_nominated_candidate(case, reason, keys, tmp_path, capsys):
+    from test_hil_gateway_evidence import gateway_protocol_fixture
+
+    from azazel_nexus.hil_records.candidate import RECEIPT_SCHEMA
+    from azazel_nexus.hil_records.gateway import REFS
+
+    def digest(payload):
+        return "sha256:" + hashlib.sha256(payload).hexdigest()
+
+    record = gateway_protocol_fixture()
+    # Eliminate synthetic administrative markers only for this isolated protocol test.
+    record.update(provenance="measured", synthetic=False, physical_hardware=True,
+                  operator_attestation_ref="hil-evidence:test-only")
+    observations = record["observations"]
+    package = observations["package"]
+    receipt = {
+        "schema": RECEIPT_SCHEMA,
+        "status": "open" if case == "open_receipt" else "closed",
+        "profile": "nexus-gateway-cp313",
+        "architecture": "amd64",
+        "nomination_id": "e" * 32,
+        "audit_closure_ref": ("https://github.com/01rabbit/Azazel/blob/" + "a" * 40
+                              + "/docs/first-light-audit/index.json"),
+        "source_revision": "a" * 40,
+        "archive_digest": package["archive_digest"],
+        "component_digests": package["component_digests"].copy(),
+        "generation_digest": observations["phases"]["grant"]["generation_digest"],
+        "activation_context_digest": digest(b"test-only activation context"),
+    }
+    if case == "moving_audit_ref":
+        receipt["audit_closure_ref"] = receipt["audit_closure_ref"].replace("a" * 40, "main")
+    receipt_bytes = canonical_event_bytes(receipt)
+    current = digest(receipt_bytes)
+    if case != "unbound":
+        record["first_light"] = {
+            "audit_receipt_digest": current,
+            "source_revision": "b" * 40 if case == "wrong_source" else receipt["source_revision"],
+            "activation_context_digest": (digest(b"other commissioning context") if case == "different_context_same_tree"
+                                          else receipt["activation_context_digest"]),
+        }
+    if case == "wrong_component":
+        package["component_digests"]["bin/azazel-edge-core"] = digest(b"other component")
+    if case == "wrong_archive":
+        package["archive_digest"] = digest(b"other archive")
+        for phase in observations["phases"].values():
+            phase["archive_digest"] = package["archive_digest"]
+    if case == "wrong_generation":
+        for phase in observations["phases"].values():
+            phase["generation_digest"] = digest(b"other generation")
+    if case in ("stale_receipt_file", "stale_trial_same_tuple"):
+        receipt["nomination_id"] = "f" * 32
+        replacement = canonical_event_bytes(receipt)
+        current = digest(replacement)
+        if case == "stale_trial_same_tuple":
+            receipt_bytes = replacement
+    source = tmp_path / "gateway-record.json"
+    source.write_bytes(canonical_event_bytes(record))
+    artifacts = {source.name: source}
+    for field in REFS:
+        name = observations[field]
+        artifact = tmp_path / name
+        artifact.write_text(f"test-only artifact for {field}\n")
+        artifacts[name] = artifact
+    root = tmp_path / "test-only-bundle"
+    bundle(root, run_id="test-only", gate_ids=["HG-07"], dut_id=record["dut_id"],
+           artifacts=artifacts, operator_input={"notes": "unit test"})
+    sign(root, key_file=keys[1])
+    receipt_file = tmp_path / "external-receipt.json"
+    receipt_file.write_bytes(receipt_bytes)
+    arguments = [str(root), "--operator-key", str(keys[2]),
+                 "--record", str(root / "artifacts" / source.name)]
+    assert main(["validate-record", *arguments]) == 0
+    assert json.loads(capsys.readouterr().out)["status"] == "attested"
+
+    acceptance = ["accept-gateway-trial", *arguments, "--audit-receipt", str(receipt_file),
+                  "--current-receipt-digest", current]
+    if reason is not None:
+        with pytest.raises(SystemExit) as error:
+            main(acceptance)
+        assert error.value.code == 2
+        assert reason in capsys.readouterr().err
+    else:
+        assert main(acceptance) == 0
+        assert json.loads(capsys.readouterr().out) == {
+            "status": "candidate_matched", "reasons": [], "schema": record["schema"],
+            "gate_id": "HG-07", "scope": "gateway", "audit_receipt_digest": current,
+            "record_digest": digest(source.read_bytes()),
+        }
+
+
+@pytest.mark.parametrize(("shape", "reason"), [
+    ("oversize", "record exceeds 4 MiB"),
+    ("malformed", "invalid JSON object"),
+    ("directory", "regular record file required"),
+    ("symlink", "record file unavailable"),
+])
+def test_validate_record_cli_bounds_record_input(evidence, keys, tmp_path, capsys, shape, reason):
+    from azazel_nexus.hil_records import MAX_RECORD_BYTES
+
+    record = tmp_path / "input"
+    if shape == "oversize":
+        with record.open("wb") as output:
+            output.truncate(MAX_RECORD_BYTES + 1)
+    elif shape == "malformed":
+        record.write_text("{")
+    elif shape == "directory":
+        record.mkdir()
+    else:
+        record.symlink_to(evidence / "manifest.json")
+
+    with pytest.raises(SystemExit) as error:
+        main(["validate-record", str(evidence), "--operator-key", str(keys[2]),
+              "--record", str(record)])
+
+    assert error.value.code == 2
+    assert reason in capsys.readouterr().err

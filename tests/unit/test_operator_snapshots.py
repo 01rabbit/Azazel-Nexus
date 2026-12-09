@@ -193,6 +193,21 @@ def test_unit_snapshot_is_closed(change):
     assert snap.read_units_status(_raw(value)) is None
 
 
+def test_gateway_unit_states_and_legacy_snapshot_are_read_without_inference(root):
+    value = _units()
+    source, producer = snap.GATEWAY_OBSERVED_UNITS
+    for row in value["units"]:
+        if row["unit"] == source:
+            row["active_state"] = "inactive"
+    _place(paths.units_status_path(), _raw(value))
+    reading = status_view._services(NOW + 1)
+    assert reading["freshness"] == "fresh"
+    units = {row["unit"]: row["active_state"] for row in reading["snapshot"]["units"]}
+    assert (units[source], units[producer]) == ("inactive", "active")
+    value["units"] = [row for row in value["units"] if row["unit"] not in (source, producer)]
+    assert snap.read_units_status(_raw(value)) == value
+
+
 def test_units_snapshot_reports_unknown_with_a_fixed_reason():
     value = snap.units_snapshot({snap.OBSERVED_UNITS[0]: "bus_unavailable",
                                  snap.OBSERVED_UNITS[1]: {"LoadState": "loaded",
@@ -213,7 +228,11 @@ def test_units_snapshot_reports_unknown_with_a_fixed_reason():
 def test_the_observed_units_are_exactly_the_packaged_services():
     from azazel_nexus_runtime.hardening import ALL_PROFILES
 
-    assert snap.OBSERVED_UNITS == tuple(sorted(p.unit for p in ALL_PROFILES))
+    # ADR-0017 has its own authenticated observation projection. Keep the
+    # existing units-status/1 inventory and its old readers compatible.
+    assert snap.OBSERVED_UNITS == tuple(sorted(
+        p.unit for p in ALL_PROFILES if p.unit not in {
+            "azazel-observation-watch.service", "azazel-gateway-observation-watch.service"}))
 
 
 def test_the_core_vocabulary_matches_the_bus_reader():
@@ -770,7 +789,7 @@ def test_storage_is_measured_under_fixed_labels_without_paths(tmp_path):
     assert measured[0]["same_filesystem_as"] is None
     assert all(e["same_filesystem_as"] == "state_root" for e in measured[1:])
     assert all(e["total_bytes"] >= e["free_bytes"] >= 0 for e in measured)
-    assert [e["reason_code"] for e in entries[3:]] == ["absent", "absent"]
+    assert [e["reason_code"] for e in entries[3:]] == ["absent"]
     assert str(tmp_path) not in json.dumps(entries)
 
 
@@ -778,14 +797,13 @@ def test_storage_reports_refusal_codes_not_exception_text(tmp_path):
     def statvfs(path):
         if path.name == "audit":
             raise PermissionError("SECRET")
-        if path.name == "models":
+        if path.name == "edge-incidents":
             raise OSError(5, "SECRET")
         raise FileNotFoundError("SECRET")
     entries = snap.read_storage(tmp_path, statvfs=statvfs)
     codes = {e["label"]: e["reason_code"] for e in entries}
     assert codes == {"state_root": "absent", "audit": "not_permitted",
-                     "edge_incidents": "absent", "models": "read_failed",
-                     "mission_data": "absent"}
+                     "edge_incidents": "read_failed", "mission_data": "absent"}
     assert "SECRET" not in json.dumps(entries)
     section = status_view._storage(NOW)
     assert section["source"]["withheld"] == ["path"]

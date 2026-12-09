@@ -9,7 +9,7 @@ retain their existing FULL → LITE → CORE degradation paths.
 
 These are **Nexus-local versioned records**, not a Fabric wire standard or a
 new Fabric release pin. The implementation composes the existing
-[model import](model-import.md), [Knowledge Lite import](knowledge-lite-consumer.md),
+[Knowledge Lite import](knowledge-lite-consumer.md),
 `GenerationStore`, exact compatibility tuples, resource profiles and
 [Core reserve](core-reserve-measurement.md). HG-05 remains open: without an
 admissible measured reserve, verify/stage/activate/rollback refuse. Tests inject
@@ -48,8 +48,12 @@ The manifest fields are:
 Every component has exactly `kind`, `id`, `digest` (`sha256:<64 lowercase hex>`),
 `size_bytes` and `version`. IDs and versions are bounded symbolic strings,
 never paths. Required kinds are `adapter`, `policy`, `runbook` and
-`reasoning_playbook`. The only additional kinds are `model`, `knowledge_lite`
-and `deception_asset`. Unknown kinds fail closed. A policy selection is an
+`reasoning_playbook`. The only additional kind is `knowledge_lite`. Unknown
+kinds fail closed. `deception_asset` left with Deception
+([ADR-0012](adr/0012-remove-deception.md)) and `model` with the local model
+path ([ADR-0016](adr/0016-remove-local-model-path.md)): a new candidate that
+names `model` is refused, and a retained generation that names it is still
+read, so a rollback to it is checked rather than refused unread. A policy selection is an
 installed advisory data reference; no Edge policy writer exists in this path.
 There is no representation for installers, hooks, units, containers, topology,
 network settings, trust updates or enforcement authority.
@@ -226,12 +230,10 @@ Two services read the active `reasoning_playbook` selection, through the same
 using the existing commissioned configuration and encrypted store paths:
 
 - `azazel-mio-referenced.service` (`mio_referenced.py`, since #343) serves the
-  verified playbook reference of the deterministic handoff. It runs no model,
-  so it is the consumer on a node with no admitted model, which is every node
-  while model admission is closed;
-- `azazel-mio-locald.service` uses the same selection as retrieval context for
-  an admitted local model. It no longer serves references (it has no reference
-  verb), and its wiring and admission are unchanged.
+  verified playbook reference of the deterministic handoff. It runs no model
+  and is the only consumer: `azazel-mio-locald.service`, which used the same
+  selection as retrieval context for a local model, was removed with the local
+  model path ([ADR-0016](adr/0016-remove-local-model-path.md)).
 
 The read-only
 `playbook_selection.active_playbooks` resolver accepts a commissioned PackContext
@@ -246,11 +248,10 @@ The holder caches successful composition and stable failures, checks pointer/con
 asset metadata on each request and reloads on changes or expiry. Failures discard
 the cached library; verification retries when watched metadata changes. Audits report fixed reason
 and ordered library IDs/versions/digests only (`mio.local.playbook_selection`).
-Neither consumer writes pack state or promotes a generation; existing model
-admission remains closed.
+The consumer writes no pack state and promotes no generation.
 
 Packaging creates the dedicated `azmission-read` group and grants it to
-referenced and locald through the generated units' supplementary groups. The existing commissioned
+referenced through its generated unit's supplementary groups. The existing commissioned
 configuration becomes `0640 root:azmission-read`; the reader still rejects
 non-root ownership and all group/other write bits. Installed inventory
 `reasoning_playbook` files must live under `/var/lib/azazel/playbooks`, created

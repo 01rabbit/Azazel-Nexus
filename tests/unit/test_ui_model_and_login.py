@@ -51,19 +51,37 @@ def test_the_document_copies_only_the_screens_sections_and_fixed_authority():
     # snapshots and the NOC section included, so nothing is pending.
     assert model["pending"] == {}
     assert model["read_model"] == {"status": "read", "reason_code": None,
-                                   "schema": "azazel-nexus/status-view/2"}
+                                   "schema": "azazel-nexus/status-view/4"}
 
 
 def test_a_section_an_older_read_model_lacks_is_pending_not_healthy():
     """A read model from before U2/U3 (or a fixture saved then) has no
     snapshot or NOC sections: each is pending with a fixed code."""
     view = _demo()
-    for name in ("knowledge_status", "mio_status", "services", "storage", "noc", "operator_view"):
+    for name in ("knowledge_status", "mio_status", "services", "storage", "noc", "operator_view",
+                 "observation", "gateway_observation"):
         del view["sections"][name]
     model = ui_model.project(view, origin={"kind": "fixture"}, served_at="t")
     assert model["pending"] == {name: "section_absent_from_read_model" for name in (
-        "knowledge_status", "mio_status", "services", "storage", "noc", "operator_view")}
+        "knowledge_status", "mio_status", "services", "storage", "noc", "operator_view", "observation", "gateway_observation")}
     assert not set(model["pending"]) & set(model["sections"])
+
+
+def test_observation_is_allowlisted_and_invalid_ready_is_pending():
+    view = _demo()
+    view["sections"]["observation"] = {
+        "available": True, "status": "ready", "reason_code": "unique_signed_observation_match",
+        "watch_pid": 123, "boot_id": "not public", "valid_for_ms": 1150,
+    }
+    model = ui_model.project(view, origin={"kind": "fixture"}, served_at="t")
+    assert model["sections"]["observation"] == {
+        "available": True, "status": "ready", "reason_code": "unique_signed_observation_match",
+        "valid_for_ms": 1150,
+    }
+    view["sections"]["observation"]["available"] = False
+    model = ui_model.project(view, origin={"kind": "fixture"}, served_at="t")
+    assert model["pending"]["observation"] == "section_version_unsupported"
+    assert "observation" not in model["sections"]
 
 
 def test_an_unknown_section_is_not_passed_through():
@@ -75,9 +93,11 @@ def test_an_unknown_section_is_not_passed_through():
 
 
 @pytest.mark.parametrize("view", [None, [], "x", {"schema": "other", "sections": {}},
-                                  {"schema": "azazel-nexus/status-view/2", "sections": []},
-                                  # The version before PR3b (ADR-0014): refused, not misread.
-                                  {"schema": "azazel-nexus/status-view/1", "sections": {}}])
+                                  {"schema": "azazel-nexus/status-view/4", "sections": []},
+                                  # The versions before PR3b (ADR-0014) and PR4
+                                  # (ADR-0016): refused, not misread.
+                                  {"schema": "azazel-nexus/status-view/1", "sections": {}},
+                                  {"schema": "azazel-nexus/status-view/2", "sections": {}}])
 def test_a_view_that_is_not_the_read_model_is_unavailable_not_empty(view):
     model = ui_model.project(view, origin={"kind": "live"}, served_at="t")
     assert model["read_model"] == {"status": "unavailable", "reason_code": "read_model_refused"}

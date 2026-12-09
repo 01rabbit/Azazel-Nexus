@@ -155,17 +155,16 @@ of policy, and it changes no number this build has.
 ## 8. Where an admissible record goes
 
 The legacy path `/var/lib/azazel/run/core-reserve.json` is read only by
-`core_reserve.load_reserve()` for legacy diagnostics; local model admission
-never reads it, even when it declares a measurement.
+`core_reserve.load_reserve()` for legacy diagnostics.
 The probe (v4, harness `core-reserve-probe/4`) retains a distinct file for each run rather
 than overwriting previous observations, with boot HMAC fingerprint, sequence,
 commit and protected kernel context. See [HIL evidence records](hil-evidence-records.md)
 for archive, confidentiality, attestation and campaign validation. Do not copy
 any run to the legacy path: validate at least three attested runs on distinct
 boots of the same class/harness with workload notes; the validator selects the
-maximum of their maxima. The only admission consumption path is the attested
-`azazel-nexus/hil-mio-campaign/v1` record of the
-[M.I.O. admission runbook](hil-runbooks/mio-admission.md).
+maximum of their maxima. (The local model admission that consumed an attested
+`azazel-nexus/hil-mio-campaign/v1` record was removed with
+[ADR-0016](adr/0016-remove-local-model-path.md).)
 The reader continues to support v1; that alone does not establish v2 campaign
 provenance. Runtime state, never a packaged file:
 `tests/unit/test_core_reserve.py::test_no_measurement_is_committed_anywhere`

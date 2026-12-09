@@ -1,21 +1,19 @@
 """Real in-process producer -> persisted, verified chain; no transport at all.
 
-The remote inference transport was removed (ADR-0014) and the remote route with
-it (PR3b): the router takes no remote admission and nothing it does can send.
+There is no AI route: the remote route left with ADR-0014 (PR3b) and the
+local route with ADR-0016 (PR4). Every request is answered by the
+deterministic handoff, which calls no model, and the router records why.
 """
 
-from types import SimpleNamespace
+import ast
+import re
+from pathlib import Path
 
 import pytest
 from azazel_nexus_runtime import mio_router, runtime_paths
-from azazel_nexus_runtime.mio_locald import LocalRuntimeService
 
-from azazel_nexus import model_runtime
 from azazel_nexus.audit import AuditLedger, AuditUnavailable
-from azazel_nexus.core_reserve import CoreReserve
 from azazel_nexus.mio_profile import MioProfile
-from azazel_nexus.resource_profile import ResourceProfile
-from azazel_nexus.route_evidence import Prediction
 from azazel_nexus.route_ledger import RouteChain
 from azazel_nexus.route_selection import RequestOutcome, TerminalEvent
 from azazel_nexus.routing import Route
@@ -25,36 +23,14 @@ NOW = '2026-07-06T12:00:00+00:00'
 
 
 @pytest.fixture
-def setup_router(tmp_path, monkeypatch):
+def router(tmp_path, monkeypatch):
     monkeypatch.setattr(runtime_paths, 'ROOT', tmp_path)
-    calls = []
-
-    def make():
-        return mio_router.MioRouter(local=LocalRuntimeService(), clock=lambda: NOW), calls
-
-    return make
+    return mio_router.MioRouter(clock=lambda: NOW)
 
 
-def invoke(router, *, local=False, privacy_class=PrivacyClass.P1_SANITIZED,
-           local_admitted=True, **extra):
-    return router.handle(
-        local_request=SimpleNamespace(arguments={'model_id': 'test-model', 'runtime_id': 'fixture'}),
-        profile=MioProfile.FASTEST_PERMITTED,
-        privacy_class=privacy_class,
-        local_admitted=local_admitted,
-        local_refusal='fixture local admitted' if local_admitted else 'fixture local not admitted',
-        predictions={
-            route: Prediction(route.value, True, ms, 10, 10, False, 'fixture observations')
-            for route, ms in [(Route.LOCAL, 1 if local else 20)]
-        },
-        deadline_ms=1000,
-        **extra,
-    )
-
-
-def local_terminal(recorded):
-    return next(e for e in recorded if e['event_type'] == 'mio.route.terminal'
-                and e['route'] == Route.LOCAL.value)
+def invoke(router, *, privacy_class=PrivacyClass.P1_SANITIZED, **extra):
+    return router.handle(profile=MioProfile.FASTEST_PERMITTED, privacy_class=privacy_class,
+                         deadline_ms=1000, **extra)
 
 
 def events(router):
@@ -67,134 +43,86 @@ def events(router):
     return [entry.event for entry in ledger]
 
 
-def test_the_router_has_no_remote_service():
+def test_the_router_has_no_provider():
     router_args = mio_router.MioRouter.__init__.__code__.co_varnames
-    assert 'remote' not in router_args
-    assert 'remote' not in mio_router.MioRouter.handle.__code__.co_varnames
-    for name in ('RemoteInferenceService', 'REMOTE_REMOVED', 'REMOTE_REMOVED_ADMISSION'):
+    handle_args = mio_router.MioRouter.handle.__code__.co_varnames
+    for name in ('remote', 'local', 'local_request', 'local_admitted', 'predictions'):
+        assert name not in router_args and name not in handle_args, name
+    for name in ('MAX_AI_ATTEMPTS', 'MIN_AI_ATTEMPT_MS', 'RemoteInferenceService'):
         assert not hasattr(mio_router, name), name
-    assert not hasattr(mio_router.MioRouter, '_without_remote')
 
 
-def test_local_selected_records_real_readiness_without_claiming_an_answer(
-    setup_router, tmp_path, monkeypatch,
-):
-    monkeypatch.setattr(model_runtime, 'RUNTIMES', {
-        'fixture': model_runtime.RuntimeBinary(
-            runtime_id='fixture', executable='/usr/libexec/azazel/az-runtime',
-            version='1', digest='sha256:' + '0' * 64,
-            argv=('/usr/libexec/azazel/az-runtime',),
-        ),
-    })
-    (tmp_path / 'test-model.model').write_bytes(b'GGUF' + b'\x00' * 4096)
-    reserve = CoreReserve(
-        profile=ResourceProfile.STANDARD, reserve_mib=512,
-        host_digest='sha256:' + '0' * 64, harness_version='fixture',
-        sample_count=64, duration_seconds=3600,
-    )
-    router, calls = setup_router()
-    router._local = LocalRuntimeService(
-        staging=tmp_path, reserve=reserve, admitted=lambda model_id: True,
-    )
-    result = invoke(router, local=True)
+@pytest.mark.parametrize('privacy_class', list(PrivacyClass))
+def test_every_request_is_handed_off_and_recorded(router, privacy_class):
+    result = invoke(router, privacy_class=privacy_class)
     recorded = events(router)
-    assert result.selection.route is Route.LOCAL
-    assert recorded[0]['candidates'][0]['reason']
-    assert any(e['event_type'] == 'mio.local.readiness' and e['readiness'] == 'ready' for e in recorded)
-    # Readiness is no answer: the request ends in the deterministic handoff,
-    # with the local attempt's own terminal record kept.
     assert result.route is Route.DETERMINISTIC_HANDOFF
-    assert result.outcome is RequestOutcome.REFUSED
-    assert result.ai_attempts == 1
-    assert result.failures == ({'route': 'local', 'terminal_event': 'no answer',
-                                'refusal': 'local_ready_no_answer'},)
-    local = local_terminal(recorded)
-    assert local['terminal_event'] == TerminalEvent.NO_ANSWER.value
-    assert local['reason'] == 'local_ready_no_answer'
-    assert local['fallback_available'] is False
-    assert recorded[-1]['route'] == Route.DETERMINISTIC_HANDOFF.value
-    assert not any(e['event_type'] == 'mio.route.fallback' for e in recorded)
-    assert calls == []
+    assert result.selection.permitted == (Route.DETERMINISTIC_HANDOFF,)
+    assert result.ai_attempts == 0 and result.failures == ()
+    assert result.reply == {'outcome': 'handoff'}
+    assert [e['event_type'] for e in recorded] == [
+        'mio.route.selected', 'mio.route.handoff', 'mio.route.terminal']
+    handoff = recorded[1]
+    assert handoff['cause'] == 'selected' and handoff['ai_attempts'] == 0
+    assert handoff['failures'] == []
+    terminal = recorded[2]
+    assert terminal['route'] == Route.DETERMINISTIC_HANDOFF.value
+    assert result.outcome is RequestOutcome(terminal['outcome'])
+    assert not any(e.get('route') in ('local', 'remote') for e in recorded)
 
 
-
-def test_no_remote_candidate_is_recorded_and_local_refusal_hands_off(setup_router):
-    router, calls = setup_router()
-    result = invoke(router, local=True)
-    recorded = events(router)
-    assert result.selection.permitted == (Route.DETERMINISTIC_HANDOFF, Route.LOCAL)
-    selected = next(e for e in recorded if e['event_type'] == 'mio.route.selected')
-    assert {c['candidate'] for c in selected['candidates']} <= {'local', 'deterministic handoff'}
-    assert not any(e.get('route') == 'remote' for e in recorded)
+def test_an_entry_deadline_measured_earlier_is_the_one_used(router):
+    clock = [100.0]
+    router._monotonic = lambda: clock[0]
+    result = router.handle(profile=MioProfile.CORE, privacy_class=PrivacyClass.P0_PUBLIC,
+                           deadline_ms=1000, deadline_at=100.25)
+    selected = next(e for e in events(router) if e['event_type'] == 'mio.route.selected')
     assert result.route is Route.DETERMINISTIC_HANDOFF
-    assert not any(e['event_type'].startswith('mio.remote.') for e in recorded)
+    assert selected['route'] == Route.DETERMINISTIC_HANDOFF.value
 
 
-def test_unwritable_ledger_dispatches_nothing(setup_router, monkeypatch, tmp_path):
-    router, calls = setup_router()
+def test_unwritable_ledger_returns_no_decision(router, tmp_path):
     blocked = tmp_path / 'blocked'
     blocked.write_text('file, not directory')
     router.ledger = AuditLedger(blocked / 'route.jsonl')
-    monkeypatch.setattr(router._local, 'handle', lambda request: pytest.fail('local dispatched'))
+    with pytest.raises(AuditUnavailable):
+        invoke(router)
+
+
+def test_terminal_audit_failure_propagates(router, monkeypatch):
+    append = router.ledger.append
+
+    def record(event, **kwargs):
+        if event['event_type'] == 'mio.route.terminal':
+            raise AuditUnavailable('fixture terminal append failure')
+        return append(event, **kwargs)
+
+    monkeypatch.setattr(router.ledger, 'append', record)
     with pytest.raises(AuditUnavailable):
         invoke(router)
 
 
 @pytest.mark.parametrize(('reply', 'expected'), [
-    ({'outcome': 'tls_failed'}, TerminalEvent.FAILED),
+    ({'outcome': 'handoff'}, TerminalEvent.FAILED),
     ({'outcome': 'not_advice'}, TerminalEvent.NOT_ADVICE),
     ({'outcome': 'interrupted'}, TerminalEvent.FAILED),
-    ({'outcome': 'not_sent', 'refusal': 'class_not_permitted'}, TerminalEvent.FAILED),
+    ({'outcome': 'timed_out'}, TerminalEvent.TIMED_OUT),
 ])
 def test_terminal_mapping_never_promotes_non_advice(reply, expected):
     assert mio_router.terminal_for(reply) is expected
 
 
-@pytest.mark.parametrize('privacy_class', [PrivacyClass.P2_MISSION, PrivacyClass.P3_RESTRICTED])
-def test_real_local_refusal_hands_off_for_restricted_classes(setup_router, privacy_class):
-    router, calls = setup_router()
-    result = invoke(router, local=True, privacy_class=privacy_class)
-    recorded = events(router)
-    assert result.selection.route is Route.LOCAL
-    assert result.route is Route.DETERMINISTIC_HANDOFF
-    assert result.outcome is RequestOutcome.REFUSED
-    fallback = next(e for e in recorded if e['event_type'] == 'mio.route.fallback')
-    assert 'Core reserve is unmeasured' in fallback['reason']
+def test_the_router_and_entry_import_no_edge_module():
+    """Edge detection, decision and evidence are not inputs of this path."""
+    from azazel_nexus_runtime import mio_entryd, mio_referenced
 
-
-@pytest.mark.parametrize(('readiness', 'reason'), [
-    ('not_assessed', 'local_not_assessed_no_answer'),
-    ('unknown', 'local_unknown_readiness_no_answer'),
-])
-def test_local_without_a_failure_does_not_fall_back(setup_router, monkeypatch, readiness, reason):
-    router, calls = setup_router()
-    monkeypatch.setattr(router._local, 'handle', lambda request: {
-        'readiness': readiness, 'reason': 'fixture assessment absent',
-    })
-    result = invoke(router, local=True)
-    recorded = events(router)
-    assert result.outcome is RequestOutcome.REFUSED
-    local = local_terminal(recorded)
-    assert local['terminal_event'] == TerminalEvent.NO_ANSWER.value
-    assert local['reason'] == reason
-    assert local['fallback_available'] is False
-    assert not any(e['event_type'] == 'mio.route.fallback' for e in recorded)
-    assert result.route is Route.DETERMINISTIC_HANDOFF
-
-
-def test_no_answer_terminal_audit_failure_propagates(setup_router, monkeypatch):
-    router, calls = setup_router()
-    monkeypatch.setattr(router._local, 'handle', lambda request: {
-        'readiness': 'not_assessed', 'reason': 'fixture assessment absent',
-    })
-    append = router.ledger.append
-
-    def record(event):
-        if event['event_type'] == 'mio.route.terminal':
-            raise AuditUnavailable('fixture terminal append failure')
-        return append(event)
-
-    monkeypatch.setattr(router.ledger, 'append', record)
-    with pytest.raises(AuditUnavailable):
-        invoke(router, local=True)
-    assert not any(e['event_type'] == 'mio.route.fallback' for e in events(router))
+    for module in (mio_router, mio_entryd, mio_referenced):
+        tree = ast.parse(Path(module.__file__).read_text())
+        names = set()
+        for node in ast.walk(tree):
+            if isinstance(node, ast.ImportFrom):
+                names.add(node.module or "")
+            elif isinstance(node, ast.Import):
+                names.update(alias.name for alias in node.names)
+        edge = {name for name in names if re.search(r"(^|\.)edge", name)}
+        assert not edge, (module.__name__, edge)

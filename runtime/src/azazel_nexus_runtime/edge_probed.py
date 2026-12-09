@@ -119,7 +119,8 @@ The same binary runs twice per boot: once as
 `azazel-edge-probe-preflight.service`, ungoverned, before the activation
 controller (so the pass sees fresh health, while `running` is still `failed`
 because edge-core has not started), and once as the governed
-`azazel-edge-probed.service` after it.
+`azazel-edge-probed.service`, ordered after the controller and after any
+Edge Core start job.
 """
 
 from __future__ import annotations
@@ -145,6 +146,7 @@ from azazel_nexus.edge_package import (
     HEALTH_ARGV,
     HEALTHY_STATUS,
     PIN,
+    EdgePin,
     elf_architecture,
     host_architecture,
     host_pin,
@@ -275,12 +277,12 @@ def probe(
     """
 
     observed_at = clock()
-    pin = host_pin()
+    pin = host_pin(root)
     binary = root / HEALTH_ARGV[0]
 
     unusable = lambda reason: ProbeOutcome(  # noqa: E731 - one shape, four call sites
         observed_at=observed_at,
-        package_version=PIN.version,
+        package_version=pin.version if pin is not None else PIN.version,
         package_digest="",
         health=Evidence.NOT_CHECKED,
         health_reason=reason,
@@ -304,10 +306,10 @@ def probe(
             f"the Edge manifest at {manifest_path} could not be read ({exc}), "
             "so nothing was run"
         )
-    if not isinstance(manifest, dict) or manifest.get("version") != PIN.version:
+    if not isinstance(manifest, dict) or manifest.get("version") != pin.version:
         return unusable(
             f"the Edge manifest does not declare the pinned version "
-            f"{PIN.version}, so nothing was run"
+            f"{pin.version}, so nothing was run"
         )
     if manifest.get("architecture") != pin.architecture:
         return unusable(
@@ -331,6 +333,7 @@ def probe(
             observed_at,
             artifact_digest,
             ttl_seconds,
+            pin=pin,
             boot_id=boot_id,
             health=Evidence.NOT_CHECKED,
             health_reason=(
@@ -351,6 +354,7 @@ def probe(
             observed_at,
             artifact_digest,
             ttl_seconds,
+            pin=pin,
             boot_id=boot_id,
             health=Evidence.NOT_CHECKED,
             health_reason=(
@@ -364,6 +368,7 @@ def probe(
             observed_at,
             artifact_digest,
             ttl_seconds,
+            pin=pin,
             boot_id=boot_id,
             health=Evidence.NOT_CHECKED,
             health_reason=(
@@ -383,6 +388,7 @@ def probe(
             observed_at,
             artifact_digest,
             ttl_seconds,
+            pin=pin,
             boot_id=boot_id,
             health=Evidence.NOT_CHECKED,
             health_reason=(
@@ -392,7 +398,7 @@ def probe(
             running=_running_finding(unit_reader),
         )
 
-    health, health_reason, health_security = _health_finding(runner, root, binary_bytes)
+    health, health_reason, health_security = _health_finding(runner, root, binary_bytes, pin)
     try:
         after = _digest(read_extracted_component(
             HEALTH_ARGV[0], package_root=root, owner_uid=PACKAGE_OWNER_UID))
@@ -407,7 +413,7 @@ def probe(
     running, running_reason = _running_finding(unit_reader)
     return ProbeOutcome(
         observed_at=observed_at,
-        package_version=PIN.version,
+        package_version=pin.version,
         package_digest=artifact_digest,
         health=health,
         health_reason=health_reason,
@@ -424,6 +430,7 @@ def _bound(
     artifact_digest: str,
     ttl_seconds: int,
     *,
+    pin: EdgePin,
     boot_id: str,
     health: Evidence,
     health_reason: str,
@@ -433,7 +440,7 @@ def _bound(
     running_evidence, running_reason = running
     return ProbeOutcome(
         observed_at=observed_at,
-        package_version=PIN.version,
+        package_version=pin.version,
         package_digest=artifact_digest,
         health=health,
         health_reason=health_reason,
@@ -479,7 +486,7 @@ def _sealed_binary(data: bytes) -> int:
         raise
 
 
-def _health_finding(run, root: Path, checked_bytes: bytes) -> tuple[Evidence, str, bool]:
+def _health_finding(run, root: Path, checked_bytes: bytes, pin: EdgePin) -> tuple[Evidence, str, bool]:
     """Run the fixed command and apply the four conditions, plus version."""
 
     fd = None
@@ -510,28 +517,28 @@ def _health_finding(run, root: Path, checked_bytes: bytes) -> tuple[Evidence, st
         )
     if not isinstance(report, dict):
         return Evidence.FAILED, "the health contract printed JSON that is not an object", False
-    if report.get("contract") != PIN.health_contract:
+    if report.get("contract") != pin.health_contract:
         return (
             Evidence.FAILED,
             f"the health report declares contract {report.get('contract')!r} and "
-            f"this node reads {PIN.health_contract!r}",
+            f"this node reads {pin.health_contract!r}",
             False,
         )
     if report.get("status") != HEALTHY_STATUS:
         return Evidence.FAILED, f"the health report says status={report.get('status')!r}", False
-    if report.get("version") != PIN.version:
+    if report.get("version") != pin.version:
         return (
             Evidence.FAILED,
             f"the health report is from version {report.get('version')!r} and "
-            f"this node pins {PIN.version!r}; the binary answering is not the "
+            f"this node pins {pin.version!r}; the binary answering is not the "
             "one the manifest describes",
             True,
         )
     return (
         Evidence.PASSED,
         "the health contract exited 0, printed JSON, declared "
-        f"{PIN.health_contract} and reported status={HEALTHY_STATUS!r} at "
-        f"version {PIN.version}",
+        f"{pin.health_contract} and reported status={HEALTHY_STATUS!r} at "
+        f"version {pin.version}",
         False,
     )
 

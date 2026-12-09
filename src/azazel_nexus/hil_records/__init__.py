@@ -28,18 +28,24 @@ from azazel_nexus.core_reserve import validate as validate_reserve
 from .confidentiality import ConfidentialityRefused, lint_text
 from .contracts import ANONYMOUS_ID, HMAC
 from .evidence import record_in_manifest, verified_manifest
+from .gateway import SCHEMA as GATEWAY_HG07_SCHEMA, validate_gateway_gate
 
+# Archived provider evidence remains readable after ADR-0016.
 MIO_CAMPAIGN_SCHEMA = "azazel-nexus/hil-mio-campaign/v1"
+BEHAVIOUR_SCHEMA = "azazel-nexus/hil-on-host/v1"
+
 CAMPAIGN_SCHEMA = "azazel-nexus/core-reserve-campaign/v1"
 GATE_SCHEMA = "azazel-nexus/hil-gate/v1"
-BEHAVIOUR_SCHEMA = "azazel-nexus/hil-on-host/v1"
 DRILL_SCHEMA = "azazel-nexus/hil-degraded-drill/v1"
-SCHEMAS = (CAMPAIGN_SCHEMA, MIO_CAMPAIGN_SCHEMA, GATE_SCHEMA, BEHAVIOUR_SCHEMA, DRILL_SCHEMA)
+MAX_RECORD_BYTES = 4 * 1024 * 1024
+SCHEMAS = (CAMPAIGN_SCHEMA, MIO_CAMPAIGN_SCHEMA, GATE_SCHEMA, GATEWAY_HG07_SCHEMA,
+           BEHAVIOUR_SCHEMA, DRILL_SCHEMA)
 GATES = ("HG-01", "HG-02", "HG-04", "HG-07")
 #: The governed units HG-02 does not observe, by name (#276 F7): the
 #: controller, the one unit allowed to unmask. Any other unit, root or not, is
 #: expected in a record.
 HG02_EXCLUDED_UNITS = frozenset({ACTIVATION_CONTROLLER_UNIT})
+# Historical values for reading `hil-on-host/v1` records.
 BEHAVIOURS = (
     "local_inference",
     "remote_fallback",
@@ -733,7 +739,7 @@ def validate_record(
     try:
         # Enforce a plain, bounded JSON value, not arbitrary Python objects.
         encoded = json.dumps(record, allow_nan=False)
-        if len(encoded.encode("utf-8")) > 4 * 1024 * 1024:
+        if len(encoded.encode("utf-8")) > MAX_RECORD_BYTES:
             return Validation(Status.REFUSED, ("record exceeds 4 MiB",))
         record = json.loads(encoded)
         _privacy(record, reasons)
@@ -748,6 +754,8 @@ def validate_record(
                 _mio_campaign(record, reasons)
         elif schema == GATE_SCHEMA:
             _gate(record, reasons)
+        elif schema == GATEWAY_HG07_SCHEMA:
+            validate_gateway_gate(record, manifest, reasons)
         elif schema == BEHAVIOUR_SCHEMA:
             _behaviour(record, reasons)
         elif schema == DRILL_SCHEMA:

@@ -58,9 +58,10 @@ readers; VM results remain development references only.
 | `HG-02` | No component other than the activation controller can unmask a unit on a running host | `hardware-unverified` |
 | `HG-03` | An observation-role interface transmits zero frames across link flap, resume and driver reload | `hardware-unverified` |
 | `HG-04` | An operator can complete commissioning on a real host without hand-editing anything | `hardware-unverified` |
-| `HG-05` | A local cognition provider's memory need fits the envelope, after the Core reserve | `unmeasured` |
+| `HG-05` | The Core reserve is measured for the class, so a workload's memory need can be checked against what is left | `unmeasured` |
 | `HG-06` | Retired with Deception (2026-12-02); not reused | `retired` |
 | `HG-07` | A real Edge Core package on a real host verifies, answers its health contract and runs | `hardware-unverified` |
+| `HG-08` | TPM2 automatically opens the commissioning volume only for the approved measured boot | `hardware-unverified` |
 
 ## `HG-01` — installation leaves nothing running
 
@@ -195,9 +196,13 @@ any version.
 
 **Claimed.** Nothing, yet. That is the point of this entry.
 
-`docs/mio-runtime.md` §3 requires a local model provider to pass a *"resource
-envelope sufficient for the declared memory need, **after the Core reserve**"*
-gate. Deciding that needs a number. Nexus does not have one:
+The gate was written for local model providers (`docs/mio-runtime.md` §3:
+a *"resource envelope sufficient for the declared memory need, **after the
+Core reserve**"*). Local model inference was removed
+([ADR-0016](adr/0016-remove-local-model-path.md)), so no provider waits on it
+now; the Mission Pack's resource gate still does, and so will any provider
+the post-first-light design brings back. Deciding it needs a number. Nexus
+does not have one:
 
 > Whether that class can carry a given workload is decided separately and
 > remains subject to the measured Core reserve, which is not yet measured for
@@ -205,10 +210,11 @@ gate. Deciding that needs a number. Nexus does not have one:
 > that a capability fits.
 > — `docs/IMPLEMENTATION_SPEC.md` §2.1
 
-**What CI executed.** `tests/unit/test_cognition.py` runs the admission gates
-in order and asserts that the resource gate **refuses**, in every envelope
-including `standard`, with a reason naming this gate. That is evidence the
-refusal is deliberate and reached. It is not a measurement.
+**What CI executed.** `tests/unit/test_cognition.py` asserts that the
+cognition reading's resource reason names this gate in every envelope
+including `standard`, and `tests/unit/test_mission_pack.py` that a Pack is
+refused while the reserve is unmeasured. That is evidence the refusal is
+deliberate and reached. It is not a measurement.
 
 Since Nexus#68 the path a measurement would travel is built and driven:
 `core_reserve.py` holds the record schema, the validation and the derivation;
@@ -225,12 +231,13 @@ before any optional workload: the arbiter, audit, the lease journal, evidence
 capture, the operator plane, and the kernel's own working set under load. It
 is measured by running the node, not by reasoning about it. A number chosen
 here would be an invented measurement wearing a threshold's clothes — and
-because it gates whether a model is admitted, an optimistic one would admit a
-provider onto a host that then sheds the work the reserve exists to protect.
+because it gates whether a workload is admitted, an optimistic one would admit
+work onto a host that then sheds the work the reserve exists to protect.
 
-**What follows while it is open.** Every local model provider is refused at
-the resource gate, so the node sits at `CORE ONLY` for a *resource* reason
-with the asset, topology and trust dimensions reporting independently. That is
+**What follows while it is open.** Mission Pack verification is refused at
+the resource gate, and the cognition reading names this gate in its resource
+reason; the node is `CORE ONLY` in any case, since this build has no AI
+provider. That is
 the required behaviour rather than a defect: the deterministic path continues
 unchanged, and M.I.O. says it is unavailable rather than implying scarcity it
 has not measured.
@@ -301,7 +308,10 @@ actually prints.
 `packaging/nexus-core/nexus_core_package.py` on Azazel-Edge, installed at the
 fixed location on the target host, `az-edge-probed` run there against the real
 binary with a real D-Bus connection, and `azazel-nexus status` reading the
-result it wrote. Until that has happened on hardware, the software side is
+result it wrote. For the commissioned gateway, use the [gateway HG-07
+record](hil-runbooks/hg-07.md#gateway-evidence) to attest the real gateway
+package, identity, health, D-Bus states, grant, withdrawal and recovery. Until
+the applicable procedure has run on hardware, the software side is
 `software-complete, hardware-unverified` and nothing more.
 
 ## Lab demonstration output
@@ -310,5 +320,29 @@ result it wrote. Until that has happened on hardware, the software side is
 model admission, acceptance, or production activation. VM output and
 `azazel-nexus-lab/` artifacts remain lab material regardless of signatures.
 The persistent `/etc/azazel-lab/LAB-HOST` marker narrows the host to refusals
-(`LAB_HOST_MARKER`) at HIL preflight/capture, Core reserve probing, model admission,
-commission, commission review, `model-import-fetched`, and bootstrap approval publication. Removing it grants nothing.
+(`LAB_HOST_MARKER`) at HIL preflight/capture, Core reserve probing,
+commission, commission review, and bootstrap approval publication. Removing it grants nothing.
+
+
+## `HG-08` — commissioning storage unlocks only on approved boot
+
+**Owner issue:** #242. **Procedure:** [commissioning storage at boot §6](commissioning-storage-at-boot.md#6-debian-13-measured-boot-for-first-light).
+
+**Claimed.** On the pilot's Debian 13 UEFI Secure Boot chain, the dedicated
+LUKS2 volume opens automatically only under the approved PCR measurements.
+Activation waits for the mount result and independently checks signed evidence
+and current inventory. The operator can recover manually from a trusted
+boot and enroll an authorized update without storing a plaintext unlock
+secret.
+
+**What software tests cover.** The rendered unit has ordering-only storage
+dependencies. The production evidence loader refuses a missing dedicated
+mount even on a LUKS-backed parent, and refuses corrupt or untrusted evidence.
+A VM can rehearse the boot, unlock, observed refusal and recovery mechanics.
+
+**What would settle it.** Run the positive, refusal and recovery cases in
+[§6.4](commissioning-storage-at-boot.md#64-hg-08-acceptance) on the isolated
+pilot. Record the actual firmware and systemd versions, expected and observed
+PCR comparison, mount and activation outcomes without hardware identifiers,
+raw TPM logs or recovery secrets. The pilot's physical TPM, boot firmware
+and evidence are required for this gate.

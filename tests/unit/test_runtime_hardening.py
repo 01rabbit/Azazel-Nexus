@@ -203,8 +203,8 @@ def test_a_directory_grouped_to_an_account_must_grant_that_group_something():
             assert spec.mode & 0o070
 
 
-def test_no_unit_but_the_artifact_fetcher_is_allowed_an_internet_family():
-    """Two exemptions, each declared on its own profile, `AF_PACKET` for nobody.
+def test_no_unit_is_allowed_an_internet_family():
+    """No exemption at all, and `AF_PACKET` for nobody.
 
     The history of this assertion is the history of the boundary:
 
@@ -214,14 +214,15 @@ def test_no_unit_but_the_artifact_fetcher_is_allowed_an_internet_family():
     | Nexus#105 | one may: the artifact fetcher, by a field it must set |
     | Nexus#98 | two may, and the second is a **different field** |
     | ADR-0014 | one again: the remote inference transport and its field were removed |
+    | ADR-0016 | none again: the artifact fetcher and its field were removed |
 
-    The second was the remote inference transport (`is_inference_transport`,
-    a different field from `is_artifact_fetcher` because pushing what this node
-    observed out is not pulling public bytes in). It was removed on 2026-12-02
-    with its unit and account, so the fetcher is again the only exemption.
+    The two exemptions were the remote inference transport
+    (`is_inference_transport`, removed on 2026-12-02 with ADR-0014) and the
+    artifact fetcher (`is_artifact_fetcher`, removed with its unit, the
+    local model host and their accounts by ADR-0016).
 
-    Naming each loosening here is the point: a hardening guarantee that
-    quietly weakened and left no trace is one nobody can audit.
+    Naming each loosening and each tightening here is the point: a hardening
+    guarantee that quietly changed and left no trace is one nobody can audit.
     """
 
     for profile in PROFILES:
@@ -229,61 +230,22 @@ def test_no_unit_but_the_artifact_fetcher_is_allowed_an_internet_family():
         assert len(families) == 1
         allowed = set(families[0].split())
         assert "AF_PACKET" not in allowed
-        if not profile.is_artifact_fetcher:
-            assert allowed & {"AF_INET", "AF_INET6"} == set(), profile.unit
+        assert allowed & {"AF_INET", "AF_INET6"} == set(), profile.unit
 
 
-def test_exactly_one_profile_holds_each_network_role():
-    """Another would be a diff a reviewer sees, not a set that grew.
+def test_no_profile_holds_a_network_role():
+    """The network roles were removed with their units (ADR-0014, ADR-0016);
+    no profile can declare one any more."""
 
-    Each role is counted separately. The inference transport role was removed
-    (ADR-0014) and no profile can declare it any more.
-    """
-
-    fetchers = [p.unit for p in PROFILES if p.is_artifact_fetcher]
-    hosts = [p.unit for p in PROFILES if p.is_model_host]
-    assert fetchers == ["azazel-model-fetchd.service"]
-    assert hosts == ["azazel-mio-locald.service"]
-    assert len(set(fetchers + hosts)) == 2, (
-        "one unit holds two roles; the two acts are kept in two units"
-    )
-    assert not any(hasattr(p, "is_inference_transport") for p in PROFILES)
-    assert not any(p.unit == "azazel-mio-remoted.service" or p.account == "azremote"
+    for role in ("is_inference_transport", "is_artifact_fetcher", "is_model_host"):
+        assert not any(hasattr(p, role) for p in PROFILES), role
+    retired_units = {"azazel-mio-remoted.service", "azazel-model-fetchd.service",
+                     "azazel-mio-locald.service"}
+    assert not any(p.unit in retired_units or p.account in {"azremote", "azfetch", "azmio"}
                    for p in PROFILES)
 
 
-def test_the_artifact_fetcher_still_denies_every_address():
-    """The exemption opens an address *family*, not an address.
-
-    `IPAddressDeny=any` stays, so the unit as shipped reaches nothing. What
-    it may reach arrives as a commissioning drop-in built from the signed
-    Source Registry -- which means adding a real endpoint is reviewed,
-    signed, commissioned data rather than an edit to this file.
-    """
-
-    fetcher = next(profile for profile in PROFILES if profile.is_artifact_fetcher)
-    settings = _settings(fetcher.unit)
-    assert settings["IPAddressDeny"] == ["any"]
-    assert "IPAddressAllow" not in settings
-    assert fetcher.account != "root"
-    # It writes its staging area and its own socket leaf. Nothing else.
-    assert set(fetcher.read_write_paths) == {
-        "/var/lib/azazel/fetch",
-        "/var/lib/azazel/run/fetch",
-    }
-    assert "/etc/systemd/system" not in fetcher.read_write_paths
-
-
-def test_the_artifact_fetcher_bounds_its_journal():
-    """A transfer that fails repeatedly must not fill the journal with one
-    refusal. A journal nobody can read is a journal nobody reads."""
-
-    settings = _settings("azazel-model-fetchd.service")
-    assert settings["LogRateLimitIntervalSec"] == ["30"]
-    assert int(settings["LogRateLimitBurst"][0]) > 0
-
-
-def test_a_profile_that_is_not_the_fetcher_cannot_take_an_internet_family():
+def test_a_profile_with_an_internet_family_cannot_be_built():
     with pytest.raises(ValueError):
         ServiceProfile(
             unit="azazel-sneaky.service",
@@ -294,19 +256,15 @@ def test_a_profile_that_is_not_the_fetcher_cannot_take_an_internet_family():
             address_families=("AF_UNIX", "AF_INET"),
             read_write_paths=(),
         )
-
-
-def test_a_fetcher_that_would_use_no_internet_family_cannot_be_built():
-    """An exemption nothing uses is a hole held open for nothing."""
-
-    with pytest.raises(ValueError):
+    # And the old exemption field is not accepted at all.
+    with pytest.raises(TypeError):
         ServiceProfile(
-            unit="azazel-idle-fetcher.service",
-            executable="/usr/libexec/azazel/az-idle",
-            account="azfetch",
+            unit="azazel-fetcher.service",
+            executable="/usr/libexec/azazel/az-fetcher",
+            account="azsneaky",
             description="d",
             documentation="u",
-            address_families=("AF_UNIX",),
+            address_families=("AF_UNIX", "AF_INET"),
             read_write_paths=(),
             is_artifact_fetcher=True,
         )
@@ -372,13 +330,13 @@ def test_every_unit_but_the_controller_has_an_empty_capability_bounding_set():
         assert settings["AmbientCapabilities"] == [""]
         if profile.unit == "azazel-commissiond.service":
             assert settings["SupplementaryGroups"] == ["azknowledge azaudit-submit"]
+        elif profile.unit == "azazel-edge-gateway.service":
+            assert settings["SupplementaryGroups"] == ["azedge"]
         elif profile.unit == "azazel-knowledge-lited.service":
             # auditd's append-only listener only (P4 import records).
             assert settings["SupplementaryGroups"] == ["azaudit-submit"]
         elif profile.unit == "azazel-mio-entryd.service":
             assert settings["SupplementaryGroups"] == ["azazel-operator"]
-        elif profile.unit == "azazel-mio-locald.service":
-            assert settings["SupplementaryGroups"] == ["azknowledge-read azmission-read"]
         elif profile.unit == "azazel-mio-referenced.service":
             # Verified playbooks only: no Knowledge, model or operator group.
             assert settings["SupplementaryGroups"] == ["azmission-read"]
@@ -401,8 +359,9 @@ def test_capabilities_and_supplementary_groups_have_an_exact_allowlist():
         if profile.capability_bounding_set or profile.supplementary_groups
     }
     assert widened == {
+        "azazel-edge-gateway.service",
         "azazel-activated.service", "azazel-commissiond.service",
-        "azazel-mio-entryd.service", "azazel-mio-locald.service",
+        "azazel-mio-entryd.service",
         "azazel-mio-referenced.service",
         "azazel-incident-explaind.service", "azazel-knowledge-lited.service",
     }
@@ -493,19 +452,18 @@ def test_overlay_write_scope_and_boot_provisioning_order_are_controller_only():
 
 #: Every governed unit except the bootstrap pair: the loop units (§2 of
 #: docs/activation-observe-baseline.md, with the loop's audit writer since
-#: ADR 0008) and the four other controller dependents (watchdog, fetch,
-#: local and remote model hosts).
+#: ADR 0008) and the watchdog. (The fetcher and the local and remote model
+#: hosts left with ADR-0014 and ADR-0016.)
 GRANT_LOOP_UNITS = frozenset({
     "azazel-auditd-loop.service",
     "azazel-edge-core.service",
+    "azazel-edge-gateway.service",
     "azazel-edge-intaked.service",
     "azazel-edge-probed.service",
     "azazel-incident-explaind.service",
     "azazel-knowledge-lited.service",
     "azazel-mio-entryd.service",
-    "azazel-mio-locald.service",
     "azazel-mio-referenced.service",
-    "azazel-model-fetchd.service",
     "azazel-watchdog.service",
 })
 
@@ -533,7 +491,9 @@ def test_condition_path_exists_is_present_exactly_on_the_marker_units():
     assert MARKER_GUARDED_UNITS <= set(GRANT_MARKER_UNITS)
     for profile in ALL_PROFILES:
         if ACTIVATION_CONTROLLER_UNIT in profile.requires and profile.unit not in (
-                "azazel-auditd.service", "azazel-commissiond.service"):
+                "azazel-auditd.service", "azazel-commissiond.service",
+                "azazel-observation-watch.service", "azazel-gateway-observation-watch.service",
+                "azazel-edge-gateway-source.service"):
             assert profile.unit in GRANT_LOOP_UNITS, profile.unit
     from azazel_nexus_runtime.activation_markers import GRANT_MARKER_DIRECTORY
     from azazel_nexus_runtime.hardening import GRANT_MARKER_UNITS
@@ -544,6 +504,12 @@ def test_condition_path_exists_is_present_exactly_on_the_marker_units():
                    if "azazel-activation" in value]
         if profile.unit in GRANT_LOOP_UNITS:
             assert markers == [f"{GRANT_MARKER_DIRECTORY}/{profile.unit}"], profile.unit
+        elif profile.unit in ("azazel-edge-gateway-source.service", "azazel-gateway-observation-watch.service"):
+            assert markers == [f"{GRANT_MARKER_DIRECTORY}/azazel-edge-gateway.service"]
+        elif profile.unit == "azazel-observation-watch.service":
+            assert markers == [f"{GRANT_MARKER_DIRECTORY}/azazel-edge-core.service"]
+            assert _settings(profile.unit)["TimeoutStartSec"] == ["30s"]
+            assert _settings(profile.unit)["WatchdogSec"] == ["3s"]
         else:
             assert markers == [], profile.unit
     for unit in ("azazel-auditd.service", "azazel-commissiond.service"):
@@ -624,7 +590,7 @@ def test_only_bootstrap_lifetime_units_clear_launcher_environment():
             assert "SetLoginEnvironment" not in extras
             assert "UnsetEnvironment" not in extras
         assert not {"EnvironmentFile", "DefaultDependencies"} & extras.keys()
-        if profile.unit != "azazel-edge-core.service":
+        if profile.unit not in ("azazel-edge-core.service", "azazel-edge-gateway.service"):
             assert "Environment" not in extras
 
     authority = {
@@ -710,7 +676,7 @@ def test_the_installer_installs_every_declared_unit():
 
 def test_the_installer_checks_for_every_declared_executable():
     for profile in PROFILES:
-        binary = Path(profile.executable).name
+        binary = Path(profile.executable.split()[0]).name
         assert binary in INSTALLER, (
             f"{profile.unit} execs {binary} and the preflight does not check "
             "for it, so the refusal would miss exactly this unit"
@@ -776,27 +742,8 @@ def test_entry_and_knowledge_profiles_have_exact_least_privilege_scope(
 
 
 @pytest.mark.parametrize(
-    ("unit", "paths"),
-    [
-        ("azazel-mio-locald.service", ["/var/lib/azazel/mio", "/var/lib/azazel/run/mio"]),
-    ],
-)
-def test_provider_hosts_write_only_their_own_socket_leaf(unit, paths):
-    """Never the whole run tree: not other daemons' leaves and not the legacy
-    unattested `/var/lib/azazel/run/core-reserve.json`."""
-
-    written = _settings(unit)["ReadWritePaths"]
-    assert written == paths
-    assert "/var/lib/azazel/run" not in written
-    assert not any("/var/lib/azazel/run/core-reserve.json".startswith(path + "/")
-                   for path in written)
-
-
-@pytest.mark.parametrize(
     ("unit", "sockets", "paths"),
     [
-        ("azazel-model-fetchd.service", ("fetch",),
-         ["/var/lib/azazel/fetch", "/var/lib/azazel/run/fetch"]),
         ("azazel-auditd.service", ("audit", "audit-submit"),
          ["/var/lib/azazel/run/audit", "/var/lib/azazel/run/audit-submit",
           "/var/lib/azazel/state/audit", "/var/lib/azazel/state/auditd",
@@ -861,27 +808,6 @@ def test_entry_can_traverse_and_connect_to_provider_socket_leaves():
     assert _settings("azazel-mio-entryd.service")["SupplementaryGroups"] == [
         "azazel-operator",
     ]
-
-
-def test_locald_optional_selection_reads_have_no_write_grant():
-    settings = _settings("azazel-mio-locald.service")
-    assert settings["SupplementaryGroups"] == ["azknowledge-read azmission-read"]
-    assert settings["ReadOnlyPaths"] == ["-/etc/azazel/model-admission", "-/etc/azazel/operator-trust",
-                                         "-/var/lib/azazel/models", "-/etc/azazel/mission-pack.json",
-                                         "-/data/azazel/mission-packs"]
-    assert settings["ProtectSystem"] == ["strict"]
-    assert settings["CapabilityBoundingSet"] == [""]
-
-
-def test_locald_aggregate_safety_ceiling_allows_packaged_server_exec():
-    settings = _settings("azazel-mio-locald.service")
-    assert settings["MemoryMax"] == ["4G"]
-    assert settings["MemorySwapMax"] == ["0"]
-    assert settings["CPUQuota"] == ["40%"]
-    assert settings["PrivateNetwork"] == ["yes"]
-    assert settings["RestrictAddressFamilies"] == ["AF_UNIX"]
-    assert "NoExecPaths" not in settings
-    assert "ExecPaths" not in settings
 
 
 def test_entry_gets_private_commissioning_snapshot_without_a_protection_key():
@@ -1002,8 +928,10 @@ def _probed():
     return next(p for p in PROFILES if p.unit == "azazel-edge-probed.service")
 
 
-def test_the_only_ungoverned_unit_is_the_probe_preflight():
-    assert [p.unit for p in UNGOVERNED_PROFILES] == [EDGE_PROBE_PREFLIGHT_UNIT]
+def test_the_only_ungoverned_helpers_are_the_preflight_and_observation_watch():
+    assert [p.unit for p in UNGOVERNED_PROFILES] == [
+        EDGE_PROBE_PREFLIGHT_UNIT, "azazel-observation-watch.service",
+        "azazel-gateway-observation-watch.service", "azazel-edge-gateway-source.service"]
     # The operator observers (U2) are not governed and not enabled either:
     # each is started by its own timer, which an operator enables.
     from azazel_nexus_runtime.hardening import OBSERVER_PROFILES
@@ -1052,8 +980,7 @@ def test_the_probe_preflight_is_read_only_with_the_probe_sandbox():
     preflight, probed = _preflight(), _probed()
     for field in ("executable", "account", "address_families", "read_write_paths",
                   "optional_read_write_paths", "supplementary_groups",
-                  "capability_bounding_set", "unit_type", 
-                  "is_artifact_fetcher", "is_model_host",
+                  "capability_bounding_set", "unit_type",
                   "default_dependencies"):
         assert getattr(preflight, field) == getattr(probed, field), field
     # The governed probe waits for its grant marker; the ungoverned preflight
@@ -1070,6 +997,14 @@ def test_the_probe_preflight_is_read_only_with_the_probe_sandbox():
     for key in [key for key, _ in SHARED_HARDENING] + ["RestrictAddressFamilies",
                                                         "ReadWritePaths", "User"]:
         assert settings[key] == probed_settings[key], key
+
+
+def test_the_governed_probe_orders_after_edge_core_without_pulling_it_in():
+    settings = _settings("azazel-edge-probed.service")
+    assert settings["After"] == [ACTIVATION_CONTROLLER_UNIT, "azazel-edge-core.service"]
+    assert settings["Requires"] == [ACTIVATION_CONTROLLER_UNIT]
+    for key in ("BindsTo", "Wants", "Requisite", "PartOf"):
+        assert key not in settings
 
 
 def test_the_probe_preflight_runs_before_the_controller_and_needs_nothing_of_it():
@@ -1108,3 +1043,12 @@ def test_only_the_controller_may_run_as_root(unit):
 
     with pytest.raises(ValueError, match="would run as root"):
         replace(_profile(unit), account="root", address_families=("AF_UNIX",))
+
+
+def test_gateway_capture_uses_packet_socket_without_an_internet_address_family():
+    settings = _settings("azazel-edge-gateway-source.service")
+    assert settings["RestrictAddressFamilies"] == ["AF_UNIX AF_NETLINK AF_PACKET"]
+    assert settings["CapabilityBoundingSet"] == settings["AmbientCapabilities"] == ["CAP_NET_RAW"]
+    assert settings["IPAddressDeny"] == ["any"]
+    assert "IPAddressAllow" not in settings
+    assert _settings("azazel-edge-gateway.service")["RestrictAddressFamilies"] == ["AF_UNIX"]

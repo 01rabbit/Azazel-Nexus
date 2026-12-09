@@ -31,16 +31,25 @@ BOOTSTRAP_TMPFILES = PACKAGING / "tmpfiles.d" / "azazel-nexus-bootstrap.conf"
 EXPECTED_BOOTSTRAP_TMPFILES = (
     b"d /run/systemd/system.control :0755 :root :root - -\n"
     b"d /run/azazel-nexus-bootstrap :0700 :root :root - -\n"
-    b"d /run/azazel-mio-identity 0750 root azmio - -\n"
     b"d /etc/azazel/mio-profile 0700 root root - -\n"
     b"d /run/azazel-activation 0755 root root - -\n"
+    b"d /run/azazel-observation 0755 azobserve azobserve - -\n"
+    b"d /run/azazel-gateway-observation 0755 azgatewaywatch azgatewaywatch - -\n"
+    b"d /run/azazel-gateway-observation/source 2750 azgatewaywatch azedgegateway - -\n"
+    b"d /run/azazel-gateway-source-proof 2755 azgatewaycapture azgatewaycapture - -\n"
 )
 
 GOVERNED = tuple(d.name for d in CORE_UNITS)
 #: Installed and enabled beside the controller, and governed by nothing:
 #: the read-only Edge probe preflight (#206 P5).
 PROBE_PREFLIGHT = "azazel-edge-probe-preflight.service"
-ALL_UNITS = GOVERNED + (ACTIVATION_CONTROLLER_UNIT, PROBE_PREFLIGHT)
+OBSERVATION_WATCH = "azazel-observation-watch.service"
+GATEWAY_DEPENDENCIES = (
+    "azazel-gateway-observation-watch.service", "azazel-edge-gateway-source.service",
+)
+ALL_UNITS = GOVERNED + (
+    ACTIVATION_CONTROLLER_UNIT, PROBE_PREFLIGHT, OBSERVATION_WATCH, *GATEWAY_DEPENDENCIES,
+)
 #: The operator observers (U2): not governed, never masked or enabled.
 OBSERVER_FILES = ("azazel-units-observe.service", "azazel-units-observe.timer",
                   "azazel-noc-observe.service", "azazel-noc-observe.timer")
@@ -104,7 +113,7 @@ def test_no_unit_file_exists_for_a_component_this_slice_does_not_install():
     assert present == sorted(ALL_UNITS + OBSERVER_FILES + UI_FILES), (
         f"the packaged units are {present}; the controller governs "
         f"{sorted(GOVERNED)} plus {ACTIVATION_CONTROLLER_UNIT}, "
-        f"{PROBE_PREFLIGHT}, the "
+        f"{PROBE_PREFLIGHT}, {OBSERVATION_WATCH}, the "
         f"operator observers {OBSERVER_FILES} and the read-only UI {UI_FILES}"
     )
 
@@ -285,7 +294,10 @@ def test_every_nexus_unit_names_an_executable_the_installer_checks_for():
         text = (UNIT_DIR / name).read_text(encoding="utf-8")
         exec_start = re.search(r"^ExecStart=(\S+)", text, re.M)
         assert exec_start, f"{name} has no ExecStart"
-        if name == "azazel-edge-core.service":
+        if name in {
+            "azazel-edge-core.service", "azazel-edge-gateway.service",
+            "azazel-edge-gateway-source.service",
+        }:
             # Edge is installed separately and verified before baseline admission.
             assert exec_start.group(1) == "/opt/azazel/edge-core/bin/azazel-edge-core"
             continue
@@ -374,10 +386,8 @@ def test_service_socket_directories_are_setgid_for_operator_group_inheritance():
         "/var/lib/azazel/run/edge-intake",
         "/var/lib/azazel/run/edge-intake-status",
         "/var/lib/azazel/run/incident-explain-status",
-        "/var/lib/azazel/run/fetch",
         "/var/lib/azazel/run/mio-entry",
         "/var/lib/azazel/run/mio-advise",
-        "/var/lib/azazel/run/mio",
         "/var/lib/azazel/run/mio-reference",
         "/var/lib/azazel/run/knowledge",
         "/var/lib/azazel/run/knowledge-read",
@@ -432,7 +442,7 @@ def test_every_declared_daemon_socket_has_an_installed_daemon_owned_leaf():
 
     expected_owner = {
         "audit": "azaudit", "audit-submit": "azaudit", "commission": "azcommission", "watchdog": "azwatch",
-        "fetch": "azfetch", "mio-entry": "azmioentry", "mio-advise": "azmioentry", "mio": "azmio",
+        "mio-entry": "azmioentry", "mio-advise": "azmioentry",
         "mio-reference": "azmioref",
         "knowledge": "azknowledge", "knowledge-read": "azknowledge", "edge-intake": "azintake",
     }

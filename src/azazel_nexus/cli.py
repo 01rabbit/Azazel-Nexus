@@ -28,7 +28,6 @@ from .commissioning_draft import (
 )
 from .operator_store import load_operator_trust
 from .operator_trust import ApprovalRefused
-from .compatibility import TestedTupleSet
 from .edge_package import (
     EDGE_PACKAGE_ROOT,
     PROBE_STATE_PATH,
@@ -118,7 +117,6 @@ def _capability_report() -> CapabilityReport:
         lost=(
             "extended_knowledge",
             "knowledge_lite",
-            "local_cognition",
         ),
     )
 
@@ -254,9 +252,7 @@ def _integration_view(
     return build_view(
         capability=report.capabilities.state,
         knowledge=_as_lite_reading(knowledge),
-        cognition=read_cognition(
-            [], profile=profile, tested=TestedTupleSet(), host=None
-        ),
+        cognition=read_cognition(profile=profile),
         edge=edge.presence,
     )
 
@@ -466,6 +462,7 @@ def _cmd_commission(
             operator=args.operator,
             at=args.at,
             profiles_present=args.profiles,
+            gateway=args.gateway,
         )
     except WizardAbandoned as exc:
         print(f"abandoned: {exc}", file=out)
@@ -520,6 +517,27 @@ def _cmd_commission_review(args, out, permanent_mac_reader, proposal_reader=None
     return 0
 
 
+def _installed_hil_preflight(args, source: TextIO, out: TextIO, err: TextIO) -> int:
+    if not (source.isatty() and out.isatty()):
+        print("HIL preflight requires a local interactive terminal.", file=err)
+        return 2
+
+    from importlib import metadata
+
+    # Only the installed runtime distribution can supply the adapter.
+    # CORE status and help never look for or load it.
+    try:
+        adapters = metadata.distribution("azazel-nexus-runtime").entry_points.select(
+            group="azazel_nexus.operator", name="hil-preflight"
+        )
+        (adapter,) = adapters
+        runner = adapter.load()
+    except (metadata.PackageNotFoundError, ValueError, ImportError, AttributeError):
+        print("HIL preflight requires the installed Nexus runtime adapter.", file=err)
+        return 2
+    return runner(_cmd_hil_preflight, args, source, out, err)
+
+
 def _cmd_hil_preflight(
     args: argparse.Namespace,
     out: TextIO,
@@ -527,6 +545,7 @@ def _cmd_hil_preflight(
     confirm: Optional[Callable[[str], bool]],
     text: Optional[Callable[[str], str]],
     permanent_mac_reader=no_permanent_mac,
+    gateway_topology_reader=None,
 ) -> int:
     """One command, run on the target, answering one question.
 
@@ -557,9 +576,11 @@ def _cmd_hil_preflight(
 
     answers: list[Answer] = []
 
-    def recording_ask(handle: str, choices: Sequence[str]) -> str:
-        answer = ask(handle, choices)
-        answers.append(Answer(handle, None if answer == "skip" else answer))
+    def recording_ask(prompt: str, choices: Sequence[str]) -> str:
+        answer = ask(prompt, choices).strip()
+        if answer in choices:
+            handle = prompt.split(maxsplit=1)[0]
+            answers.append(Answer(handle, None if answer == "skip" else answer))
         return answer
 
     # The narrower set: `describe_for_operator` carries the serial and the
@@ -586,6 +607,7 @@ def _cmd_hil_preflight(
             operator=principal,
             at=at,
             profiles_present=REQUIRED_PROFILES,
+            gateway=args.gateway,
         )
     except (WizardAbandoned, CommissioningRefused):
         # The class name and nothing from the exception: a refusal's message
@@ -596,6 +618,7 @@ def _cmd_hil_preflight(
 
     decisions = OperatorDecisions(
         record=record,
+        gateway=args.gateway,
         answers=tuple(answers),
         external_communication_forbidden=confirm(
             "forbid external communication for the duration of the campaign?"
@@ -636,6 +659,12 @@ def _cmd_hil_preflight(
         boot_id=boot_id,
         proposal=proposal,
     )
+
+    if result.ready and args.gateway and (
+        gateway_topology_reader is None
+        or not gateway_topology_reader(record.gateway_topology, readouts)
+    ):
+        result = PreflightResult(outcome=BLOCKED, missing=("GATEWAY_TOPOLOGY_UNAVAILABLE",))
 
     if result.ready:
         # Written only here, and only once the storage that may hold it has
@@ -723,7 +752,7 @@ def main(
     status_parser = sub.add_parser("status", help="everything above, as it currently stands")
     status_parser.add_argument(
         "--json", action="store_true",
-        help="print the read model (schema azazel-nexus/status-view/2) instead of the text",
+        help="print the read model (schema azazel-nexus/status-view/4) instead of the text",
     )
     sub.add_parser("health", help="units and the audit chain")
     sub.add_parser(
@@ -763,11 +792,8 @@ def main(
               "does not discover links)"),
     )
 
-    fetched = sub.add_parser("model-import-fetched", help="root verifies and promotes a completed fetch")
-    fetched.add_argument("model_id")
-    fetched.add_argument("--acknowledge-license", action="store_true")
-
     wizard = sub.add_parser("commission", help="assign roles, with confirmation")
+    wizard.add_argument("--gateway", action="store_true", help="commission WAN, wired LAN and AP for br0")
     wizard.add_argument("--operator", required=True)
     wizard.add_argument("--at", required=True, help="RFC3339 timestamp")
     wizard.add_argument("--profiles", nargs="*", default=())
@@ -779,9 +805,11 @@ def main(
     preflight = sub.add_parser(
         "hil-preflight",
         help="may the 8 GiB HG-05 campaign start on this node? Takes no "
-        "arguments, no sample, and reboots or activates nothing",
+        "sample and reboots or activates nothing",
     )
-    # **No operator, no timestamp, no identifier.** Every option below is a
+    preflight.add_argument("--gateway", action="store_true",
+                           help="check commissioned gateway roles and running br0 topology")
+    # **No operator, no timestamp, no identifier.** Every hidden option below is a
     # path the node reads itself from, and every one is hidden: an operator
     # who had to name them could name one that describes a different machine,
     # and an option that took a name would put the name in `ps`.
@@ -820,7 +848,7 @@ def main(
             # Machine-readable output must stay parseable; the marker then
             # goes to stderr instead of preceding the document.
             print("LAB HOST", file=error_stream if getattr(args, "json", False) else stream)
-        if args.command in {"hil-preflight", "commission-review", "commission", "model-import-fetched"}:
+        if args.command in {"hil-preflight", "commission-review", "commission"}:
             print("refused: LAB_HOST_MARKER", file=error_stream)
             return 2
 
@@ -844,11 +872,6 @@ def main(
     if args.command == "pack":
         from .mission_pack_cli import run as run_pack
         return run_pack(args, now=_now(), out=stream)
-
-    if args.command == "model-import-fetched":
-        from .model_fetched_cli import import_fetched
-        return import_fetched(args.model_id, license_acknowledged=args.acknowledge_license,
-                              now=_now(), out=stream)
 
     if args.command in {"bootstrap-selection-initialize", "bootstrap-selection-recover"}:
         from .bootstrap_selection_cli import run_publication
@@ -1048,6 +1071,9 @@ def main(
         return _cmd_commission_review(args, stream, permanent_mac_reader, commissioning_proposal_reader)
 
     if args.command == "hil-preflight":
+        if (argv is None and ask is None and confirm is None and text is None
+                and permanent_mac_reader is no_permanent_mac):
+            return _installed_hil_preflight(args, sys.stdin, stream, error_stream)
         return _cmd_hil_preflight(
             args, stream, ask, confirm, text, permanent_mac_reader
         )

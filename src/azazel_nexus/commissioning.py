@@ -34,7 +34,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
-from azazel_nexus.inventory import InterfaceReadout
+from azazel_nexus.inventory import IDENTITY_FIELDS, InterfaceReadout
 
 __all__ = [
     "INTERFACE_ROLES",
@@ -208,6 +208,66 @@ REQUIRED_PROFILES = ("hardware", "resource", "topology")
 class CommissioningRefused(Exception):
     """The record was not built, and nothing was assumed in its place."""
 
+GATEWAY_ROLES = ("wan", "protected_wired", "protected_ap")
+GATEWAY_SCOPE_FIELDS = ("capture_scope", "management_path", "recovery_path")
+Composite = tuple[tuple[str, str | None], ...]
+
+
+@dataclass(frozen=True)
+class GatewayScope:
+    """The closed operating scope that the gateway operator confirms."""
+
+    capture_scope: str = "br0_transit"
+    management_path: str = "protected_lan"
+    recovery_path: str = "local_console"
+
+    def __post_init__(self):
+        if (self.capture_scope, self.management_path, self.recovery_path) != (
+                "br0_transit", "protected_lan", "local_console",
+        ):
+            raise CommissioningRefused("gateway operating scope is invalid")
+
+    def document(self) -> dict[str, str]:
+        return dict(capture_scope=self.capture_scope, management_path=self.management_path,
+                    recovery_path=self.recovery_path)
+
+
+@dataclass(frozen=True, repr=False)
+class GatewayDraft:
+    """Explicit local role choices awaiting the protected proposal signature."""
+
+    wan: Composite
+    protected_wired: Composite
+    protected_ap: Composite
+    bridge: str = "br0"
+    scope: GatewayScope = GatewayScope()
+
+    @staticmethod
+    def composite(readout: InterfaceReadout) -> Composite:
+        return tuple(sorted((field, readout.fields.get(field)) for field in IDENTITY_FIELDS))
+
+    def paths(self) -> dict[str, Composite]:
+        return dict(wan=self.wan, protected_wired=self.protected_wired, protected_ap=self.protected_ap)
+
+    def __post_init__(self):
+        composites = tuple(self.paths().values())
+        if (self.bridge != "br0" or type(self.scope) is not GatewayScope
+                or len(set(composites)) != len(GATEWAY_ROLES)):
+            raise CommissioningRefused("distinct gateway paths and the protected bridge are required")
+        for composite in composites:
+            fields = dict(composite)
+            if (len(composite) != len(IDENTITY_FIELDS) or set(fields) != set(IDENTITY_FIELDS)
+                    or not fields["bus_path"] or not fields["permanent_mac"]
+                    or not any(fields[key] for key in ("pci_id", "usb_vid_pid", "serial"))):
+                raise CommissioningRefused("gateway path requires a complete composite identity")
+        if dict(self.protected_wired)["wireless_phy"] or not dict(self.protected_ap)["wireless_phy"]:
+            raise CommissioningRefused("gateway protected paths require wired and wireless identities")
+
+    def document(self):
+        return {"bridge": self.bridge, **self.scope.document(), **{
+            role: [list(pair) for pair in composite] for role, composite in self.paths().items()
+        }}
+
 
 @dataclass(frozen=True)
 class ConfirmedRole:
@@ -254,6 +314,7 @@ class CommissioningRecord:
     roles: tuple[ConfirmedRole, ...]
     profiles_present: tuple[str, ...]
     created_at: str
+    gateway_topology: GatewayDraft | None = None
 
     @property
     def observe_only(self) -> bool:
@@ -264,7 +325,7 @@ class CommissioningRecord:
         empty record is that state expressed as data.
         """
 
-        return not self.roles
+        return not self.roles and self.gateway_topology is None
 
     @property
     def missing_profiles(self) -> tuple[str, ...]:
@@ -280,7 +341,7 @@ class CommissioningRecord:
         is running on. §2.3 requires both before enforcement is claimed.
         """
 
-        return not self.missing_profiles and bool(self.roles)
+        return self.gateway_topology is None and not self.missing_profiles and bool(self.roles)
 
     def digest(self) -> str:
         """A digest over what was confirmed, for a generation to name.
@@ -312,6 +373,8 @@ class CommissioningRecord:
                 ),
             ),
         }
+        if self.gateway_topology is not None:
+            payload["gateway_topology"] = self.gateway_topology.document()
         canonical = json.dumps(
             payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False
         ).encode("utf-8")
@@ -325,6 +388,7 @@ def confirm_roles(
     operator: str,
     at: str,
     profiles_present: tuple[str, ...],
+    gateway: tuple[tuple[InterfaceReadout, str], ...] = (),
 ) -> CommissioningRecord:
     """Turn explicit operator confirmations into a record. Infer nothing.
 
@@ -359,8 +423,19 @@ def confirm_roles(
             "role, and two confirmations for one adapter is an operator error "
             "rather than a pair of bindings"
         )
+    gateway_topology = None
+    if gateway:
+        paths = {}
+        for readout, role in gateway:
+            if id(readout) not in offered or role not in GATEWAY_ROLES or role in paths:
+                raise CommissioningRefused("unoffered or repeated gateway role")
+            paths[role] = GatewayDraft.composite(readout)
+        if set(paths) != set(GATEWAY_ROLES) or set(paths.values()) & set(seen):
+            raise CommissioningRefused("separate WAN, protected wired and protected AP paths are required")
+        gateway_topology = GatewayDraft(**paths)
     return CommissioningRecord(
         roles=tuple(roles),
         profiles_present=tuple(profiles_present),
         created_at=at,
+        gateway_topology=gateway_topology,
     )

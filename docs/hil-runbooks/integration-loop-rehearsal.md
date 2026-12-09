@@ -18,11 +18,12 @@ This runbook runs the [integrated defensive loop](../integration-loop.md) on
 the rehearsal VM with the installed units instead of the harness: a real
 x86_64 Edge Core package built by Edge's packager, started by systemd as
 `azazel-edge-core.service`, feeding `azazel-edge-intaked.service`,
-`azazel-incident-explaind.service`, auditd, `azazel-mio-entryd.service` and
+`azazel-incident-explaind.service`, `azazel-auditd-loop.service`,
+`azazel-mio-entryd.service` and
 `azazel-knowledge-lited.service`. It is the "same run on the rehearsal VM"
 that [I5](../integration-loop.md#i5--end-to-end) names as the next step.
 
-Like [§17 of the admission runbook](mio-admission.md#17-vm-rehearsal-never-evidence)
+Like [the VM rehearsal rules](vm-rehearsal.md)
 and the [commissioning rehearsal](commissioning-rehearsal.md), a VM rehearses
 **mechanics only**. Nothing here is HIL evidence, nothing is attested for a
 campaign, it is not an [HG-07](hg-07.md) record, and every artefact is
@@ -249,7 +250,7 @@ boot. A grant never starts a unit; activation has no `StartUnit` operation.
 
 | unit | tier | what a grant needs |
 | --- | --- | --- |
-| `azazel-edge-intaked.service`, `azazel-incident-explaind.service`, `azazel-edge-probed.service`, `azazel-mio-entryd.service`, `azazel-knowledge-lited.service`, `azazel-auditd.service` | `SUPPORTING` | verified generation, node health, a lease for that generation |
+| `azazel-edge-intaked.service`, `azazel-incident-explaind.service`, `azazel-edge-probed.service`, `azazel-mio-entryd.service`, `azazel-knowledge-lited.service`, `azazel-auditd-loop.service` | `SUPPORTING` | verified generation, node health, a lease for that generation |
 | `azazel-edge-core.service` | `EDGE_BASELINE` | everything above, plus the four package checks (#198) |
 
 For `EDGE_BASELINE` the lease-bearing pass reads the installed package and the
@@ -264,11 +265,10 @@ is admitted. The result must also be from **this boot** (probe contract v2,
 ungoverned `azazel-edge-probe-preflight.service` runs the same probe before
 the controller at every boot, so the boot pass sees health from this boot.
 
-**The regular path, confirmed on a VM on 2026-10-24.** Since #206 P4
-`az-activated` verifies the observe-baseline inputs (activation policy, high
+**The regular activation path.** Since #206 P4 `az-activated` verifies the observe-baseline inputs (activation policy, high
 water and clock, an observe-baseline generation over the installed unit
 files, a signed v2 approval, node health) and, only when every one verifies,
-grants the five SUPPORTING loop units and writes their per-boot grant markers
+grants the scoped SUPPORTING loop units and writes their per-boot grant markers
 under `/run/azazel-activation/granted/`
 ([§8](../activation-observe-baseline.md#8-p4-supporting-wired-into-the-pass)).
 `az-activation generation-publish`, `request` and `install` (P3b) produce its
@@ -304,10 +304,14 @@ Observed:
   skipped on the unmet condition), the other five were granted and started,
   and the ledger showed `edge_evidence: not_launchable`.
 
-**From now on use the regular path** ([activation rehearsal](activation-rehearsal.md),
-Variant B) to start the loop for this runbook, then run §7 to §9 against the
-units it started. §6 stays as the fallback for a VM where no approval is
-installed; the run record must say which path was used.
+**Use the regular path for the full loop.** Follow the
+[activation rehearsal](activation-rehearsal.md), Variant B with
+`azazel-auditd-loop.service` added. Include it in the policy before publishing
+the generation and requesting and signing the approval. Check the generation
+and approval scope before Boot A. Expect seven grants on a launchable build
+with this scope. On Boot B, verify the loop writer's grant marker and active
+state before §7–§9. §6 may exercise the component loop on a VM without an
+installed approval. Record which path ran.
 
 **Never `systemctl start` or `restart` a unit the regular path granted.**
 Every loop unit carries `Requires=azazel-activated.service`, so starting it
@@ -317,16 +321,13 @@ with `RollbackFailed`; units already running keep running but are no longer
 granted. This includes the one-shot `azazel-edge-probed.service`. To start a
 granted unit again, reboot and let the next pass decide.
 
-**auditd is outside the loop policy.** `azazel-auditd.service` is not in the
-activation policy's allowlist (`ACTIVATION_UNIT_ALLOWLIST`; a policy cannot
-name it), so the regular path never grants or starts it. It runs only under
-the supporting-only bootstrap (`BOOTSTRAP_UNITS`) or the rehearsal copy of
-§6.1. In a regular-path run the audit chain therefore receives no
-`edge.incident.*` record unless auditd happens to be running; the explainer's
-audit forwarding is best effort, so the loop itself is unaffected and the
-miss shows in the `audit_forward_*` counters (§9). On 2026-10-24 auditd was
-not running and the audit chain, which still verified, did not receive the
-incident.
+**Audit on the regular path.** The bootstrap helper `azazel-auditd.service`
+remains outside the allowlist. Since [ADR-0008](../adr/0008-lite-trust-operations.md)
+the ordinary pass can grant `azazel-auditd-loop.service`, which runs the same
+daemon, account and chain under the loop lifetime and the shared one-writer
+lock. The historical run above preceded that change. If the loop writer has
+no marker or fails to start, stop the full-loop rehearsal and record the
+activation and audit outcomes before injecting an alert.
 
 Record what the last boot's pass did:
 
@@ -349,18 +350,18 @@ The supporting-only bootstrap covers only `azazel-auditd.service` and
 `azazel-commissiond.service` (`BOOTSTRAP_UNITS`). If this boot ran one,
 auditd may already be active; it never admits the loop's units. A selection
 left from an earlier boot makes every pass fail closed
-([§17](mio-admission.md#17-vm-rehearsal-never-evidence)).
+([the VM rehearsal rules](vm-rehearsal.md)).
 
 ## 6. Rehearsal-only start (alternative to activation)
 
 This section is the fallback for a VM where no approval is installed, so the
 §5 pass grants nothing.
 It is **only** for a disposable VM, and the run record must say it was used.
-§17 of the admission runbook governs it:
+The [VM rehearsal rules](vm-rehearsal.md) govern it:
 
 > Units started by hand for a rehearsal (`systemctl unmask`, `--job-mode=ignore-requirements`)
 > must be stopped and cleared before the next activation pass:
-> `systemctl stop azazel-mio-locald azazel-mio-entryd azazel-knowledge-lited`,
+> `systemctl stop azazel-mio-entryd azazel-knowledge-lited`,
 > `systemctl reset-failed`, then re-mask. Otherwise azazel-activated's normal pass
 > cannot confirm them stopped and ends with `RollbackFailed` (masking does not stop
 > a running process; a `failed` unit also counts as unconfirmed).
@@ -402,7 +403,7 @@ systemctl is-active azazel-auditd.service
 The controller must be `inactive` (its boot pass finished); otherwise stop
 and find out why. If auditd is `active` (a bootstrap ran this boot), use it.
 Otherwise it cannot be started by hand: it has
-`BindsTo=azazel-activated.service`. As §17 says, run a copy with the same
+`BindsTo=azazel-activated.service`. As the [VM rehearsal rules](vm-rehearsal.md) say, run a copy with the same
 `ExecStart` and properties. Make it a unit **file** under `/run` (gone at
 reboot), without the controller dependencies and the `[Install]` section:
 
@@ -529,6 +530,20 @@ import. Do not pin keys generated for this run to make Knowledge read
 
 ## 8. Drive the loop
 
+On the regular path, record the current UTC time and the last sequence
+number in each ledger before generating any traffic. Use the time as
+`START` in the journal checks. The sequence numbers delimit this run's
+transitions and audit entries even if the VM already contains older events.
+
+```sh
+START=$(date -u '+%Y-%m-%d %H:%M:%S UTC')
+sudo /opt/azazel-nexus/venv/bin/python -I -c 'from pathlib import Path
+from azazel_nexus_runtime.auditd import SegmentedLedger
+for path in ("/var/lib/azazel/edge-incidents", "/var/lib/azazel/state/audit"):
+    ledger = SegmentedLedger(Path(path)); ledger.verify()
+    print(path, ledger.head()[0])'
+```
+
 **With Suricata,** generate traffic that raises an alert on the monitored
 interface; citations need a rule whose metadata carries
 `mitre_technique_id`. **Without Suricata,** append the harness's synthetic
@@ -584,13 +599,59 @@ for name in ("/var/lib/azazel/edge-incidents", "/var/lib/azazel/state/audit"):
     print(name, "verified", [e.event["event_type"] for e in ledger if e.event["event_type"].startswith("edge.incident.")][-6:])'
 ```
 
-Both must print `verified`. The incident ledger ends with
-`edge.incident.reset` (intake start), `edge.incident.opened`,
-`edge.incident.updated`; the audit chain ends with `edge.incident.opened`,
-`edge.incident.escalated` when an auditd runs (§6.1); in a regular-path run
-without auditd it holds no record of this incident (§5). Forwarding is best
-effort: a missing audit record is read together with `audit_forward_dropped`
-and `audit_forward_refused` in status, not as a broken loop.
+Both must print `verified`. For the synthetic run the intake's new transitions
+are `edge.incident.opened` and `edge.incident.updated`; its boot reset may
+precede the run. The audit chain must contain `edge.incident.opened` for the
+same incident and `edge.incident.escalated` for the greater severity. For the
+Suricata exercise correlate the new opened record and any escalation produced
+by the traffic. Compare the incident ID, count, severity and proposed Edge
+action locally while keeping the ID out of the rehearsal report. Record the
+sequence numbers, event types and match result. The following checks the
+single opened transition and, for the synthetic run, its escalation. Pass the
+two sequence numbers recorded in §8 and select `synthetic` or `suricata`.
+
+```sh
+sudo /opt/azazel-nexus/venv/bin/python -I -c '
+import sys
+from pathlib import Path
+from azazel_nexus_runtime.auditd import SegmentedLedger
+
+def verified_entries(path, after):
+    ledger = SegmentedLedger(Path(path))
+    entries = []
+    ledger.verify(observe=lambda _, entry: entries.append(entry) if entry.sequence > after else None)
+    return entries
+
+incident_after, audit_after = map(int, sys.argv[1:3])
+mode = sys.argv[3]
+incident = verified_entries("/var/lib/azazel/edge-incidents", incident_after)
+audit = verified_entries("/var/lib/azazel/state/audit", audit_after)
+opened = [r for r in incident if r.event["event_type"] == "edge.incident.opened"]
+if len(opened) != 1:
+    sys.exit("Expected one new opened transition")
+expected = [(opened[0], "edge.incident.opened")]
+if mode == "synthetic":
+    updated = [r for r in incident if r.event["event_type"] == "edge.incident.updated"
+               and r.event["incident_id"] == opened[0].event["incident_id"]]
+    if len(updated) != 1 or updated[0].event["most_severe"] >= opened[0].event["most_severe"]:
+        sys.exit("Expected one new severity escalation")
+    expected.append((updated[0], "edge.incident.escalated"))
+elif mode != "suricata":
+    sys.exit("Expected synthetic or suricata")
+fields = ("incident_id", "count", "most_severe", "edge_would")
+for source, kind in expected:
+    matches = [r.sequence for r in audit if r.event["event_type"] == kind
+               and all(r.event[k] == source.event[k] for k in fields)]
+    if len(matches) != 1:
+        sys.exit(f"{kind}: expected one matching durable record")
+    print(kind, "incident sequence", source.sequence, "audit sequence", matches[0])
+' INCIDENT_SEQUENCE_BEFORE AUDIT_SEQUENCE_BEFORE synthetic
+```
+
+Forwarding is best effort at runtime. Missing or duplicate audit records mean
+the regular-path rehearsal did not reach its audit completion condition.
+Record `audit_forward_dropped` and `audit_forward_refused` and the writer
+and ledger states for diagnosis.
 
 **Explanation records** (private `0700`; printed fields carry no address):
 
@@ -626,6 +687,14 @@ The `edge loop:` section must show intake and explainer `running` (an idle
 explainer may read stale), the accepted and explained counts, and the incident
 with `Edge would isolate (observe-only, not executed)` and any citation. The
 edge section must still read `verified-ready` if the probe is fresh.
+
+**Operator UI.** Follow the [operator UI procedure](../operator-ui.md#enabling-it-on-a-node)
+to enable the observers and loopback socket and redeem a one-use code as an
+operator. In the authenticated UI, confirm the same recent incident,
+observe-only Edge action, explanation and any citation shown by status. Check
+the audit writer's freshness and health separately from the ledger
+correlation. Record the comparison without codes, session cookies or raw
+identifiers.
 
 **No address in Nexus output; addresses in Edge's journal.**
 
@@ -705,7 +774,8 @@ from its cursor next time. Never edit a ledger to remove the rehearsal.
 Record in issue #195, labelled `rehearsal`:
 
 - Which path started the units. Regular path: the activation outcome line
-  (`granted=`), `edge_evidence` and the variant used. §6: `activation
+  (`granted=`), `edge_evidence`, the variant and the loop writer's grant and
+  active state. §6: `activation
   admission: not exercised (#206)`, and the `missing_producers` list from the
   activation ledger at the time of the run.
 - Nexus commit installed, Edge commit, the build host class (architecture,
@@ -722,9 +792,10 @@ Record in issue #195, labelled `rehearsal`:
 - Edge's posture fields and its decision list (`notify`/`isolate`,
   `dry_run`), not its lines.
 - Intake counts, explainer counts, `audit_forward_*` counters, ledger
-  verification results and `edge.incident.*` sequences, explanation route and
-  `knowledge_state`, recent row state and citations. Replace incident ids
-  with `inc-<redacted>` in anything that leaves the VM.
+  verification results and correlated `edge.incident.*` sequence numbers,
+  explanation route and `knowledge_state`, recent row state and citations,
+  and the UI/status comparison. Replace incident ids with `inc-<redacted>`
+  in anything that leaves the VM.
 - The privacy check results (Nexus outputs: no match; Edge journal: matched),
   never the matching lines.
 - `systemd-analyze security` exposure levels and the `systemctl show` values.
@@ -732,8 +803,8 @@ Record in issue #195, labelled `rehearsal`:
 
 Never record keys, seeds, signatures, approvals, the eve file, evidence or
 incident ledger contents, or any export of Edge's journal. This record is VM
-software rehearsal: it is not HG-07 evidence and it does not establish
-activation admission, hardware behaviour or package authenticity.
+software rehearsal. The regular path records the VM's observed activation
+and audit outcomes. Hardware behaviour and HG-07 require field evidence.
 
 ## 12. Not covered on a VM
 

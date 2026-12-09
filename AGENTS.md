@@ -15,9 +15,28 @@ install → commissioning → activation → observe-only Edge Core → intake �
 explanation → `azazel-nexus status` and the UI → audit
 
 Tracking issue: [#478](https://github.com/01rabbit/Azazel-Nexus/issues/478).
+The owner requires closure of the [Azazel #83](https://github.com/01rabbit/Azazel/issues/83)
+audit and selective adoption gate for the pinned candidate before formal
+hardware testing. Follow the
+[preparation handoff](docs/first-light-preparation.md#開始ゲートの確認).
+After first light the target is a linked loop of M.I.O. advice (including an
+on-premises model), Knowledge, Edge and Deception, designed anew
+([ADR-0015](docs/adr/0015-after-first-light-linked-loop.md), direction only).
+It does not widen first light and does not lift the removal rules below; each
+part needs its own design ADR before any code.
 Work that this goal does not need is out of scope. Issues outside it were closed
 with the `deferred-after-first-light` label; do not reopen or reimplement them
 without an explicit request from the owner.
+
+## Execution handoff and post-first-light target
+
+Read [Temporal Advantage execution handoff](docs/temporal-advantage-handoff.md) before selecting work. It maps the active issues, dependencies, parallel design-only work, evidence, and PR handoff. Slow the adversary, accelerate the defender, preserve the mission; do not add features merely for breadth. #511 is the commissioned gateway correction prerequisite to First Light; a passive-only run is not gateway acceptance. After #478, #513 is the minimal First Defense milestone, then #190/ADR-0015 targets the standalone Edge + M.I.O. + Knowledge Lite + Deception Lite loop. Approved on-premises AI is part of the target, not current availability. External full nodes are optional. Parallel design proposals are allowed only as in ADR-0015; no new runtime or removal-rule exception before the corresponding approved ADR and prerequisites. This section does not widen First Light.
+
+## Work selection and handoff for humans and coding agents
+
+Before editing, read the current default branch, applicable AGENTS/CONTRIBUTING, accepted ADRs, active issue and its comments, dependencies and overlapping open PRs. Record the base SHA, issue, owner, scoped files, intended outcome, prerequisites, tests, stop conditions and expected evidence in the issue or PR. Claim a distinct work slice; coordinate if another worker already owns overlapping files. Do not treat an issue as blanket permission to bypass an accepted ADR or deploy on hardware. Where contracts disagree, record the conflict and seek the owning decision; do not silently choose a weaker interpretation.
+
+Implement one bounded purpose per branch/PR. Read neighboring tests and preserve compatibility. Run applicable focused and regression tests, compare failures to baseline, and record exact commands, results, skipped/not-run cases, evidence paths and remaining blockers. Report changed files and dependency state, and give a next worker the next actionable step. A draft or green CI is not proof of hardware or efficacy. Never fabricate measurements, skip gates, disclose hardware identifiers, modify protected branch settings, merge without the required approval, or perform physical/production actions without explicit authorization.
 
 ## The rule that is never traded
 
@@ -39,7 +58,8 @@ With it went loop stage I4 (redirect to a decoy) and hardware gate HG-06.
 - No unit may hold `CAP_SYS_ADMIN`, run as root beyond the activation
   controller, or name an AppArmor profile; `ServiceProfile` refuses each.
 - Some older documents (notably `docs/IMPLEMENTATION_SPEC.md`) still describe
-  Deception as a target. Those passages are retired, not pending work.
+  Deception, remote inference or local model inference as a target. Those
+  passages are retired, not pending work.
 - Edge itself may still report a redirect decision or a decoy port in its
   events. Nexus shows them as "Edge would …" and acts on nothing.
 
@@ -96,8 +116,8 @@ gone, `FULL` no longer needs `remote_cognition`, the profile
 `remote-disabled` is retired, and status and the UI show no remote line.
 
 - Do not add a remote inference transport, an egress path for inference, an
-  opt-in verb or a consent store. The artifact fetcher is the only unit with
-  an internet address family.
+  opt-in verb or a consent store. (The artifact fetcher, the last unit with
+  an internet address family, left with ADR-0016; now none has one.)
 - Do not add a remote route, a remote candidate, a remote capability, trust
   or topology dimension, or a remote line in status or the UI.
 - An older build's capability records and operator snapshot (with `trust`,
@@ -106,8 +126,8 @@ gone, `FULL` no longer needs `remote_cognition`, the profile
   rows that name the remote route or `remote-disabled` are verified with the
   chain and never read. Never delete or rewrite them.
 - The SO-06 case `remote_path_unreachable` keeps its key and faults
-  `mio.advise` (component `mio_entry`; `local_cognition` needs it and the
-  local model). Renaming it and R6 are tracked in #488.
+  `mio.advise` (component `mio_entry`). Since ADR-0016 it costs no
+  capability. Renaming it and R6 are tracked in #488.
 - An older build's opt-in records (the route ledger's `mio.remote.opt_in*`
   rows, the consent store under `/var/lib/azazel/state/mio/remote-consent`) are
   **accepted and not shown**: entryd verifies the rows with the chain, never
@@ -118,13 +138,47 @@ gone, `FULL` no longer needs `remote_cognition`, the profile
   ([operations](docs/operations.md#retiring-a-pre-first-light-remote-inference-install)).
   Never make either remove it automatically.
 
+Model fetching, offline model import, local model admission, the model host
+`azazel-mio-locald` and the local route were removed on 2026-12-03
+([ADR-0016](docs/adr/0016-remove-local-model-path.md)): `model-fetchd`, its
+egress client, the Source Registry and the `azfetch` account; the model
+catalog, import, acquisition and the model store; the admission kill switch,
+loader and evidence reader with `az-nexus-model-admission`; locald with its
+root pre-start `az-mio-identity`, the `azmio` account, the pinned llama.cpp
+runtime, the supervisor, the embedding retriever and the generative slow lane;
+`Route.LOCAL`, the AI attempts and fallback; the capability `local_cognition`;
+the Mission Pack `model` kind.
+
+- Do not add a model fetcher, model store, model admission, model host, AI
+  route or slow lane. No unit is allowed an internet address family, and no
+  unit has a privileged `ExecStartPre`.
+- The entry service runs the model-free fast assessment in its own process
+  and contacts no provider; its availability record is the fixed word
+  `local_unavailable`, and the capability record keeps its shape.
+- The status read model is `status-view/4` and its operator view
+  `operator-view/3` (ADR-0007 D6); readers refuse earlier versions.
+- An older build's records are **accepted and not shown**: route ledger rows
+  with the `local` route or AI attempts, explanation records and recent rows
+  with a slow analysis, a retained Mission Pack generation with a `model`
+  component, a `hil-mio-campaign/v1` record. Never delete or rewrite them.
+  locald's ledger `/var/lib/azazel/mio`, the fetcher's refusal records under
+  `/var/lib/azazel/fetch/partial` and the explainer's generation results are
+  evidence, not residue.
+- Residue of the fetcher, the model host, their accounts, the model store and
+  the admission store on an older host is refused by the same check as the
+  others (`install.sh`, and the health check `retired_model_path`) and
+  retired by hand
+  ([operations](docs/operations.md#retiring-a-pre-first-light-local-model-path-install)).
+  Never make either remove it automatically.
+- M.I.O. advice is a premise of the product and is designed anew after first
+  light ([ADR-0015](docs/adr/0015-after-first-light-linked-loop.md), direction
+  only). Do not restore the removed code for it.
+
 ## Being removed next: do not extend
 
-These parts are planned for removal after Deception, one pull request at a
-time. Do not add features to them, and do not make first-light work depend on
-them:
+This part is planned for removal next. Do not add features to it, and do not
+make first-light work depend on it:
 
-- model fetching and local model admission (`model-fetchd`, model import);
 - the external integration broker (`integration_broker`).
 
 Knowledge Lite (offline bundle import, read-only serving) stays: it is part of

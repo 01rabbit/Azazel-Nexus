@@ -11,7 +11,7 @@ import typing
 
 import pytest
 
-from azazel_nexus import compatibility, hil_preflight, model_runtime
+from azazel_nexus import compatibility, hil_preflight
 from azazel_nexus import platform_profile as pp
 
 KNOWN = {
@@ -235,23 +235,6 @@ def test_profile_lookup_refuses_unknown_ids():
     for bad in ("debian-13-arm64-cp313", "debian-13-amd64-cp313-lab", "", None):
         with pytest.raises(pp.PlatformRefused):
             pp.profile(bad)
-
-
-@pytest.mark.parametrize("machine", ["x86_64", "amd64", "aarch64", "arm64"])
-def test_runtime_pin_selection_goes_through_the_one_table(machine):
-    expected = model_runtime.LLAMA_RUNTIME_DIGESTS[pp.kernel_name(pp.normalize_machine(machine))]
-    assert model_runtime.pinned_runtime_digest(machine) == expected
-
-
-@pytest.mark.parametrize("machine", ["x86-64", "armv7l", "", "AARCH64"])
-def test_runtime_pin_refuses_names_outside_the_table(machine):
-    with pytest.raises(model_runtime.RuntimeRefused):
-        model_runtime.pinned_runtime_digest(machine)
-
-
-def test_every_reviewed_cpu_has_a_runtime_pin_keyed_by_its_kernel_name():
-    assert set(model_runtime.LLAMA_RUNTIME_DIGESTS) == {
-        pp.kernel_name(a) for a in pp.ARCHITECTURES}
 
 
 def test_peergroups_table_covers_every_reviewed_cpu():

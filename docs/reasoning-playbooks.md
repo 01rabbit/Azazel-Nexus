@@ -21,8 +21,8 @@ Layers are already installed assets selected by a signed [Mission Pack](mission-
 mismatches, and never installs or modifies anything. Computing a fresh digest
 of arbitrary data is supported only for the offline benchmark, not production.
 
-The [local runtime](mio-local-runtime.md) accepts an injected composed library.
-Production `main()` refreshes verified signed-pack selection through the existing
+The model-free reference service (`azazel-mio-referenced`) composes the
+library. Its `main()` refreshes verified signed-pack selection through the
 selection holder; unreadable or uncommissioned state supplies no references.
 
 ## Layer format
@@ -117,24 +117,15 @@ keyword hits, then entry ID. Default limit is three. Every `Match.evidence` expo
 exact `keywords`, `technique_ids`, and sorted `context_kinds` that contributed.
 `benign` and `undetermined` are reserved entry IDs to avoid machine-option collisions.
 
-The [local retrieval pipeline](mio-local-runtime.md) ranks bilingual document
-embeddings by cosine similarity. Keyword matching remains the displayed evidence
-and explicit fallback. All three candidates retain their own title and
-interpretation budgets; the model may only explain the top candidate. Benign is
-an alternative hypothesis and cannot replace attack candidates. Guidance remains
-trusted labeled text, separate from model prose, with the template notice and
-local-inference provenance banner. Similarity does not establish correctness.
+Keyword matching is the only retrieval. The embedding-ranked pipeline and the
+model explanation of the top candidate left with the local model path
+([ADR-0016](adr/0016-remove-local-model-path.md)). Benign is an alternative
+hypothesis and cannot replace attack candidates. Guidance remains trusted
+labeled text with the template notice.
 
 ## Production integration boundary
 
-`LocalRuntimeService(playbooks=..., knowledge_lookup=...)` supports injection.
-`main()` wires the runtime `knowledge_client.lookup_context`, using
-`KnowledgeRef` from the library's `lite_import`; locald has no structural duplicate.
-
-The retrieval path skips this optional synchronous lookup until its callable
-accepts a remaining deadline; benchmark fixtures can still supply references.
-
-`main()` now resolves the ACTIVE Mission Pack's `reasoning_playbook` components
+The reference service's `main()` resolves the ACTIVE Mission Pack's `reasoning_playbook` components
 through the commissioned installed inventory. The read-only resolver reuses
 Mission Pack status and retained generation/admission integrity checks, then
 checks the retained signature, current signer trust and signing epoch, validity
@@ -146,7 +137,8 @@ A pack with no playbook components produces `none_selected`. Permission failures
 reading commissioned state produce `store_unreadable`. The shipped baseline is
 not automatically loaded.
 
-A small locald holder resolves at startup and checks metadata for the `current`
+A small selection holder (`mio_playbooks.PlaybookSelectionHolder`) in the
+reference service resolves at startup and checks metadata for the `current`
 pointer, commissioned configuration, retained generation files and selected asset
 files per request. Changes trigger verification and recomposition; expiry also
 invalidates the cache without a file change. Failed resolution immediately drops
@@ -156,17 +148,17 @@ expiry is still checked on every request. The fixed reasons are `no_pack`,
 `digest_mismatch`, `invalid_library` and
 `multiple_baselines`; success is `active`. Selection audits contain only the
 reason and ordered library IDs, versions and raw digests, never paths or prose.
-Advice continues through its existing admission gates without optional references.
+The handoff continues with the fixed notice when no reference is usable.
 
 The paths are the existing `/etc/azazel/mission-pack.json` and encrypted
 `/data/azazel/mission-packs` store, rooted through runtime_paths like other runtime
-paths. The installer provisions `azmission-read` for locald, sets the existing
+paths. The installer provisions `azmission-read` for the reference service, sets the existing
 commissioned configuration to `0640 root:azmission-read`, and grants read/traverse
 to installed inventory `reasoning_playbook` files and their required ancestors.
 Only root-owned paths without group/other write access are accepted; symlinks
 are refused. All playbooks must be installed under `/var/lib/azazel/playbooks`,
-created `2750 root:azmission-read`. Other locations refuse provisioning; advice
-still works through the existing fallback if selection is unreadable. Private
+created `2750 root:azmission-read`. Other locations refuse provisioning; the
+handoff still ends with the fixed notice if selection is unreadable. Private
 ancestors with a group other than root or azmission-read refuse provisioning,
 preserving existing group access. These installed advisory assets do not require
 encrypted storage; Mission Pack admission/audit state remains on encrypted `/data`.
@@ -178,42 +170,19 @@ after commissioning a configuration or installing new playbook inventory files.
 The consumer reads the existing configuration subset needed for selection;
 it does not run CLI LUKS/resource probes or perform admission/activation writes.
 
-`LocalSocketClient` and `mio_entryd` strictly validate the retrieval machine
-contract (`candidate`, `alternatives`, `match_evidence`, `provenance`,
-`explanation_source`). The former `playbook` and `knowledge` reply envelopes are
-removed. Missing or malformed machine fields refuse a local advisory; gated replies
-retain their existing shape. Maximum delivered UTF-8 document is 48 KiB. No new
-path, command-line authority or environment bypass exists in locald.
+`mio_referenced` and `mio_entryd` strictly validate the reference document
+(`read_reference`: keyword provenance, trusted fields and machine metadata).
+Maximum delivered UTF-8 document is 48 KiB. No new path, command-line
+authority or environment bypass exists in the reference service.
 
-## Offline quality evaluation
+## Offline quality evaluation (removed)
 
-The runner accepts `--eval-set PATH`, `--embedding-model PATH`,
-`--playbooks PATH[,PATH...]` and `--knowledge-fixture PATH`. The embedding server
-is separate from the optional explanation server, with the same pinned binary
-and AF_UNIX transport. It stops in cleanup; cache files contain playbook vectors
-only. No model weights are copied into the repository. Output is JSON plus a
-Japanese summary. Both runtime and bench use the same deterministic decision and
-optional-explanation pipeline.
-
-The existing 14 frames and former `heldout_set.json` (30 frames) are now dev data.
-Thresholds SIM_MIN=0.52, GAP_MIN=0.05, SCOPE_MIN=0.45 were calibrated on 124
-independently authored frames and checked once on a separate 60-frame set; see
-`docs/evidence/mio-threshold-calibration-2026-10-18.md`. Container evidence, not
-hardware evidence.
-
-Existing truth annotations named `closed_choice` remain compatible data:
-`acceptable_options`, `attack`, `benign`, `adversarial`, `missing_or_wrong_top`.
-They no longer cause model selection. Recall@1/@3 is scored only for frames with
-a playbook label; missing or failed retrieval stays in its denominator. Keyword
-baseline recall is reported alongside embedding recall. Other metrics are scope
-false refusals, out-of-scope correct, attack delivered with benign as primary
-(structurally zero), benign evidence flagged, state/method distributions, and
-embedding/explanation p50/p95 latency separately. No truth is inferred from prose.
-No letter probabilities, order-swap or model verdict accuracy is measured.
-
-Collector-controlled kinds are a trust assumption; planted system-item text
-remains a risk even after negation and injection guards. Retrieval scores and
-fake endpoint latency do not provide admission or hardware evidence.
+The quality bench that scored retrieval and model explanations against a
+local model and an embedding server was removed with the local model path
+([ADR-0016](adr/0016-remove-local-model-path.md)). Its frames remain as data
+under `bench/mio_quality/`; the calibration record is
+`docs/evidence/mio-threshold-calibration-2026-10-18.md`. That evidence is
+container evidence, not hardware evidence.
 
 ## Attribution and limits
 
@@ -227,4 +196,4 @@ countermeasure exists or that the cited reference supports the guidance.
 
 These are generic baselines and human advice. They grant no enforcement,
 commands, automatic containment, model admission or Edge policy authority.
-Production RUNTIMES pins exactly one runtime and HG-05 remains unmeasured.
+HG-05 remains unmeasured.

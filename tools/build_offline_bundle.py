@@ -180,10 +180,6 @@ def _inputs(root: Path) -> list[tuple[Path, str]]:
             root / "tools" / "retired_residue_live.py",
             "tools/retired_residue_live.py",
         ),
-        (
-            root / "tools" / "install_llama_runtime.py",
-            "tools/install_llama_runtime.py",
-        ),
         # The offline bundle verifier/installer, so an extracted tree can show
         # what it was checked with. Run the reviewed checkout's copy, not this.
         (root / "tools" / "offline_bundle.py", "tools/offline_bundle.py"),

@@ -6,11 +6,11 @@ from uuid import uuid4
 
 from azazel_nexus.commissioning_approval import commissioning_proposal_payload
 from azazel_nexus.commissioning_draft import (
-    DraftInputRefused, DraftRefused, retain_proposal_context, read_draft_review_inputs,
+    DraftInputRefused, DraftRefused, draft_gateway_topology, retain_proposal_context, read_draft_review_inputs,
 )
 from azazel_nexus.fabric_boundary import (
     CommissioningRecordUnavailable, project_hardware_inventory,
-    project_resource_profile, project_reviewed_topology,
+    project_gateway_topology, project_resource_profile, project_reviewed_topology,
 )
 from azazel_nexus.operator_store import load_operator_trust
 from azazel_nexus.operator_trust import ApprovalRefused
@@ -44,8 +44,11 @@ def run(operator: str, addresses) -> int:
         trust = load_operator_trust()
         reason = "signed draft unreadable or protection refused"
         payload, signature = read_draft_review_inputs()
+        reason = "signed draft signature or current binding refused"
+        draft_topology = draft_gateway_topology(payload)
+        hardware_options = {"gateway": True} if draft_topology is not None else {}
         reason = "hardware inventory unavailable or refused"
-        observed = collect_hardware_observations(permanent_mac_reader=addresses)
+        observed = collect_hardware_observations(permanent_mac_reader=addresses, **hardware_options)
         inventory = project_hardware_inventory(
             readouts=observed.interfaces, platform=observed.platform,
             storage_devices=observed.storage_devices, limitations=observed.limitations,
@@ -60,6 +63,9 @@ def run(operator: str, addresses) -> int:
             current=observed.commissioning_proposal(), inventory=inventory,
             profile_id="topology-" + uuid4().hex, observed_at=_now(),
         )
+        gateway = project_gateway_topology(
+            draft_topology, inventory=inventory, topology_profile=topology,
+        )
         reason = "M.I.O. ceiling selection invalid or export incomplete"
         profile = input("M.I.O. ceiling [CORE, LITE, FULL] (does not admit providers): ").strip()
         if profile not in {"CORE", "LITE", "FULL"}:
@@ -69,13 +75,15 @@ def run(operator: str, addresses) -> int:
             record_id="record-" + uuid4().hex, operator=operator, confirmed_at=_now(),
             mio_profile=profile,
         )
+        if gateway is not None:
+            context["gateway_topology"] = gateway
         commissioning_proposal_payload(**context)  # Validate before asking for consent.
         if input(f"Create a protected unsigned full proposal with M.I.O. {profile} for separate review/signing? Type EXPORT: ") != "EXPORT":
             raise DraftRefused("export declined")
         reason = "hardware or protected inputs changed during export"
         if not addresses.unchanged():
             raise HardwareUnavailable("link snapshot changed")
-        latest = collect_hardware_observations(permanent_mac_reader=addresses)
+        latest = collect_hardware_observations(permanent_mac_reader=addresses, **hardware_options)
         if not all(getattr(latest, field) == getattr(observed, field) for field in (
             "interfaces", "platform", "storage_devices", "limitations", "excluded_loopbacks"
         )) or not addresses.unchanged():

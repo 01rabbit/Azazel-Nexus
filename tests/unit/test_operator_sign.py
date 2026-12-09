@@ -105,8 +105,6 @@ def test_mismatch_writes_nothing(tmp_path, key, override):
 @pytest.mark.parametrize("purpose", ["bootstrap", "local-model-admission", "activation-v1",
                                      "activation-exposure"])
 def test_other_purposes_are_not_offered(tmp_path, key, purpose):
-    # Bootstrap, v1 activation and model admission have their own ceremonies;
-    # the exposure purpose (approval v3) is not offered before G6 (#196).
     with pytest.raises(SystemExit):
         run(tmp_path, key, **{"--purpose": purpose})
     assert not (tmp_path / "out.sig").exists()
@@ -199,7 +197,7 @@ def test_activation_refuses_anything_but_canonical_v2(tmp_path, key, payload_byt
 
 
 @pytest.mark.parametrize("unit", ["azazel-watchdog.service", "azazel-auditd.service",
-                                  "azazel-commissiond.service", "azazel-model-fetchd.service"])
+                                  "azazel-commissiond.service"])
 def test_activation_refuses_a_unit_outside_the_node_allowlist(tmp_path, key, unit, capsys):
     """#251 L-4: a canonical v2 payload naming a unit no node can grant is not signed."""
     from azazel_nexus.activation_policy import ACTIVATION_UNIT_ALLOWLIST

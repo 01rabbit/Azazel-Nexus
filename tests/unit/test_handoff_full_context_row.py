@@ -36,9 +36,12 @@ FULL = {"full_node_context_status": "received", "outcome": "complete",
 FULL_ONLY = ("full_node_context", "fabric_knowledge_context_response_v1",
              "source_reported_unverified", "unverified_advisory_only",
              "Producer limitations were reported", "2026-10-29T04:15:00Z")
+#: Re-pinned in PR4 (ADR-0016): the example fixture's explanations are now
+#: this build's deterministic handoff, not a local-route answer; and again for
+#: its review, when label_basis stopped describing a local answer as current.
 GOLDEN_FULL_ROW = {
-    "root": {"handoff.json": "017534868eee91e94d215105f691a71d5e49bc2514ffc5ae6e0c49e3f04640b5", "handoff.ja.md": "214ab83ac9227ca332d7cc45fd9163ef95fadf728eb9c5b7fffce8d6b059aa6a", "manifest.json": "013962ad82aa2b0fa977c9e7744349ab8207eb2ccf347f0a4c257324fce8b450"},
-    "operator": {"handoff.json": "855986ea4f837658c6c9490d8c45ededd8d06a5672299e13cf6b29f456ab580f", "handoff.ja.md": "8bb7e6dc5b657665b8409ee5949bd2d9aadda9aca73ab5619f23e6780ca0463e", "manifest.json": "6e5609d30726f0bcc5e0f61ef9f27a04b54129c68637d92557e57cb890a65cbb"},
+    "root": {"handoff.json": "4fe5234f52ced6ae4a8f606948abd0de3629c8aac46c419fadaa5551e7b1814e", "handoff.ja.md": "e195f7d40d92641b20b6115e4693cdf98b544b9449df86934324336586c5c503", "manifest.json": "26ec108ea8ddc430e95d62d9fde97d6f24f5e5db82fb24c20a49edbd25bdb695"},
+    "operator": {"handoff.json": "27e88284dd74b8393760a372def13b1185a56c66840ccb2b0fa8b019ef4937bc", "handoff.ja.md": "68c06aa55fa7ffa35d62e47bcb8751e4ba2689cb46d3016f43c8b2fb6c0cb6f7", "manifest.json": "c2613695e4a28d4555b30f9d4ab0cb3457feb9edf8768cd6949f69f7ace8be40"},
 }
 
 

@@ -9,7 +9,6 @@ import time
 from collections import Counter
 from collections.abc import Callable, Sequence
 from datetime import datetime
-from types import SimpleNamespace
 
 from azazel_nexus.audit import AuditChainBroken, AuditUnavailable
 from azazel_nexus.incident_explain import (
@@ -31,7 +30,6 @@ from azazel_nexus.sanitizer import PrivacyClass
 
 from .mio_capability import read_capability
 from .mio_commissioning import commissioned_profile
-from .mio_locald import INFER_VERB
 from .mio_route_ledger import (
     ARBITER,
     CONTROL,
@@ -39,11 +37,9 @@ from .mio_route_ledger import (
     UNATTRIBUTED,
     RouteSegmentFull,
 )
-from .mio_router import HANDOFF_RESERVE_MS, MIN_AI_ATTEMPT_MS, MioRouter
+from .mio_router import HANDOFF_RESERVE_MS, MioRouter
 from .mio_socket_client import (
     PROBE_MAX_S,
-    LocalAdmissionReader,
-    LocalSocketClient,
     ReferenceSocketClient,
 )
 from .principal import PrincipalClass, PrincipalPolicy
@@ -69,23 +65,13 @@ ROUTE_VERB = Verb(
     ),
     admits=frozenset({PrincipalClass.OPERATOR, PrincipalClass.SERVICE}),
 )
-from .mio_generation_epoch import EpochVerb
-
-ADVISE_VERB = EpochVerb(
+ADVISE_VERB = Verb(
     "mio.advise",
     arguments=(Argument("deadline_ms", ArgumentKind.ORDINAL, maximum=60_000),),
     admits=frozenset({PrincipalClass.OPERATOR, PrincipalClass.SERVICE}),
     accepts_payload=True,
     payload_contract="azazel_nexus.local_advisory.read_frame",
 )
-POLL_GENERATION_RESULT_VERB = EpochVerb(
-    "mio.generation.result",
-    arguments=(Argument("deadline_ms", ArgumentKind.ORDINAL, maximum=50),) + tuple(
-        Argument(name, ArgumentKind.IDENTIFIER) for name in
-        ("result_handle", "generation_id", "frame_id", "trace_id")),
-    admits=frozenset({PrincipalClass.SERVICE}),
-)
-
 #: No `mio.context.observe`: the Knowledge Context broker and its
 #: observation service were removed on 2026-12-02 (ADR-0013).
 
@@ -97,8 +83,10 @@ POLL_GENERATION_RESULT_VERB = EpochVerb(
 REGISTRY = VerbRegistry([ROUTE_VERB, ADVISE_VERB])
 #: The explainer's own listener (`mio-advise`, group azmio-advise): advice
 #: only. Its client holds that group and not the operator group (#213 O1).
-ADVISE_REGISTRY = VerbRegistry([ADVISE_VERB, POLL_GENERATION_RESULT_VERB])
-LOCAL_REFUSAL = "HG-05 Core reserve unmeasured; no local provider admitted"
+#: No `mio.generation.result`: the slow generation lane left with local
+#: model inference (ADR-0016). An older build's poll rows stay in the route
+#: ledger as written; nothing reads them.
+ADVISE_REGISTRY = VerbRegistry([ADVISE_VERB])
 CAPABILITY_INTERVAL_SECONDS = 10
 #: Per-principal request rate (#211 S4). The explainer sends at most six
 #: advice requests a minute; an operator's interactive use is a few a minute.
@@ -124,50 +112,45 @@ REQUEST_MARKER = "mio.entry.request"
 #: delivering the handoff reply before the request's deadline. Software budget.
 ENTRY_DELIVERY_RESERVE_MS = 30
 # The shared deterministic assessment is the short time-scale lane. It runs
-# before capability probes and any optional model attempt, while preserving
-# the request's one deadline and leaving the final delivery reserve intact.
+# before the capability probes, while preserving the request's one deadline
+# and leaving the final delivery reserve intact.
 FAST_ASSESS_MAX_S = 0.25
 #: A reference fetch is not started with less than this left of its share;
 #: the handoff is then delivered at once with `reference_reason: deadline`.
 MIN_REFERENCE_FETCH_MS = 50
-#: Ledger writes made before the first AI attempt (request marker, request
-#: record, capability record, availability, selection) are accounted for
+#: Ledger writes made before the handoff (request marker, request record,
+#: capability record, availability, selection) are accounted for
 #: explicitly: this much of the request's deadline is set aside for them.
 LEDGER_ALLOWANCE_MS = 50
 #: Readiness probes taken for a request come out of its one deadline. The two
 #: probes run one after the other and together take at most a quarter of
-#: what is left after the handoff reserve, one minimal AI attempt and the
-#: ledger allowance (each gets half of that quarter, never more than
-#: `PROBE_MAX_S`). Below `MIN_PROBE_S` each, nothing is probed for the request
-#: and the availability record says so. When an advice request also reads
-#: locald's admission (`LocalAdmissionReader`, only while
-#: `LOCAL_MODEL_ADMISSION_ENABLED` is on), the quarter is shared by three
-#: reads, a third each, so the bound below holds unchanged; below
-#: `MIN_PROBE_S` the admission is not read and LOCAL is not permitted.
-#:
-#: The guarantee this gives (software, not measured): with deadline D ms,
-#: left = D - HANDOFF_RESERVE_MS - MIN_AI_ATTEMPT_MS - LEDGER_ALLOWANCE_MS, the
-#: probes take at most left/4, so the first AI attempt starts (with at least
-#: MIN_AI_ATTEMPT_MS) whenever the ledger writes before it take no more than
-#: LEDGER_ALLOWANCE_MS + 3*left/4. For the explainer's 500 ms: probes at most
-#: 37.5 ms, the first attempt starts while those writes take at most 162.5 ms,
-#: and it gets at least 212.5 ms when they take at most 50 ms. A second
-#: attempt starts only if the first returns while MIN_AI_ATTEMPT_MS plus the
-#: reserve is still left; nothing guarantees it.
+#: what is left after the handoff reserve and the ledger allowance (each gets
+#: half of that quarter, never more than `PROBE_MAX_S`). Below `MIN_PROBE_S`
+#: each, nothing is probed for the request and the availability record says
+#: so. There is no admission read any more: local model admission left with
+#: ADR-0016, and with it the AI attempt the probes used to leave room for.
 MIN_PROBE_S = 0.005
+#: What the fast lane leaves for the two probes: each needs `MIN_PROBE_S` of a
+#: quarter of what is left, so eight of them in all.
+PROBE_FLOOR_S = 8 * MIN_PROBE_S
 
 
-def locald_absent() -> bool:
-    """Whether locald is absent: its service account or its socket is missing.
+#: What the removed locald probe read on every node: locald was never
+#: granted (its `local_model_provider` wiring was never satisfied) and was
+#: removed with ADR-0016. The capability reading keeps its shape, so status
+#: and its golden text read exactly what they read before.
+LOCALD_RETIRED_OBSERVATION = "local_unavailable"
 
-    Reads names and paths only; nothing is sent. A running locald that refuses,
-    times out or fails is not absent, so it never selects the local fallback.
+
+class RetiredLocald:
+    """The `local` dimension's observation, now fixed; nothing is probed.
+
+    Kept as the one seam the capability reading takes its `local` word from,
+    so the reading's shape and its writers stay as they were.
     """
-    try:
-        pwd.getpwnam("azmio")
-    except KeyError:
-        return True
-    return not socket_path("mio").exists()
+
+    def observe(self, *, deadline_s: float = PROBE_MAX_S) -> str:
+        return LOCALD_RETIRED_OBSERVATION
 
 
 class PrincipalRate:
@@ -193,8 +176,6 @@ class PrincipalRate:
 class MioEntryService:
     def __init__(
         self, *, profile_reader: Callable[[], MioProfile] = commissioned_profile,
-        local_admitted: Callable[[], bool] = lambda: False,
-        predictions_reader: Callable[[], dict] = dict,
         router: MioRouter | None = None,
         clock: Callable[[], float] = time.monotonic,
         wall_clock: Callable[[], float] = time.time,
@@ -203,16 +184,13 @@ class MioEntryService:
         self._fast_slot = threading.Lock()
         self._explainer_uid = self._account_uid("azexplain")
         self._arbiter_uid = self._account_uid("azarbiter")
-        self.local = LocalSocketClient()
-        self.router = router if router is not None else MioRouter(
-            local=self.local, monotonic=clock)
-        #: The model-free reference service. Separate from `local`: a node with
-        #: no admitted model still reaches it, and it can reach no model verb.
+        self.local = RetiredLocald()
+        self.router = router if router is not None else MioRouter(monotonic=clock)
+        #: The model-free reference service. Separate from `local`, which
+        #: hosts only the fast assessment.
         #: It reads the router's clock, the one the request's deadline is on.
         self.reference = ReferenceSocketClient(clock=lambda: self.router.monotonic())
         self._profile_reader = profile_reader
-        self._local_admitted = local_admitted
-        self._predictions_reader = predictions_reader
         self._clock = clock
         self._last_capability = None
         self._next_capability_check = 0.0
@@ -629,33 +607,8 @@ class MioEntryService:
     def probe_share_s(self, deadline_at: float, reads: int = 2) -> float:
         """Each probe's bound for this request (see `LEDGER_ALLOWANCE_MS`)."""
         left_ms = ((deadline_at - self.router.monotonic()) * 1000 - HANDOFF_RESERVE_MS
-                   - MIN_AI_ATTEMPT_MS - LEDGER_ALLOWANCE_MS)
+                   - LEDGER_ALLOWANCE_MS)
         return min(PROBE_MAX_S, left_ms / 4 / reads / 1000)
-
-    def _reads_admission(self, is_advice: bool) -> bool:
-        """Whether this request reads locald's admission over its socket."""
-        reader = self._local_admitted
-        return is_advice and isinstance(reader, LocalAdmissionReader) and reader.enabled()
-
-    def _local_admission(self, deadline_at: float, budgeted: bool) -> bool:
-        """`local_admitted` for this request; anything but True is False.
-
-        A socket reader gets a third of the probe quarter, measured again
-        now, so the probes before it and this read together stay within
-        that quarter. An injected reader is called as it always was.
-        """
-        reader = self._local_admitted
-        try:
-            if budgeted:
-                each = self.probe_share_s(deadline_at, reads=3)
-                if each < MIN_PROBE_S:
-                    return False
-                return reader(deadline_s=each) is True
-            return reader() is True
-        except (AuditUnavailable, AuditChainBroken):
-            raise
-        except Exception:  # noqa: BLE001 - an unreadable admission is no admission
-            return False
 
     def _observe_within(self, deadline_at: float, reads: int = 2) -> str:
         each = self.probe_share_s(deadline_at, reads)
@@ -670,7 +623,7 @@ class MioEntryService:
     def _shared_fast_assistance(self, frame: dict, budget_s: float) -> dict:
         """The shared model-free core, run in this process: no socket, no network.
 
-        Reached only when locald is absent. It gets what is left of the
+        It gets what is left of the
         request's one deadline; if none is left, or the package or core fails,
         the result is the explicit degraded status, never an executed assessment.
         """
@@ -720,26 +673,11 @@ class MioEntryService:
         deadline_at = self.router.monotonic() + request.arguments["deadline_ms"] / 1000
         verb_name = getattr(getattr(request, "verb", None), "name", None)
         is_advice = verb_name == ADVISE_VERB.name
-        epoch_args = ({'caller_epoch': request.arguments['caller_epoch']}
-                      if 'caller_epoch' in request.arguments else {})
         explainer = (principal is not None and self._explainer_uid is not None
                      and principal.uid == self._explainer_uid
                      and PrincipalClass.SERVICE in principal.classes)
-        if epoch_args and not explainer:
-            raise RequestRefused(Refusal.PRINCIPAL_DENIED, 'generation_epoch_explainer')
-        if verb_name == POLL_GENERATION_RESULT_VERB.name:
-            if not explainer:
-                raise RequestRefused(Refusal.PRINCIPAL_DENIED, "generation_result_explainer")
-            receipt = {"state": "queued", "usage": "unknown",
-                       **{key: request.arguments[key] for key in
-                          ("result_handle", "generation_id", "frame_id", "trace_id")}}
-            value = self.local.generation_result(
-                receipt, deadline_s=request.arguments["deadline_ms"] / 1000, **epoch_args)
-            return {"outcome": "generation_result", "slow_analysis": value,
-                    **({'generation_metadata': self.local.last_generation_metadata} if epoch_args else {})}
         if explainer and not is_advice:
             raise RequestRefused(Refusal.PRINCIPAL_DENIED, "explainer_verb")
-        local_request = None
         fast_assistance = None
         skip_fast_assistance = False
         if is_advice:
@@ -764,42 +702,24 @@ class MioEntryService:
                                     edge_fast_assistance_unavailable(frame))
             self._mark(key)
             self.router._record(request_event(frame))
-            # Give the model-free shared core first use of a small, fixed
-            # portion of this request's deadline. The result remains its own
-            # `fast_assistance` field; it neither selects a route nor replaces
-            # the router's optional deep local advisory attempt.
+            # Give the model-free shared core first use of this request's
+            # deadline. The result remains its own `fast_assistance` field; it
+            # does not select a route.
             remaining = (deadline_at - self.router.monotonic()
                          - ENTRY_DELIVERY_RESERVE_MS / 1000)
-            # Cap the optional fast lane by the slack left after reserving the
-            # minimum deep attempt, handoff/delivery time, ledger allowance,
-            # and three minimum probe shares. The final admission share is
-            # recalculated after both observations, so its worst-case bound is
-            # 5/72 of the initial probe remainder; 15 * MIN_PROBE_S leaves
-            # 75ms for all three. locald separately holds 20ms for its reply,
-            # leaving up to 25ms for the shared core at an otherwise clean
-            # 500ms request. Any earlier ledger or later gate work is charged
-            # to the same deadline and probes are skipped below their minimum.
+            # Cap the fast lane by what the handoff, delivery, ledger writes
+            # and the two minimum probe shares still need. Any earlier ledger
+            # or later gate work is charged to the same deadline, and probes
+            # are skipped below their minimum.
             fast_budget = max(0.0, remaining - HANDOFF_RESERVE_MS / 1000
-                              - MIN_AI_ATTEMPT_MS / 1000 - LEDGER_ALLOWANCE_MS / 1000
-                              - (15 * MIN_PROBE_S))
+                              - LEDGER_ALLOWANCE_MS / 1000 - PROBE_FLOOR_S)
             try:
                 if not skip_fast_assistance:
-                    if fast_budget <= 0:
-                        from .mio_socket_client import fast_assessment_degraded
-                        fast_assistance = fast_assessment_degraded("timeout")
-                    else:
-                        started = self.router.monotonic()
-                        fast_assistance = self.local.assess(
-                            frame, deadline_s=min(FAST_ASSESS_MAX_S, fast_budget), **epoch_args)
-                        # Only an absent locald (dependency unavailable, no
-                        # socket or account) hands the same core to this
-                        # process. A timeout, refusal or a locald-run core
-                        # failure keeps its own degraded status.
-                        if (fast_assistance["dependency_outcome"]["knowledge"] == "unavailable"
-                                and locald_absent()):
-                            fast_assistance = self._shared_fast_assistance(
-                                frame, fast_budget - (self.router.monotonic() - started))
-                    fast_assistance = read_fast_assistance(fast_assistance)
+                    # The shared core runs in this process, as it always did
+                    # on a node without locald (every node: locald was never
+                    # granted, and left with ADR-0016).
+                    fast_assistance = read_fast_assistance(
+                        self._shared_fast_assistance(frame, fast_budget))
             except Exception:
                 from .mio_socket_client import fast_assessment_degraded
                 fast_assistance = read_fast_assistance(
@@ -811,39 +731,21 @@ class MioEntryService:
                          "ledger_seq": self.router.ledger.head()[0]}
                 if fast_assistance is not None:
                     reply["fast_assistance"] = fast_assistance
-                    reply["slow_analysis"] = getattr(
-                        self.local, 'last_slow_analysis',
-                        {"state": "closed", "usage": "unknown"})
-                if epoch_args:
-                    reply['generation_metadata'] = getattr(self.local, 'last_generation_metadata', None)
                 return reply
-            local_request = SimpleNamespace(
-                verb=INFER_VERB, arguments={'deadline_ms': request.arguments['deadline_ms']}, payload=frame,
-            )
         else:
             privacy = PrivacyClass(request.arguments["privacy_class"])
             self._mark(key)
-        # Observations remain separate from admission and prediction. Even a
-        # reachable daemon cannot lift HG-05. A capability sample taken for
-        # this request is reused, so both records describe the same
-        # observation and the request probes the local daemon once.
-        # Probe time comes out of this request's deadline (`MIN_PROBE_S`).
-        budgeted = self._reads_admission(is_advice)
-        local = self._observe_within(deadline_at, 3 if budgeted else 2)
+        # A capability sample taken for this request is reused, so both
+        # records describe the same observation. Its time comes out of this
+        # request's deadline (`MIN_PROBE_S`).
+        local = self._observe_within(deadline_at)
         profile = self._profile_reader()
         self.router._record({
             "event_type": "mio.entry.availability",
             "local": local,
-            "local_refusal": LOCAL_REFUSAL,
         })
-
-        # Read last, nearest the selection it informs; only advice may go LOCAL.
-        local_admitted = is_advice and self._local_admission(deadline_at, budgeted)
         result = self.router.handle(
-            local_request=local_request,
             profile=profile, privacy_class=privacy,
-            local_admitted=local_admitted, local_refusal=LOCAL_REFUSAL,
-            predictions=self._predictions_reader() if is_advice else {},
             deadline_ms=request.arguments["deadline_ms"],
             deadline_at=deadline_at,
         )
@@ -852,35 +754,22 @@ class MioEntryService:
             "reason": result.selection.reason,
             "ledger_seq": self.router.ledger.head()[0],
         }
-        if is_advice and result.reply.get("outcome") == "advisory":
-            reply["advice"] = result.reply.get("advice")
-            reply["fields"] = result.reply.get("fields", {})
-            if result.route is Route.LOCAL:
-                from azazel_nexus.local_advisory import read_delivered
-
-                reply.update(read_delivered(result.reply))
-        if is_advice and result.route is Route.DETERMINISTIC_HANDOFF:
+        if is_advice:
             reply.update(self._handoff(frame, result, deadline_at))
-        if is_advice and fast_assistance is not None:
-            reply["fast_assistance"] = fast_assistance
-            reply["slow_analysis"] = getattr(self.local, 'last_slow_analysis',
-                                             {"state": "closed", "usage": "unknown"})
-        if epoch_args:
-            reply['generation_metadata'] = getattr(self.local, 'last_generation_metadata', None)
+            if fast_assistance is not None:
+                reply["fast_assistance"] = fast_assistance
         return reply
 
 
 def prepare_shared_core() -> bool:
     """Import the shared model-free core before serving; never raises.
 
-    When locald is absent, `_shared_fast_assistance` runs the core in this
-    process with what is left of the request's one deadline (about 40 ms of a
-    clean 500 ms advise request). The first import of the shared package
-    takes about as long on its own (measured 42-82 ms in the isolated
-    container), so a first request that also paid for the import would time
-    out by chance. locald pays the import at start for the same reason
-    (`LocalRuntimeService.__init__`); so does this daemon, before READY. An
-    absent or broken package is the same degradation as before.
+    `_shared_fast_assistance` runs the core in this process with what is
+    left of the request's one deadline. The first import of the shared
+    package takes tens of milliseconds on its own (measured 42-82 ms in the
+    isolated container), so a first request that also paid for the import
+    would time out by chance. This daemon pays it before READY. An absent or
+    broken package is the same degradation as before.
     """
     try:
         from . import mio_fast_assistance  # noqa: F401
@@ -905,10 +794,7 @@ def main(
     from .runtime_paths import mio_status_path, ui_copy_path
     from .status_snapshot import SnapshotWriter
 
-    # Locald's own admission result, read per advice request within its
-    # deadline. Off (`LOCAL_MODEL_ADMISSION_ENABLED`), it reads False without
-    # touching the socket, exactly as the constructor default did.
-    service = MioEntryService(local_admitted=LocalAdmissionReader())
+    service = MioEntryService()
     # Paid here, before READY, never inside a request's fast-lane budget.
     prepare_shared_core()
     try:

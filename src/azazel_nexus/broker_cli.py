@@ -8,7 +8,7 @@ from pathlib import Path
 from .commissioning import CommissioningRecord, ConfirmedRole
 from .integration_broker.broker import Broker
 from .integration_broker.confinement import AdapterCommissioning, CredentialRef
-from .model_paths import bounded_read
+from .bounded_file import bounded_read
 
 
 def broker_root(root=None):

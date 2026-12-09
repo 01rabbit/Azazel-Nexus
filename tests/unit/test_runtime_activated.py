@@ -23,7 +23,6 @@ from pathlib import Path
 import pytest
 
 from azazel_nexus.activation import (
-    ARTIFACT_TRANSPORT,
     CORE_UNITS,
     ActivationLease,
     ActivationOutcome,
@@ -58,7 +57,7 @@ NOW = "2026-09-20T12:00:00Z"
 ACTOR = "operator@console"
 DIGEST = "sha256:" + "0" * 64
 
-EDGE_UNIT = next(d for d in CORE_UNITS if d.tier is UnitTier.EDGE_BASELINE)
+EDGE_UNIT = next(d for d in CORE_UNITS if d.name == "azazel-edge-core.service")
 ENFORCING = UnitDefinition(
     "azazel-enforced.service", UnitTier.ENFORCEMENT, "azenforce", "applies one intent"
 )
@@ -662,10 +661,10 @@ def test_a_mask_reply_that_did_not_take_effect_is_a_manager_failure():
 #: The modules allowed to start a process, contained the way
 #: `fabric_boundary.py` contains the Fabric import.
 #:
-#: **Two, and the count is asserted.** Until Nexus#114 it was one. The second
-#: is `mio_supervisor.py`, which starts a *long-lived* process and watches it
-#: -- readiness, a crash, a restart against a finite budget, bounded output --
-#: where the probe runs a fixed contract once and exits.
+#: **Two, and the count is asserted.** Until Nexus#114 it was one; the
+#: second was `mio_supervisor.py`, which started and watched the local model
+#: server, and left with it (ADR-0016). The other is `debian_packages.py`, the
+#: fixed dpkg observer.
 #:
 #: Naming each one is the point: you can say where this product executes, and
 #: a third module cannot acquire the ability by accident.
@@ -676,19 +675,17 @@ def test_a_mask_reply_that_did_not_take_effect_is_a_manager_failure():
 #: property this scan exists for -- that you can name the places that execute
 #: -- instead of trading it away. `tests/unit/test_edge_probed.py` holds the
 #: narrower rules that apply inside it.
-EXECUTING_MODULES = {"edge_probed.py", "mio_supervisor.py", "debian_packages.py"}
+EXECUTING_MODULES = {"edge_probed.py", "debian_packages.py"}
 
 #: Kept as the old name so that a reader of the history sees the boundary
 #: move rather than a rename.
 EXECUTING_MODULE = "edge_probed.py"
 
 
-def test_only_three_named_modules_may_execute():
+def test_only_two_named_modules_may_execute():
     """A new executor requires a deliberate change to this exact allowlist."""
 
-    assert EXECUTING_MODULES == {
-        "edge_probed.py", "mio_supervisor.py", "debian_packages.py"
-    }
+    assert EXECUTING_MODULES == {"edge_probed.py", "debian_packages.py"}
     for name in sorted(EXECUTING_MODULES):
         path = RUNTIME / name
         assert path.exists(), f"{name} is exempt and does not exist"
@@ -699,7 +696,7 @@ def test_only_three_named_modules_may_execute():
 
 
 def test_the_runtime_builds_no_command_line_anywhere_but_the_probe():
-    """Only the probe/supervisor and fixed dpkg observer may start processes.
+    """Only the probe and the fixed dpkg observer may start processes.
 
     The systemd D-Bus route takes a unit name as a typed parameter. The package
     observer is separately reviewed and tested against one absolute executable,
@@ -762,48 +759,20 @@ def test_the_exempt_module_exists_and_still_executes():
 # -- what this distribution can serve, read from the distribution ---------
 
 
-def test_this_build_wires_no_artifact_transport():
-    """The shipped answer, and the reason `az-model-fetchd` stays masked.
+def test_this_build_wires_nothing():
+    """No unit needs a wiring capability (the fetcher and locald left with
+    ADR-0016), so the distribution answers the empty set."""
 
-    Asserted against the endpoint table itself rather than against a constant,
-    so that a build which *did* wire a transport would fail this test rather
-    than silently keep the claim.
-    """
-
-    from azazel_nexus_runtime.model_fetch import ENDPOINT_FOR
-
-    assert ENDPOINT_FOR == {}
     assert wired_capabilities() == frozenset()
 
 
-def test_the_capability_is_derived_from_the_table_not_declared(monkeypatch):
-    """Fill the table and the transport reports as wired, with no code change.
-
-    A flag would be a second place the truth is written down, and the one that
-    is wrong is always the one nobody looked at.
-    """
-
-    import azazel_nexus_runtime.activated as activated
-
-    monkeypatch.setattr(activated, "ENDPOINT_FOR", {"vendor-primary": object()})
-    assert activated.wired_capabilities() == frozenset({ARTIFACT_TRANSPORT})
-
-
-def test_a_pass_asks_the_distribution_rather_than_assuming(tmp_path, monkeypatch):
-    """The daemon's default is the real answer, not an optimistic one."""
-
-    import azazel_nexus_runtime.activated as activated
+def test_a_pass_withholds_nothing_for_wiring(tmp_path):
+    """The daemon's default is the real answer, and it withholds no unit for it."""
 
     daemon, _ = _daemon(tmp_path)
     outcome = daemon.activate(now=NOW, actor=ACTOR, lease=_lease())
-    assert "azazel-model-fetchd.service" in outcome.withheld
-
-    monkeypatch.setattr(activated, "ENDPOINT_FOR", {"vendor-primary": object()})
-    daemon, _ = _daemon(tmp_path)
-    granted = daemon.activate(now=NOW, actor=ACTOR, lease=_lease())
-    assert "azazel-model-fetchd.service" in granted.granted, (
-        "the pass ignored the distribution and used a fixed set"
-    )
+    assert not any(v.reason.startswith("wiring_absent") for v in outcome.verdicts)
+    assert "azazel-model-fetchd.service" not in outcome.withheld + outcome.granted
 
 
 def test_lease_bearing_pass_loads_edge_evidence_without_claiming_ready(tmp_path, monkeypatch):

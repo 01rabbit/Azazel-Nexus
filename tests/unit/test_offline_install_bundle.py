@@ -18,6 +18,8 @@ import io
 import json
 import lzma
 import os
+import shutil
+import signal
 import subprocess
 import sys
 import tarfile
@@ -26,6 +28,7 @@ from pathlib import Path
 
 import pytest
 
+from tests.unit.test_bootstrap_tmpfiles_packaging import _copy_installer_tree
 from tests.unit.test_offline_bundle import _repo
 from tools import build_wheelhouse, offline_bundle
 from tools.build_offline_bundle import _inputs, build_install_bundle, repository_identity
@@ -692,6 +695,24 @@ def test_the_wheelhouse_builder_refuses_a_host_that_is_not_the_target(tmp_path, 
     assert not (tmp_path / "wh").exists()
 
 
+def test_wheelhouse_rejects_zlib_ng_before_downloading_or_building(tmp_path, monkeypatch):
+    target = offline_bundle.TARGETS[build_wheelhouse.TARGET]
+    major, minor = target["python_version"]
+
+    def run_probe(argv):
+        assert argv[:3] == ["target-python", "-I", "-c"]
+        if "platform.machine()" in argv[3]:
+            return f"{target['architecture']} {major} {minor}\n"
+        assert "zlib.ZLIB_RUNTIME_VERSION" in argv[3]
+        return "1.3.1.zlib-ng\n"
+
+    monkeypatch.setattr(build_wheelhouse, "_run", run_probe)
+    output = tmp_path / "wh"
+    with pytest.raises(ValueError, match=r"zlib-ng \(1\.3\.1\.zlib-ng\).*classic zlib"):
+        build_wheelhouse.build_wheelhouse(ROOT, output, python="target-python")
+    assert not output.exists()
+
+
 # -- the hash-pinned, no-index install ----------------------------------------
 
 
@@ -1304,6 +1325,51 @@ def _extracted(built, tmp_path):
     return extracted, hashlib.sha256(extracted.manifest_bytes).hexdigest()
 
 
+def test_verified_tree_survives_interrupted_install_and_identical_retry(tmp_path, empty_third_party_lock):
+    """The real installer must not create undeclared files in its own bundle."""
+    installer = _copy_installer_tree(tmp_path)
+    root = _repo(tmp_path / "bundle-repo")
+    shutil.copytree(installer, root, dirs_exist_ok=True)
+    lock = root / "packaging/offline/requirements-x86_64-cp313.lock"
+    lock.write_bytes(b"")
+    stager = root / "tools/stage_runtime_entrypoints.py"
+    checkpoint = tmp_path / "first-staged-attempt"
+    stager.write_text(
+        "import os, signal\n"
+        "from pathlib import Path\n"
+        f"checkpoint = Path({str(checkpoint)!r})\n"
+        "if not checkpoint.exists():\n"
+        "    checkpoint.touch()\n"
+        "    os.kill(os.getppid(), signal.SIGTERM)\n"
+        "    raise SystemExit(1)\n"
+        + stager.read_text(encoding="utf-8"),
+        encoding="utf-8",
+    )
+    subprocess.run(["git", "add", "-A"], cwd=root, check=True)
+    subprocess.run(
+        ["git", "-c", "user.name=Bundle Test", "-c", "user.email=bundle-test@example.invalid",
+         "commit", "-qm", "add installer fixture"],
+        cwd=root, check=True,
+    )
+    wheelhouse = _wheelhouse(tmp_path / "wheels", repository_identity(root)["commit"])
+    archive = tmp_path / "installer.tar.gz"
+    build_install_bundle(root, archive, wheelhouse=wheelhouse)
+    tree = tmp_path / "verified"
+    _, verified = offline_bundle.extract_and_verify(archive, tree)
+    expected = verified["manifest_sha256"]
+    command = ["sh", str(tree / "source/packaging/install.sh"),
+               "--without-accounts", "--without-service-manager"]
+    environment = {**os.environ, "DESTDIR": str(tmp_path / "installed"), "PYTHON": sys.executable}
+
+    interrupted = subprocess.run(command, env=environment, capture_output=True, timeout=60)
+    assert interrupted.returncode == -signal.SIGTERM, interrupted.stderr
+    assert offline_bundle.recheck_tree(tree, expected_manifest_sha256=expected)["recheck"] == "pass"
+
+    for _ in range(2):
+        subprocess.run(command, env=environment, capture_output=True, check=True, timeout=60)
+        assert offline_bundle.recheck_tree(tree, expected_manifest_sha256=expected)["recheck"] == "pass"
+
+
 def test_recheck_passes_on_an_untouched_tree(built, tmp_path):
     _, digest = _extracted(built, tmp_path)
     report = offline_bundle.recheck_tree(tmp_path / "out", expected_manifest_sha256=digest)
@@ -1753,6 +1819,34 @@ def test_source_archive_extraction_preserves_member_mtime(tmp_path):
     assert extracted.stat().st_mtime == 315532800
 
 
+def test_remote_mio_build_fetches_its_exact_commit(tmp_path, monkeypatch):
+    build = build_wheelhouse.SOURCE_BUILDS["azazel-mio"]
+    fetched = []
+
+    def fake_run(argv, *, env=None):
+        if "fetch" in argv:
+            assert "--no-tags" in argv
+            assert argv[-2:] == [build["repository"], build["commit"]]
+            fetched.append(argv[-1])
+        if "rev-parse" in argv:
+            assert fetched == [build["commit"]]
+            assert argv[-1] == f"{build['commit']}^{{commit}}"
+            return fetched[0] + "\n"
+        if "archive" in argv:
+            assert argv[-1] == fetched[0]
+            output = next(arg for arg in argv if arg.startswith("--output="))
+            with tarfile.open(output.removeprefix("--output="), "w") as archive:
+                data = b"[project]\n"
+                info = tarfile.TarInfo("pyproject.toml")
+                info.size, info.mode = len(data), 0o644
+                archive.addfile(info, io.BytesIO(data))
+        return ""
+
+    monkeypatch.setattr(build_wheelhouse, "_run", fake_run)
+    tree = build_wheelhouse.fetch_source_build("azazel-mio", tmp_path)
+    assert (tree / "pyproject.toml").read_bytes() == b"[project]\n"
+
+
 def test_the_fabric_tree_is_archived_by_commit_with_normalised_modes(tmp_path, monkeypatch):
     build = build_wheelhouse.SOURCE_BUILDS["azazel-fabric"]
     calls = []
@@ -1915,3 +2009,38 @@ def test_a_lab_pin_never_admits_an_x86_64_package_on_the_baseline(tmp_path, monk
     edge = _edge_package(tmp_path / "edge", cpu="x86_64")
     with pytest.raises(BundleRefused, match="pins no Edge artifact"):
         offline_bundle.verify_edge_slot(edge, "debian-13-x86_64-cp313")
+
+
+def test_gateway_option_requires_running_installer(tmp_path, monkeypatch):
+    monkeypatch.setattr(offline_bundle, "_require_root", lambda: None)
+    with pytest.raises(offline_bundle.BundleRefused, match="--gateway requires --run-installer"):
+        offline_bundle.install(tmp_path / "archive", tmp_path / "tree", tmp_path / "venv",
+                   Path("/usr/bin/python3"), installer_options=("--gateway",))
+    assert not (tmp_path / "tree").exists()
+    assert not (tmp_path / "venv").exists()
+
+
+def test_gateway_edge_slot_requires_separate_reviewed_pin_and_signature(tmp_path, monkeypatch):
+    from _edge_package_fixture import write_package
+    from azazel_nexus.edge_package import GATEWAY_OBSERVATION_CAPABILITY, GATEWAY_PINS
+
+    directory = tmp_path / "edge"
+    directory.mkdir()
+    installed = tmp_path / "installed"
+    pin = GATEWAY_PINS["x86_64"]
+    digest, _ = write_package(installed, pin=pin,
+                              manifest_overrides={"capabilities": [GATEWAY_OBSERVATION_CAPABILITY]})
+    for name in (pin.manifest_name, pin.artifact_name):
+        (installed / name).rename(directory / name)
+    signature = directory / (pin.manifest_name + ".sig")
+
+    def reviewed(*, target, gateway=False):
+        return (digest.removeprefix("sha256:"), pin.artifact_name) if gateway else None
+
+    monkeypatch.setattr(offline_bundle, "reviewed_edge_digest", reviewed)
+    with pytest.raises(BundleRefused, match="must hold exactly"):
+        offline_bundle.verify_edge_slot(directory)
+    signature.write_bytes(b"x" * 64)
+    result = offline_bundle.verify_edge_slot(directory)
+    assert result["state"] == "verified-integrity"
+    assert result["admitted"] is False

@@ -830,10 +830,10 @@ def test_every_address_in_the_suite_is_locally_administered():
 KERNEL_NAMES = ("enp4s0", "enp5s0")
 
 
-def _sysfs_tree(tmp_path: Path) -> Path:
+def _sysfs_tree(tmp_path: Path, names=KERNEL_NAMES) -> Path:
     root = tmp_path / "sys"
     net = root / "class" / "net"
-    for index, name in enumerate(KERNEL_NAMES):
+    for index, name in enumerate(names):
         slot = f"0000:0{index + 4}:00.0"
         bus = root / "devices" / "pci0000:00" / slot
         bus.mkdir(parents=True)
@@ -891,18 +891,25 @@ def _protected_node(tmp_path: Path) -> dict:
     }
 
 
-def _cli(tmp_path, node, *, answers, texts, confirms, audit=None, architecture="x86_64"):
+def _cli(tmp_path, node, *, answers, texts, confirms, audit=None, architecture="x86_64",
+         gateway=False, gateway_reader=None):
     import io
 
-    from azazel_nexus.cli import main
+    from azazel_nexus.cli import _cmd_hil_preflight, main
 
     out = io.StringIO()
     answered = iter(answers)
     confirmed = iter(confirms)
     written = iter(texts)
+    names = (*KERNEL_NAMES, "wlan7") if gateway else KERNEL_NAMES
+    sysfs = _sysfs_tree(tmp_path, names)
+    if gateway:
+        phy = sysfs / names[-1] / "phy80211"
+        phy.mkdir()
+        (phy / "name").write_text("phy-synthetic")
     argv = [
         "--sysfs",
-        str(_sysfs_tree(tmp_path)),
+        str(sysfs),
         "hil-preflight",
         "--record-dir",
         str(node["record_dir"]),
@@ -919,6 +926,8 @@ def _cli(tmp_path, node, *, answers, texts, confirms, audit=None, architecture="
         "--boot-id",
         str(node["boot_id"]),
     ]
+    if gateway:
+        argv += ["--gateway"]
     if audit is not None:
         argv += ["--audit", str(audit)]
     # This helper already supplies synthetic OS, RAM, TPM and storage. Do not
@@ -927,14 +936,20 @@ def _cli(tmp_path, node, *, answers, texts, confirms, audit=None, architecture="
     def collect(**kwargs):
         return preflight.collect_readonly_inventory(**kwargs, uname=lambda: os.uname_result(
             ("Linux", "synthetic", "synthetic-kernel", "synthetic", architecture)))
-    with patch("azazel_nexus.cli.collect_readonly_inventory", side_effect=collect):
+    def command(*args):
+        return _cmd_hil_preflight(*args, gateway_topology_reader=gateway_reader)
+
+    with (
+        patch("azazel_nexus.cli.collect_readonly_inventory", side_effect=collect),
+        patch("azazel_nexus.cli._cmd_hil_preflight", side_effect=command),
+    ):
         code = main(
             argv,
             out=out,
             ask=lambda prompt, choices: next(answered),
             confirm=lambda prompt: next(confirmed),
             text=lambda prompt: next(written),
-            permanent_mac_reader=lambda name: f"02:00:00:00:00:{KERNEL_NAMES.index(name):02x}",
+            permanent_mac_reader=lambda name: f"02:00:00:00:00:{names.index(name):02x}",
         )
     return code, out.getvalue()
 
@@ -945,7 +960,7 @@ def test_the_command_answers_ready_on_a_protected_node(tmp_path):
     code, text = _cli(
         tmp_path,
         node,
-        answers=["management", "observation"],
+        answers=["invalid role", " management ", "observation"],
         texts=[SYNTHETIC_ASSET, "approval-synthetic-1"],
         confirms=[True, True, True, True],
         audit=audit,
@@ -955,6 +970,43 @@ def test_the_command_answers_ready_on_a_protected_node(tmp_path):
     assert "runbook: hil-8gib-" in text
     assert (node["record_dir"] / "commissioning.json").is_file()
     AuditLedger(audit).verify()
+
+
+@pytest.mark.parametrize("topology_ok", [False, True])
+def test_gateway_preflight_requires_current_topology_before_persisting(tmp_path, topology_ok):
+    node = _protected_node(tmp_path)
+
+    def topology_reader(topology, readouts):
+        assert topology.bridge == "br0"
+        assert len(readouts) == 3
+        return topology_ok
+
+    code, output = _cli(
+        tmp_path, node,
+        answers=["wan", "protected_wired", "protected_ap"],
+        texts=[SYNTHETIC_ASSET, "approval-synthetic-1"],
+        confirms=[True, True, True, True],
+        gateway=True,
+        gateway_reader=topology_reader,
+    )
+    path = node["record_dir"] / "commissioning.json"
+    if topology_ok:
+        assert code == 0 and READY in output
+        assert "protected_ap=1, protected_wired=1, wan=1" in output
+        document = json.loads(path.read_text())
+        assert document["schema"] == "azazel-nexus/hil-preflight-record/v2"
+        topology = document["gateway_topology"]
+        assert set(topology) == {
+            "bridge", "wan", "protected_wired", "protected_ap",
+            "capture_scope", "management_path", "recovery_path",
+        }
+        assert topology["bridge"] == "br0"
+        assert topology["capture_scope"] == "br0_transit"
+        assert topology["management_path"] == "protected_lan"
+        assert topology["recovery_path"] == "local_console"
+    else:
+        assert code == 1 and "missing: GATEWAY_TOPOLOGY_UNAVAILABLE" in output
+        assert not path.exists()
 
 
 def test_arm64_cannot_pass_the_amd64_hil_campaign_gate(tmp_path):
@@ -1039,6 +1091,62 @@ def test_without_a_prompt_the_command_settles_nothing(tmp_path):
     assert READY not in out.getvalue()
 
 
+def test_process_entrypoint_refuses_redirected_preflight_before_runtime_loading(
+    monkeypatch, capsys
+):
+    import io
+    import sys
+    from importlib import metadata
+
+    from azazel_nexus.cli import main
+
+    monkeypatch.setattr(sys, "argv", ["azazel-nexus", "hil-preflight"])
+    monkeypatch.setattr(sys, "stdin", io.StringIO("CONFIRM\n"))
+    monkeypatch.setattr(metadata, "distribution", lambda name: pytest.fail("loaded runtime"))
+
+    assert main() == 2
+    output = capsys.readouterr()
+    assert not output.out
+    assert "local interactive terminal" in output.err
+
+
+def test_process_entrypoint_selects_the_registered_runtime_adapter(monkeypatch):
+    import io
+    import sys
+    from importlib import metadata
+
+    from azazel_nexus.cli import main
+
+    def adapter(preflight, args, source, out, err):
+        assert args.command == "hil-preflight"
+        assert source is terminal
+        print("runtime adapter selected", file=out)
+        return 19
+
+    class Terminal(io.StringIO):
+        def isatty(self):
+            return True
+
+    entry_points = metadata.EntryPoints([
+        metadata.EntryPoint("hil-preflight", "azazel_nexus_runtime.commission_cli:run_hil_preflight",
+                            "azazel_nexus.operator")
+    ])
+
+    def distribution(name):
+        assert name == "azazel-nexus-runtime"
+        return type("RuntimeDistribution", (), {"entry_points": entry_points})()
+
+    terminal = Terminal()
+    output = Terminal()
+    monkeypatch.setattr(sys, "argv", ["azazel-nexus", "hil-preflight"])
+    monkeypatch.setattr(sys, "stdin", terminal)
+    monkeypatch.setattr(metadata, "distribution", distribution)
+    monkeypatch.setattr(metadata.EntryPoint, "load", lambda self: adapter)
+
+    assert main(out=output) == 19
+    assert output.getvalue() == "runtime adapter selected\n"
+
+
 # -- the document says what the code does ---------------------------------
 
 
@@ -1053,14 +1161,14 @@ def _doc() -> str:
     "statement",
     [
         "It takes no sample, reboots nothing, activates no unit, admits no provider, runs no model and reaches no network.",
-        "**Nothing else.** No operator, no timestamp, no identifier.",
+        "The command takes no operator, timestamp or identifier.",
         "An audit whose instants were chosen by the thing being audited records a story rather than a sequence",
         "A terminal is not one of the two places raw identity may go.",
         "**a preflight with a middle value is a preflight somebody proceeds from.**",
         "**No role is inferred.**",
         "**No value from the inventory appears on either path.**",
         "**so it goes nowhere**: the record is not written at all",
-        "A second format would be a second identity policy.",
+        "Both use the same composite interface identity policy.",
         "A ready preflight says a campaign **may begin**.",
     ],
 )
@@ -1119,12 +1227,8 @@ def test_no_identity_or_instant_can_be_passed_on_the_command_line(rejected, tmp_
         main(["hil-preflight", rejected, "anything"], out=io.StringIO())
 
 
-def test_the_published_command_is_the_bare_one():
-    """Everything the command still accepts is a path the node reads itself
-    from, and every one of them is hidden. What an operator types is
-    `azazel-nexus hil-preflight`."""
-
-    assert _preflight_parser_options() <= {"--help"}
+def test_the_published_options_carry_no_identity():
+    assert _preflight_parser_options() == {"--help", "--gateway"}
 
 
 def test_the_operator_is_the_local_principal_and_not_a_name():
@@ -1277,15 +1381,13 @@ def test_the_principal_and_the_instant_reach_the_encrypted_record(tmp_path):
     assert stored["generation"] == 1
 
 
-def test_the_document_publishes_only_the_bare_command():
-    """The line an operator is given. A document that showed a richer one
-    would be the instruction that puts a name in `ps`."""
+def test_the_document_publishes_only_the_supported_campaign_commands():
 
     text = DOC.read_text(encoding="utf-8")
     assert "```\nazazel-nexus hil-preflight\n```" in text
     # The removed options may be *named* -- the document explains what the
     # node uses instead -- but never shown as something to type.
-    assert re.search(r"hil-preflight\s+--", text) is None
+    assert set(re.findall(r"hil-preflight (--[a-z0-9-]+)", text)) == {"--gateway"}
 
 
 def test_no_document_or_test_instructs_the_removed_options():

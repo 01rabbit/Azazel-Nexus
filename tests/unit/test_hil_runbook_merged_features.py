@@ -121,17 +121,16 @@ def test_reference_runbook_states_the_attempts_causes_and_budgets():
     from azazel_nexus_runtime import incident_explaind, mio_entryd, mio_referenced, mio_router
 
     text = _flat(_text("mio-reference.md"))
-    assert mio_router.MAX_AI_ATTEMPTS == 2 and "More than two attempts" in text
+    # One route, one cause (ADR-0016): the router calls no AI.
+    assert not hasattr(mio_router, "MAX_AI_ATTEMPTS")
     causes = _literals(Path(mio_router.__file__))
-    for cause in ("selected", "ai_attempts_exhausted", "ai_attempts_ended", "fallback",
-                  "no_permitted_fallback", "deadline_budget_insufficient"):
-        assert cause in causes and f"`{cause}`" in text
+    assert "selected" in causes and "`selected`" in text
+    assert "`ai_attempts` 0" in text
     for event in ("mio.entry.request", "mio.route.handoff", "mio.entry.handoff"):
         assert event in _literals(Path(mio_router.__file__)) | _literals(Path(mio_entryd.__file__))
         assert f'"{event}"' in text
     budgets = {
         "HANDOFF_RESERVE_MS": mio_router.HANDOFF_RESERVE_MS,
-        "MIN_AI_ATTEMPT_MS": mio_router.MIN_AI_ATTEMPT_MS,
         "LEDGER_ALLOWANCE_MS": mio_entryd.LEDGER_ALLOWANCE_MS,
         "MIN_REFERENCE_FETCH_MS": mio_entryd.MIN_REFERENCE_FETCH_MS,
         "ENTRY_DELIVERY_RESERVE_MS": mio_entryd.ENTRY_DELIVERY_RESERVE_MS,
