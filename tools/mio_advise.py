@@ -11,6 +11,9 @@ bounded, stripped of control characters, never executed, never parsed for
 commands, and shown as "AI advice (unverified)".
 
 Standard library only. The only address it contacts is Ollama on loopback.
+Loopback alone does not keep the data on the host: an Ollama cloud model
+forwards the prompt off it, so a model name with `cloud` in it is refused, and
+blocking Ollama's own egress is an operating condition (ADR-0022, Decision 6).
 """
 from __future__ import annotations
 
@@ -49,6 +52,7 @@ MAX_ADVICE_CHARS = 1200
 MAX_ADVICE_LINES = 20
 NUM_PREDICT = 384
 INCIDENT_ID = re.compile(r"inc-[0-9a-f]{16}")
+MODEL_NAME = re.compile(r"[a-z0-9][a-z0-9._-]{0,63}(:[a-z0-9._-]{1,64})?")
 
 _INSTRUCTION = {
     "ja": (
@@ -100,6 +104,14 @@ def loopback_endpoint(endpoint: str) -> str:
     return f"http://{netloc}:{port or 11434}"
 
 
+def check_model(model: str) -> str:
+    """A plain local model name; a cloud model (it sends the prompt off the
+    host) or any other form is refused."""
+    if not MODEL_NAME.fullmatch(model) or "cloud" in model:
+        raise AdviceRefused("model_refused")
+    return model
+
+
 def read_incident(path: Path, incident: str = "latest") -> dict:
     """One row of the recent-incidents snapshot, checked by its own strict reader."""
     if incident != "latest" and not INCIDENT_ID.fullmatch(incident):
@@ -133,15 +145,19 @@ def incident_data(row: dict) -> dict:
                           "it out nor knows whether it was carried out)"),
         "policy_reason": row["policy_reason"],
         "technique_ids": list(row["technique_ids"]),
-        "knowledge": [{"technique_id": r["technique_id"], "name": r["name"]}
-                      for r in explanation.get("knowledge_refs", [])[:8]],
     }
+    knowledge = []
     fast = explanation.get("fast_assistance")
     if isinstance(fast, dict):
         data["deterministic_next_checks"] = list(fast.get("next_checks", []))[:8]
         data["deterministic_unknowns"] = list(fast.get("unknowns", []))[:8]
-        data["knowledge"] += [{"technique_id": k.get("technique_id"), "name": k.get("name"),
-                               "summary": k.get("summary")} for k in fast.get("knowledge", [])[:8]]
+        knowledge = [{"technique_id": k.get("technique_id"), "name": k.get("name"),
+                      "summary": k.get("summary")} for k in fast.get("knowledge", [])[:8]]
+    # Each technique once: the fast item (it has a summary) wins over the citation.
+    seen = {k["technique_id"] for k in knowledge}
+    knowledge += [{"technique_id": r["technique_id"], "name": r["name"]}
+                  for r in explanation.get("knowledge_refs", [])[:8] if r["technique_id"] not in seen]
+    data["knowledge"] = knowledge[:8]
     return data
 
 
@@ -183,7 +199,7 @@ def default_opener():
 def generate(endpoint: str, model: str, prompt: str, *, opener=None, timeout=TIMEOUT_S) -> str:
     """One non-streaming /api/generate call. Raises AdviceRefused with a fixed code."""
     body = json.dumps({
-        "model": model, "prompt": prompt, "stream": False, "think": False,
+        "model": check_model(model), "prompt": prompt, "stream": False, "think": False,
         "options": {"temperature": 0.2, "num_predict": NUM_PREDICT, "num_ctx": 4096},
     }).encode()
     request = urllib.request.Request(loopback_endpoint(endpoint) + "/api/generate", data=body,
@@ -193,7 +209,14 @@ def generate(endpoint: str, model: str, prompt: str, *, opener=None, timeout=TIM
             raw = response.read(MAX_RESPONSE_BYTES + 1)
     except urllib.error.HTTPError as error:
         raise AdviceRefused("model_not_found" if error.code == 404 else "ollama_http_error") from None
-    except (urllib.error.URLError, OSError, TimeoutError):
+    except TimeoutError:
+        # Before OSError: with `stream: false` a slow model sends nothing until
+        # it is done, so a timeout means busy, not down.
+        raise AdviceRefused("ollama_timeout") from None
+    except urllib.error.URLError as error:
+        timed_out = isinstance(error.reason, TimeoutError)
+        raise AdviceRefused("ollama_timeout" if timed_out else "ollama_unavailable") from None
+    except OSError:
         raise AdviceRefused("ollama_unavailable") from None
     except http.client.HTTPException:
         # A truncated or non-HTTP reply (IncompleteRead, BadStatusLine, ...):
@@ -301,13 +324,14 @@ def main(argv=None, *, out=None, err=None, root=None, opener=None) -> int:
     args = parser().parse_args(argv)
     try:
         endpoint = loopback_endpoint(args.endpoint)
+        models = tuple(check_model(m) for m in (args.model or DEFAULT_MODELS))
         row = read_incident(args.recent or incident_recent_path(root), args.incident)
         if args.show_prompt:
             out.write(build_prompt(row, args.lang))
             return 0
         if args.output is not None:
             check_output(args.output)
-        record = advise(row, endpoint=endpoint, models=tuple(args.model or DEFAULT_MODELS),
+        record = advise(row, endpoint=endpoint, models=models,
                         lang=args.lang, opener=opener)
     except AdviceRefused as refused:
         err.write(f"refused: {refused}\n")

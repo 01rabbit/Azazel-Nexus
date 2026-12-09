@@ -41,7 +41,8 @@ admission, no route, no capability.
    technique id and name; and from the deterministic explanation's fast
    assistance the next checks, the unknowns and each knowledge item's
    technique id, name and summary, all at most eight and as bounded by the
-   strict reader. The explanation's summary is not sent: the strict reader
+   strict reader. Each technique is sent once: a fast-assistance item (with
+   its summary) takes the place of the citation for the same technique. The explanation's summary is not sent: the strict reader
    allows only a fixed reference banner there, which says nothing about the
    incident. No address, no evidence digest, no citation text, no
    timestamp and no raw event text. The data sits inside an
@@ -52,7 +53,13 @@ admission, no route, no capability.
    HTTP, no proxy (an `http_proxy` in the environment is ignored), no
    redirects, 60 s timeout, `stream: false`, `think: false`, at most 384
    tokens. Models are tried in order `qwen3.5:2b`, `qwen3.5:0.8b`,
-   `qwen3:1.7b`; the next one only when Ollama answers 404.
+   `qwen3:1.7b`; the next one only when Ollama answers 404. A model name
+   given with `--model` must be a plain local name (lower case, at most one
+   `:tag`) and must not contain `cloud`; otherwise the script refuses before
+   any call. Loopback only fixes the first hop, not where the data ends up:
+   an Ollama cloud model forwards the prompt off the host. Refusing cloud
+   names is a check on the script's side; blocking Ollama's own egress stays
+   an operating condition (Decision 6).
 5. **Data out.** A record with `schema: azazel-nexus/mio-advice-proto/v1`,
    `label: advice-only`, `display_label: AI advice (unverified)`,
    `authority: none`, the incident reference, the model, `prompt_sha256`,
@@ -92,10 +99,14 @@ When Edge is degraded or absent the script still decides nothing.
 ## Failure behaviour
 
 Ollama down, a missing model, an oversized, truncated or malformed reply, or an empty
-answer gives `state: unavailable` with a fixed reason and exit status 3. The
+answer gives `state: unavailable` with a fixed reason and exit status 3. A
+model still busy after 60 s gives the reason `ollama_timeout`, not
+`ollama_unavailable`: with `stream: false` Ollama sends nothing until it has
+finished, so a slow model on a CPU-only node is not the same as Ollama being
+down. Whether 60 s is enough on the pilot has not been measured. The
 deterministic explanation, the handoff and Edge's decision are untouched
 either way, because the script never changes them. A refused input (bad
-endpoint, unreadable or invalid snapshot, unknown incident) prints
+endpoint, refused model name, unreadable or invalid snapshot, unknown incident) prints
 `refused: <code>` and exits 2.
 
 ## What this is not

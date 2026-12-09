@@ -36,9 +36,9 @@ class FakeOllama:
     """Stands in for the urllib opener; records every request it is given."""
 
     def __init__(self, reply="- 確認: 送信元の通信量\n- 推測です: 偵察の可能性", missing=(), down=False,
-                 raw=None, truncated=False):
+                 raw=None, truncated=False, timeout=None):
         self.reply, self.missing, self.down, self.raw = reply, set(missing), down, raw
-        self.truncated = truncated
+        self.truncated, self.timeout = truncated, timeout
         self.requests = []
 
     def open(self, request, timeout):
@@ -46,6 +46,10 @@ class FakeOllama:
         self.requests.append((request.full_url, request.get_method(), body, timeout))
         if self.down:
             raise urllib.error.URLError(ConnectionRefusedError(111, "refused"))
+        if self.timeout == "read":
+            raise TimeoutError("timed out")
+        if self.timeout == "connect":
+            raise urllib.error.URLError(TimeoutError("timed out"))
         if body["model"] in self.missing:
             raise urllib.error.HTTPError(request.full_url, 404, "not found", {}, None)
         if self.truncated:
@@ -105,6 +109,23 @@ def test_ollama_down_is_a_clean_unavailable(tmp_path):
     assert record["label"] == "advice-only"
 
 
+@pytest.mark.parametrize("where", ["read", "connect"])
+def test_a_slow_model_is_a_timeout_not_ollama_down(tmp_path, where):
+    code, out, err = run_cli(["--recent", str(recent_file(tmp_path))], FakeOllama(timeout=where))
+    record = json.loads(out)
+    assert code == 3 and err == ""
+    assert record["state"] == "unavailable" and record["reason"] == "ollama_timeout"
+
+
+@pytest.mark.parametrize("model", ["gpt-oss:120b-cloud", "qwen3:cloud", "deepseek-v3.1:671b-cloud",
+                                   "Qwen3:1.7b", "user/model", "../x", "", "a:b:c"])
+def test_cloud_or_odd_model_names_are_refused_before_any_call(tmp_path, model):
+    fake = FakeOllama()
+    code, _, err = run_cli(["--recent", str(recent_file(tmp_path)), "--model", "qwen3:1.7b",
+                            "--model", model], fake)
+    assert code == 2 and err == "refused: model_refused\n" and fake.requests == []
+
+
 def test_missing_model_falls_through_the_list(tmp_path):
     fake = FakeOllama(missing={"qwen3.5:2b", "qwen3.5:0.8b"})
     code, out, _ = run_cli(["--recent", str(recent_file(tmp_path))], fake)
@@ -158,8 +179,8 @@ def test_incident_data_is_the_closed_set_of_fields():
     assert set(data) == {"incident_id", "state", "event_count", "most_severe", "edge_decision",
                          "policy_reason", "technique_ids", "knowledge",
                          "deterministic_next_checks", "deterministic_unknowns"}
-    assert data["knowledge"] == [{"technique_id": "T1110", "name": "Brute Force"},
-                                 {"technique_id": "T1110", "name": "Brute Force", "summary": "fast "}]
+    # Each technique once: the fast item with its summary, not the citation as well.
+    assert data["knowledge"] == [{"technique_id": "T1110", "name": "Brute Force", "summary": "fast "}]
     assert data["deterministic_next_checks"] == ["check "]
     assert data["deterministic_unknowns"] == ["unknown "]
     body = json.dumps(data)
