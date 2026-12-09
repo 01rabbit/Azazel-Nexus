@@ -358,3 +358,21 @@ def test_cli_list_prints_no_mac(host, capsys):
     assert netroles.main(["list"], env) == 0
     out = capsys.readouterr().out
     assert "02:00:00:00:00:01" not in out and "キーボード LAN" in out
+
+
+def test_dropin_rewrites_interpreter_prefixed_helper_and_drops_old_uplink(tmp_path):
+    unit_dir = tmp_path / netroles.UNIT_SEARCH[0].lstrip("/")
+    unit_dir.mkdir(parents=True)
+    (unit_dir / netroles.GATEWAY_UNIT).write_text(
+        "[Service]\nType=oneshot\n"
+        "ExecStartPre=/usr/bin/python3 -I /usr/local/libexec/azazel-debian-gateway network bridge ethold0\n"
+        "ExecStart=/usr/sbin/ip address replace 192.0.2.10/24 dev ethwan0\n"
+        "ExecStart=/usr/sbin/ip link set dev ethwan0 up\n"
+        "ExecStart=/usr/sbin/sysctl --write net.ipv4.ip_forward=1\n")
+    env = netroles.Env(root=tmp_path, runner=None, chown=False)
+    warnings = []
+    text = netroles.render_dropin(env, netroles.GATEWAY_UNIT, ["ethin0"], "wlanap0",
+                                  {"ethold0", "ethwan0", "ethin0", "wlanap0"}, warnings)
+    assert "/usr/bin/python3 -I /usr/local/libexec/azazel-debian-gateway network bridge ethin0" in text
+    assert "ethold0" not in text and "ethwan0" not in text
+    assert warnings == []

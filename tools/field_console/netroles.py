@@ -605,8 +605,9 @@ def _unit_exec_lines(env: Env, unit: str) -> tuple[Optional[list[tuple[str, str]
     return None, ""
 
 
-_BRIDGE_RE = re.compile(r"^(\S*azazel-debian-gateway)\s+network\s+bridge\b")
-_AP_RE = re.compile(r"^(\S*azazel-debian-gateway)\s+network\s+ap\b")
+_BRIDGE_RE = re.compile(r"^(.*?\S*azazel-debian-gateway)\s+network\s+bridge\b")
+_AP_RE = re.compile(r"^(.*?\S*azazel-debian-gateway)\s+network\s+ap\b")
+_LINK_UP_RE = re.compile(r"\bip\s+(?:-\S+\s+)*link\s+set\s+(?:dev\s+)?(\S+)\s+up\b")
 _ADDR_RE = re.compile(r"\bip\s+(?:-\S+\s+)*addr(?:ess)?\s+(?:replace|add)\b.*\bdev\s+(\S+)")
 
 
@@ -643,8 +644,11 @@ def render_dropin(env: Env, unit: str, wired: list[str], ap: Optional[str],
         addr = _ADDR_RE.search(value)
         if addr and addr.group(1) != BRIDGE:
             continue  # the uplink address now comes from DHCP (NetworkManager)
+        link_up = _LINK_UP_RE.search(value)
+        if link_up and link_up.group(1) in physical and link_up.group(1) not in set(wired) | {ap}:
+            continue  # the uplink link state is NetworkManager's now
         out.append((key, value))
-        named = physical & set(re.split(r"[\s=,:]+", value))
+        named = physical & set(re.split(r"[\s=,:]+", value)) - set(wired) - {ap}
         if named:
             warnings.append(f"{unit} の起動手順に {', '.join(sorted(named))} が残っています。確認してください。")
     if out == lines:
