@@ -1,5 +1,9 @@
 # Azazel-Nexus
 
+> **Codename:** `OBSIDIAN`
+
+Obsidian can be shaped into a blade or polished into a mirror. The name reflects an operator’s resolve to protect what matters, reflect on what they see, and act with clarity.
+
 ## Cyber Operational Sustainment System
 
 **Preserve Capability. Extend Endurance. Sustain the Mission.**
