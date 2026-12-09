@@ -42,11 +42,11 @@ only: the same `ui-model/1` document, the same requests, the same rights.
 
 | Part | Source | Rule |
 | --- | --- | --- |
-| Headline | the worst tone among the four areas | fixed sentence per tone; the areas with that tone are named. Unknown has its own sentence: 不明は正常ではありません |
-| Awareness tiles: SERVICE, SECURITY, NETWORK, RESOURCE | `services`, `summary.events`, `summary.communication` with `noc` routes, `resources` (or `storage` when absent) | the area's own state word, one count the read model carries, a fixed caveat. A missing count is NOT MEASURED. Tap opens the area's screen |
+| Headline | the worst tone among the four areas | fixed sentence per tone; the areas with that tone are named, and the number of things not known is given. Unknown has its own sentence: 不明は正常ではありません |
+| Awareness tiles: サービス, 脅威, 通信, 資源 | `services`, `summary.events`, `summary.communication` with `noc` routes, `resources` | the area's own state word, one count the read model carries, and the context that keeps it from being misread (stopped units before activation, a failed unit's name, a path is not reachability). A missing count is NOT MEASURED; without `resources` the resource tile says 未取得 and gives the storage free share as a note. Tap opens the area's screen |
 | Service map | the product's fixed structure; each unit's observed state from `services` | lines are structure, not observed dependency, and the caption says so. Mission-critical services are a dashed node with `unknown`: neither the dependency nor the health is observed |
-| Next step | `summary.next.items[0]` | the label text and one button, 確認手順を開く, that opens the item's screen. Commands stay in the detail view |
-| What it touches | areas whose tone is `bad` or `warn` | words only; none is a judgement |
+| Next step | `summary.next.items[0]` | the label text, who acts, and one button that opens the item's screen. A command is folded into a guided step: what it does, whether it only reads or changes the node (`sudo`), what to expect, what to do otherwise ([field-operator-tasks.md](field-operator-tasks.md)) |
+| What it touches | failed units by name and function, the open incident count, other areas whose tone is `bad` or `warn` | words only; none is a judgement |
 | What is not known | fixed gaps of this build (reachability, mission-service health), areas whose tone is `unknown`, unread resource groups, stale or absent sources | listed as facts; not an alarm |
 
 Any detail is two taps away: a tile or a map group opens its screen (one), the
@@ -93,16 +93,18 @@ The mode and the view are held in memory for the page; nothing is stored.
 
 ## Touch
 
-Under a coarse pointer (the rugged tablet's touch screen):
+Sizes and layout come from the [measurement on the pilot machine](field-touch-measurement.md)
+(devicePixelRatio 1.76, viewport 1087 × 563 CSS px, gloved taps up to 8.8 mm off
+centre):
 
-- controls are at least 56 CSS px, the five screens at least 68 CSS px;
-- no text is smaller than 14 CSS px;
-- the five screens move to a bottom bar, within thumb reach of a tablet held
-  in two hands;
+- primary targets (area tiles, the next step's button, the five screens) 20 mm,
+  100 CSS px; other controls 12 mm, 60 CSS px, 15 CSS px apart;
+- no text under 14 CSS px;
+- the five screens in a left rail of 100 px rows; a bottom bar of that height
+  would leave too little of a 563 px viewport;
+- the touch layout applies when the browser reports a coarse pointer **or** the
+  device has touch points: the pilot's Firefox reports no coarse pointer;
 - nothing depends on hover: hover only changes an edge colour.
-
-The owner's target range was 56 to 64 CSS px. Whether 56 is enough with gloves
-has to be found on the pilot machine.
 
 ## Adoption of the proposed concept
 

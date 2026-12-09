@@ -218,12 +218,28 @@ def test_the_field_view_invents_no_state_value_or_dependency():
 
 
 def test_touch_targets_and_modes_are_declared():
+    """Sizes from the 2026-12-09 measurement on the pilot (docs/obsidian/field-touch-measurement.md)."""
     css = (STATIC / "app.css").read_text(encoding="utf-8")
-    assert ".pointer-coarse { --target: 56px; }" in css
-    assert re.search(r"\.pointer-coarse button, \.pointer-coarse select, \.pointer-coarse summary \{ min-height: 56px; \}", css)
-    assert re.search(r"\.pointer-coarse \.tabs \[role=tab\] \{[^}]*min-height: 68px", css)
+    script = (STATIC / "app.js").read_text(encoding="utf-8")
+    assert re.search(r"\.pointer-coarse button, \.pointer-coarse select, \.pointer-coarse summary \{ min-height: 60px; \}", css)
+    assert re.search(r"\.pointer-coarse \.tabs \[role=tab\] \{[^}]*min-height: 100px", css)
+    assert re.search(r"button\.field-go \{[^}]*min-height: 100px", css)
+    assert re.search(r"button\.aw \{[^}]*min-height: 100px", css)
+    # The pilot's Firefox reports no coarse pointer: touch points count as well.
+    assert "navigator.maxTouchPoints > 0" in script
     for mode in (".mode-day {", ".mode-night {", ".mode-focus ", ".mode-wall "):
         assert mode in css, mode
     # FOCUS hides only what is calm; it never hides a fault or a warning.
     assert ".mode-focus .aw.tone-ok, .mode-focus .aw.tone-info { display: none; }" in css
     assert ".mode-focus .aw.tone-bad" not in css and ".mode-focus .aw.tone-warn" not in css
+
+
+def test_a_command_is_a_guided_step_that_says_whether_it_changes_the_node():
+    script = (STATIC / "app.js").read_text(encoding="utf-8")
+    body = _body(script, "var STEP_GUIDE", "  /* The service-centric map:")
+    from azazel_nexus.ui_model import NEXT_CODES
+    for code in NEXT_CODES:
+        assert code + ":" in body, code
+    assert "ノードを変える操作です" in body and "読むだけの操作です" in body
+    assert '/^sudo\\b/.test(item.command)' in body
+    assert "誰が：" in body

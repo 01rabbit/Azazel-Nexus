@@ -551,26 +551,40 @@ table.loc td.unit { font-family: var(--mono); font-size: .82rem; overflow-wrap: 
 .headline.tone-info, .headline.tone-ok { border-left-color: var(--line-strong); }
 
 .aw-row { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .75rem; }
-button.aw { display: grid; grid-template-columns: 1fr auto; grid-template-areas: "en badge" "ja badge" "value value" "unit unit" "note note" "go go";
-  align-items: start; gap: .1rem .5rem; min-height: 11rem; padding: 1rem 1.1rem; text-align: left;
+button.aw { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-areas: "ja" "badge" "num" "note";
+  align-items: start; gap: .15rem .5rem; min-height: 100px; padding: .8rem 1rem; text-align: left;
   background: var(--card); border: 1px solid var(--line); border-top: 4px solid var(--line-strong); border-radius: var(--radius); color: var(--fg); }
 button.aw:hover { border-color: var(--accent); }
-.aw .badge { grid-area: badge; justify-self: end; }
-.aw-en { grid-area: en; font-family: var(--mono); font-size: .72rem; letter-spacing: .16em; color: var(--muted); }
-.aw-ja { grid-area: ja; font-size: 1.15rem; font-weight: 700; }
-.aw-value { grid-area: value; margin-top: .4rem; font-family: var(--mono); font-size: 2rem; font-weight: 700; line-height: 1.15; overflow-wrap: anywhere; }
-.aw-value.is-unknown { font-size: 1.1rem; color: var(--unknown); letter-spacing: .04em; }
-.aw-unit { grid-area: unit; font-size: .9rem; color: var(--muted); }
-.aw-note { grid-area: note; font-size: .85rem; color: var(--muted); margin-top: .3rem; }
-.aw-go { grid-area: go; justify-self: end; color: var(--accent); font-size: .85rem; font-weight: 700; margin-top: .3rem; }
+.aw .badge { grid-area: badge; justify-self: start; }
+.aw-ja { grid-area: ja; font-size: 1.1rem; font-weight: 700; }
+.aw-num { grid-area: num; display: flex; flex-wrap: wrap; align-items: baseline; gap: .1rem .5rem; margin-top: .15rem; }
+.aw-value { margin-top: 0; font-family: var(--mono); font-size: 1.5rem; font-weight: 700; line-height: 1.15; overflow-wrap: anywhere; }
+.aw-value.is-unknown { font-size: 1.05rem; color: var(--unknown); letter-spacing: .04em; }
+.aw-unit { font-size: .9rem; color: var(--muted); }
+.aw-note { grid-area: note; font-size: .9rem; color: var(--fg); margin-top: .15rem; }
 .aw.tone-bad { border-top-color: var(--bad); background: var(--bad-bg); }
 .aw.tone-warn { border-top-color: var(--warn); background: var(--warn-bg); }
 .aw.tone-unknown { border-top-color: var(--unknown); border-top-style: dashed; }
 
-.field-grid { display: grid; grid-template-columns: minmax(0, 1.7fr) minmax(18rem, 1fr); gap: 1rem; align-items: start; }
+.field-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 1rem; align-items: start; }
 .field-side { display: flex; flex-direction: column; gap: 1rem; }
-.field-step { font-size: 1.15rem; font-weight: 700; margin: .5rem 0 .75rem; }
-button.field-go { min-height: 56px; width: 100%; font-size: 1.05rem; }
+/* The next step reads across: what and who on the left, the one button on the right. */
+article.field-next { display: grid; grid-template-columns: minmax(0, 1fr) minmax(12rem, 16rem); grid-template-areas: "h go" "step go" "who go" "rest rest";
+  column-gap: 1rem; align-items: center; }
+.field-next > h3 { grid-area: h; margin: 0; } .field-next > .field-step { grid-area: step; } .field-next > .field-who { grid-area: who; }
+.field-next > button.field-go { grid-area: go; margin: 0; align-self: stretch; }
+.field-next > :not(h3):not(.field-step):not(.field-who):not(.field-go) { grid-column: 1; }
+.field-next > button.field-go { grid-row: 1 / span 4; }
+.field-next > details.field-cmd { grid-row: 4; margin: .25rem 0 0; padding: 0 .75rem; }
+.field-next > details.field-cmd[open] { grid-column: 1 / -1; padding: .4rem .75rem .6rem; }
+.field-step { font-size: 1.15rem; font-weight: 700; margin: .25rem 0 .35rem; }
+.field-who { margin: 0 0 .5rem; color: var(--muted); }
+details.field-cmd > summary { min-height: 60px; display: flex; align-items: center; cursor: pointer; font-weight: 700; }
+.field-cmd { margin: .5rem 0; padding: .6rem .75rem; border: 1px solid var(--line-strong); border-left: 4px solid var(--info); border-radius: var(--radius); }
+.field-cmd.changes { border-left-color: var(--warn); }
+.field-cmd-kind { margin: 0 0 .35rem; font-weight: 700; }
+.field-cmd.changes .field-cmd-kind { color: var(--warn); }
+button.field-go { min-height: 100px; width: 100%; font-size: 1.1rem; margin-top: .5rem; }
 ul.plain { margin: .25rem 0; padding-left: 1.1rem; }
 ul.plain li { margin: .25rem 0; }
 .field-more { align-self: flex-start; min-height: var(--target); background: transparent; color: var(--accent); border-color: var(--control); }
@@ -614,36 +628,61 @@ button.smap-group { display: flex; flex-direction: column; align-items: flex-sta
 .mode-focus .headline-text { font-size: 1.6rem; }
 /* WALL: a wall or a desk across the room. Large type, the four areas and the map only. */
 .mode-wall { font-size: 125%; }
-.mode-wall .sidebar, .mode-wall .foot, .mode-wall .analyst-only, .mode-wall .field-side, .mode-wall .field-more { display: none; }
+.mode-wall .sidebar, .mode-wall .foot, .mode-wall .analyst-only, .mode-wall .field-grid, .mode-wall .field-next, .mode-wall .field-more { display: none; }
 .mode-wall .field-only { display: flex; }
 .mode-wall .app { grid-template-columns: minmax(0, 1fr); }
 .mode-wall .field-grid { grid-template-columns: minmax(0, 1fr); }
 
-/* Touch first: under a coarse pointer (the rugged tablet), larger targets, no
-   text under 14px, and the five screens as a bottom bar within thumb reach. */
-.pointer-coarse { --target: 56px; }
-.pointer-coarse button, .pointer-coarse select, .pointer-coarse summary { min-height: 56px; }
-.pointer-coarse .segctl button { min-height: 48px; }
-.pointer-coarse .small, .pointer-coarse .en, .pointer-coarse .fact-src, .pointer-coarse .aw-note, .pointer-coarse .uchip { font-size: .875rem; }
-.pointer-coarse .app { grid-template-columns: minmax(0, 1fr); padding-bottom: 76px; }
-.pointer-coarse .sidebar { position: fixed; inset: auto 0 0 0; z-index: 10; height: auto; padding: 0; gap: 0; flex-direction: row;
-  border-right: 0; border-top: 1px solid var(--line-strong); }
+/* Touch first. Sizes come from the 2026-12-09 measurement on the pilot machine
+   (devicePixelRatio 1.76, so 1 mm is about 5 CSS px; with gloves the tap landed
+   up to 8.8 mm from the centre): primary targets 20 mm (100 px), others 12 mm
+   (60 px) and 3 mm (15 px) apart, no text under 14 px. The five screens stay in
+   a left rail of 100 px rows: the viewport is only 563 px high, too little for a
+   bottom bar of that height. The class is set from the touch points as well,
+   because the pilot's Firefox does not report a coarse pointer. */
+.pointer-coarse { --target: 60px; }
+.pointer-coarse button, .pointer-coarse select, .pointer-coarse summary { min-height: 60px; }
+.pointer-coarse .segctl button { min-height: 60px; min-width: 64px; }
+.pointer-coarse .viewbar { gap: 15px; }
+.pointer-coarse .small, .pointer-coarse .en, .pointer-coarse .fact-src, .pointer-coarse .aw-note, .pointer-coarse .aw-unit,
+.pointer-coarse .uchip, .pointer-coarse .cop-cap, .pointer-coarse .cop-kicker, .pointer-coarse .cop-line, .pointer-coarse .smap-title,
+.pointer-coarse .badge, .pointer-coarse .when, .pointer-coarse .chip { font-size: .875rem; }
+.pointer-coarse .app { grid-template-columns: 9rem minmax(0, 1fr); }
+.pointer-coarse .sidebar { padding: .4rem .3rem; gap: .3rem; }
 .pointer-coarse .sidebar .brand, .pointer-coarse .sidebar-foot .authority { display: none; }
-.pointer-coarse .tabs { flex-direction: row; flex: 1 1 auto; gap: 0; }
-.pointer-coarse .tabs [role=tab] { flex: 1 1 0; min-height: 68px; flex-direction: column; justify-content: center; gap: .2rem;
-  padding: .3rem; border: 0; border-top: 4px solid transparent; border-radius: 0; font-size: .8rem; text-align: center; }
-.pointer-coarse .tabs [role=tab][aria-selected=true] { border-top-color: var(--accent); border-left-color: transparent; }
+.pointer-coarse .tabs [role=tab] { min-height: 100px; flex-direction: column; justify-content: center; gap: .3rem; padding: .3rem;
+  font-size: .875rem; text-align: center; line-height: 1.3; }
 .pointer-coarse #tab-soc, .pointer-coarse #tab-sustainment { margin-top: 0; }
-.pointer-coarse .sidebar-foot { margin: 0; padding: .4rem; border: 0; border-left: 1px solid var(--line); justify-content: center; }
-.pointer-coarse .sidebar #logout { min-height: 56px; }
+.pointer-coarse .sidebar-foot { padding: .3rem 0 0; }
+.pointer-coarse .topbar { padding: .4rem 1rem; }
+.pointer-coarse .topbar .ro, .pointer-coarse .view-field .origin .small { display: none; }
+.pointer-coarse #panels { padding: .75rem 1rem; }
+.pointer-coarse [role=tabpanel] > h2 { font-size: 1.1rem; margin-bottom: .5rem; }
+/* The rail already names the screen; in the field view on touch its title gives its height to the content. */
+.pointer-coarse.view-field #panel-integrated > h2 { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+.pointer-coarse .headline-where { flex: 0 1 auto; padding-left: 0; }
+.pointer-coarse .headline { flex-wrap: nowrap; gap: .75rem; }
+.pointer-coarse .headline-text { flex: 0 1 auto; }
+/* On touch the card's own title gives its height to the step; the step itself starts with 次に. */
+.pointer-coarse .field-next > h3 { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+.pointer-coarse .field-next > .field-step::before { content: "次に："; color: var(--muted); font-weight: 700; }
+.pointer-coarse .aw-note { line-height: 1.35; }
+.pointer-coarse button.aw { padding: .55rem .8rem; gap: .1rem .5rem; }
+.pointer-coarse .field-next { padding-block: .6rem; }
+.pointer-coarse .aw-row { gap: 15px; }
+.pointer-coarse .field { gap: .75rem; }
+.pointer-coarse .headline { padding: .55rem 1rem; }
+.pointer-coarse .headline-text { font-size: 1.15rem; }
+.pointer-coarse .smap-group { min-height: 100px; }
 
 @media (max-width: 62rem) {
   .aw-row { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .field-grid { grid-template-columns: minmax(0, 1fr); }
+  article.field-next { grid-template-columns: minmax(0, 1fr); grid-template-areas: "h" "step" "who" "go" "rest"; }
   .smap { grid-template-columns: minmax(0, 1fr); }
   .smap .cop-link { height: 2.2rem; border-top: 0; border-left: 3px dashed var(--control); margin-left: 50%; }
   .smap .cop-link.is-observed { border-left-style: solid; border-left-color: var(--data); }
   .smap .cop-cap { top: 50%; left: .75rem; transform: translateY(-50%); text-align: left; }
 }
 /* The field view reads in words: the machine code beside a state word is the analyst's. */
-.view-field .field .badge .en, .view-field .field .cop-node .en { display: none; }
+.view-field .field .badge .en, .view-field .field .cop-node .en, .view-field .origin .en { display: none; }
