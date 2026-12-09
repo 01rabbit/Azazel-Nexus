@@ -120,7 +120,12 @@ endpoint, refused model name, unreadable or invalid snapshot, unknown incident) 
 One hand run of the prototype on the pilot node's CPU, at the owner's
 request, reported during review on 2026-12-10. It is a single unverified
 observation, not a measurement, and not first-light or hardware-gate
-evidence.
+evidence. The run took place before this record existed, so it was not
+made under Decision 6; it was the owner's own case-by-case exception. How
+the API was bound, how the models reached the node and whether Ollama and
+the models were removed afterwards were not reported and are not recorded
+here. Under Decision 7, removal of Ollama and every model from the pilot
+must be confirmed before any first-light or HG-05 evidence is recorded.
 
 - `qwen3.5:0.8b` produced bad advice: it named controls that do not exist
   and said traffic had been refused, which Nexus cannot know. It is
