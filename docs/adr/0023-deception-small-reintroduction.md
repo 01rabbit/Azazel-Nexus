@@ -127,7 +127,7 @@ then shows no contacts and must not read as "no one tried".
 
 - **AGENTS.md, "Removed".** The first bullet gains: "except the contact port of
   ADR-0023 (one socket unit, one service unit and one unprivileged account,
-  named per its open question 6); anything beyond that needs its own ADR."
+  named in the implementation PR); anything beyond that needs its own ADR."
   After "Edge itself may still report a redirect decision …": "A contact port
   contact is an observation; Nexus shows it and acts on nothing." Its rules
   on internet address families and privileged `ExecStartPre` stand: systemd
