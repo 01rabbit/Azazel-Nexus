@@ -53,6 +53,13 @@ Edge・Knowledge Lite・M.I.O.・Nexus などの固有名、システムの識�
   （not-loaded）も中立の印で出し、数に入れません。失敗はどのユニットでも失敗、
   読めなかった状態は不明のままで、緑にはしません。
 
+SOC 画面の M.I.O. の枠は二段です。上は本体（Nexus）の読み取りモデルから決まる
+案内で、本体に AI の提供元が無いときは「本体：決定論の案内（AI ではない）」と
+印を付けます。下は M.I.O. の試作が書いた最新の助言の記録で、経路の印
+（端末内モデル／外部（無効）／モデルなし）、モデル名、仮説、足りない証拠、
+M.I.O. が勧める確認、M.I.O. に渡した Knowledge の技法、入力に無い値の警告、
+デモ入力の印を出します。画面は `/api/advice` でこの記録だけを読みます。
+
 Field COP から移していないもの: 表示モードの標準・FOCUS・WALL、ログインと
 セッション、インシデントの引継ぎパッケージの取り出しと保存（ui_serve の
 `/api/handoff` に依存します。SOC の各インシデントには、取り出せないことだけを
@@ -67,7 +74,9 @@ Knowledge Lite → M.I.O. 助言 → 監査 の順にノードを並べた図で
 - `/opt/azazel-nexus/venv/bin/azazel-nexus status --json`
 - Ollama の `/api/tags` と `/api/ps`（127.0.0.1:11434）
 - `/var/lib/azazel/run/incident-explain-status/` の `recent.json` と `status.json`
-- `/var/lib/azazel/field-console/advice/` の一番新しい JSON（M.I.O. の試作が書く助言）
+- `/var/lib/azazel/field-console/advice/` の一番新しい JSON（M.I.O. の試作が書く助言。
+  `azazel-field-console/mio-advice/v2` では、経路〈端末内モデル／外部（無効）／モデルなし〉、
+  モデル名、M.I.O. の結果、仮説、足りない証拠、M.I.O. が勧める確認を出します）
 
 ノードの間の線は、両端のユニットが active のときだけ緑の実線になります。
 「動作中」は systemd がそう報告しているという意味で、機能が正しく働いている

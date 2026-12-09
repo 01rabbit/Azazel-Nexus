@@ -115,7 +115,7 @@ tabs.forEach((t, i) => {
 });
 
 // -- views 1-5: the Field COP screens (drawn by cop.js) ----------------------------
-const dash = { labels: null, model: null, lastOk: null, fail: null };
+const dash = { labels: null, model: null, lastOk: null, fail: null, advice: null };
 if (window.FieldCop) window.FieldCop.hooks({ go, applyView: (level) => setLevel(level) });
 
 function originLine() {
@@ -179,11 +179,20 @@ async function refreshDashboard() {
   } catch (e) {
     dash.fail = "サーバーに接続できません。";
   }
+  // The newest M.I.O. advice record, for the SOC screen's M.I.O. panel. A
+  // failed read shows nothing from M.I.O.; it never keeps an old record.
+  try {
+    const a = await api("/api/advice");
+    dash.advice = a.ok && a.value ? a.value.advice || null : null;
+  } catch (e) {
+    dash.advice = null;
+  }
   originLine();
   connLine();
   if (!dash.model || !dash.labels || !window.FieldCop) { drawUnread(); return; }
   try {
-    window.FieldCop.update(dash.model, dash.labels, { lastOk: dash.lastOk, fail: Boolean(dash.fail), started });
+    window.FieldCop.update(dash.model, dash.labels, { lastOk: dash.lastOk, fail: Boolean(dash.fail), started,
+      advice: dash.advice });
   } catch (e) {
     document.getElementById("panel-dashboard").replaceChildren(
       h("p", { class: "banner bad" }, "この画面を表示できません（表示側の内部エラー）。"));
@@ -283,29 +292,50 @@ function renderLoop(state) {
   if (!loop.nextElementSibling || !loop.nextElementSibling.classList.contains("legend")) loop.after(legend);
 }
 
+const ROUTE_WORDS = { local: "端末内モデル", external: "外部（無効）", none: "モデルなし" };
+
+function adviceList(title, items) {
+  if (!items || !items.length) return null;
+  return h("div", {}, h("p", { class: "small" }, title), h("ul", {}, items.map((x) => h("li", {}, x))));
+}
+
 function renderAdvice(advice) {
   const box = document.getElementById("advice");
   if (!advice) {
     box.replaceChildren(h("p", {}, "まだ助言はありません（インシデント待ち）"));
     return;
   }
-  const meta = h("p", { class: "small" },
-    `モデル: ${show(advice.model)} ・ 生成: ${show(advice.generated_at)} ・ インシデント: ${show(advice.incident_id)}`);
-  if (advice.state !== "advice") {
-    box.replaceChildren(meta, h("p", {}, `助言は得られませんでした（${show(advice.reason)}）。`));
-    return;
-  }
   const notes = [];
   if (advice.demo) notes.push(h("p", { class: "small" }, "デモ入力への助言です。実際のインシデントではありません。"));
+  if (advice.version !== 2) {
+    // A record from before M.I.O. became the only gateway (v1): shown as written.
+    const meta = h("p", { class: "small" },
+      `旧形式の記録 ・ モデル: ${show(advice.model)} ・ 生成: ${show(advice.generated_at)} ・ インシデント: ${show(advice.incident_id)}`);
+    box.replaceChildren(meta, ...notes, h("div", { class: "advice-text" }, advice.text || "（本文なし）"));
+    return;
+  }
+  const used = advice.route_used === "local" ? `${ROUTE_WORDS.local}（${show(advice.model)}）` : ROUTE_WORDS.none;
+  const asked = advice.route_requested ? ROUTE_WORDS[advice.route_requested] : "設定を読めません";
+  const meta = h("p", { class: "small" },
+    `${show(advice.label)} ・ 経路: ${used}（設定: ${asked}）・ 生成: ${show(advice.generated_at)} ・ インシデント: ${show(advice.incident_id)}`);
+  if (advice.route_used !== "local") {
+    notes.push(h("p", { class: "small" },
+      `モデルは使っていません（${show(advice.fallback_reason || advice.route_refusal)}）。M.I.O. の決定論の案内です。`));
+  }
   if (advice.grounded_techniques && advice.grounded_techniques.length) {
-    notes.push(h("p", { class: "small" }, `Knowledge で根拠にした技法: ${advice.grounded_techniques.join(", ")}`));
+    notes.push(h("p", { class: "small" }, `M.I.O. に渡した Knowledge の技法: ${advice.grounded_techniques.join(", ")}`));
   }
-  if (advice.unverified_values) {
-    notes.push(h("p", { class: "small" }, `入力に無い番号やアドレスが ${advice.unverified_values} 件あります。そのまま信じないでください。`));
+  if (advice.unverified && advice.unverified.length) {
+    const words = advice.unverified.map((v) => `${v.kind === "port" ? "ポート" : "アドレス"} ${v.value}`).join("、");
+    notes.push(h("p", { class: "small" }, `入力に無い値があります（そのまま信じないでください）: ${words}`));
   }
-  box.replaceChildren(meta, ...notes,
-    h("div", { class: "advice-text" }, advice.text + (advice.truncated ? "\n（長いため途中で切っています）" : "")),
-    h("p", { class: "small" }, "ローカルモデルの文章で、内容は確かめられていません。Edge の判断を変えるものではありません。"));
+  const parts = [
+    adviceList("仮説（M.I.O.・未検証）", (advice.hypotheses || []).map((x) => `[${x.alternative}] ${x.statement}`)),
+    adviceList("足りない証拠・不明な点", advice.evidence_gaps),
+    adviceList("M.I.O. が勧める確認", advice.recommendations),
+  ].filter(Boolean);
+  box.replaceChildren(meta, ...notes, ...parts,
+    h("p", { class: "small" }, "M.I.O. の出力で、内容は確かめられていません。Edge の判断を変えるものではありません。"));
 }
 
 function renderIncidents(inc) {

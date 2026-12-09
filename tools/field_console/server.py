@@ -99,6 +99,9 @@ class Handler(BaseHTTPRequestHandler):
             self._send(HTTPStatus.OK, (STATIC / name).read_bytes(), STATIC_FILES[name])
         elif path == "/api/state":
             self._json(HTTPStatus.OK, console_state.collect())
+        elif path == "/api/advice":
+            # The newest M.I.O. advice record only (a file read), for the SOC screen.
+            self._json(HTTPStatus.OK, {"advice": console_state.latest_advice()})
         elif path == "/api/dashboard":
             status, body = self.dash.document()
             self._send(status, body, "application/json; charset=utf-8")

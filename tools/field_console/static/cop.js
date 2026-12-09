@@ -21,7 +21,7 @@
     lastOk: null, announced: "", open: {}, fail: null, epoch: 0, hseq: 0, handoff: null,
     observationWindows: {}, observationTimers: [],
     socLayout: true, incidentFilter: "all", incidentSort: "severity", selectedIncident: null,
-    tput: [], view: "field", mode: "day" };
+    tput: [], view: "field", mode: "day", advice: null };
 
 
   // -- DOM helpers (textContent only) ---------------------------------------
@@ -992,7 +992,9 @@
      what limits the reading, what is missing and which next checks the read
      model itself lists. It is not AI output and it commands nothing. AI advice
      appears only where the read model carries it (per incident), labelled as
-     inference; without an admitted provider the panel says AI モデルなし. */
+     inference; without an admitted provider the chip says the product's
+     guidance is deterministic, not AI. On SOC a second part shows the newest
+     M.I.O. advice record (ADR-0022 prototype), with its route. */
 
   function modelProvided() {
     var ov = section("operator_view");
@@ -1118,10 +1120,11 @@
     var box = el("aside", "card guidance tone-info");
     var head = el("div", "digest-head");
     add(head, el("span", "kicker", "M.I.O."), el("h3", null, "運用ガイダンス（決定論・助言のみ）"),
-      el("span", "chip" + (m.provided ? "" : " dim"), m.provided ? "AI 提供元あり" : "AI モデルなし"));
+      el("span", "chip" + (m.provided ? "" : " dim"), m.provided ? "本体：AI 提供元あり" : "本体：決定論の案内（AI ではない）"));
     box.appendChild(head);
+    if (screen === "soc") { box.appendChild(el("h4", "g-part", "上：本体（Nexus）の案内")); }
     if (!m.provided) {
-      box.appendChild(el("p", "small", "AI モデルは提供されていません（" + (m.reasons.map(reasonText).join("、") || "提供元の状態：" + text(m.state)) +
+      box.appendChild(el("p", "small", "本体の読み取りモデルには AI の提供元がありません（" + (m.reasons.map(reasonText).join("、") || "提供元の状態：" + text(m.state)) +
         "）。以下は読み取りモデルから決まる案内で、AI の推論ではありません。"));
     }
     var cols = el("div", "g-cols");
@@ -1129,8 +1132,52 @@
       guidanceList("不足している情報", missingFor(screen), "この画面の情報源に欠けはありません"),
       guidanceList("確認すべき事項（読み取りモデルの次の操作）", nextFor(screen), "この画面で確認する項目はありません"));
     box.appendChild(cols);
+    if (screen === "soc") { box.appendChild(mioAdvicePart(state.advice)); }
     box.appendChild(el("p", "small", "これは実行の命令ではありません。判断と執行は Edge が行います。"));
     return box;
+  }
+
+  var ROUTE_BADGE = { local: "端末内モデル", external: "外部（無効）", none: "モデルなし" };
+
+  /* The newest advice record of the M.I.O. prototype (ADR-0022), as the
+     console read it from the advice directory. M.I.O.'s sentences are shown as
+     written (English) and as text only; the record decides nothing. */
+  function mioAdvicePart(a) {
+    var part = el("div", "g-mio");
+    part.appendChild(el("h4", "g-part", "下：M.I.O. の助言（最新の記録・未検証）"));
+    if (!a) {
+      part.appendChild(el("p", "small dim", "M.I.O. の助言の記録はまだありません（または読めません）。"));
+      return part;
+    }
+    if (a.version !== 2) {
+      part.appendChild(el("p", "small", "旧形式の記録です（M.I.O. を通さない試作の出力）。経路は記録されていません。"));
+      return part;
+    }
+    var used = a.route_used === "local" ? "local" : "none";
+    var head = el("div", "digest-head");
+    add(head, el("span", "chip" + (used === "local" ? "" : " dim"), ROUTE_BADGE[used]),
+      a.route_requested && a.route_requested !== used ? el("span", "chip dim", "設定：" + ROUTE_BADGE[a.route_requested]) : null,
+      a.demo ? el("span", "chip warn", "デモ入力") : null,
+      el("span", "small", text(a.label)));
+    part.appendChild(head);
+    part.appendChild(kv([["モデル", used === "local" ? a.model : "なし"],
+      ["M.I.O. の結果", text(a.mio_state) + "・" + text(a.generation_method)],
+      used === "local" ? null : ["モデルを使わなかった理由", a.fallback_reason || a.route_refusal || "記録なし"],
+      ["インシデント", a.incident_id], ["記録時刻", a.generated_at]]));
+    if (a.demo) { part.appendChild(el("p", "small", "デモ入力への助言です。実際のインシデントではありません。")); }
+    if (a.unverified && a.unverified.length) {
+      part.appendChild(el("p", "note warn", "▲ 入力に無い値があります（そのまま信じないでください）：" + a.unverified.map(function (v) {
+        return (v.kind === "port" ? "ポート " : "アドレス ") + v.value; }).join("、")));
+    }
+    var cols = el("div", "g-cols");
+    add(cols,
+      guidanceList("仮説（M.I.O.・未検証）", (a.hypotheses || []).map(function (h) {
+        return "[" + h.alternative + "] " + h.statement; }), "なし"),
+      guidanceList("足りない証拠・不明な点", a.evidence_gaps || [], "なし"),
+      guidanceList("M.I.O. が勧める確認", a.recommendations || [], "なし"),
+      guidanceList("M.I.O. に渡した Knowledge の技法", a.grounded_techniques || [], "なし"));
+    part.appendChild(cols);
+    return part;
   }
 
   /* The audit chain as auditd's snapshot reports it: verification, size,
@@ -2792,6 +2839,7 @@
       state.model = model;
       state.lastOk = info.lastOk || null;
       state.fail = info.fail ? { kind: "network" } : null;
+      state.advice = info.advice || null;
       if (info.fail) { clearObservationFreshness(); } else if (info.started) { armObservationFreshness(info.started); }
       if (state.model) { render(); }
     },
@@ -2803,7 +2851,8 @@
     resourceLevels: function (model) { state.model = model; return resourceLevels(); },
     areaTone: function (model, labels, key, status) { state.model = model; state.labels = labels; return areaTone(key, status); },
     unitLook: unitLook,
-    countedUnits: countedUnits
+    countedUnits: countedUnits,
+    mioAdvicePart: mioAdvicePart
   };
 
   if (typeof module !== "undefined" && module.exports) { module.exports = api; }

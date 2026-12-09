@@ -24,6 +24,7 @@ UNITS = (
 NEXUS_CLI = "/opt/azazel-nexus/venv/bin/azazel-nexus"
 OLLAMA = "http://127.0.0.1:11434"
 ADVICE_DIR = "/var/lib/azazel/field-console/advice"
+ADVICE_SCHEMA_V2 = "azazel-field-console/mio-advice/v2"
 INCIDENT_DIR = "/var/lib/azazel/run/incident-explain-status"
 MAX_JSON_BYTES = 512 * 1024
 UNKNOWN = None
@@ -141,6 +142,48 @@ def _str(record: dict, *keys: str) -> str:
     return UNKNOWN
 
 
+def _strs(value, limit: int, size: int = 360) -> list:
+    """At most `limit` strings of at most `size` characters; anything else dropped."""
+    if not isinstance(value, list):
+        return []
+    return [v[:size] for v in value if isinstance(v, str) and v][:limit]
+
+
+def _word(value, allowed) -> Optional[str]:
+    return value if isinstance(value, str) and value in allowed else None
+
+
+ROUTES = ("local", "external", "none")
+
+
+def _advice_v2(record: dict) -> dict:
+    """The fields of an `azazel-field-console/mio-advice/v2` record the console shows."""
+    route = record.get("route") if isinstance(record.get("route"), dict) else {}
+    outcome = record.get("mio_outcome") if isinstance(record.get("mio_outcome"), dict) else {}
+    hypotheses = []
+    for h in record.get("hypotheses") or []:
+        if isinstance(h, dict) and isinstance(h.get("statement"), str):
+            hypotheses.append({"statement": h["statement"][:360],
+                               "alternative": h.get("alternative") if isinstance(h.get("alternative"), str) else "",
+                               "verification": h.get("verification") if isinstance(h.get("verification"), str) else ""})
+    values = [v for v in record.get("unverified_values") or []
+              if isinstance(v, dict) and v.get("kind") in ("port", "address") and isinstance(v.get("value"), str)]
+    return {
+        "version": 2,
+        "route_requested": _word(route.get("requested"), ROUTES),
+        "route_used": _word(route.get("used"), ROUTES) or "none",
+        "route_refusal": route.get("refusal") if isinstance(route.get("refusal"), str) else None,
+        "mio_state": outcome.get("state") if isinstance(outcome.get("state"), str) else UNKNOWN,
+        "generation_method": outcome.get("generation_method") if isinstance(outcome.get("generation_method"), str) else UNKNOWN,
+        "model_not_available": outcome.get("model_not_available") is True,
+        "fallback_reason": outcome.get("fallback_reason") if isinstance(outcome.get("fallback_reason"), str) else None,
+        "hypotheses": hypotheses[:4],
+        "evidence_gaps": _strs(record.get("evidence_gaps"), 12, 160),
+        "recommendations": _strs(record.get("recommendations"), 6),
+        "unverified": [{"kind": v["kind"], "value": v["value"][:64]} for v in values[:16]],
+    }
+
+
 def _newest_advice(directory: Path) -> Optional[dict]:
     try:
         files = [p for p in directory.iterdir() if p.suffix == ".json" and p.is_file()]
@@ -152,7 +195,7 @@ def _newest_advice(directory: Path) -> Optional[dict]:
             continue
         text = record.get("advice_text")
         incident = record.get("incident_id")
-        return {
+        shown = {
             "file": path.name,
             "state": _str(record, "state"),
             "model": _str(record, "model"),
@@ -162,10 +205,15 @@ def _newest_advice(directory: Path) -> Optional[dict]:
             "demo": record.get("input") == "demo",
             "grounded_techniques": [t for t in record.get("grounded_techniques") or [] if isinstance(t, str)][:8],
             "unverified_values": len(record.get("unverified_values") or []),
-            "text": text[:2000] if isinstance(text, str) else "",
+            "text": text[:6000] if isinstance(text, str) else "",
             "truncated": bool(record.get("truncated")),
             "reason": _str(record, "reason"),
+            "knowledge_state": _str(record, "knowledge_state"),
+            "version": 1,
         }
+        if record.get("schema") == ADVICE_SCHEMA_V2:
+            shown.update(_advice_v2(record))
+        return shown
     return None
 
 

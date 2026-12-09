@@ -411,6 +411,9 @@ ul.plain li { margin: .2rem 0; }
 .note { display: block; margin: .35rem 0; padding: .3rem .65rem; border-left: 3px solid var(--info);
   background: var(--info-bg); border-radius: 0 6px 6px 0; font-size: .86rem; }
 .note.warn { border-left-color: var(--warn); background: var(--warn-bg); }
+.g-part { margin: .6rem 0 .3rem; font-size: .95rem; }
+.g-mio { margin-top: .8rem; padding-top: .6rem; border-top: 1px solid var(--line-strong); }
+.chip.warn { border-color: var(--warn); background: var(--warn-bg); }
 td .note { padding: 0 .4rem; margin: .15rem 0 0; font-size: .8rem; }
 .row { margin: .3rem 0; overflow-wrap: anywhere; }
 ol.steps { margin: .4rem 0 0; padding-left: 1.4em; }
