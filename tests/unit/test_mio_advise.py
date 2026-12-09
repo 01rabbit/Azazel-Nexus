@@ -3,6 +3,7 @@ import ast
 import http.client
 import io
 import json
+import re
 import urllib.error
 from pathlib import Path
 
@@ -75,9 +76,11 @@ def recent_file(tmp_path, **kw):
     return path
 
 
-def run_cli(argv, opener):
+def run_cli(argv, opener, **kw):
     out, err = io.StringIO(), io.StringIO()
-    code = mio_advise.main(argv, out=out, err=err, opener=opener)
+    if not any(a.startswith("--knowledge-root") for a in argv):
+        argv = [*argv, "--no-knowledge"]
+    code = mio_advise.main(argv, out=out, err=err, opener=opener, **kw)
     return code, out.getvalue(), err.getvalue()
 
 
@@ -106,7 +109,7 @@ def test_advice_is_produced_and_labelled(tmp_path):
 def test_text_rendering_says_advice_not_decision(tmp_path):
     code, out, _ = run_cli(["--recent", str(recent_file(tmp_path)), "--text"], FakeOllama())
     assert code == 0
-    assert out.startswith("[AI advice (unverified)]") and "not a decision" in out
+    assert out.startswith("[AI 助言（未検証・ローカルモデル）]") and "判定ではありません" in out
 
 
 def test_ollama_down_is_a_clean_unavailable(tmp_path):
@@ -340,6 +343,211 @@ def test_module_imports_no_enforcement_or_socket_path():
             imported.update(alias.name for alias in node.names)
     assert imported <= {"__future__", "argparse", "sys", "hashlib", "http.client", "ipaddress", "json", "os", "re", "tempfile", "time",
                         "unicodedata", "urllib.error", "urllib.parse", "urllib.request", "datetime",
-                        "pathlib", "azazel_nexus.incident_explain", "azazel_nexus.runtime_paths"}
+                        "pathlib", "signal", "azazel_nexus.incident_explain", "azazel_nexus.runtime_paths",
+                        "azazel_nexus.handoff", "azazel_nexus.lite_bundle", "azazel_nexus.lite_import"}
     for word in ("subprocess", "os.system", "socket", "exec(", "eval(", "edge_issuer", "activation"):
         assert word not in source
+
+
+# --- grounding, value check, latency, field-console output, watch, demo ---
+
+from test_knowledge_lookup import admit_rows, node  # noqa: E402,F401 - pytest fixture
+
+REPO = Path(__file__).resolve().parents[2]
+DEMO = REPO / "tests/fixtures/mio-advise/demo-incident.json"
+
+
+def test_request_keeps_the_model_loaded_with_a_small_context(tmp_path):
+    fake = FakeOllama()
+    run_cli(["--recent", str(recent_file(tmp_path))], fake)
+    body = fake.requests[0][2]
+    assert body["keep_alive"] == "30m"
+    assert body["options"]["num_ctx"] <= 4096 and body["options"]["num_predict"] <= 384
+
+
+def test_warm_loads_with_an_empty_prompt_and_sends_no_incident_data():
+    fake = FakeOllama(reply="", missing={"qwen3.5:2b"})
+    code, out, err = run_cli(["--warm"], fake)
+    record = json.loads(out)
+    assert code == 0 and err == ""
+    assert record["state"] == "loaded" and record["model"] == "qwen3:1.7b"
+    assert [r[2]["prompt"] for r in fake.requests] == ["", ""]
+    assert all(r[2]["keep_alive"] == "30m" for r in fake.requests)
+    assert run_cli(["--warm"], FakeOllama(down=True))[0] == 3
+
+
+def test_a_prompt_that_may_not_fit_the_context_is_not_sent(tmp_path, monkeypatch):
+    monkeypatch.setattr(mio_advise, "NUM_CTX", 400)
+    fake = FakeOllama()
+    code, out, _ = run_cli(["--recent", str(recent_file(tmp_path))], fake)
+    assert code == 3 and json.loads(out)["reason"] == "prompt_too_long" and fake.requests == []
+
+
+def test_the_instruction_asks_for_facts_only_verbatim_values_and_a_fixed_structure():
+    prompt = mio_advise.build_prompt(explained_row())
+    instruction = prompt.split("<incident_data>\n", 1)[0]
+    for heading in ("状況:", "推奨する確認:", "根拠にした事実:"):
+        assert heading in instruction
+    assert "一字も変えずに写し" in instruction and "書かれたことだけ" in instruction
+
+
+def test_technique_ids_are_also_taken_from_the_guidance_text():
+    row = {"technique_ids": ["T1046"], "explanation": {"guidance": {
+        "facts": [{"text": "matches T1110.001 and T1046; not XT1234 or T12345"}]}}}
+    assert mio_advise.technique_ids_of(row) == ["T1046", "T1110.001"]
+
+
+def lite_args(node):
+    _, root, trust, _ = node
+    return ["--knowledge-root", str(root), "--lite-trust-root", str(trust)]
+
+
+def test_knowledge_lite_facts_ground_the_prompt(node):
+    admit_rows(node, [
+        {"technique_id": "T1046", "name": "Network Service Discovery",
+         "tactics": '["discovery"]', "attack_version": "lab-v1"},
+        {"technique_id": "T1110", "name": "Brute Force", "tactics": '["credential-access"]'},
+    ])
+    fake = FakeOllama()
+    code, out, err = run_cli(["--incident-file", str(DEMO), *lite_args(node)], fake)
+    record = json.loads(out)
+    assert code == 0 and err == ""
+    assert record["knowledge_state"] == "available" and record["grounded_techniques"] == ["T1046"]
+    prompt = fake.requests[0][2]["prompt"]
+    data = json.loads(prompt.split("<incident_data>\n", 1)[1].rsplit("</incident_data>", 1)[0])
+    assert data["techniques"] == [{"technique_id": "T1046", "name": "Network Service Discovery",
+                                   "tactics": ["discovery"]}]
+    assert "Brute Force" not in prompt  # only the techniques the incident names
+
+
+def test_unusable_knowledge_lite_gives_advice_without_facts(tmp_path):
+    fake = FakeOllama()
+    code, out, _ = run_cli(["--incident-file", str(DEMO), "--knowledge-root", str(tmp_path / "k"),
+                            "--lite-trust-root", str(tmp_path / "t")], fake)
+    record = json.loads(out)
+    assert code == 0 and record["grounded_techniques"] == []
+    assert record["knowledge_state"] in {"unavailable", "trust_unreadable", "store_unreadable"}
+
+
+def test_values_not_in_the_input_are_flagged_and_the_advice_is_left_as_written():
+    advice = ("状況: 18080/tcp への SYN\n推奨する確認:\n- ポート 18081 と 10.0.0.9 を確認\n"
+              "- port 18080 の応答\n根拠にした事実: dst_port, T1046")
+    code, out, _ = run_cli(["--incident-file", str(DEMO)], FakeOllama(reply=advice))
+    record = json.loads(out)
+    assert code == 0 and record["advice_text"] == advice
+    assert record["unverified_values"] == [
+        {"kind": "port", "value": "18081", "reason": "not_in_incident_input"},
+        {"kind": "address", "value": "10.0.0.9", "reason": "not_in_incident_input"}]
+
+
+def test_a_real_row_carries_no_values_so_any_port_or_address_is_flagged(tmp_path):
+    advice = "ポート22 と 192.0.2.7:443、::1 を確認。3 点あります。"
+    code, out, _ = run_cli(["--recent", str(recent_file(tmp_path)), "--text"], FakeOllama(reply=advice))
+    assert code == 0
+    assert "注意: 入力にない値があります" in out
+    for value in ("ポート 22", "アドレス 192.0.2.7", "ポート 443", "アドレス ::1"):
+        assert value in out
+    assert "ポート 3" not in out
+
+
+def test_write_dir_holds_the_field_console_record(tmp_path):
+    target = tmp_path / "field-console" / "advice"
+    code, out, err = run_cli(["--recent", str(recent_file(tmp_path)), "--write-dir", str(target)],
+                             FakeOllama())
+    assert code == 0 and err == ""
+    record = json.loads(out)
+    files = list(target.iterdir())
+    assert len(files) == 1 and oct(target.stat().st_mode & 0o777) == "0o755"
+    path = files[0]
+    assert re.fullmatch(r"\d{8}T\d{6}Z-inc-[0-9a-f]{16}\.json", path.name)
+    assert oct(path.stat().st_mode & 0o777) == "0o644"
+    console = json.loads(path.read_text())
+    assert console["schema"] == "azazel-field-console/mio-advice/v1"
+    assert console["label"] == "AI 助言（未検証・ローカルモデル）" and console["input"] == "recent"
+    assert console["incident_id"] == record["incident_ref"]["incident_id"]
+    assert console["created_at"] == record["generated_at"]
+    assert re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ", console["created_at"])
+    for key in ("model", "advice_text", "grounded_techniques", "unverified_values", "duration_ms"):
+        assert console[key] == record[key]
+
+
+def test_demo_advice_is_labelled_and_kept_apart(tmp_path):
+    target = tmp_path / "advice"
+    code, out, _ = run_cli(["--incident-file", str(DEMO), "--write-dir", str(target), "--text"],
+                           FakeOllama())
+    assert code == 0 and out.startswith("[AI 助言（デモ入力・未検証・ローカルモデル）]")
+    assert [p.name for p in target.iterdir()] == ["demo"]
+    path, = (target / "demo").iterdir()
+    assert "-demo-inc-" in path.name
+    console = json.loads(path.read_text())
+    assert console["label"] == mio_advise.DEMO_LABEL and console["input"] == "demo"
+
+
+@pytest.mark.parametrize("change", [
+    lambda v: v.update(extra=1), lambda v: v.update(demo=False),
+    lambda v: v["observation"].update(dst_port=70000), lambda v: v["observation"].update(source="10.0.0.1"),
+    lambda v: v["recent"]["incidents"][0].update(count=-1)])
+def test_a_malformed_demo_input_is_refused(tmp_path, change):
+    value = json.loads(DEMO.read_text())
+    change(value)
+    path = tmp_path / "demo.json"
+    path.write_text(json.dumps(value))
+    fake = FakeOllama()
+    code, _, err = run_cli(["--incident-file", str(path)], fake)
+    assert code == 2 and err == "refused: demo_refused\n" and fake.requests == []
+
+
+def test_watch_advises_each_new_incident_once(tmp_path):
+    recent = recent_file(tmp_path)
+    state = tmp_path / "state" / "seen.json"
+    target = tmp_path / "advice"
+    argv = ["--watch", "--recent", str(recent), "--write-dir", str(target), "--state-file", str(state)]
+    fake = FakeOllama()
+    slept = []
+    code, _, err = run_cli(argv, fake, sleep=slept.append, cycles=2)
+    assert code == 0 and len(fake.requests) == 1 and slept == [15.0]
+    assert len(list(target.iterdir())) == 1 and "watch: advice" in err
+    seen = json.loads(state.read_text())
+    assert seen["schema"] == mio_advise.WATCH_STATE_SCHEMA and len(seen["seen"]) == 1
+    # A restart remembers it.
+    run_cli(argv, fake, sleep=slept.append, cycles=1)
+    assert len(fake.requests) == 1
+
+
+def test_watch_remembers_an_incident_even_when_ollama_is_down(tmp_path):
+    state = tmp_path / "seen.json"
+    argv = ["--watch", "--recent", str(recent_file(tmp_path)), "--write-dir", str(tmp_path / "a"),
+            "--state-file", str(state)]
+    fake = FakeOllama(down=True)
+    run_cli(argv, fake, sleep=lambda s: None, cycles=3)
+    assert len(fake.requests) == 1
+    console, = (tmp_path / "a").iterdir()
+    assert json.loads(console.read_text())["state"] == "unavailable"
+
+
+@pytest.mark.parametrize("extra", [["--incident-file", str(DEMO)], ["--interval", "1"],
+                                   ["--output", "x.json"]])
+def test_watch_refuses_demo_input_output_file_and_fast_polling(tmp_path, extra):
+    code, _, err = run_cli(["--watch", "--recent", str(recent_file(tmp_path)), *extra],
+                           FakeOllama(), cycles=1)
+    assert code == 2 and err == "refused: watch_refused\n"
+
+
+def test_watch_unit_is_loopback_only_and_unprivileged():
+    unit = (REPO / "tools/mio-advise-watch.service").read_text()
+    lines = {line.split("=", 1)[0]: line.split("=", 1)[1] for line in unit.splitlines()
+             if "=" in line and not line.startswith("#")}
+    assert lines["IPAddressAllow"] == "localhost" and lines["IPAddressDeny"] == "any"
+    assert lines["User"] not in {"root", "0"} and lines["NoNewPrivileges"] == "yes"
+    assert "--watch" in lines["ExecStart"] and "ExecStartPre" not in lines
+    assert "CAP_SYS_ADMIN" not in unit and "AppArmorProfile" not in unit
+    assert lines["CapabilityBoundingSet"] == ""
+
+
+def test_the_largest_prompt_the_reader_allows_still_fits_the_context():
+    row = explained_row()
+    fast = row["explanation"]["fast_assistance"]
+    fast["next_checks"] = fast["unknowns"] = ["word " * 48] * 8
+    fast["knowledge"] = [dict(fast["knowledge"][0], technique_id=f"T10{i:02d}", name="n" * 120,
+                              summary="s " * 120) for i in range(8)]
+    assert mio_advise.prompt_fits(mio_advise.build_prompt(row))

@@ -32,7 +32,10 @@ admission, no route, no capability.
    recent-incidents snapshot the explainer already writes
    (`/var/lib/azazel/run/incident-explain-status/recent.json`, read through
    `read_recent_incidents`, read-only), builds a bounded prompt, asks Ollama
-   for advice, and prints a JSON record (or text with `--text`).
+   for advice, and prints a JSON record (or text with `--text`). Further modes
+   (2026-12-10): `--warm` loads the model and sends no incident data;
+   `--incident-file` reads a demo input instead of the snapshot (Decision 3);
+   `--watch` is Decision 8.
 2. **Where it lives.** In `tools/`, not in the `azazel_nexus` package. The
    package may not import network modules
    (`tests/unit/test_boundary_static.py`); the prototype keeps that rule rather
@@ -52,11 +55,30 @@ admission, no route, no capability.
    timestamp and no raw event text. The data sits inside an
    `<incident_data>` block with `<` and `>` escaped, and the instruction says
    that block is data, not instructions.
+   *Grounding (2026-12-10).* For the technique ids the incident names (its
+   list, its citations and fast knowledge, and ids written in the
+   deterministic guidance text; at most eight), the script reads the
+   installed Knowledge Lite bundle read-only, verified against the
+   commissioned trust on that read as `lookup_context_reading` does, and adds
+   each served technique's name, tactics and description (when the bundle
+   has one; the current export policy leaves descriptions out) to its
+   `techniques` entry. A Lite failure gives a fixed `knowledge_state` word
+   and advice without those facts. The instruction tells the model to use
+   only the given facts, to copy port numbers and addresses verbatim and to
+   answer in Japanese under three headings: 状況 / 推奨する確認 / 根拠にした事実.
+   *Demo input.* `tests/fixtures/mio-advise/demo-incident.json` is one
+   recent row plus a fixed-vocabulary observation (a SYN from a
+   protected-LAN client to the gateway's protected address, port 18080).
+   A real row cannot carry a port, so the observation is the only place
+   one comes from. The record says `input: demo` and the label says デモ入力.
 4. **Model call.** `POST /api/generate` on a loopback IP literal only
    (`127.0.0.1` or `::1`; a host name, even `localhost`, is refused), plain
    HTTP, no proxy (an `http_proxy` in the environment is ignored), no
-   redirects, 120 s timeout, `stream: false`, `think: false`, at most 384
-   tokens. Models are tried in order `qwen3.5:2b`, `qwen3:1.7b`; the next one
+   redirects, 120 s timeout, `stream: false`, `think: false`,
+   `keep_alive: 30m`, `num_ctx` 3072 and at most 320 answer tokens. A prompt
+   whose estimated size would not fit is not sent (`prompt_too_long`),
+   because Ollama would drop its beginning, which holds the instruction.
+   Models are tried in order `qwen3.5:2b`, `qwen3:1.7b`; the next one
    only when Ollama answers 404. `qwen3.5:0.8b` is not used (see *Pilot
    observation*). The script sends only the names in a fixed allowlist, which
    is these two models; any other `--model` value is refused before any call
@@ -76,6 +98,17 @@ admission, no route, no capability.
    model is called, written through a temp file and linked into place, and if
    that fails the record is still printed and the exit code is 2). It is never executed, parsed for
    commands or fed anywhere.
+   *Value check (2026-12-10).* Every port number and IP address in the
+   advice that the incident input does not contain is listed in
+   `unverified_values`; the advice text is not changed. A real row carries
+   none, so for real incidents every port or address the model writes is
+   flagged. The record also carries `grounded_techniques` and
+   `knowledge_state`. With `--write-dir` (default
+   `/var/lib/azazel/field-console/advice/`) a field-console record
+   (`azazel-field-console/mio-advice/v1`, label 「AI 助言（未検証・ローカルモデル）」)
+   is written as `<UTC timestamp>-<incident id>.json`, mode 0644, through a
+   temp file linked into place; demo records go to `demo/` beneath it with
+   their own label.
 6. **Ollama's own posture.** Ollama is a model host. No Nexus unit, profile
    or install step manages it, but that does not take it outside AGENTS.md:
    the ADR-0016 rule there says not to add a model host, and running Ollama
@@ -93,6 +126,19 @@ admission, no route, no capability.
    alone. At other times the prototype runs on the pilot only under
    Decision 6, or on a separate machine.
 
+8. **Watch mode (2026-12-10).** `--watch` polls the snapshot (at least
+   every 5 s, default 15 s), advises each incident id once, oldest first,
+   writes the field-console record, and remembers the id in a small state
+   file whether or not advice came back. `tools/mio-advise-watch.service` is
+   a sample unit for it: a dedicated non-root account with
+   `azazel-operator` as supplementary group, no capability, `IPAddressDeny=any`
+   and `IPAddressAllow=localhost`. It is not in `packaging/systemd`, not
+   rendered by `hardening.py` and not installed. It needs `AF_INET` for
+   loopback, which conflicts with the AGENTS.md rule that no unit has an
+   internet address family; like Decision 6, it runs only if the owner
+   accepts this record and approves the run. Reading the commissioned Lite
+   trust needs the `azknowledge` group, which the sample does not grant.
+
 ## Authority boundary
 
 Edge's deterministic arbiter stays the only decision and enforcement
@@ -103,7 +149,7 @@ When Edge is degraded or absent the script still decides nothing.
 
 ## Failure behaviour
 
-Ollama down, a missing model, an oversized, truncated or malformed reply, or an empty
+Ollama down, a missing model, a prompt too long for the context, an oversized, truncated or malformed reply, or an empty
 answer gives `state: unavailable` with a fixed reason and exit status 3. A
 model still busy after 120 s gives the reason `ollama_timeout`, not
 `ollama_unavailable`: with `stream: false` Ollama sends nothing until it has
@@ -131,13 +177,17 @@ must be confirmed before any first-light or HG-05 evidence is recorded.
   and said traffic had been refused, which Nexus cannot know. It is
   therefore not in the default list or the allowlist.
 - `qwen3.5:2b` answered in about 31 s. The 120 s timeout is set from this.
+  Its advice was weak and sometimes gave a wrong port number; that is why
+  the advice stays labelled unverified and why the value check exists.
+- The node had no incident yet, so the script answered
+  `incident_not_found`; the demo input exists for that case.
 
 ## What this is not
 
-- Not a unit or a service: the script adds no systemd unit, account,
-  socket, timer or privilege, and no Nexus unit gains an address family. The
-  node as a whole does gain a network-capable service while Ollama runs;
-  Decisions 6 and 7 bound that.
+- Not a product unit or service: the package and install add no systemd
+  unit, account, socket, timer or privilege, and no Nexus unit gains an
+  address family. The sample watch unit (Decision 8) and Ollama are placed
+  by hand under Decisions 6 to 8 only.
 - Not a restoration of ADR-0016's path, a route, `local_cognition` or a
   capability state change. `status` and the UI show nothing from it.
 - Not model admission: which model runs, how it is pinned, and what it may
