@@ -334,6 +334,12 @@ details.detail-view > summary:hover { color: var(--silver); background: var(--ca
 details.detail-view[open] > summary { border-bottom: 1px solid var(--line); }
 details.detail-view > .grid { padding: 1rem; }
 
+/* Guidance (UI-03): four short lists side by side, folded to one column when narrow. */
+.guidance { margin-bottom: 1rem; }
+.g-cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr)); gap: .5rem 1.25rem; }
+.g-block h4 { margin-top: .2rem; }
+.g-block ul.plain { font-size: .86rem; }
+.g-block .cmd { margin-top: .25rem; }
 .chips { display: flex; flex-wrap: wrap; gap: .35rem; margin-top: .3rem; }
 .chip.dim { color: var(--slate); border-style: dashed; }
 table.iface { min-width: 52rem; }
