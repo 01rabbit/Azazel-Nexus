@@ -72,10 +72,11 @@ Tripwire records never pass through `parse_edge_line`, so
 | --- | --- |
 | `azazel-tripwire.socket` (vendor) | no `ListenStream=`; `BindToDevice=br0`, `FreeBind=no`, `Accept=no`, `Backlog=16`; `DefaultDependencies=no`, `Requires=`/`After=sysinit.target`, `Before=`/`Conflicts=shutdown.target`, `Wants=`/`After=network-online.target`; `WantedBy=multi-user.target`; preset `disable`, not masked |
 | `listen.conf` drop-in (operator) | one `ListenStream=<address>:<port>` |
-| `azazel-tripwire.service` | `aztripwire`, only the intake socket's group, `AF_UNIX` only, `PrivateNetwork=yes`, no capability, no writable path, `MemoryMax=64M`, `TasksMax=8`, `LimitNOFILE=64`; `BindsTo=` the socket, `After=` the socket and `azazel-edge-intaked.service` (ordering only); `Restart=no`, systemd's default start limit; preset `disable`, not masked, no grant marker |
+| `azazel-tripwire.service` | `aztripwire`, only the intake socket's group, `AF_UNIX` only, `PrivateNetwork=yes`, no capability, no writable path, `MemoryMax=64M`, `TasksMax=8`, `LimitNOFILE=64`; `BindsTo=` the socket, `After=` the socket and `azazel-edge-intaked.service` (ordering only); `Restart=no`, systemd's default start limit; `WantedBy=multi-user.target`; preset `disable`, not masked, no grant marker |
 
 As with the UI (U5), systemd binds and the service accepts on the inherited
-fd; unlike U5, the service starts with its socket. No unit gains an internet
+fd; unlike U5, the operator enables both units, so the service starts at
+boot (and with `enable --now`) rather than on the first connection. No unit gains an internet
 family, a capability, root, an AppArmor profile or a privileged
 `ExecStartPre`. The claim that nothing in the product listens on a network
 stops being true: the socket unit does, on the protected bridge.
@@ -91,12 +92,17 @@ static address; the implementation PR names the wait-online unit and shows
 socket would listen on an address the host does not have. A missing address
 fails the socket, status shows it, and nothing retries.
 
-**Without the drop-in** systemd refuses to load the vendor socket ("no
-Listen setting"): `LoadState=bad-setting` on every host that has not opted
-in, first-light hosts included. That is the intended fail-closed state.
-Status maps `bad-setting` or `not-found` with `inactive`, for these two units
-only, to **not configured**, never to an error or alert, pinned by a test. A
-loaded, inactive socket is **disabled**.
+**Off.** Without the drop-in the vendor socket cannot load ("no Listen
+setting"), which is the intended fail-closed state on every host that has
+not opted in, first-light hosts included. Status reads units only with
+`GetUnit` and `Properties.Get`, and `GetUnit` loads nothing, so a disabled,
+unreferenced socket normally reads as the reader's own `not-loaded` whether
+or not the drop-in exists. Status therefore does not tell "not configured"
+from "disabled": for these two units only, `not-loaded`, `not-found` or
+`bad-setting`, or loaded and `inactive`, is **off**, never an error or
+alert, pinned by a test. Their `not-loaded` read is accepted without the
+masked file state that governed units must have; they are not governed, and
+the reader adds no call.
 
 ## Where the address comes from
 
@@ -140,15 +146,18 @@ reason code (`address_mismatch`, `port_mismatch`, `wrong_device`,
 status takes that from the socket unit's state over the existing read-only
 D-Bus path.
 
-**After a refusal** the socket is still bound, and with `Accept=no` the
+**After a refusal** (and on a missing or invalid values file) the service
+exits non-zero, so it is `failed`. The socket is still bound, and with `Accept=no` the
 pending connection retriggers the service at once, so systemd's default
 start limit (5 in 10 s) soon fails the socket and closes the port. Until
 then the kernel may complete handshakes on whatever address the drop-in
 named. The check detects this fail-open window but cannot prevent it, and
 Nexus may not stop a unit. Status therefore shows a tripwire socket that is
-active while its service is not running as **socket still bound, service not
-running**, a distinct operator alert that needs no record to arrive; if a
-`refused` record for the latest start did arrive, it names the reason. The
+active while its service is `failed` as **socket still bound, service
+failed**, a distinct operator alert that needs no record to arrive; a
+service that is still starting or running raises nothing, so a normal boot
+does not alert. If a `refused` record for the latest start did arrive, it
+names the reason. The
 operator stops the socket and fixes the drop-in.
 
 Each start carries `boot_id` and `start_id` (`$INVOCATION_ID`);
@@ -176,8 +185,8 @@ second (a token bucket, burst 20, over the whole service). That is its only
 rate control. `dropped_since_last` counts only losses the sender can see: an
 empty bucket, or a failed connect or send. Intake replies nothing, so a
 record it closes after accepting (a second concurrent tripwire connection,
-overload, a validation refusal) is counted in intake's refusal counters
-under a `tripwire` route label, which status shows.
+overload, a validation refusal) is counted by intake in the `tripwire`
+field described below, which status shows.
 
 **Intake.** The route is chosen by `SO_PEERCRED` uid (`aztripwire`), a
 kernel-attested identity with no static key. Framing is unchanged: one line
@@ -194,6 +203,13 @@ state record, `port` equals the file's; integers within fixed bounds;
 `bytes_read` exactly 0; `observed_at` finite; `boot_id` and `start_id` in
 their formats. A refused record is counted, never stored or shown.
 
+**Intake status.** `edge-intake-status/v1` gains one optional field,
+`tripwire` (`accepted`, `refused`, `busy`, `capped`), which its readers and
+`status_view` accept as an optional key. The `refused` keys stay exactly
+`REFUSAL_CODES`. Tripwire records never advance `accepted`, `processed`,
+`last_accepted_at`, `last_processed_at` or `open_incidents`, so contacts
+cannot make a stopped Edge look alive.
+
 **Readiness.** Intake gates Edge routes on observation readiness in three
 places, and the tripwire route skips all three: the accept-time
 `_ready_state(route)` check (which would read `observation_reader` and close
@@ -204,16 +220,25 @@ written without that re-check. The route is gated by the peer uid alone.
 
 ## Downstream path
 
-- **Evidence store:** a contact is its own record type beside
-  `EvidenceRecord`, with a per-record digest. That store is not chained.
+- **Evidence store:** only the contact that opens an incident is stored,
+  as its own record type beside `EvidenceRecord` with a per-record digest
+  (that store is not chained). Later contacts in the same incident are only
+  counted.
 - **Incident ledger:** a separate tracker keyed on (peer, port), with the
-  existing `INCIDENT_IDLE_S` close, writes `nexus.tripwire.{opened,updated,
-  closed}` into the chain (`incident_id`, `src_ip`, `target_port`, `count`,
-  `first_seen`, `last_seen`, `last_update`, `first_evidence`,
-  `latest_evidence`, `reason` on close; Edge fields absent, not null). Edge's
-  opening budgets are never debited; a separate opening budget is deferred
-  until a flood is seen. A state record becomes `nexus.tripwire.state` and
-  opens no incident.
+  existing `INCIDENT_IDLE_S` close, writes `nexus.tripwire.{opened,closed}`
+  into the chain (`incident_id`, `src_ip`, `target_port`, `count`,
+  `first_seen`, `last_seen`, `first_evidence`, `reason` on close; Edge
+  fields absent, not null). There is no `updated` row; the running count
+  lives in intake's status. A state record becomes `nexus.tripwire.state`
+  and opens no incident.
+- **Fixed caps, its own and not Edge's:** at most 16 tripwire incidents open
+  at once and 256 opened per UTC day. A contact that would open one beyond
+  either cap is counted in `tripwire.capped` and stores nothing. That bounds
+  tripwire writes to about 256 evidence records and 512 ledger rows plus
+  state rows a day, far below `SEGMENT_BYTES` and `INCIDENT_SEGMENT_BYTES`,
+  so a host repeating connections cannot use up the day's segment that
+  Edge's evidence and incidents share. Edge's opening budgets are never
+  debited.
 - **Explainer:** `read_transition` accepts the new shapes in the same PR as
   the writer. Incidents get the template below, never `mio.advise`, never
   `audit_severities`; state rows are verified and forwarded only.
@@ -221,20 +246,27 @@ written without that re-check. The route is gated by the peer uid alone.
   `target_port`, `count`, `occurred_at`, `reason` on close; no peer address,
   no severity) and `nexus.tripwire.state` (`state`, `reason`, `port`,
   `occurred_at`), from the explainer's uid only, counted outside the severe
-  frame. `updated` is not forwarded.
-- **Handoff, status, UI:** the handoff labels the section
-  `"authority": "nexus_observation"` with no severity summary. Status gains an
-  additive section of `status-view/4` (socket state, port, contacts this
-  boot, last contact, intake refusals, drops, the alert); `operator-view/3`
-  is untouched; goldens and vectors are regenerated with a `history` entry.
-- **Units snapshot:** `OBSERVED_UNITS` (also `_STATE_READ_UNITS`) gains the
-  two names. `units-status/v1` keeps accepting every earlier name tuple, the
-  pre-tripwire one and the pre-gateway one, each pinned by a reader test.
+  frame.
+- **Handoff, status, UI:** tripwire incidents never enter
+  `recent-incidents/v1`, whose strict rows require Edge fields. The handoff
+  labels its own section `"authority": "nexus_observation"` with no severity
+  summary. Status gains an additive tripwire section of `status-view/4`
+  (on/off, socket and service state, port, open incidents, contacts this
+  boot, last contact, the `tripwire` intake counters, drops, the alert), and
+  the UI row is built from that section alone; `operator-view/3` is
+  untouched; goldens and vectors are regenerated with a `history` entry.
+- **Units snapshot:** `OBSERVED_UNITS` and `units-status/v1` are unchanged
+  (they stay the packaged services). The two tripwire units are read through
+  a separate fixed list for the tripwire section only.
 
 > A host on the protected LAN (<peer>) connected to port <port> on the
 > gateway, where no service is offered. Nexus recorded the contact and
-> closed the connection. Nothing was blocked. Edge decision for this host:
-> none reported.
+> closed the connection. Nothing was blocked.
+
+The stored explanation says nothing about Edge. The "Edge decision" line
+of the Authority section is added by status and the UI at read time from
+Edge's own records, so a later Edge report is never contradicted by a
+chained record.
 
 ## The demo
 
@@ -246,9 +278,9 @@ on the observe-only loop as first light leaves it.
    accept the port, its owner changes it through its own procedure with the
    owner's authorisation, or the demo stops. Nexus never touches it.
 1. Save `nft list ruleset`, `ip route` and the `br0` accept and WAN drop
-   counters. Status shows the tripwire **not configured**.
+   counters. Status shows the tripwire **off**.
 2. Write the values file and drop-in, `systemctl daemon-reload`: status
-   shows **disabled**. `systemctl enable --now azazel-tripwire.socket
+   still shows **off**. `systemctl enable --now azazel-tripwire.socket
    azazel-tripwire.service`: status shows it listening, and the ledger has a
    `listening` row.
 3. A phone on the AP connects to the port. The connection fails.
@@ -266,7 +298,7 @@ on the observe-only loop as first light leaves it.
    source outside `prefix` on `br0`: intake refuses and counts the record.
 8. Reboot while enabled: socket active, service running, a `listening` row
    with the new `boot_id`.
-9. `systemctl disable --now` both units: status shows **disabled**.
+9. `systemctl disable --now` both units: status shows **off**.
 
 The demo shows the loop and the boundary, not that the tripwire catches real
 intruders.
@@ -277,8 +309,9 @@ intruders.
   there. Accept-and-close with no read limits it to the kernel's TCP stack
   and one accept loop. What makes attacks impossible rather than tedious is
   that the service reads nothing and has no internet family, capability or
-  writable path. Backlog, file and task limits, the send bucket and intake's
-  single slot only bound resource use.
+  writable path. Backlog, file and task limits, the send bucket, intake's
+  single slot and the tripwire's own incident caps only bound resource use;
+  none of them draws on Edge's share.
 - **Benign contacts** (inventory apps, service discovery, an admin's scan),
   hence "contact", not "attack". Accept-and-close is also easy to
   fingerprint, which a concept demo can accept.
@@ -289,7 +322,7 @@ intruders.
   count); any other line in it is unchecked.
 - **Scope pressure on first light.** Preset `disable`, no loop unit gains a
   dependency or ordering on the tripwire, an unconfigured host shows only
-  "not configured", and nothing merges to `main` before acceptance and the
+  "off", and nothing merges to `main` before acceptance and the
   owner's word on ordering against #478.
 
 ## Open questions for the owner
@@ -330,10 +363,14 @@ intruders.
   so L6 gets a dated amendment and [operator-ui](../operator-ui.md)'s
   "listener exemption was not widened" text names both modules. In
   `tests/unit/test_runtime_boundary.py`, `ADOPTED_LISTENER` (already an
-  exact-path pin) gains the tripwire module, `ADOPTED_FORBIDDEN` is
-  unchanged, and `test_the_adoption_allowance_is_the_ui_module_alone` and
+  exact-path pin) gains the tripwire accept module, which adopts fd 3,
+  accepts and closes, and nothing else; `ADOPTED_FORBIDDEN` is unchanged,
+  and `test_the_adoption_allowance_is_the_ui_module_alone` and
   `test_the_ui_only_adopts_its_inherited_loopback_socket` are renamed and
-  cover exactly the two modules.
+  hold each adopting module to one constructor, the fileno adoption. The
+  sender to intake is a separate module that adopts nothing; the default
+  scan covers it, and its `AF_UNIX` connect and send are allowed there as
+  for any other runtime module.
 - **[runtime-boundary](../runtime-boundary.md)** and the `ServiceProfile`
   and `SHARED_HARDENING` comments stop saying nothing listens on a network.
 
