@@ -763,12 +763,12 @@ article.field-next > details.field-cmd[open] { grid-column: 1 / -1; grid-row: 2;
    - warning and fault tiles: a 2 px edge in the tone. */
 article.field-next button.field-go { background: transparent; color: var(--fg); border: 2px solid var(--control); }
 article.field-next button.field-go .ic { color: var(--muted); }
-article.field-next.tone-warn button.field-go, article.field-next.tone-bad button.field-go {
-  background: var(--fg); color: var(--bg); border: 0; border-left: 10px solid var(--warn); }
-article.field-next.tone-bad button.field-go { border-left-color: var(--bad); }
-article.field-next.tone-warn button.field-go .ic, article.field-next.tone-bad button.field-go .ic { color: var(--bg); }
-article.field-next.tone-warn button.field-go .go-kicker, article.field-next.tone-bad button.field-go .go-kicker,
-article.field-next.tone-warn button.field-go .go-sub, article.field-next.tone-bad button.field-go .go-sub { opacity: .8; }
+/* Something to do: a pale panel in the step's tone with a thick edge of the same
+   tone (owner's choice, 2026-12-09); the same look in every mode. */
+article.field-next.tone-warn button.field-go { background: var(--warn-bg); color: var(--fg); border: 2px solid var(--warn); border-left-width: 10px; }
+article.field-next.tone-bad button.field-go { background: var(--bad-bg); color: var(--fg); border: 2px solid var(--bad); border-left-width: 10px; }
+article.field-next.tone-warn button.field-go .ic { color: var(--warn); }
+article.field-next.tone-bad button.field-go .ic { color: var(--bad); }
 .segctl button[aria-pressed=true] { background: var(--accent-bg); color: var(--fg); box-shadow: inset 0 -3px 0 var(--accent); }
 .tabs [role=tab][aria-selected=true] { border-left-color: var(--accent); }
 .tabs [role=tab][aria-selected=true] svg, .tabs [role=tab][aria-selected=true] .ic { color: var(--accent); }
@@ -776,11 +776,7 @@ article.field-next.tone-warn button.field-go .go-sub, article.field-next.tone-ba
 button.aw.tone-warn { border: 2px solid var(--warn); }
 button.aw.tone-bad { border: 2px solid var(--bad); }
 @media (max-width: 62rem) { .tabs [role=tab][aria-selected=true] { border-bottom-color: var(--accent); } }
-/* NIGHT keeps luminance low: the action is a dark panel with its tone's edge, not a light slab. */
-.mode-night article.field-next.tone-warn button.field-go, .mode-night article.field-next.tone-bad button.field-go {
-  background: var(--card-2); color: var(--fg); border: 2px solid var(--warn); border-left-width: 10px; }
-.mode-night article.field-next.tone-bad button.field-go { border-color: var(--bad); }
-.mode-night article.field-next.tone-warn button.field-go .ic, .mode-night article.field-next.tone-bad button.field-go .ic { color: var(--fg); }
+/* NIGHT needs no exception: the action is a pale tone panel in every mode. */
 
 /* -- Colour by meaning (owner, 2026-12-09) -------------------------------------------
    green = checked and fine, yellow = attention, red = warning, grey = not checked.
