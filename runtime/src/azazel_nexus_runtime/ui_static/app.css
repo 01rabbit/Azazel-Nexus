@@ -343,6 +343,9 @@ details.detail-view > .grid { padding: 1rem; }
 .chips { display: flex; flex-wrap: wrap; gap: .35rem; margin-top: .3rem; }
 .chip.dim { color: var(--slate); border-style: dashed; }
 table.iface { min-width: 52rem; }
+table.continuity { min-width: 44rem; }
+table.continuity caption { text-align: left; color: var(--slate); font-size: .8rem; padding: 0 0 .5rem; }
+table.continuity th[scope=row] { text-align: left; white-space: nowrap; color: var(--fg); font-weight: 700; padding: .5rem .6rem; border-bottom: 1px solid var(--line); }
 table.iface caption { text-align: left; color: var(--slate); font-size: .78rem; padding: .3rem 0 .5rem; }
 table.iface td.role { font-family: var(--mono); font-size: .78rem; color: var(--unknown); }
 
