@@ -29,7 +29,7 @@ and CSP.
 
 | | |
 | --- | --- |
-| Audience | Field SOC/NOC operators on a CF-20 class tablet: technically literate, working long shifts, often degraded connectivity, sometimes in daylight. They want four answers fast (is communication kept, what is happening, what is Edge doing, what do I do next) and then evidence. They are poorly served by decoration and by numbers whose provenance they cannot check. |
+| Audience | Field SOC/NOC operators on a rugged tablet of the pilot machine's class: technically literate, working long shifts, often degraded connectivity, sometimes in daylight. They want four answers fast (is communication kept, what is happening, what is Edge doing, what do I do next) and then evidence. They are poorly served by decoration and by numbers whose provenance they cannot check. |
 | Emotional objective | Calm control, with correct wariness of what is not known. The console must never offer reassurance the evidence does not support. |
 | Visual concept | A command post's common operational picture rendered as premium technical instrumentation: an obsidian work surface, graphite instrument panels, hairline rules, a precise grid. Restraint is the brand. |
 | Metaphors | The situation map (nodes and observed paths: solid only where a passive observation saw the path, dashed elsewhere). The instrument panel with honest empty gauges ("NOT MEASURED" where the read model has no value). The constraint strip, a placard of what the console cannot tell. The stage track for setup and recovery. |
