@@ -1,14 +1,14 @@
 #!/usr/bin/env python3
-"""Show the OBSIDIAN design prototype (#523 UI-01) on a saved read model.
+"""Show the operator UI on a saved read model on a developer's machine.
 
-    python3 tools/obsidian_prototype.py [--port 8601] [--scenario loop] --login-file DIR/login-code.json
+    python3 tools/ui_fixture_preview.py [--port 8601] [--scenario loop] --login-file DIR/login-code.json
 
 The server is the shipped UI's own (`azazel_nexus_runtime.ui_serve`) in its
 fixture mode: the same login, session, CSRF, Host check, headers and CSP, the
-same `/api/view` projection (`ui_model.project`). Only the four static files
-are taken from `prototypes/obsidian/` instead of the installed `ui_static/`.
+same `/api/view` projection (`ui_model.project`) and the same four static files
+(`ui_static/`, read from this checkout).
 
-Fixture only. There is no live mode: the prototype never reads a node, and
+Fixture only. There is no live mode: it never reads a node, and
 every screen carries the fixture banner. `--scenario loop` is the repository's
 demo fixture (`tests/fixtures/ui/demo-status-view.json`); any other name is
 one of the status read model's test scenarios (`tests/unit/test_status_view.py`
@@ -18,7 +18,7 @@ temporary directory, so no state is hand-written.
 It listens on 127.0.0.1 only, like `tools/ui_socket_activate.py`, and hands
 the listener to the UI's server directly rather than through `adopt_listener`
 (whose check uses `SO_ACCEPTCONN`, which macOS does not provide), so the
-prototype can be reviewed on a developer's machine. This is a development
+page can be reviewed on a developer's machine. This is a development
 tool. It is not installed, no unit runs it, and it adds nothing to the runtime
 package.
 """
@@ -35,7 +35,7 @@ import threading
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[1]
-PROTOTYPE = REPO / "prototypes" / "obsidian"
+STATIC = REPO / "runtime" / "src" / "azazel_nexus_runtime" / "ui_static"
 DEMO = REPO / "tests" / "fixtures" / "ui" / "demo-status-view.json"
 ASSETS = ("index.html", "app.css", "app.js", "labels.json")
 
@@ -64,9 +64,9 @@ def scenario_fixture(name: str, workdir: Path) -> Path:
     return fixture
 
 
-def prototype_static(ui_serve) -> dict:
-    """The served routes, with the prototype's bytes in place of `ui_static/`."""
-    return {route: ((PROTOTYPE / name).read_bytes(), kind)
+def checkout_static(ui_serve) -> dict:
+    """The served routes, read from this checkout rather than the installed package."""
+    return {route: ((STATIC / name).read_bytes(), kind)
             for route, (name, kind) in ui_serve.STATIC_FILES.items()}
 
 
@@ -87,12 +87,12 @@ def main(argv=None) -> int:
     with tempfile.TemporaryDirectory(prefix="obsidian-") as work:
         fixture = scenario_fixture(args.scenario, Path(work))
         app = ui_serve.build_app(sock, fixture=fixture, login_file=args.login_file)
-        app.static = prototype_static(ui_serve)
+        app.static = checkout_static(ui_serve)
         app.codes.tick(app.clock())
         stop = threading.Event()
         threading.Thread(target=ui_serve._rotate, args=(app, stop), daemon=True).start()
         server = ui_serve.AdoptedServer(sock, ui_serve.UiHandler, app)
-        print(f"obsidian prototype: scenario {args.scenario}, http://127.0.0.1:{sock.getsockname()[1]}/",
+        print(f"ui preview: scenario {args.scenario}, http://127.0.0.1:{sock.getsockname()[1]}/",
               file=sys.stderr)
         try:
             server.serve_forever(poll_interval=0.5)

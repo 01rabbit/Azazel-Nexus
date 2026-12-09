@@ -1,8 +1,10 @@
 # OBSIDIAN — migration, evaluation and work units (#523)
 
-Status: **target contract / plan.** No step below is authorized by this
-document beyond UI-01's design and fixture prototype, which #523 permits in an
-isolated branch. Base: `main` at `ad5c0c8`.
+Status: **plan and record.** The owner adopted OBSIDIAN on 2026-12-09
+([ADR-0019](../adr/0019-obsidian-operator-console.md)) and asked for UI-01 to
+UI-06 in sequence, with UI-04 stopping at its design ADR and security review
+and UI-06 run on the CF-20 by the same static-file bind mount as the earlier
+preview. Base: `main` at `ad5c0c8`. Each unit's record is at the end.
 
 ## Shipped UI to OBSIDIAN
 
@@ -93,11 +95,13 @@ that operators do better with OBSIDIAN.
 | --- | --- | --- | --- |
 | Few decision-tied answers first | ADP 6-0 CCIR (analogy); Endsley 1995 levels 1–3 | Question board, constraint strip | none (UI-06) |
 | Facts, inference, decision and execution kept apart | operator-ui.md basis kinds; FM 5-0 running estimate (analogy) | basis chips; SOC blocks | shipped tests on the reused code |
-| Age shown, refresh never rejuvenates | Yates et al. 2021 (AoI); #523 third pass | every card shows observation time from the source | shipped tests (`observation_freshness` harness mode run on the prototype) |
-| Constraints visible, unknowns explicit | Vicente & Rasmussen 1992 (EID); Naikar & Elix 2016 (CWA) | constraint strip, NOT MEASURED gauges, ROLE UNKNOWN | prototype tests |
-| SOC and NOC coequal | owner clarification 2026-12-07 | twin digests, adjacent tabs | prototype tests |
+| Age shown, refresh never rejuvenates | Yates et al. 2021 (AoI); #523 third pass | every card shows observation time from the source | UI tests (`observation_freshness` harness mode) |
+| Constraints visible, unknowns explicit | Vicente & Rasmussen 1992 (EID); Naikar & Elix 2016 (CWA) | constraint strip, NOT MEASURED gauges, ROLE UNKNOWN | `test_ui_obsidian.py` |
+| SOC and NOC coequal | owner clarification 2026-12-07 | twin digests, adjacent tabs | `test_ui_obsidian.py` |
 
-## UI-01 record
+## Records
+
+### UI-01
 
 | Item | Value |
 | --- | --- |
@@ -108,3 +112,15 @@ that operators do better with OBSIDIAN.
 | Tests | `PYTHONPATH=src:runtime/src:tests/unit:. python3 -m pytest -q -p no:cacheprovider tests/unit/test_obsidian_prototype.py tests/unit/test_ui_*.py tests/unit/test_runtime_boundary.py` |
 | Browser | prototype viewed in Chrome on macOS via `tools/obsidian_prototype.py` with the `loop` and `stale` scenarios; no VM, no hardware |
 | Go/No-Go | Go for design review. No-Go for adoption until the review and ADR. |
+
+### UI-02
+
+| Item | Value |
+| --- | --- |
+| Issue / decision | #523 (UI-02), ADR-0019 accepted by the owner 2026-12-09 |
+| Base | UI-01 branch (`design/523-ui01-obsidian`, PR #527) |
+| Change | `ui_static/` replaced by the OBSIDIAN files; `prototypes/obsidian/` removed; the preview tool renamed `tools/ui_fixture_preview.py` and reading `ui_static/`; `operator-ui.md`, `soc-dashboard.md` updated; tests that pinned the six screens updated (`test_names_are_distinct`, `ui_poll_harness.js` defaults, `handoff_card.test.js` switches to the card list where it exercises it, the storage title pin, the screen-order check) |
+| Not changed | server, `ui-model/1`, read model, labels vocabulary (three next-step sentences reworded to the new screen names), units, First Light candidate |
+| Fixtures | the repository's demo fixture and the status read model's ten test scenarios (normal, absent, stale, refused, ledger missing and broken, Edge variants), selectable in the preview tool; no hand-written state |
+| Tests | `PYTHONPATH=src:runtime/src:tests/unit:. python3 -m pytest -q -p no:cacheprovider tests/unit/test_ui_obsidian.py tests/unit/test_ui_serve.py tests/unit/test_ui_labels_and_open_state.py tests/unit/test_ui_read_leaves.py tests/unit/test_ui_model_and_login.py tests/unit/test_ui_serve_handoff.py tests/unit/test_runtime_boundary.py tests/unit/test_operator_view.py`: 331 passed, 6 failed (the real-process tests, which need Linux's `SO_ACCEPTCONN`; the same 6 fail on `main` on macOS) |
+| Go/No-Go | Go for review. Not merged; not on a pilot node. |

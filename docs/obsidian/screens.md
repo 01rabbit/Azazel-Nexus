@@ -1,10 +1,10 @@
 # OBSIDIAN — screens and data sources (#523 UI-01)
 
-Status: **target contract / design proposal with a fixture prototype.** See
-[design.md](design.md) for status, tokens and components.
+Status: **implemented** ([ADR-0019](../adr/0019-obsidian-operator-console.md)).
+See [design.md](design.md) for tokens and components.
 
 Every field below already exists in `azazel-nexus/ui-model/1` (built by
-`src/azazel_nexus/ui_model.py` from `status-view/4`). The prototype adds no
+`src/azazel_nexus/ui_model.py` from `status-view/4`). The console adds no
 endpoint, read leaf, polling or projection. Freshness is the field's own:
 "snapshot" means the writer's `source.written_at` / `observed_at` and the read
 model's `freshness`; "evaluated" means `as_of` (when `status` ran). The page
@@ -86,7 +86,7 @@ vertically.
 | Total vs retained | intake `open_incidents` vs `edge_loop.recent.snapshot.incidents` | Always two numbers; a disagreement is said with its direction (`incident_list_incomplete`, `incident_list_ahead_of_intake`) |
 | Table and detail | `edge_loop.recent.snapshot.incidents[]` | #415 mechanics unchanged; no source address (the read model has none) |
 | Edge decision | `edge_decision` (`kind: would`, `executed: false`) | Never shown as executed; execution result fixed `none` (`nexus_accepts_observe_only`) |
-| Advice | `explanation.content_kind`, slow result in its own block | AI advice labelled as inference, deterministic guidance labelled as such. The prototype shows the read model's provider words as the shipped page does; a dedicated "MODEL NOT PROVIDED" wording is UI-03 |
+| Advice | `explanation.content_kind`, slow result in its own block | AI advice labelled as inference, deterministic guidance labelled as such. See UI-03 for the guidance panel and the "MODEL NOT PROVIDED" wording |
 | Knowledge refs | `explanation.knowledge_refs[]`, `knowledge_lite`, `knowledge_status` | shortened digest, generation, freshness, citation state |
 | Handoff | `/api/handoff/<id>` (shipped code, unchanged byte for byte) | fetch, digest check in the browser, then save; disabled in fixture mode |
 

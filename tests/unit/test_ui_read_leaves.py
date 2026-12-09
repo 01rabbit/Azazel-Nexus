@@ -464,8 +464,9 @@ def test_the_page_renders_the_four_answers_first_and_the_details_on_their_own_sc
         assert question in script, question
     for kind in ui_model.BASIS_KINDS:
         assert kind + ":" in script, kind
-    assert 'id="tab-detail"' in page and 'id="panel-detail"' in page
-    assert page.index('id="tab-overview"') < page.index('id="tab-detail"')
+    # ADR-0019: the integrated screen first; the detail cards fold into the screen they belong to.
+    assert page.index('id="tab-integrated"') < page.index('id="tab-soc"') < page.index('id="tab-noc"')
+    assert "function detailView(" in script and "function detailCards(" in script
     assert "operatorViewCard(section(\"operator_view\"))" in script
 
 

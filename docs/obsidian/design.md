@@ -1,16 +1,14 @@
 # OBSIDIAN — operator console design system (#523 UI-01)
 
-Status: **target contract / design proposal with a fixture prototype.** Not
-shipped. The installed UI is still `runtime/src/azazel_nexus_runtime/ui_static/`
-([operator-ui.md](../operator-ui.md)); nothing here changes it, the pinned
-First Light candidate (#478) or First Defense (#513). Production adoption needs
-the design review and ADR that [#523](https://github.com/01rabbit/Azazel-Nexus/issues/523)
-requires. Nothing has run on the target hardware.
+Status: **implemented** in `runtime/src/azazel_nexus_runtime/ui_static/`
+([ADR-0019](../adr/0019-obsidian-operator-console.md), accepted 2026-12-09);
+checked in a browser on macOS with fixtures only. It does not change the
+pinned First Light candidate (#478) or First Defense (#513). Nothing has run on
+the target hardware unless [migration.md](migration.md) records it.
 
 Companion documents: [screens and data sources](screens.md),
-[migration, evaluation and work units](migration.md). Prototype:
-`prototypes/obsidian/` (four files), shown on a saved read model by
-`tools/obsidian_prototype.py`.
+[migration, evaluation and work units](migration.md). On a developer's
+machine, `tools/ui_fixture_preview.py` shows the page on a saved read model.
 
 ## 1. What the console is for
 
@@ -51,7 +49,7 @@ this console works; see [migration.md](migration.md#evidence-chain).
 
 ## 3. Tokens
 
-All tokens are CSS custom properties in `prototypes/obsidian/app.css` `:root`.
+All tokens are CSS custom properties in `ui_static/app.css` `:root`.
 The eight base colours are the owner's palette; derived tokens exist only where
 a base colour fails a contrast requirement or a role needs a neutral.
 
@@ -128,8 +126,7 @@ From [operator-ui.md](../operator-ui.md): text only via `textContent`; no
 attributes, `role`, `href` and `download`; four static files; no external
 resource; no query string; the fixture banner on every screen in fixture mode;
 401 discards, 403/421 discard with a notice, other failures keep content under
-"更新停止". The prototype is tested against the shipped page's static, label
-and stub-DOM tests (`tests/unit/test_obsidian_prototype.py`).
+"更新停止". The design's own checks are `tests/unit/test_ui_obsidian.py`.
 
 ## 6. Not decided here
 
