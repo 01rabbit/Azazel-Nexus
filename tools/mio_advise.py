@@ -29,6 +29,9 @@ import sys
 from datetime import datetime, timezone
 from pathlib import Path
 
+# Runnable from a plain checkout, like the other tools: `python3 tools/mio_advise.py`.
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+
 from azazel_nexus.incident_explain import RECENT_BYTES, read_recent_incidents
 from azazel_nexus.runtime_paths import incident_recent_path
 
@@ -203,7 +206,8 @@ def generate(endpoint: str, model: str, prompt: str, *, opener=None, timeout=TIM
         text = value["response"]
         if type(text) is not str:
             raise TypeError
-    except (ValueError, KeyError, TypeError):
+    except (ValueError, KeyError, TypeError, RecursionError):
+        # RecursionError: a deeply nested reply within the size bound.
         raise AdviceRefused("ollama_reply_refused") from None
     return text
 

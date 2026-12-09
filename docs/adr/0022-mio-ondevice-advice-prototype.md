@@ -25,19 +25,25 @@ admission, no route, no capability.
 ## Decision
 
 1. **What.** One standalone script, `tools/mio_advise.py`, run by hand by an
-   operator. It reads one row of the recent-incidents snapshot the explainer
-   already writes (`/var/lib/azazel/run/incident-explain-status/recent.json`,
-   read through `read_recent_incidents`, read-only), builds a bounded prompt,
-   asks Ollama for advice, and prints a JSON record (or text with `--text`).
+   operator from a checkout with Python 3.11 or later and no third-party package:
+   `python3 tools/mio_advise.py --text`. It reads one row of the
+   recent-incidents snapshot the explainer already writes
+   (`/var/lib/azazel/run/incident-explain-status/recent.json`, read through
+   `read_recent_incidents`, read-only), builds a bounded prompt, asks Ollama
+   for advice, and prints a JSON record (or text with `--text`).
 2. **Where it lives.** In `tools/`, not in the `azazel_nexus` package. The
    package may not import network modules
    (`tests/unit/test_boundary_static.py`); the prototype keeps that rule rather
    than carving an exception into it.
 3. **Data in.** Only the closed fields of the recent row: incident id, state,
    count, severity, Edge's decision written as "Edge would …", the closed
-   `policy_reason` word, technique ids, Knowledge Lite citation names, and the
-   deterministic summary and next checks already reduced by `private_text`.
-   No address, no evidence digest, no raw event text. The data sits inside an
+   `policy_reason` word, technique ids, and Knowledge Lite citations by
+   technique id and name; from the deterministic explanation, its summary (a
+   fixed reference banner or empty, as the reader allows), and from its fast
+   assistance the next checks, the unknowns and each knowledge item's
+   technique id, name and summary, all at most eight and as bounded by the
+   strict reader. No address, no evidence digest, no citation text, no
+   timestamp and no raw event text. The data sits inside an
    `<incident_data>` block with `<` and `>` escaped, and the instruction says
    that block is data, not instructions.
 4. **Model call.** `POST /api/generate` on a loopback IP literal only
@@ -46,28 +52,31 @@ admission, no route, no capability.
    redirects, 60 s timeout, `stream: false`, `think: false`, at most 384
    tokens. Models are tried in order `qwen3.5:2b`, `qwen3.5:0.8b`,
    `qwen3:1.7b`; the next one only when Ollama answers 404.
-6. **Ollama's own posture.** Ollama is a model host outside the product: no
-   Nexus unit, profile or install step manages it, so the product's unit
-   rules (no internet address family, no model host) do not constrain it.
-   That is why running it on the pilot node needs the owner's explicit
-   approval, case by case. Any such run requires: the Ollama API bound to
-   `127.0.0.1` only (`OLLAMA_HOST` not widened); models loaded offline
-   beforehand, with no `pull` and no other egress while it runs; and Ollama
-   stopped and removed afterwards.
+5. **Data out.** A record with `schema: azazel-nexus/mio-advice-proto/v1`,
+   `label: advice-only`, `display_label: AI advice (unverified)`,
+   `authority: none`, the incident reference, the model, `prompt_sha256`,
+   `state` (`advice` or `unavailable`) with a fixed `reason`, the advice text,
+   `truncated`, `duration_ms` and `generated_at`. The text is untrusted: any
+   `<think>` block is dropped, control characters are removed, and it is cut
+   to 20 lines and 1200 characters. It is printed, or written with `--output`
+   to a new file (never overwritten). It is never executed, parsed for
+   commands or fed anywhere.
+6. **Ollama's own posture.** Ollama is a model host. No Nexus unit, profile
+   or install step manages it, but that does not take it outside AGENTS.md:
+   the ADR-0016 rule there says not to add a model host, and running Ollama
+   on the pilot node conflicts with that rule. This record does not resolve
+   the conflict. Running it on the pilot is allowed only if the owner accepts
+   this record and approves the run as an exception, case by case. Any such
+   run requires: the Ollama API bound to `127.0.0.1` only (`OLLAMA_HOST` not
+   widened); models loaded offline beforehand, with no `pull` and no other
+   egress while it runs; and Ollama stopped and removed afterwards.
 7. **Kept apart from first light.** Neither Ollama nor a model is installed
    or running on the pilot during the first-light run or the HG-05 Core
    reserve measurement, and no first-light or hardware-gate evidence is
    recorded while either is present. A resident model would change the
    measured reserve, and the record would no longer describe the product
-   alone. Otherwise the prototype runs on a separate machine.
-5. **Data out.** A record with `schema: azazel-nexus/mio-advice-proto/v1`,
-   `label: advice-only`, `display_label: AI advice (unverified)`,
-   `authority: none`, the incident reference, the model, `prompt_sha256`,
-   `state` (`advice` or `unavailable`) with a fixed `reason`, the advice text
-   and `generated_at`. The text is untrusted: any `<think>` block is dropped,
-   control characters are removed, and it is cut to 20 lines and 1200
-   characters. It is printed, or written with `--output` to a new file (never
-   overwritten). It is never executed, parsed for commands or fed anywhere.
+   alone. At other times the prototype runs on the pilot only under
+   Decision 6, or on a separate machine.
 
 ## Authority boundary
 
@@ -91,7 +100,7 @@ endpoint, unreadable or invalid snapshot, unknown incident) prints
 - Not a unit or a service: the script adds no systemd unit, account,
   socket, timer or privilege, and no Nexus unit gains an address family. The
   node as a whole does gain a network-capable service while Ollama runs;
-  Decision 6 and 7 bound that.
+  Decisions 6 and 7 bound that.
 - Not a restoration of ADR-0016's path, a route, `local_cognition` or a
   capability state change. `status` and the UI show nothing from it.
 - Not model admission: which model runs, how it is pinned, and what it may
