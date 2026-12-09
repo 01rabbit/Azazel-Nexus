@@ -1,4 +1,4 @@
-# ADR-0023 · A small Deception: one tripwire port on the protected bridge
+# ADR-0023 · A small Deception: one contact port on the protected bridge
 
 Status: **Proposed (2026-12-09).** Design only. Nothing here is implemented,
 and nothing has run on the pilot machine. Until the owner accepts this ADR,
@@ -34,37 +34,37 @@ A demo on 2026-12-11 is a target, not a promise; it depends on item 3.
 
 **Conflict.** ADR-0015 says returning Deception "is directed by Edge
 decisions and changes no authority", and the handoff asks for an "isolated
-minimal decoy and observation, authorized by Edge". The tripwire is enabled
+minimal decoy and observation, authorized by Edge". The contact port is enabled
 by the operator, not Edge, and runs in the host's network namespace. The
 argument for departing is that "changes no authority" is the invariant that
-matters, and the tripwire decides, enforces, forwards and moves nothing. This
+matters, and the contact port decides, enforces, forwards and moves nothing. This
 ADR does not settle the conflict on its own (open question 4).
 
 ## Decision (proposed)
 
-Nexus gets a **tripwire**: one TCP port on the gateway's own address on the
+Nexus gets a **contact port**: one TCP port on the gateway's own address on the
 protected bridge, where no service is offered. It accepts a connection,
 records who connected to which port, and closes it. It reads no bytes and
-sends none. It does not redirect, block, throttle or answer. "Tripwire" here
-is a working name, distinct from the activation pass's out-of-scope grant
-check of the same name; the final name is open question 6.
+sends none. It does not redirect, block, throttle or answer. (It is not
+called a "tripwire", which already names the activation pass's out-of-scope
+grant check.)
 
 - **One port, protected bridge only,** never on the WAN side.
 - **No privilege.** A socket unit binds; the accepting service runs as a new
   unprivileged account with no capability, no internet address family and no
   writable path. No namespace, `nft`, `ip` or AppArmor.
-- **Evidence, in its own record class.** Each contact becomes a tripwire
+- **Evidence, in its own record class.** Each contact becomes a contact-port
   contact record sent to the existing intake, which selects that route by
   the kernel-attested peer identity of the new account, not by a static key,
   and keeps it apart from Edge's incident records. Status and the UI show
   contacts with a fixed explanation. This ADR opens no incident of Nexus
   origin (deferred item 6).
 - **Disabled by default and outside first light.** No loop unit depends on
-  the tripwire, and first light runs with it off.
-- **Started only through activation.** The tripwire units are governed like
+  the contact port, and first light runs with it off.
+- **Started only through activation.** The contact port units are governed like
   the loop's grantable services: they join the grantable set (the first
   socket unit to do so), and a pass grants them only when the signed lease
-  names them. The operator turns the tripwire on through commissioning,
+  names them. The operator turns the contact port on through commissioning,
   never by starting a unit directly.
 - **No redirect.** An Edge `redirect` is still shown as "Edge would …"; I4,
   HG-06, the exposure tier and approval v3 stay retired, and the
@@ -73,7 +73,7 @@ check of the same name; the final name is open question 6.
 ## Authority boundary
 
 Edge's deterministic arbiter stays the only decision and enforcement
-authority. The tripwire decides and enforces nothing and can start or stop no
+authority. The contact port decides and enforces nothing and can start or stop no
 unit. Its records never pass through Edge's parser, never use Edge's event
 names (auditd gains one non-Edge event name for them), never join or
 impersonate Edge records, and carry no Edge severity or decision. They never
@@ -82,8 +82,8 @@ advice input. The copy says "contact", never "contained", "blocked" or
 "attack", and states that Edge's decision is not part of the record.
 
 Nexus, its installer and its operator procedure never add, change or ask
-for a rule in Edge's host firewall or bridge policy to admit the tripwire
-port. If Edge's policy drops the traffic, the tripwire sees nothing; status
+for a rule in Edge's host firewall or bridge policy to admit the
+port. If Edge's policy drops the traffic, the contact port sees nothing; status
 then shows no contacts and must not read as "no one tried".
 
 ## Risks
@@ -93,7 +93,7 @@ then shows no contacts and must not read as "no one tried".
 - **The recorded source is an assertion, not an identity.** A LAN host can
   spoof another's address; a record names an address, attributes nothing to
   a host, and the copy says so.
-- **Evidence can be exhausted on purpose** through the tripwire's own caps;
+- **Evidence can be exhausted on purpose** through the contact port's own caps;
   status must say so.
 - **Benign contacts and fingerprinting.** Inventory apps and an admin's scan
   trip it too, hence "contact"; accept-and-close is easy to fingerprint.
@@ -111,40 +111,37 @@ then shows no contacts and must not read as "no one tried".
 5. May a demo use an unsigned, operator-written address, or must it wait for
    a signed address and prefix under its own ADR? `br0` is a fixed product
    constant; no signed artifact carries the bridge address or prefix.
-6. Name: keep "tripwire" or choose one that does not clash with the
-   activation term (for example "contact port"), for the feature, its two
-   units and its account.
 
 ## Deferred to the implementation PR (not decided here)
 
-1. Socket and boot ordering, keeping every loop unit free of the tripwire.
+1. Socket and boot ordering, keeping every loop unit free of the contact port.
 2. Intake routing, framing and backpressure, and sharing reader capacity.
-3. Contact caps, tripwire ledger bounds and the auditd budget.
+3. Contact caps, contact port ledger bounds and the auditd budget.
 4. Address source and validation: address and prefix, the socket and peer
    checks, the bridge confinement mechanism and the drop-in check.
-5. Status words and the additive tripwire section of the status read model.
+5. Status words and the additive contact port section of the status read model.
 6. Whether contacts are grouped into incidents or reach the explainer; either
    needs its own owner decision, since Nexus opens no incident today.
 
 ## What would change on acceptance
 
-- **AGENTS.md, "Removed".** The first bullet gains: "except the tripwire of
+- **AGENTS.md, "Removed".** The first bullet gains: "except the contact port of
   ADR-0023 (one socket unit, one service unit and one unprivileged account,
   named per its open question 6); anything beyond that needs its own ADR."
-  After "Edge itself may still report a redirect decision …": "A tripwire
+  After "Edge itself may still report a redirect decision …": "A contact port
   contact is an observation; Nexus shows it and acts on nothing." Its rules
   on internet address families and privileged `ExecStartPre` stand: systemd
   binds the socket, as for `azazel-ui.socket`.
 - **Listening surface.** Under "Nothing listens on a network" in
-  [runtime-boundary](../runtime-boundary.md), the tripwire becomes the first
+  [runtime-boundary](../runtime-boundary.md), the contact port becomes the first
   listener off loopback, allowing only the protected prefix (deferred item 4).
 - **Owner decision L6** ([owner-decisions](../owner-decisions.md)) gets a
-  dated amendment admitting the tripwire as a second adopted listener.
+  dated amendment admitting the contact port as a second adopted listener.
 - **ADR-0012** status: "Partly superseded by ADR-0023 (accepted
-  YYYY-MM-DD): a tripwire is reintroduced. The removal of the decoy design,
+  YYYY-MM-DD): a contact port is reintroduced. The removal of the decoy design,
   I4, HG-06, the exposure tier and approval v3 stands, and so does the
   residue check."
-- **Activation.** The two tripwire units become grantable by the lease.
+- **Activation.** The two contact port units become grantable by the lease.
 - **ADR-0015 and the handoff** get dated amendments per open question 4:
-  decoys stay isolated and authorised by Edge; the ADR-0023 tripwire is the
+  decoys stay isolated and authorised by Edge; the ADR-0023 contact port is the
   one exception, and any other part needs its own ADR.
