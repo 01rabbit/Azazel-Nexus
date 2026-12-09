@@ -1,8 +1,10 @@
 # ADR-0022 · M.I.O. on-device advice prototype (Ollama on loopback)
 
 Status: **Proposed (2026-12-09), awaiting the owner's acceptance.** A
-research prototype for the owner, not a product change. Nothing here has run
-on the target hardware. It does not widen [first light](../first-light.md) and
+research prototype for the owner, not a product change. Apart from one hand
+run of the prototype on the pilot node, at the owner's request (see *Pilot
+observation*), nothing here has run on the target hardware, and that run is
+not first-light or hardware-gate evidence. It does not widen [first light](../first-light.md) and
 does not lift the removal rules in [AGENTS.md](../../AGENTS.md); it is the
 first, deliberately small, design step under
 [ADR-0015](0015-after-first-light-linked-loop.md), which says each part gets
@@ -37,12 +39,14 @@ admission, no route, no capability.
    than carving an exception into it.
 3. **Data in.** Only the closed fields of the recent row: incident id, state,
    count, severity, Edge's decision written as "Edge would …", the closed
-   `policy_reason` word, technique ids, and Knowledge Lite citations by
+   `policy_reason` word, and the techniques: Knowledge Lite citations by
    technique id and name; and from the deterministic explanation's fast
    assistance the next checks, the unknowns and each knowledge item's
    technique id, name and summary, all at most eight and as bounded by the
-   strict reader. Each technique is sent once: a fast-assistance item (with
-   its summary) takes the place of the citation for the same technique. The explanation's summary is not sent: the strict reader
+   strict reader. Each technique is sent once, in one `techniques` list: a
+   fast-assistance item (with its summary) takes the place of the citation
+   for the same technique, and a technique with neither is sent by its id
+   alone. The explanation's summary is not sent: the strict reader
    allows only a fixed reference banner there, which says nothing about the
    incident. No address, no evidence digest, no citation text, no
    timestamp and no raw event text. The data sits inside an
@@ -51,15 +55,16 @@ admission, no route, no capability.
 4. **Model call.** `POST /api/generate` on a loopback IP literal only
    (`127.0.0.1` or `::1`; a host name, even `localhost`, is refused), plain
    HTTP, no proxy (an `http_proxy` in the environment is ignored), no
-   redirects, 60 s timeout, `stream: false`, `think: false`, at most 384
-   tokens. Models are tried in order `qwen3.5:2b`, `qwen3.5:0.8b`,
-   `qwen3:1.7b`; the next one only when Ollama answers 404. A model name
-   given with `--model` must be a plain local name (lower case, at most one
-   `:tag`) and must not contain `cloud`; otherwise the script refuses before
-   any call. Loopback only fixes the first hop, not where the data ends up:
-   an Ollama cloud model forwards the prompt off the host. Refusing cloud
-   names is a check on the script's side; blocking Ollama's own egress stays
-   an operating condition (Decision 6).
+   redirects, 120 s timeout, `stream: false`, `think: false`, at most 384
+   tokens. Models are tried in order `qwen3.5:2b`, `qwen3:1.7b`; the next one
+   only when Ollama answers 404. `qwen3.5:0.8b` is not used (see *Pilot
+   observation*). The script sends only the names in a fixed allowlist, which
+   is these two models; any other `--model` value is refused before any call
+   (deny by default). Loopback only fixes the first hop, not where the data
+   ends up: an Ollama cloud model, or a local alias of one, forwards the
+   prompt off the host. The allowlist is a check on names, not on what a name
+   points at; keeping those names on locally loaded models and blocking
+   Ollama's own egress stay operating conditions (Decision 6).
 5. **Data out.** A record with `schema: azazel-nexus/mio-advice-proto/v1`,
    `label: advice-only`, `display_label: AI advice (unverified)`,
    `authority: none`, the incident reference, the model, `prompt_sha256`,
@@ -100,14 +105,27 @@ When Edge is degraded or absent the script still decides nothing.
 
 Ollama down, a missing model, an oversized, truncated or malformed reply, or an empty
 answer gives `state: unavailable` with a fixed reason and exit status 3. A
-model still busy after 60 s gives the reason `ollama_timeout`, not
+model still busy after 120 s gives the reason `ollama_timeout`, not
 `ollama_unavailable`: with `stream: false` Ollama sends nothing until it has
 finished, so a slow model on a CPU-only node is not the same as Ollama being
-down. Whether 60 s is enough on the pilot has not been measured. The
+down. The 120 s leaves room above the one observed answer time (*Pilot
+observation*) for a cold model load or a longer answer. The
 deterministic explanation, the handoff and Edge's decision are untouched
 either way, because the script never changes them. A refused input (bad
 endpoint, refused model name, unreadable or invalid snapshot, unknown incident) prints
 `refused: <code>` and exits 2.
+
+## Pilot observation
+
+One hand run of the prototype on the pilot node's CPU, at the owner's
+request, reported during review on 2026-12-10. It is a single unverified
+observation, not a measurement, and not first-light or hardware-gate
+evidence.
+
+- `qwen3.5:0.8b` produced bad advice: it named controls that do not exist
+  and said traffic had been refused, which Nexus cannot know. It is
+  therefore not in the default list or the allowlist.
+- `qwen3.5:2b` answered in about 31 s. The 120 s timeout is set from this.
 
 ## What this is not
 
@@ -126,6 +144,7 @@ endpoint, refused model name, unreadable or invalid snapshot, unknown incident) 
 
 - Whether the advice record should go into an audited ledger and be shown
   in the UI, and under which label.
-- Model pinning (digest), resource limits and sandboxing for Ollama itself,
+- Model pinning (digest), so that an allowed name cannot be an alias of a
+  cloud or other model; resource limits and sandboxing for Ollama itself,
   and who installs and runs it on the node.
 - Whether prompt and advice should be kept for later review of quality.

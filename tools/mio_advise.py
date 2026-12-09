@@ -12,8 +12,9 @@ commands, and shown as "AI advice (unverified)".
 
 Standard library only. The only address it contacts is Ollama on loopback.
 Loopback alone does not keep the data on the host: an Ollama cloud model
-forwards the prompt off it, so a model name with `cloud` in it is refused, and
-blocking Ollama's own egress is an operating condition (ADR-0022, Decision 6).
+forwards the prompt off it, so only the fixed local models in ALLOWED_MODELS
+are asked, and blocking Ollama's own egress is an operating condition
+(ADR-0022, Decision 6).
 """
 from __future__ import annotations
 
@@ -45,14 +46,20 @@ LABEL = "advice-only"
 DISPLAY_LABEL = "AI advice (unverified)"
 DEFAULT_ENDPOINT = "http://127.0.0.1:11434"
 #: Tried in order; the next one only when Ollama says the model is not there.
-DEFAULT_MODELS = ("qwen3.5:2b", "qwen3.5:0.8b", "qwen3:1.7b")
-TIMEOUT_S = 60.0
+#: qwen3.5:0.8b is left out: on one hand run it invented controls and claimed
+#: traffic had been refused (ADR-0022, Pilot observation).
+DEFAULT_MODELS = ("qwen3.5:2b", "qwen3:1.7b")
+#: The only names sent to Ollama. A name, not a digest: what it points at is
+#: an operating condition (ADR-0022, Decision 6 and Open questions).
+ALLOWED_MODELS = frozenset(DEFAULT_MODELS)
+#: qwen3.5:2b took about 31 s on one hand run on the pilot CPU; a cold load
+#: or a longer answer needs room beyond 60-90 s.
+TIMEOUT_S = 120.0
 MAX_RESPONSE_BYTES = 64 * 1024
 MAX_ADVICE_CHARS = 1200
 MAX_ADVICE_LINES = 20
 NUM_PREDICT = 384
 INCIDENT_ID = re.compile(r"inc-[0-9a-f]{16}")
-MODEL_NAME = re.compile(r"[a-z0-9][a-z0-9._-]{0,63}(:[a-z0-9._-]{1,64})?")
 
 _INSTRUCTION = {
     "ja": (
@@ -105,9 +112,9 @@ def loopback_endpoint(endpoint: str) -> str:
 
 
 def check_model(model: str) -> str:
-    """A plain local model name; a cloud model (it sends the prompt off the
-    host) or any other form is refused."""
-    if not MODEL_NAME.fullmatch(model) or "cloud" in model:
+    """One of ALLOWED_MODELS; any other name is refused, deny by default: a
+    cloud model, or a local alias of one, would send the prompt off the host."""
+    if model not in ALLOWED_MODELS:
         raise AdviceRefused("model_refused")
     return model
 
@@ -144,7 +151,6 @@ def incident_data(row: dict) -> dict:
         "edge_decision": (f"Edge would {row['edge_would']} (Edge's decision; Nexus neither carries "
                           "it out nor knows whether it was carried out)"),
         "policy_reason": row["policy_reason"],
-        "technique_ids": list(row["technique_ids"]),
     }
     knowledge = []
     fast = explanation.get("fast_assistance")
@@ -153,11 +159,15 @@ def incident_data(row: dict) -> dict:
         data["deterministic_unknowns"] = list(fast.get("unknowns", []))[:8]
         knowledge = [{"technique_id": k.get("technique_id"), "name": k.get("name"),
                       "summary": k.get("summary")} for k in fast.get("knowledge", [])[:8]]
-    # Each technique once: the fast item (it has a summary) wins over the citation.
+    # Each technique once: the fast item (it has a summary) wins over the
+    # citation, and a technique with neither is sent by its id alone.
     seen = {k["technique_id"] for k in knowledge}
     knowledge += [{"technique_id": r["technique_id"], "name": r["name"]}
                   for r in explanation.get("knowledge_refs", [])[:8] if r["technique_id"] not in seen]
-    data["knowledge"] = knowledge[:8]
+    knowledge = knowledge[:8]
+    seen = {k["technique_id"] for k in knowledge}
+    knowledge += [{"technique_id": t} for t in dict.fromkeys(row["technique_ids"]) if t not in seen]
+    data["techniques"] = knowledge
     return data
 
 
@@ -309,7 +319,8 @@ def parser():
                         help="recent-incidents snapshot (default: the operator leaf)")
     parser.add_argument("--endpoint", default=DEFAULT_ENDPOINT, help="Ollama base URL, loopback IP only")
     parser.add_argument("--model", action="append", default=None,
-                        help="model to try (repeatable, in order); default: " + ", ".join(DEFAULT_MODELS))
+                        help="model to try (repeatable, in order), one of: " + ", ".join(sorted(ALLOWED_MODELS))
+                             + "; default: " + ", ".join(DEFAULT_MODELS))
     parser.add_argument("--lang", choices=sorted(_INSTRUCTION), default="ja")
     parser.add_argument("--text", action="store_true", help="print for a person instead of JSON")
     parser.add_argument("--output", type=Path, default=None,

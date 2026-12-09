@@ -27,6 +27,11 @@ class FakeResponse(io.BytesIO):
         self.close()
 
 
+class SlowBodyResponse(FakeResponse):
+    def read(self, *args):
+        raise TimeoutError("timed out")
+
+
 class TruncatedResponse(FakeResponse):
     def read(self, *args):
         raise http.client.IncompleteRead(b"{\"respo", 100)
@@ -50,6 +55,8 @@ class FakeOllama:
             raise TimeoutError("timed out")
         if self.timeout == "connect":
             raise urllib.error.URLError(TimeoutError("timed out"))
+        if self.timeout == "body":
+            return SlowBodyResponse()
         if body["model"] in self.missing:
             raise urllib.error.HTTPError(request.full_url, 404, "not found", {}, None)
         if self.truncated:
@@ -89,6 +96,8 @@ def test_advice_is_produced_and_labelled(tmp_path):
     assert url == "http://127.0.0.1:11434/api/generate" and method == "POST"
     assert body["stream"] is False and body["options"]["num_predict"] <= 512
     assert timeout == mio_advise.TIMEOUT_S
+    # qwen3.5:2b took about 31 s on one pilot CPU run; leave room past 60-90 s.
+    assert mio_advise.TIMEOUT_S >= 90
     assert "Edge would throttle" in body["prompt"]
     # Nexus does not know whether Edge carried its decision out.
     assert "not executed" not in body["prompt"] and "observe-only" not in body["prompt"]
@@ -109,7 +118,7 @@ def test_ollama_down_is_a_clean_unavailable(tmp_path):
     assert record["label"] == "advice-only"
 
 
-@pytest.mark.parametrize("where", ["read", "connect"])
+@pytest.mark.parametrize("where", ["read", "connect", "body"])
 def test_a_slow_model_is_a_timeout_not_ollama_down(tmp_path, where):
     code, out, err = run_cli(["--recent", str(recent_file(tmp_path))], FakeOllama(timeout=where))
     record = json.loads(out)
@@ -118,8 +127,9 @@ def test_a_slow_model_is_a_timeout_not_ollama_down(tmp_path, where):
 
 
 @pytest.mark.parametrize("model", ["gpt-oss:120b-cloud", "qwen3:cloud", "deepseek-v3.1:671b-cloud",
+                                   "advisor:latest", "llama3:8b", "qwen3.5:0.8b",
                                    "Qwen3:1.7b", "user/model", "../x", "", "a:b:c"])
-def test_cloud_or_odd_model_names_are_refused_before_any_call(tmp_path, model):
+def test_models_outside_the_allowlist_are_refused_before_any_call(tmp_path, model):
     fake = FakeOllama()
     code, _, err = run_cli(["--recent", str(recent_file(tmp_path)), "--model", "qwen3:1.7b",
                             "--model", model], fake)
@@ -127,7 +137,9 @@ def test_cloud_or_odd_model_names_are_refused_before_any_call(tmp_path, model):
 
 
 def test_missing_model_falls_through_the_list(tmp_path):
-    fake = FakeOllama(missing={"qwen3.5:2b", "qwen3.5:0.8b"})
+    assert "qwen3.5:0.8b" not in mio_advise.ALLOWED_MODELS
+    assert set(mio_advise.DEFAULT_MODELS) <= mio_advise.ALLOWED_MODELS
+    fake = FakeOllama(missing={"qwen3.5:2b"})
     code, out, _ = run_cli(["--recent", str(recent_file(tmp_path))], fake)
     assert code == 0 and json.loads(out)["model"] == "qwen3:1.7b"
     assert [r[2]["model"] for r in fake.requests] == list(mio_advise.DEFAULT_MODELS)
@@ -177,16 +189,25 @@ def explained_row(text=""):
 def test_incident_data_is_the_closed_set_of_fields():
     data = mio_advise.incident_data(explained_row())
     assert set(data) == {"incident_id", "state", "event_count", "most_severe", "edge_decision",
-                         "policy_reason", "technique_ids", "knowledge",
+                         "policy_reason", "techniques",
                          "deterministic_next_checks", "deterministic_unknowns"}
-    # Each technique once: the fast item with its summary, not the citation as well.
-    assert data["knowledge"] == [{"technique_id": "T1110", "name": "Brute Force", "summary": "fast "}]
+    # Each technique once: the fast item with its summary, not the citation
+    # as well, and no separate list of ids.
+    assert data["techniques"] == [{"technique_id": "T1110", "name": "Brute Force", "summary": "fast "}]
+    assert json.dumps(data).count("T1110") == 1
     assert data["deterministic_next_checks"] == ["check "]
     assert data["deterministic_unknowns"] == ["unknown "]
     body = json.dumps(data)
     for absent in ("bundle_digest", "sha256:", "citation", "as_of", "dependency_outcome",
                    "generation", "freshness", "revocation", "first_seen", "last_seen"):
         assert absent not in body
+
+
+def test_a_technique_without_knowledge_is_sent_once_by_id(tmp_path):
+    row = read_recent_incidents(recent_file(tmp_path).read_bytes())["incidents"][0]
+    row = dict(row, technique_ids=["T1110", "T1046"], explanation={})
+    data = mio_advise.incident_data(row)
+    assert data["techniques"] == [{"technique_id": "T1110"}, {"technique_id": "T1046"}]
 
 
 def test_injection_text_stays_inside_the_data_block():
