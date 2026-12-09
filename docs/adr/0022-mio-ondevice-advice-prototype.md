@@ -1,10 +1,10 @@
 # ADR-0022 · M.I.O. on-device advice prototype (Ollama on loopback)
 
 Status: **Proposed (2026-12-09), awaiting the owner's acceptance.** A
-research prototype for the owner, not a product change. Apart from one hand
-run of the prototype on the pilot node, at the owner's request (see *Pilot
-observation*), nothing here has run on the target hardware, and that run is
-not first-light or hardware-gate evidence. It does not widen [first light](../first-light.md) and
+research prototype for the owner, not a product change. Apart from one hand-run
+session of the prototype on the pilot node (one invocation per model), at the
+owner's request (see *Pilot observation*), nothing here has run on the target
+hardware, and that session is not first-light or hardware-gate evidence. It does not widen [first light](../first-light.md) and
 does not lift the removal rules in [AGENTS.md](../../AGENTS.md); it is the
 first, deliberately small, design step under
 [ADR-0015](0015-after-first-light-linked-loop.md), which says each part gets
@@ -117,10 +117,10 @@ endpoint, refused model name, unreadable or invalid snapshot, unknown incident) 
 
 ## Pilot observation
 
-One hand run of the prototype on the pilot node's CPU, at the owner's
-request, reported during review on 2026-12-10. It is a single unverified
-observation, not a measurement, and not first-light or hardware-gate
-evidence. The run took place before this record existed, so it was not
+One hand-run session of the prototype on the pilot node's CPU (one
+invocation per model), at the owner's request, reported during review on
+2026-12-10. These are unverified observations, not measurements, and not first-light or hardware-gate
+evidence. The session took place before this record existed, so it was not
 made under Decision 6; it was the owner's own case-by-case exception. How
 the API was bound, how the models reached the node and whether Ollama and
 the models were removed afterwards were not reported and are not recorded
