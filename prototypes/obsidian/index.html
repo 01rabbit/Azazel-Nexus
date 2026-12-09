@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta name="color-scheme" content="dark">
+<title>Azazel-Nexus · OBSIDIAN</title>
+<link rel="stylesheet" href="/static/app.css">
+<script src="/static/app.js" defer></script>
+</head>
+<body>
+<div class="app">
+
+<aside class="sidebar" aria-label="Azazel-Nexus">
+  <div class="brand">
+    <svg class="brand-mark" viewBox="0 0 32 32" width="30" height="30" aria-hidden="true" focusable="false">
+      <path d="M16 2.5 28 9.25v13.5L16 29.5 4 22.75V9.25Z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/>
+      <path d="M16 9.5 22 13v6l-6 3.5-6-3.5v-6Z" fill="currentColor"/>
+    </svg>
+    <div class="brand-text">
+      <span class="brand-name">AZAZEL-NEXUS</span>
+      <span class="brand-sub">OBSIDIAN · Operational Sustainment</span>
+    </div>
+  </div>
+
+  <nav id="tabs" class="tabs" role="tablist" aria-label="画面" aria-orientation="vertical" hidden>
+    <button type="button" role="tab" id="tab-integrated" aria-controls="panel-integrated" aria-selected="true">
+      <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" focusable="false"><path d="M4 4h7v7H4zM13 4h7v4h-7zM13 10h7v10h-7zM4 13h7v7H4z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></svg>INTEGRATED 統合</button>
+    <button type="button" role="tab" id="tab-soc" aria-controls="panel-soc" aria-selected="false" tabindex="-1">
+      <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" focusable="false"><path d="M12 3 4.5 6v5.5c0 4.6 3.1 8.2 7.5 9.5 4.4-1.3 7.5-4.9 7.5-9.5V6Z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><path d="M12 8v5M12 16v.01" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>SOC セキュリティ</button>
+    <button type="button" role="tab" id="tab-noc" aria-controls="panel-noc" aria-selected="false" tabindex="-1">
+      <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" focusable="false"><path d="M3 12h4l2.5-6 5 12 2.5-6h4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>NOC ネットワーク</button>
+    <button type="button" role="tab" id="tab-sustainment" aria-controls="panel-sustainment" aria-selected="false" tabindex="-1">
+      <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" focusable="false"><rect x="3.5" y="7" width="15" height="10" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M20.5 10.5v3M6.5 10v4M9.5 10v4" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>SUSTAINMENT 持続</button>
+    <button type="button" role="tab" id="tab-recovery" aria-controls="panel-recovery" aria-selected="false" tabindex="-1">
+      <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" focusable="false"><path d="M4 12a8 8 0 1 0 2.4-5.7M4 4v4h4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/><path d="M12 8v4l3 2" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>RECOVERY 復旧</button>
+  </nav>
+
+  <div class="sidebar-foot">
+    <p class="authority">判断と執行は Edge が行います。Nexus は観測・説明・助言だけを行い、この画面は何も実行しません。</p>
+    <button type="button" id="logout" hidden>ログアウト</button>
+  </div>
+</aside>
+
+<div class="workspace">
+  <header class="topbar">
+    <div class="topbar-main">
+      <span class="ro">READ-ONLY 読取専用</span>
+      <div id="origin" class="origin"></div>
+    </div>
+    <div id="conn" class="conn" role="status"></div>
+  </header>
+
+  <section id="login" class="login" hidden aria-labelledby="login-title">
+    <h2 id="login-title">ログイン</h2>
+    <p>このホストの端末で <code>azazel-nexus ui-login</code> を実行し（azazel-operator グループが必要）、表示されたコードを入力してください。コードは 1 回限り・60 秒で失効します。</p>
+    <form id="login-form" method="post" action="/api/login" autocomplete="off">
+      <label for="login-code">ログインコード</label>
+      <input id="login-code" name="code" type="text" inputmode="text" autocapitalize="characters" spellcheck="false" maxlength="32" required aria-describedby="login-msg">
+      <button type="submit" class="primary">ログイン</button>
+    </form>
+    <p id="login-msg" class="msg" role="alert"></p>
+  </section>
+
+  <main id="panels" hidden>
+    <section role="tabpanel" id="panel-integrated" aria-labelledby="tab-integrated" tabindex="0"></section>
+    <section role="tabpanel" id="panel-soc" aria-labelledby="tab-soc" tabindex="0" hidden></section>
+    <section role="tabpanel" id="panel-noc" aria-labelledby="tab-noc" tabindex="0" hidden></section>
+    <section role="tabpanel" id="panel-sustainment" aria-labelledby="tab-sustainment" tabindex="0" hidden></section>
+    <section role="tabpanel" id="panel-recovery" aria-labelledby="tab-recovery" tabindex="0" hidden></section>
+  </main>
+
+  <footer class="foot">
+    <p class="small">表示は 5 秒ごとに更新します。未知・未測定・古い情報は「正常」として表示しません。色に加えて語と記号（● 正常 ▲ 注意 ■ 異常 ？ 不明 ◆ 情報）で示します。</p>
+  </footer>
+</div>
+
+</div>
+<div id="live" class="sr-only" aria-live="polite" aria-atomic="true"></div>
+</body>
+</html>

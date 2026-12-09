@@ -21,6 +21,10 @@ its first screen answers four questions (below). The record of that change,
 with the installer's own uids, gids and modes, is
 [ui-read-2026-10-30.md](evidence/ui-read-2026-10-30.md).
 
+A redesign of this page for #523 (OBSIDIAN, five screens) is a design
+proposal with a fixture prototype only, not shipped: see
+[obsidian/design.md](obsidian/design.md).
+
 The UI is a local web page that shows what `azazel-nexus status --json`
 (schema `azazel-nexus/status-view/4`) and `azazel-nexus setup --json` show,
 on six screens. It has **no action**: no button confirms, approves, starts

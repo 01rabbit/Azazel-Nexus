@@ -1,0 +1,110 @@
+# OBSIDIAN — migration, evaluation and work units (#523)
+
+Status: **target contract / plan.** No step below is authorized by this
+document beyond UI-01's design and fixture prototype, which #523 permits in an
+isolated branch. Base: `main` at `ad5c0c8`.
+
+## Shipped UI to OBSIDIAN
+
+Nothing the shipped page shows is dropped. Each shipped card moves to one
+screen; the shipped "専門情報" cards are built by one function
+(`detailCards()`) and each is placed in exactly one detail view
+(`test_the_shipped_cards_are_all_still_placed`).
+
+| Shipped screen / card | OBSIDIAN location |
+| --- | --- |
+| 概況: four answers | INTEGRATED question board (with basis counts and links) |
+| 概況: next steps | INTEGRATED 担当者が次にすること; `screen` codes mapped (`overview→integrated`, `incidents→soc`, `knowledge→soc`, `noc→noc`, `setup→recovery`, `detail→` the screen of the first stale source, else recovery) |
+| インシデント: intake, recent list cards | SOC, "SOC の情報源" |
+| インシデント: card list / #415 table | SOC; the table is the default, the card list one press away |
+| インシデント: detail, citations, handoff | SOC (handoff code identical to shipped, `test_the_handoff_code_is_the_shipped_code`) |
+| #415 overview cards (retained coverage, intake freshness, audit, KL, M.I.O.) | SOC, "SOC の情報源" |
+| NOC: passive observation tree | NOC, detail view "NOC 受動観測の全項目" (plus the new table, uplink and DNS cards drawn from the same section) |
+| Knowledge: all cards | SOC, detail view "Knowledge Lite と引用元" |
+| 専門情報: Edge, 実行モード | SOC, detail view "Edge・実行モード・説明器" |
+| 専門情報: explainer | SOC, same detail view |
+| 専門情報: Edge intake | superseded by SOC's own intake card (same source, more fields) |
+| 専門情報: M.I.O. route and its snapshot | SOC, detail view "M.I.O. の助言経路" |
+| 専門情報: Knowledge Lite and its snapshot | SOC, Knowledge detail view (as on the shipped Knowledge screen) |
+| 専門情報: observation, gateway observation, gateway units | NOC, detail view "観測の許可・ゲートウェイ観測" |
+| 専門情報: NOC | NOC, detail view "NOC 受動観測の全項目" |
+| 専門情報: operator view (M.I.O. ceiling, provider) | SUSTAINMENT detail view |
+| 専門情報: services, storage (with audit fallback) | SUSTAINMENT detail view |
+| 専門情報: Fabric, 継続するもの | RECOVERY detail view |
+| セットアップ・復旧: steps, track, provider admission, chain recovery, health, next actions, missing profiles | RECOVERY |
+| セットアップ・復旧: units table, storage table | SUSTAINMENT (RECOVERY keeps the unit map for failed-unit diagnosis) |
+
+## Migration path
+
+1. **UI-01 (this change).** Design documents, tokens, prototype in
+   `prototypes/obsidian/`, preview tool, tests. The runtime package and its
+   tests are untouched; the shared stub-DOM harness gains environment
+   overrides for screen ids, defaulting to the shipped ones.
+2. **Design review and ADR** (owner). Accept, amend or reject OBSIDIAN as the
+   presentation target, including the five-screen navigation, the SOC table
+   default and the token set.
+3. **UI-02 adoption PR.** Replace `ui_static/` with the reviewed files in one
+   change; update `operator-ui.md`, the shipped tests that pin screen ids and
+   card titles (`test_names_are_distinct`, `ui_poll_harness.js` defaults,
+   `handoff_card.test.js`, the storage title pin), and the browser record.
+   Rollback is reverting that one commit: the server, read model and labels
+   vocabulary do not change.
+4. **Not in First Light.** The pinned candidate (#478) keeps its UI; the new
+   UI is not deployed to a pilot node without approval.
+
+## Work units
+
+| Unit | Goal | Depends on | Gate before work | Stop conditions |
+| --- | --- | --- | --- | --- |
+| UI-01 | Design system, information design, fixture prototype | #523 | none beyond #523 (design + fixture prototype permitted) | any change to runtime, read model or First Light candidate |
+| UI-02 | Adopt OBSIDIAN for INTEGRATED, SOC, NOC on the existing `/api/view`; normal, fault, missing and stale fixtures; regression | UI-01 review, ADR | owner design approval | a field that needs a new projection or endpoint (separate approval) |
+| UI-03 | M.I.O. guidance, audit and recovery integration (deterministic vs AI advice, MODEL NOT PROVIDED, audit freshness/capacity, recovery procedures, handoff) | UI-02 | for audit capacity: what auditd's snapshot exposes; any new field needs the owning contract | any control that executes recovery, restart, isolation or configuration |
+| UI-04 | Resource telemetry (power, PSI, memory, thermal) for SUSTAINMENT | UI-02; #115 measurements | **design ADR and security review before any new data path**; measured collection overhead on the pilot | overhead outside the pre-registered budget; any new privilege |
+| UI-05 | Sustainment and defensive-effect views (mission continuity, SOC/NOC correlation, Temporal Advantage, conditional endurance) | UI-04; First Defense #513; #4 / Azazel #67 comparison data | owning contracts (Fabric for shared records) | any score or causality not supported by independent observation |
+| UI-06 | CF-20 usability, performance, fault tolerance, security, endurance | UI-02…05 as applicable | owner approval for hardware; pre-registered thresholds | none of its results may be replaced by VM or CI results; NOT RUN is recorded as such |
+
+## Evaluation plan (UI-06, linked to #93, #4, #115)
+
+Pre-register before any run: tasks, comparator (shipped UI vs OBSIDIAN,
+counterbalanced), participants, thresholds, stop rules.
+
+* Tasks (from #523): find current observation and defense state; identify the
+  most severe incident; locate where communication is lost; distinguish
+  suspected attack from congestion without inferring causality; identify
+  stale and unmeasured data; find the next approved check; hand off evidence;
+  inspect legitimate-service impact of an Edge decision.
+* Measures: correct completion, correct abstention, unsafe choices, time,
+  errors, non-completion; NASA-TLX as a supplementary subjective measure.
+* Performance: first paint, tab switch, `/api/view` time, browser CPU and RSS,
+  UI service RSS, storage I/O, power and temperature, against the shipped UI
+  and with the UI stopped.
+* Fault cases: the list in #523 UI-06 D; UI failure must not stop Core or Edge
+  (already pinned for the unit by `test_nothing_depends_on_the_ui_so_stopping_it_stops_nothing`).
+
+## Evidence chain
+
+Source → finding → hypothesis → requirement → implementation → experiment →
+evidence → review, using [operational-sustainment-evidence.md](../operational-sustainment-evidence.md)
+(and its pending extension in PR #524). For UI-01 the chain stops at
+implementation: literature and the prototype are design inputs, not evidence
+that operators do better with OBSIDIAN.
+
+| Requirement | Source | Implementation | Evidence so far |
+| --- | --- | --- | --- |
+| Few decision-tied answers first | ADP 6-0 CCIR (analogy); Endsley 1995 levels 1–3 | Question board, constraint strip | none (UI-06) |
+| Facts, inference, decision and execution kept apart | operator-ui.md basis kinds; FM 5-0 running estimate (analogy) | basis chips; SOC blocks | shipped tests on the reused code |
+| Age shown, refresh never rejuvenates | Yates et al. 2021 (AoI); #523 third pass | every card shows observation time from the source | shipped tests (`observation_freshness` harness mode run on the prototype) |
+| Constraints visible, unknowns explicit | Vicente & Rasmussen 1992 (EID); Naikar & Elix 2016 (CWA) | constraint strip, NOT MEASURED gauges, ROLE UNKNOWN | prototype tests |
+| SOC and NOC coequal | owner clarification 2026-12-07 | twin digests, adjacent tabs | prototype tests |
+
+## UI-01 record
+
+| Item | Value |
+| --- | --- |
+| Issue | #523 (UI-01) |
+| Base | `main` `ad5c0c8` |
+| Files | `docs/obsidian/*.md`, `prototypes/obsidian/*`, `tools/obsidian_prototype.py`, `tests/unit/test_obsidian_prototype.py`, `tests/unit/ui_poll_harness.js` (env overrides, shipped defaults unchanged) |
+| Not changed | runtime package, `ui_static/`, read model, labels vocabulary, units, First Light candidate |
+| Tests | `PYTHONPATH=src:runtime/src:tests/unit:. python3 -m pytest -q -p no:cacheprovider tests/unit/test_obsidian_prototype.py tests/unit/test_ui_*.py tests/unit/test_runtime_boundary.py` |
+| Browser | prototype viewed in Chrome on macOS via `tools/obsidian_prototype.py` with the `loop` and `stale` scenarios; no VM, no hardware |
+| Go/No-Go | Go for design review. No-Go for adoption until the review and ADR. |
