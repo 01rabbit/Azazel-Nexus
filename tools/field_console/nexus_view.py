@@ -106,6 +106,11 @@ def main(argv=None) -> int:
                     setup_reason=setup_reason, access={},
                     read_reason=None if isinstance(view, dict) else "status_read_failed",
                     observers=observers, capabilities={"handoff": False})
+    # The installed build's projection may predate ADR-0020 and drop the
+    # section; the console's own reading is then placed where #535 reads it.
+    if (isinstance(model, dict) and isinstance(model.get("sections"), dict)
+            and isinstance(resources, dict) and "resources" not in model["sections"]):
+        model["sections"]["resources"] = resources
     sys.stdout.buffer.write(browser_json(model))
     return 0
 
