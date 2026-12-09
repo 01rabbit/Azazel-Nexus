@@ -89,3 +89,36 @@ def test_the_preview_tool_is_fixture_only_and_loopback_only():
     assert 'socket.create_server(("127.0.0.1", args.port)' in tool
     assert "build_app(sock, fixture=fixture," in tool
     assert "fixture=None" not in tool and "LiveSource" not in tool
+
+
+# -- UI-03: guidance, audit, recovery ------------------------------------------------------------
+
+
+def test_every_screen_has_deterministic_guidance_that_commands_nothing():
+    script = (STATIC / "app.js").read_text(encoding="utf-8")
+    for screen in ("integrated", "soc", "noc", "sustainment", "recovery"):
+        assert f'guidance("{screen}")' in script, screen
+    body = script[script.index("function guidance(screen)"):script.index("function auditCard()")]
+    assert "運用ガイダンス（決定論・助言のみ）" in body
+    assert '"MODEL NOT PROVIDED"' in body and "AI の推論ではありません" in body
+    assert "これは実行の命令ではありません" in body
+    # The guidance reads the model; it sends nothing and adds no control.
+    for forbidden in ("request(", "fetch(", "addEventListener"):
+        assert forbidden not in body, forbidden
+
+
+def test_a_model_counts_as_provided_only_when_the_provider_says_available():
+    script = (STATIC / "app.js").read_text(encoding="utf-8")
+    assert 'provided: !!p && p.state === "available"' in script
+
+
+def test_the_audit_card_shows_the_snapshot_capacity_and_withheld_fields():
+    from azazel_nexus.status_view import AUDIT_CAPACITY_FIELDS
+    script = (STATIC / "app.js").read_text(encoding="utf-8")
+    body = script[script.index("function auditCard()"):]
+    body = body[:body.index("\n  }\n")]
+    for field in ("chain_verified", "chain_bytes", "segments", "filesystem_free_bytes", "warn_chain_bytes",
+                  "warn_free_bytes", "warning", "warning_reasons", "rate_limited_total", "rate_limit_summaries_dropped"):
+        assert "c." + field in body, field
+        assert field in AUDIT_CAPACITY_FIELDS or field in ("rate_limited_total",), field
+    assert "伏せた項目" in body

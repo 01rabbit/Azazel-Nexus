@@ -117,6 +117,8 @@ inline style; the exact number is always printed beside the shape.
 | Interface table | One row per ifindex; ROLE UNKNOWN without commissioning evidence; link facts, not reachability | `noc.snapshot.interfaces`, `noc.role` |
 | Honest gauges | Resource telemetry the read model lacks, shown as NOT MEASURED with its candidate source and the work unit that would add it | none (by design) |
 | Detail view | The shipped UI's cards for a domain, folded; open state survives refresh, discarded on logout | as the shipped cards |
+| Guidance panel (UI-03) | On every screen: observed facts, current constraints, missing information and the read model's own next checks for that screen. Deterministic and advisory; says MODEL NOT PROVIDED unless `operator_view.provider.state` is `available`. Sends nothing, adds no control. | `summary`, `pending`, `operator_view.provider`, the screen's sections |
+| Audit chain card (UI-03) | auditd's snapshot: chain verification, size and segments, free space against auditd's own warning thresholds, rate-limited summaries; a warning is shown first, the snapshot's word is kept; withheld fields are named | `health[audit].capacity`, `withheld`, `source` |
 | Incident table and detail | #415's table (sort, filter, selection kept across refresh) as SOC's default; the card list one press away; facts, Edge *would*, execution result, advice, citations, provenance and handoff kept apart | `edge_loop.recent` |
 
 ## 5. Constraints carried over unchanged

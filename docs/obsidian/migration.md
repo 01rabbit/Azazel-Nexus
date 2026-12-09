@@ -124,3 +124,15 @@ that operators do better with OBSIDIAN.
 | Fixtures | the repository's demo fixture and the status read model's ten test scenarios (normal, absent, stale, refused, ledger missing and broken, Edge variants), selectable in the preview tool; no hand-written state |
 | Tests | `PYTHONPATH=src:runtime/src:tests/unit:. python3 -m pytest -q -p no:cacheprovider tests/unit/test_ui_obsidian.py tests/unit/test_ui_serve.py tests/unit/test_ui_labels_and_open_state.py tests/unit/test_ui_read_leaves.py tests/unit/test_ui_model_and_login.py tests/unit/test_ui_serve_handoff.py tests/unit/test_runtime_boundary.py tests/unit/test_operator_view.py`: 331 passed, 6 failed (the real-process tests, which need Linux's `SO_ACCEPTCONN`; the same 6 fail on `main` on macOS) |
 | Go/No-Go | Go for review. Not merged; not on a pilot node. |
+
+### UI-03
+
+| Item | Value |
+| --- | --- |
+| Issue | #523 (UI-03) |
+| Base | UI-02 branch (`feat/523-ui02-obsidian-adopt`, PR #528) |
+| Change | Guidance panel on all five screens (deterministic, advisory, MODEL NOT PROVIDED without an available provider); audit chain card on RECOVERY from `health[audit].capacity`; RECOVERY facts include a broken explainer chain and failed units; SOC opens on its incidents and shows guidance after them |
+| Data | existing `ui-model/1` only. `operator_view.provider` (state, reason codes), `health[audit].capacity` (`AUDIT_CAPACITY_FIELDS` and `rate_limited_total`), `summary.next`, `pending` |
+| Not done | Audit record **count** is not in auditd's snapshot (it reports bytes and segments); shown as what it is, not estimated. AI-generated guidance: none exists in this build (ADR-0016); the incident card's existing AI and deterministic advice blocks are unchanged. Handoff (`/api/handoff/`) unchanged. |
+| Tests | as UI-02, plus three UI-03 checks in `test_ui_obsidian.py` |
+| Go/No-Go | Go for review. Not merged. |
