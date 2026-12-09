@@ -33,8 +33,7 @@ these hold:
    hardware testing;
 4. the owner says to run it.
 
-A demo on 2026-12-11 is a target, not a promise: first light has not run, so
-it depends on item 3 being an owner decision.
+A demo on 2026-12-11 is a target, not a promise; it depends on item 3.
 
 **Conflict.** ADR-0015 says Deception, when it comes back, "is directed by
 Edge decisions and changes no authority". The handoff's acceptance line for
@@ -66,7 +65,8 @@ sends none. It does not redirect, block, throttle or answer.
 - **Disabled by default and outside first light.** No loop unit depends on
   the tripwire, and first light runs with it off.
 - **No redirect.** An Edge `redirect` is still shown as "Edge would …"; I4,
-  HG-06, the exposure tier, approval v3 and their residue checks stay retired.
+  HG-06, the exposure tier and approval v3 stay retired, and the
+  `retired_deception` residue check stays in force.
 
 ## Authority boundary
 
@@ -74,10 +74,8 @@ Edge's deterministic arbiter stays the only decision and enforcement
 authority. The tripwire decides and enforces nothing and can start or stop no
 unit. Its records never pass through Edge's parser, never use Edge's event
 names, never join or impersonate Edge records, and carry no Edge severity or
-decision. They never advance Edge's accepted, processed or last-seen counters
-or its open-incident count, so contacts cannot make a stopped Edge look alive.
-Tripwire incidents never enter Edge's recent incidents, explanation
-selection or audit severities, debit no Edge budget and are never advice
+decision. They never count toward Edge's liveness or incidents, so contacts cannot
+make a stopped Edge look alive, debit no Edge budget and are never advice
 input. The copy says "contact", never "contained", "blocked" or "attack",
 and states that Edge's decision is not part of the record.
 
@@ -86,6 +84,10 @@ and states that Edge's decision is not part of the record.
 - **A new listening surface** on the protected LAN. It stays harmless
   because the service reads nothing and holds no internet family,
   capability or writable path; resource limits and caps only bound use.
+- **The recorded source is an assertion, not an identity.** The peer
+  address is what the network reports; a LAN host can spoof another's. A
+  record names an address and does not attribute the contact to a host, and
+  the copy says so. Per-source caps, if any, fall under deferred item 3.
 - **Evidence can be exhausted on purpose** by a few LAN hosts using up the
   tripwire's own caps. Status must say so, and the caps must never consume
   Edge's share of intake, the ledger or auditd.
@@ -94,9 +96,9 @@ and states that Edge's decision is not part of the record.
 - **Operator configuration.** The listen address is a host value set in an
   operator drop-in, which could also add root commands or hand the port to
   another service. That is no escalation for a root operator, but the
-  product must refuse a drop-in that does more than set the address.
-- **Scope pressure on first light.** Mitigated by disabled-by-default, no
-  dependency from any loop unit, and the start conditions in Context.
+  drop-in may set only the listen address, and the product refuses any other
+  directive, `ExecStartPre` included (deferred item 4).
+- **Scope pressure on first light,** bounded by the start conditions above.
 
 ## Open questions for the owner
 
@@ -112,9 +114,7 @@ and states that Edge's decision is not part of the record.
    a signed address and prefix under its own ADR? `br0` is a fixed product
    constant; no signed artifact carries the bridge address or prefix.
 
-## Deferred to the implementation PR
-
-Design questions this ADR does not decide:
+## Deferred to the implementation PR (not decided here)
 
 1. Socket and boot ordering, keeping every loop unit free of the tripwire.
 2. Intake routing, framing and backpressure, and sharing reader capacity.
@@ -130,14 +130,14 @@ Design questions this ADR does not decide:
   and the unprivileged account `aztripwire`; anything beyond that needs its
   own ADR." After "Edge itself may still report a redirect decision …": "A
   tripwire contact is an observation; Nexus shows it and acts on nothing."
-- **AGENTS.md, privileged pre-start.** "No unit has a privileged
-  `ExecStartPre`" is scoped to vendor units; the operator's tripwire drop-in
-  is named as outside it and checked by the product (deferred item 4).
-- **Listening surface.** "Nothing in the product listens on a network" stops
-  being true: the tripwire socket listens on the protected bridge address.
-  The [runtime-boundary](../runtime-boundary.md) rule that every unit sets
-  `IPAddressDeny=any` gains one exception, the tripwire socket (it must
-  accept any LAN peer); its replacement confinement is deferred item 4.
+- **AGENTS.md, unchanged.** "No unit is allowed an internet address family"
+  and "no privileged `ExecStartPre`" stand: systemd binds the socket, as for
+  `azazel-ui.socket`, and the service keeps `RestrictAddressFamilies=AF_UNIX`.
+- **Listening surface.** Under "Nothing listens on a network" in
+  [runtime-boundary](../runtime-boundary.md), the tripwire becomes the first
+  listener off loopback (the UI socket is on loopback). The socket keeps
+  `IPAddressDeny=any` and allows only the protected prefix, as
+  `azazel-ui.socket` allows `localhost`; the prefix source is deferred item 4.
 - **Owner decision L6** ([owner-decisions](../owner-decisions.md)) gets a
   dated amendment admitting the tripwire as a second adopted listener.
 - **ADR-0012** status: "Partly superseded by ADR-0023 (accepted
@@ -148,5 +148,3 @@ Design questions this ADR does not decide:
   "Deception, when it comes back, changes no authority; a part that moves
   traffic is directed and authorised by Edge. An operator-enabled observer
   that moves nothing, such as the tripwire of ADR-0023, is allowed."
-
-The implementation PR lists the document, comment and test updates.
