@@ -152,21 +152,29 @@ def incident_data(row: dict) -> dict:
                           "it out nor knows whether it was carried out)"),
         "policy_reason": row["policy_reason"],
     }
-    knowledge = []
+    candidates = []
     fast = explanation.get("fast_assistance")
     if isinstance(fast, dict):
         data["deterministic_next_checks"] = list(fast.get("next_checks", []))[:8]
         data["deterministic_unknowns"] = list(fast.get("unknowns", []))[:8]
-        knowledge = [{"technique_id": k.get("technique_id"), "name": k.get("name"),
-                      "summary": k.get("summary")} for k in fast.get("knowledge", [])[:8]]
-    # Each technique once: the fast item (it has a summary) wins over the
-    # citation, and a technique with neither is sent by its id alone.
-    seen = {k["technique_id"] for k in knowledge}
-    knowledge += [{"technique_id": r["technique_id"], "name": r["name"]}
-                  for r in explanation.get("knowledge_refs", [])[:8] if r["technique_id"] not in seen]
-    knowledge = knowledge[:8]
-    seen = {k["technique_id"] for k in knowledge}
-    knowledge += [{"technique_id": t} for t in dict.fromkeys(row["technique_ids"]) if t not in seen]
+        candidates += [{"technique_id": k.get("technique_id"), "name": k.get("name"),
+                        "summary": k.get("summary")} for k in fast.get("knowledge", [])]
+    candidates += [{"technique_id": r["technique_id"], "name": r["name"]}
+                   for r in explanation.get("knowledge_refs", [])]
+    # Each technique once, first item wins: a fast item (it has a summary)
+    # over a citation, either over a bare id. Duplicates inside one source
+    # are dropped too. At most 8 described techniques, then the bare ids.
+    seen: set = set()
+    knowledge = []
+    for k in candidates:
+        if k["technique_id"] in seen or len(knowledge) >= 8:
+            continue
+        seen.add(k["technique_id"])
+        knowledge.append(k)
+    for t in row["technique_ids"]:
+        if t not in seen:
+            seen.add(t)
+            knowledge.append({"technique_id": t})
     data["techniques"] = knowledge
     return data
 
