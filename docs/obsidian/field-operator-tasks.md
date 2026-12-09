@@ -1,6 +1,6 @@
 # Field operator tasks — draft for the owner's review
 
-Status: **draft**. Written on 2026-12-09 from the product's own next-step logic
+Status: **draft**, with the owner's answers of 2026-12-09 recorded below. Written on 2026-12-09 from the product's own next-step logic
 (`ui_model._next`, the nine `NEXT_CODES`) and the screen evaluation of the Field
 COP prototype ([field-cop.md](field-cop.md)). No operator has been observed or
 interviewed yet. The open questions at the end are for the owner.
@@ -16,7 +16,7 @@ from palette and layout; this list is the missing step.
 
 | Role | On site | Can do | Cannot do |
 | --- | --- | --- | --- |
-| Field operator (the reader of the field view) | yes, with the rugged tablet | read the console; tap; fetch an incident's handoff package; call or message someone | decide or enforce anything (Edge does); change Nexus; (to confirm: run terminal commands or sudo) |
+| Field operator (the reader of the field view) | yes, with the rugged tablet | read the console; tap; fetch an incident's handoff package; call or message someone; at times run the shown terminal commands, `sudo` included, because nobody else is there | decide or enforce anything (Edge does). They are not a specialist: they run a command because they have to, not because they know what it does |
 | Remote expert (SOC / NOC analyst) | usually no | read a handoff package; advise | — |
 | Administrator (installs and commissions Nexus) | sometimes | terminal, sudo, setup, install | — |
 
@@ -70,15 +70,37 @@ Derived from the tasks; each line names the tasks it serves.
 7. No machine codes and no product jargon ("would", "observe-only", unit file
    names without a plain name) in the field view.
 
-## Open questions for the owner
+## The owner's answers (2026-12-09)
 
-1. Does the field operator have a terminal on the tablet, and may they run
-   `sudo`? If not, every terminal command becomes "tell the administrator".
-2. Who is the remote expert, and how does a handoff package reach them
-   (network, USB, a messenger)?
-3. Where is the tablet used: vehicle, outdoors, gloves, at arm's length or
-   across a room?
-4. How often is it looked at: glances during other work, or watched
-   continuously?
-5. Is a planned unfinished setup (T8) normal on a deployed node, or a state
-   that should be rare?
+| Question | Answer |
+| --- | --- |
+| Terminal and `sudo` | The field operator may also be the administrator, but is not a specialist with the right skills: a person who has to do it because nobody else can. |
+| Where | gloves; outdoors and in bright light; on a desk indoors; an evacuation shelter in a disaster; a forward command post |
+| How often | glances between other work |
+| Unfinished setup on a deployed node | rare; showing it as a warning is right |
+
+## What the answers change
+
+1. **Commands become guided steps for a non-specialist.** A command is shown
+   with what it does in plain words, whether it only reads or changes the node,
+   what to expect after it, and what to do if the result differs. A command that
+   changes the node (`sudo`) is marked as such before it is shown. One step at a
+   time. The console still runs nothing. (T1, T4–T8)
+2. **Gloves decide the target size.** About 10 mm is the bare-finger figure
+   (Parhi et al. 2006, NN/g); the gloved figure is not established by any source
+   this review could open, so it is measured on the pilot machine with gloves
+   before the size is fixed.
+3. **DAY and NIGHT are field requirements, not options.** Outdoors needs a
+   legible screen in bright light; a forward command post and a shelter at night
+   need low luminance. Both are tested on the pilot machine.
+4. **Stress and unfamiliarity are the normal case**, not an exception: a shelter
+   or a command post is run by people under load. The field view's sentences are
+   short, plain and tell the reader who acts.
+5. **The glance is the main use.** The one-screen rule (item 1 above) is the
+   first requirement.
+6. **Unfinished setup stays a warning** (T8); no special calm state is needed.
+
+## Open questions still open
+
+- Who is the remote expert, and how does a handoff package reach them
+  (network, USB, a messenger)?
