@@ -26,9 +26,56 @@ admission, no route, no capability.
 
 ## Decision
 
+0. **M.I.O. is the only gateway to a model (owner decision, 2026-12-10).**
+   The owner decided that an AI model is reached only through M.I.O.
+   (Azazel-MIO), which chooses how to use a model the product provides,
+   while Nexus owns the transport and its authorization. The prototype was
+   reworked accordingly, and this item takes precedence over Decisions 3 to 5
+   where they differ:
+   - `tools/mio_advise.py` no longer writes a prompt. It builds an M.I.O.
+     situation frame (v2 of the pinned `azazel-mio`) from the closed fields
+     of the incident only, hands the verified Knowledge Lite rows to M.I.O.
+     as Knowledge Lite advisories (projected as the entry service's fast
+     assessment does), and calls `AssistantCore(model=transport).explain`.
+     M.I.O. compiles every prompt, validates every answer and falls back to
+     its deterministic guidance. The tool renders M.I.O.'s output for the
+     operator and records it; nothing else.
+   - A route selector `ModelRoute` (`local`, `external`, `none`) is read
+     from a root-owned file, `/etc/azazel/field-console/mio-route.json`
+     (`{"schema": "azazel-field-console/mio-route/v1", "route": "local"}`,
+     optional `"models"` narrowing the allowlist). Absent means `local`; a
+     file that is not root-owned, is a link or is malformed means no model.
+   - `local` is Ollama on loopback as M.I.O.'s structured transport, modelled
+     on Azazel-MIO's `tools/real_model_smoke.py`: only `qwen3.5:2b` and
+     `qwen3:1.7b`, only if the local inventory lists them as local models
+     with a digest, the digest checked before and after each call, M.I.O.'s
+     compiled response schema as Ollama's `format`, M.I.O.'s task names
+     only and at most four calls per incident.
+   - `external` is an interface only and is disabled: it refuses with
+     `external_route_not_authorized` and sends nothing. Azazel-MIO's README
+     allows an external model only with the owner's explicit permission, a
+     classification of the information that would leave the host, an
+     authorized destination and minimisation; in Nexus it also needs an
+     accepted ADR, and AGENTS.md (ADR-0014) forbids an inference egress path.
+     None of these exists. Enabling it is an owner decision.
+   - When the local model is missing, refused or its answer is rejected,
+     the record shows M.I.O.'s no-model result with `MODEL_NOT_AVAILABLE`
+     and the reason. The field-console record is now
+     `azazel-field-console/mio-advice/v2` (route requested and used, model,
+     M.I.O. outcome, hypotheses, evidence gaps, recommendations, Knowledge
+     techniques, unverified values), labelled
+     「AI 助言（M.I.O. 経由・端末内モデル・未検証）」 or
+     「決定論の案内（M.I.O.・モデルなし）」.
+   - The pinned `azazel-mio` publishes model hypotheses, its unknowns and
+     its next checks, but keeps the model's evidence-gap and recommendation
+     prose inside its loop. The record therefore shows the hypotheses'
+     missing evidence and M.I.O.'s unknowns as evidence gaps, and M.I.O.'s
+     next checks as recommendations. The pin is not changed for this.
+
 1. **What.** One standalone script, `tools/mio_advise.py`, run by hand by an
-   operator from a checkout with Python 3.11 or later and no third-party package:
-   `python3 tools/mio_advise.py --text`. It reads one row of the
+   operator from a checkout with Python 3.11 or later and the pinned
+   `azazel-mio` (Decision 0), for example the Nexus venv's python:
+   `/opt/azazel-nexus/venv/bin/python tools/mio_advise.py --text`. It reads one row of the
    recent-incidents snapshot the explainer already writes
    (`/var/lib/azazel/run/incident-explain-status/recent.json`, read through
    `read_recent_incidents`, read-only), builds a bounded prompt, asks Ollama

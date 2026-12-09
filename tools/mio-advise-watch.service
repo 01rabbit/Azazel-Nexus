@@ -16,6 +16,10 @@
 #   の読み取りが要ります。azknowledge グループを足すかどうかは決めていません。足さない
 #   場合、助言は knowledge_state: trust_unreadable のまま、Lite の事実なしで出ます。
 # - Ollama は 127.0.0.1:11434 だけで待ち受け、許可したモデルを事前に入れておきます。
+# - モデルには M.I.O. だけを通して届きます。azazel_mio（固定版）が入った Python が要るため、
+#   Nexus の venv の python で動かします。
+# - 経路は root が所有する /etc/azazel/field-console/mio-route.json で選びます。
+#   無ければ local（端末内モデル）です。external は無効で、何も送りません。
 #
 # 通信は 127.0.0.1 の Ollama だけです。IPAddressDeny=any と IPAddressAllow=localhost で
 # 他の宛先を止めます（AF_INET は loopback のためだけに許します）。
@@ -30,7 +34,7 @@ Type=simple
 User=azmioadvice
 Group=azmioadvice
 SupplementaryGroups=azazel-operator
-ExecStart=/usr/bin/python3 /opt/azazel-nexus-mio-proto/tools/mio_advise.py --watch --interval 15 --write-dir /var/lib/azazel/field-console/advice --state-file /var/lib/azazel/field-console/mio-advise-state/seen.json
+ExecStart=/opt/azazel-nexus/venv/bin/python /opt/azazel-nexus-mio-proto/tools/mio_advise.py --watch --interval 15 --write-dir /var/lib/azazel/field-console/advice --state-file /var/lib/azazel/field-console/mio-advise-state/seen.json
 StateDirectory=azazel/field-console/advice azazel/field-console/mio-advise-state
 StateDirectoryMode=0755
 UMask=0022
