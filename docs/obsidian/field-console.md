@@ -11,8 +11,40 @@ Nexus のパッケージの外、`tools/field_console/` に置いています。
 
 ## 画面
 
-左のメニューで二つの画面を切り替えます。見た目は Field COP（#523）の色と
-アイコンを流用しています。
+左のメニューで三つの画面を切り替えます。最初の画面はダッシュボードです。
+見た目は Field COP（#523、試作は PR #535）のスタイルシートをそのまま使い、
+既定は DAY、上の切り替えで NIGHT にできます。
+
+**ダッシュボード**は、Field COP の現場向け画面（統合）を移したものです。
+全体の見出し、次にすること、サービス・脅威・通信・資源の四つのタイル
+（資源はヒートバー）、何に影響しているか、まだ分かっていないこと、
+サービス状況図を、#535 と同じ配置・部品・色・文言で出します。描画は
+`static/cop.js`（#535 の `app.js` の該当部分）、語彙は `static/labels.json`
+（ランタイムの `labels.json` の写し）です。5 秒ごとに `GET /api/dashboard`
+を読み直します。
+
+- データは Field COP と同じ `azazel-nexus/ui-model/1` です。コンソールは
+  `/opt/azazel-nexus/venv/bin/python` で `nexus_view.py` を動かし、導入済みの
+  `azazel-nexus status --json` と `setup --json` を読んで、導入済みの
+  `ui_model.project` で組み立てます（root で読むので、UI 用の写しではなく
+  操作者用のスナップショットを読みます）。
+- 資源（電池の残量と充電状態、CPU のパッケージ温度と CPU 自身の上限、
+  メモリ、負荷の待ち時間）はコンソールが `/proc` と `/sys` から直接読みます。
+  読み手は #535 の `host_resources.py` の写しです。導入済みの版には温度の上限が
+  まだ無いことがあるため、この読み取りで `resources` を置き換えます。
+  保存先の空きは status の `storage`（読んだ時点の statvfs）のままです。
+- 色の決まりは #535 のままです。残りの割合は 30% 未満が赤、60% 未満が黄、
+  60% 以上が緑です。温度は CPU 自身の `crit` 以上で赤、`high` 以上か
+  スロットリングの回数があれば黄、上限か回数が読めてその下なら緑です。
+  読めなかった値は灰色で「未取得」と出し、緑にはしません。
+- タイルや図の要素を押すと、脅威とサービスは連携ループへ、通信と上流は
+  ネットワーク割り当てへ移ります。資源のタイルはその場で内訳を開きます。
+
+Field COP から移していないもの: 現場／詳細の切り替えと詳細表示（分析者向けの
+SOC・NOC・持続・復旧の各画面）、標準・FOCUS・WALL の表示モード、ログインと
+セッション、インシデントの引継ぎ資料の取り出し（ui_serve の
+`/api/handoff` に依存します）。次にすることの説明のうち、SOC 画面と引継ぎ資料を
+指していた文は、連携ループの画面を指す文に変えています。
 
 **連携ループ**は、上流 → Edge ゲートウェイ（観測）→ 取り込み → 説明 →
 Knowledge Lite → M.I.O. 助言 → 監査 の順にノードを並べた図です。各ノードの
@@ -108,6 +140,15 @@ sudo sh tools/field_console/install.sh
 `/opt/azazel-field-console` に写し、`azazel-field-console.service` を有効にします。
 待ち受けは 127.0.0.1:8450 だけです。
 
+手元の端末で見た目だけ確かめるときは、保存済みの read model を使えます
+（画面に fixture 表示と出ます）。
+
+```sh
+python3 -I tools/field_console/server.py --port 8462 \
+  --nexus-python <azazel_nexus を import できる python> --nexus-path "$PWD/src" \
+  --fixture tests/fixtures/ui/demo-status-view.json
+```
+
 - タブレットのブラウザから: http://127.0.0.1:8450
 - Mac から: `ssh -L 8450:127.0.0.1:8450 rabbit@<tablet>` でつないでから、
   Mac のブラウザで http://127.0.0.1:8450
@@ -127,5 +168,7 @@ sudo sh tools/field_console/install.sh
 - nftables の規則は自前の表（`inet azazel_gateway` と `ip azazel_gateway_nat`）
   に書き、前のファイルにあった表は読み込み時に消します。Edge 自身の規則には
   触れません。上流の IPv6 は無効にしています。
+- ダッシュボードの読み取り（status、setup、資源）も root で動きます。
+  画面は読むだけで、この経路からノードを変えることはしません。
 - AI 助言はローカルモデルの文章で、内容は確かめられていません。Edge の判断にも
   Nexus の説明にも使いません。

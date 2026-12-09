@@ -2,8 +2,9 @@
 
     python3 -I tools/field_console/server.py
 
-Two views: the linked loop (read only) and network role assignment (changes
-host networking as root). There is no operator login: anyone who can reach
+Three views: the dashboard (the Field COP's field view, read only), the
+linked loop (read only) and network role assignment (changes host networking
+as root). There is no operator login: anyone who can reach
 loopback on the tablet can use it. That is below the Zero Trust baseline and
 acceptable only for this prototype (see docs/obsidian/field-console.md).
 
@@ -16,6 +17,7 @@ outside. Request bodies (which may carry a Wi-Fi passphrase) are never logged.
 
 from __future__ import annotations
 
+import argparse
 import hmac
 import json
 import secrets
@@ -30,6 +32,7 @@ if str(HERE) not in sys.path:  # `python3 -I` does not add the script's director
     sys.path.insert(0, str(HERE))
 
 import console_state  # noqa: E402
+import dashboard  # noqa: E402
 import netroles  # noqa: E402
 
 HOST = "127.0.0.1"
@@ -39,7 +42,9 @@ ALLOWED_ORIGINS = {f"http://{h}" for h in ALLOWED_HOSTS}
 TOKEN_HEADER = "X-Field-Console-Token"
 MAX_BODY = 16 * 1024
 STATIC = HERE / "static"
-STATIC_FILES = {"app.css": "text/css; charset=utf-8", "app.js": "text/javascript; charset=utf-8"}
+STATIC_FILES = {"app.css": "text/css; charset=utf-8", "app.js": "text/javascript; charset=utf-8",
+                "cop.css": "text/css; charset=utf-8", "cop.js": "text/javascript; charset=utf-8",
+                "labels.json": "application/json; charset=utf-8"}
 CSP = ("default-src 'self'; img-src 'self' data:; frame-ancestors 'none'; "
        "base-uri 'none'; form-action 'none'")
 TOKEN = secrets.token_urlsafe(32)
@@ -51,6 +56,7 @@ class Handler(BaseHTTPRequestHandler):
     server_version = "azazel-field-console"
     sys_version = ""
     env = netroles.Env()
+    dash = dashboard.Dashboard()
 
     def log_message(self, fmt, *args):  # request line and status only; never a body
         sys.stderr.write("field-console: %s %s\n" % (self.address_string(), fmt % args))
@@ -93,6 +99,9 @@ class Handler(BaseHTTPRequestHandler):
             self._send(HTTPStatus.OK, (STATIC / name).read_bytes(), STATIC_FILES[name])
         elif path == "/api/state":
             self._json(HTTPStatus.OK, console_state.collect())
+        elif path == "/api/dashboard":
+            status, body = self.dash.document()
+            self._send(status, body, "application/json; charset=utf-8")
         elif path == "/api/net":
             self._json(HTTPStatus.OK, netroles.overview(self.env))
         else:
@@ -167,10 +176,25 @@ class Handler(BaseHTTPRequestHandler):
             body.clear()
 
 
-def main() -> int:
-    server = ThreadingHTTPServer((HOST, PORT), Handler)
+def main(argv=None) -> int:
+    parser = argparse.ArgumentParser(prog="field-console")
+    parser.add_argument("--nexus-python", default=dashboard.NEXUS_PYTHON,
+                        help="the interpreter that has azazel_nexus installed")
+    parser.add_argument("--nexus-path", action="append", default=[],
+                        help="a source tree to import azazel_nexus from (demo on a workstation)")
+    parser.add_argument("--fixture", type=Path, default=None,
+                        help="show a saved status read model on the dashboard (demo; the page says so)")
+    parser.add_argument("--port", type=int, default=PORT,
+                        help="loopback port (demo on a workstation; the unit uses 8450)")
+    args = parser.parse_args(argv)
+    global ALLOWED_HOSTS, ALLOWED_ORIGINS
+    ALLOWED_HOSTS = {f"127.0.0.1:{args.port}", f"localhost:{args.port}"}
+    ALLOWED_ORIGINS = {f"http://{h}" for h in ALLOWED_HOSTS}
+    Handler.dash = dashboard.Dashboard(python=args.nexus_python, paths=args.nexus_path,
+                                       fixture=args.fixture)
+    server = ThreadingHTTPServer((HOST, args.port), Handler)
     server.daemon_threads = True
-    sys.stderr.write(f"field-console: http://{HOST}:{PORT}/\n")
+    sys.stderr.write(f"field-console: http://{HOST}:{args.port}/\n")
     try:
         server.serve_forever()
     except KeyboardInterrupt:
