@@ -68,6 +68,11 @@ sends none. It does not redirect, block, throttle or answer.
   are ever grouped into incidents or reach the explainer is deferred item 6.
 - **Disabled by default and outside first light.** No loop unit depends on
   the tripwire, and first light runs with it off.
+- **Started only through activation.** The tripwire units are governed by
+  the activation pass like every other vendor unit: they join the grantable
+  set, and a pass grants them only when the signed lease names them. The
+  operator turns the tripwire on through commissioning, never by starting a
+  unit directly. A lease that does not name them leaves the tripwire off.
 - **No redirect.** An Edge `redirect` is still shown as "Edge would …"; I4,
   HG-06, the exposure tier and approval v3 stay retired, and the
   `retired_deception` residue check stays in force.
@@ -84,6 +89,11 @@ make a stopped Edge look alive, debit no Edge budget and are never advice
 input. The copy says "contact", never "contained", "blocked" or "attack",
 and states that Edge's decision is not part of the record.
 
+Nexus, its installer and its operator procedure never add, change or ask
+for a rule in Edge's host firewall or bridge policy to admit the tripwire
+port. If Edge's policy drops the traffic, the tripwire sees nothing; status
+then shows no contacts and must not read as "no one tried".
+
 ## Risks
 
 - **A new listening surface** on the protected LAN. It stays harmless
@@ -98,9 +108,8 @@ and states that Edge's decision is not part of the record.
   auditd.
 - **Benign contacts and fingerprinting.** Inventory apps and an admin's scan
   trip it too, hence "contact"; accept-and-close is easy to fingerprint.
-- **Operator configuration.** The listen address is set in an operator
-  drop-in, which may set nothing else; the product refuses any other
-  directive, `ExecStartPre` included (deferred item 4).
+- **Operator configuration.** A drop-in that sets more than the listen
+  address is refused (deferred item 4).
 - **Scope pressure on first light,** bounded by the start conditions above.
 
 ## Open questions for the owner
@@ -141,20 +150,24 @@ and states that Edge's decision is not part of the record.
   `azazel-ui.socket`, and the service keeps `RestrictAddressFamilies=AF_UNIX`.
 - **Listening surface.** Under "Nothing listens on a network" in
   [runtime-boundary](../runtime-boundary.md), the tripwire becomes the first
-  listener off loopback (the UI socket is on loopback). The socket keeps
-  `IPAddressDeny=any` and allows only the protected prefix, as
-  `azazel-ui.socket` allows `localhost`; the prefix source is deferred item 4.
+  listener off loopback, allowing only the protected prefix (deferred item 4).
 - **Owner decision L6** ([owner-decisions](../owner-decisions.md)) gets a
   dated amendment admitting the tripwire as a second adopted listener.
 - **ADR-0012** status: "Partly superseded by ADR-0023 (accepted
   YYYY-MM-DD): a tripwire is reintroduced. The removal of the decoy design,
   I4, HG-06, the exposure tier and approval v3 stands, and so does the
   residue check."
+- **Activation.** `activation_markers.GRANTABLE_UNITS` and the lease scope
+  gain the two tripwire units; the activation tripwire check covers them
+  like the other grantable units.
 - **auditd** accepts one new non-Edge event name for a tripwire contact, from
   the intake's uid only; its `edge.incident.*` set is unchanged.
 - **ADR-0015 and the handoff** (open question 4), dated amendments to
   ADR-0015, to the handoff's summary sentence "Deception is bounded by Edge
-  approval" and to its Deception Lite acceptance row:
-  "Deception, when it comes back, changes no authority; a part that moves
-  traffic is directed and authorised by Edge. An operator-enabled observer
-  that moves nothing, such as the tripwire of ADR-0023, is allowed."
+  approval", to its Deception Lite acceptance row and to ADR-0015's
+  Deception question ("on which interface and isolation, and how it is
+  driven by Edge's redirect decisions"). The existing requirements stay;
+  one exception is added: "Decoys remain isolated and authorised by Edge.
+  The tripwire of ADR-0023 (operator-enabled through activation, in the
+  host namespace, moving and reading nothing) is the one exception. Any
+  other part needs its own ADR."
