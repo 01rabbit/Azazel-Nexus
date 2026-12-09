@@ -18,7 +18,7 @@
     lastOk: null, timer: null, announced: "", failing: false, open: {}, gen: 0, fail: null, epoch: 0, hseq: 0, handoff: null,
     observationWindows: {}, observationTimers: [],
     socLayout: true, incidentFilter: "all", incidentSort: "severity", selectedIncident: null,
-    tput: [] };
+    tput: [], view: "field", mode: "standard" };
 
   var LOGIN_ERRORS = {
     login_refused: "コードが違うか、使用済み・期限切れです。端末で azazel-nexus ui-login をもう一度実行してください。",
@@ -1102,10 +1102,218 @@
       time: audit.source ? when("観測時刻", audit.source.written_at, audit.source.reason_code) : evaluatedAt(), children: children });
   }
 
+  /* -- Field COP (ADR-0021, proposed) -----------------------------------------
+     One read model at two levels of detail. The field view answers four
+     questions in plain words for an operator who is not a specialist: what is
+     happening, what it touches, what is not known, what to check next. The
+     detail view is the analyst's. Neither view changes what anyone may do;
+     the page performs nothing in either. Every sentence is fixed text chosen
+     by a state word or a count; nothing is inferred, scored or estimated. */
+  var TONE_RANK = { bad: 4, warn: 3, unknown: 2, info: 1, ok: 0 };
+
+  function toneOf(status) { return word(status).tone; }
+
+  function routesOf(fam) {
+    var noc = section("noc");
+    var up = noc && noc.snapshot && noc.snapshot.uplink ? noc.snapshot.uplink : {};
+    var f = up[fam];
+    if (!f || f.state !== "observed" || !f.value || !f.value.table_main) { return null; }
+    return f.value.table_main.default_routes;
+  }
+
+  /* The four awareness areas. The value is a count the read model carries,
+     or null (shown as NOT MEASURED); the status is the area's own word. */
+  function awareness() {
+    var s = state.model.summary || {};
+    var services = section("services");
+    var units = services && services.snapshot && Array.isArray(services.snapshot.units) ? services.snapshot.units : [];
+    var running = units.filter(function (u) { return u.active_state === "active"; }).length;
+    var total = basisOf(s.events, "open_incidents_total");
+    var v4 = routesOf("ipv4"), v6 = routesOf("ipv6");
+    var res = section("resources"), counts = resourceCounts(), storage = section("storage");
+    var root = storage && Array.isArray(storage.locations) ? storage.locations.filter(function (l) { return l.label === "state_root"; })[0] : null;
+    var free = root && root.total_bytes > 0 && typeof root.available_bytes === "number" ? (root.available_bytes / root.total_bytes * 100).toFixed(0) + "%" : null;
+    return [
+      { key: "service", en: "SERVICE", ja: "サービス", status: services ? services.status : "not_collected", screen: "sustainment",
+        value: units.length ? running + " / " + units.length : null, unit: "稼働中の unit",
+        note: "任務に必須のサービスは観測していません" },
+      { key: "security", en: "SECURITY", ja: "脅威", status: (s.events || {}).status, screen: "soc",
+        value: total ? total.count : null, unit: "未解決のインシデント",
+        note: "Edge の判断は would（未実行）。Nexus は執行しません" },
+      { key: "network", en: "NETWORK", ja: "通信", status: (s.communication || {}).status, screen: "noc",
+        value: v4 === null && v6 === null ? null : "IPv4 " + (v4 === null ? "？" : v4) + " · IPv6 " + (v6 === null ? "？" : v6), unit: "既定経路",
+        note: "到達性は確かめていません（受動観測のみ）" },
+      { key: "resource", en: "RESOURCE", ja: "資源", status: counts ? res.status : storage ? storage.status : "not_collected", screen: "sustainment",
+        value: counts ? counts.read + " / " + counts.all : free, unit: counts ? "読めた資源の項目" : "状態の保存先の空き",
+        note: counts ? "閾値で良し悪しは判断しません" : "電源・負荷・温度は未計測" }
+    ];
+  }
+
+  function awarenessTile(a) {
+    var b = goButton("aw tone-" + toneOf(a.status), a.screen);
+    b.dataset.focusKey = "aw-" + a.key;
+    var known = a.value !== null && a.value !== undefined;
+    add(b, el("span", "aw-en", a.en), el("span", "aw-ja", a.ja), badge(a.status),
+      el("span", "aw-value" + (known ? "" : " is-unknown"), known ? String(a.value) : "NOT MEASURED"),
+      el("span", "aw-unit", a.unit), el("span", "aw-note", a.note),
+      el("span", "aw-go", "開く →"));
+    return b;
+  }
+
+  var HEADLINES = {
+    bad: "異常が観測されています。赤い領域から確認してください。",
+    warn: "注意が必要な領域があります。",
+    unknown: "確かめられていないことがあります。不明は正常ではありません。",
+    info: "観測できた範囲では、注意や異常の表示はありません。",
+    ok: "観測できた範囲では、注意や異常の表示はありません。"
+  };
+
+  function fieldHeadline(areas) {
+    var top = areas.reduce(function (m, a) { return Math.max(m, TONE_RANK[toneOf(a.status)] || 0); }, 0);
+    var tone = Object.keys(TONE_RANK).filter(function (t) { return TONE_RANK[t] === top; })[0];
+    var hit = areas.filter(function (a) { return TONE_RANK[toneOf(a.status)] === top; }).map(function (a) { return a.ja; });
+    var box = el("div", "headline tone-" + tone);
+    var mark = el("span", "headline-mark", state.labels.tones[tone] ? state.labels.tones[tone].mark : "？");
+    mark.setAttribute("aria-hidden", "true");
+    add(box, mark, el("p", "headline-text", HEADLINES[tone]),
+      top >= TONE_RANK.unknown ? el("p", "headline-where", "該当する領域：" + hit.join("・")) : null);
+    return box;
+  }
+
+  /* What is not known: fixed gaps of this build and the read model's own
+     unknowns. Each is a fact, not an alarm. */
+  function unknowns(areas) {
+    var items = ["到達性（能動確認をしないため）", "任務に必須のサービスの健全性（独立した観測がないため）"];
+    areas.forEach(function (a) { if (toneOf(a.status) === "unknown") { items.push(a.ja + "：" + word(a.status).ja); } });
+    var counts = resourceCounts();
+    if (!counts) { items.push("電源・負荷・温度（この読取 API に無い）"); }
+    else if (counts.read < counts.all) { items.push("資源 " + (counts.all - counts.read) + " 項目（読めなかった）"); }
+    var fr = sourceFreshness();
+    if (fr.other) { items.push("古い・不明・未取得の情報源 " + fr.other + " 件"); }
+    var box = el("article", "card field-unknowns tone-unknown");
+    box.appendChild(el("h3", null, "まだ分かっていないこと"));
+    var ul = el("ul", "plain");
+    items.forEach(function (t) { ul.appendChild(el("li", null, t)); });
+    add(box, ul, el("p", "small", "分からないことは、正常としても異常としても扱いません。"));
+    return box;
+  }
+
+  function affected(areas) {
+    var hit = areas.filter(function (a) { var t = toneOf(a.status); return t === "bad" || t === "warn"; });
+    var box = el("article", "card field-affected tone-" + (hit.length ? toneOf(hit[0].status) : "info"));
+    box.appendChild(el("h3", null, "何に影響しているか"));
+    if (!hit.length) {
+      box.appendChild(el("p", null, "注意や異常の表示がある領域はありません（不明な領域は右下に別に示します）。"));
+      return box;
+    }
+    var ul = el("ul", "plain");
+    hit.forEach(function (a) { ul.appendChild(el("li", null, a.ja + "：" + word(a.status).ja)); });
+    box.appendChild(ul);
+    return box;
+  }
+
+  function fieldNext() {
+    var s = state.model.summary || {};
+    var a = s.next || { status: null, items: [] };
+    var item = (a.items || [])[0];
+    var box = el("article", "card field-next tone-" + toneOf(a.status));
+    add(box, el("h3", null, "次に何をするか"), badge(a.status));
+    if (!item) {
+      box.appendChild(el("p", "field-step", "この read model が求めている手順はありません。"));
+      return box;
+    }
+    box.appendChild(el("p", "field-step", label("next", item.code)));
+    var to = screenFor(item);
+    if (to) {
+      var go = goButton("primary field-go", to);
+      go.dataset.focusKey = "field-next";
+      go.textContent = "確認手順を開く";
+      box.appendChild(go);
+    }
+    if ((a.items || []).length > 1) { box.appendChild(el("p", "small", "ほかに " + (a.items.length - 1) + " 件。詳細表示で一覧を見られます。")); }
+    box.appendChild(el("p", "small", "この画面は何も実行しません。判断と執行は Edge が行います。"));
+    return box;
+  }
+
+  /* The service-centric map: the product's fixed structure with each unit's
+     observed state on it. The lines are the structure, not an observed
+     dependency; mission services are not observed and say so. */
+  var SERVICE_GROUPS = [
+    ["受付・説明", ["azazel-edge-intaked.service", "azazel-incident-explaind.service"], "soc"],
+    ["参照 Knowledge Lite", ["azazel-knowledge-lited.service"], "soc"],
+    ["助言 M.I.O.", ["azazel-mio-entryd.service", "azazel-mio-referenced.service"], "soc"],
+    ["監査", ["azazel-auditd.service"], "recovery"],
+    ["観測", ["azazel-noc-observe.service", "azazel-units-observe.service"], "noc"]
+  ];
+
+  function unitChip(u, name) {
+    var look = !u ? ["u-none", "？", "未観測"] : u.load_state === "not-loaded" ? ["u-none", "–", "読込なし"] :
+      (UNIT_LOOK[u.active_state] || ["u-none", "？", "不明"]);
+    var chip = el("span", "uchip " + look[0]);
+    var m = el("span", "u-mark", look[1]);
+    m.setAttribute("aria-hidden", "true");
+    add(chip, m, el("span", null, name.replace(/^azazel-/, "").replace(/\.service$/, "")), el("span", "sr-only", look[2]));
+    return chip;
+  }
+
+  function serviceMap() {
+    var s = state.model.summary || {};
+    var comm = s.communication || {};
+    var edge = section("edge_core") || {};
+    var services = section("services");
+    var units = services && services.snapshot && Array.isArray(services.snapshot.units) ? services.snapshot.units : [];
+    var byName = {};
+    units.forEach(function (u) { byName[u.unit] = u; });
+    var map = el("div", "smap");
+    var up = copNode("上流", "既定経路", comm.status, ["到達性は未確認"], "noc");
+    var core = el("div", "smap-core");
+    core.appendChild(el("span", "smap-title", "Nexus（観測・説明・助言）"));
+    SERVICE_GROUPS.forEach(function (g) {
+      var b = goButton("smap-group", g[2]);
+      b.dataset.focusKey = "smap-" + g[0];
+      b.appendChild(el("span", "smap-gname", g[0]));
+      var chips = el("span", "smap-chips");
+      g[1].forEach(function (n) { chips.appendChild(unitChip(byName[n], n)); });
+      b.appendChild(chips);
+      core.appendChild(b);
+    });
+    var edgeNode = copNode("判断・執行", "Edge", edge.status || null, [edge.reason_code ? reasonText(edge.reason_code) : null], "soc");
+    var mission = el("div", "smap-mission tone-unknown");
+    add(mission, el("span", "smap-gname", "任務に必須のサービス"), badge("unknown"),
+      el("span", "small", "依存関係も健全性も観測していません"));
+    var observed = comm.status === "path_observed";
+    add(map, up, link(observed ? "is-observed" : "is-unknown", observed ? "経路を観測" : "経路は未確認"), core,
+      link(edge.status === "absent" || !edge.status ? "is-unknown" : "is-observed", "判断は Edge"), edgeNode);
+    var box = el("article", "card smap-card tone-info");
+    add(box, el("h3", null, "サービス状況図"), map, mission,
+      el("p", "small", "線は製品の固定の構成で、観測した依存関係ではありません。各 unit の印は観測した状態です（● 稼働 ○ 停止 ■ 失敗 ？ 不明）。押すと関係する画面を開きます。"),
+      services && services.source ? when("unit の観測時刻", services.source.written_at) : null);
+    return box;
+  }
+
+  function fieldCop(panel) {
+    var areas = awareness();
+    var field = el("div", "field field-only");
+    var row = el("div", "aw-row");
+    areas.forEach(function (a) { row.appendChild(awarenessTile(a)); });
+    var grid = el("div", "field-grid");
+    var side = el("div", "field-side");
+    add(side, fieldNext(), affected(areas), unknowns(areas));
+    add(grid, serviceMap(), side);
+    var more = el("button", "field-more");
+    more.type = "button";
+    more.textContent = "詳細表示（分析者向け）に切り替える";
+    more.addEventListener("click", function () { setView("analyst"); });
+    add(field, el("h3", "sr-only", "現場向けの状況"), fieldHeadline(areas), row, grid, more);
+    panel.appendChild(field);
+  }
+
   function integrated(panel) {
     var s = state.model.summary || {};
-    questionBoard(panel);
-    add(panel, el("h3", "sr-only", "重要な制約"), constraintStrip(), guidance("integrated"));
+    fieldCop(panel);
+    var deep = el("div", "analyst-only");
+    questionBoard(deep);
+    add(deep, el("h3", "sr-only", "重要な制約"), constraintStrip(), guidance("integrated"));
     var twin = el("div", "twin");
     add(twin, socDigest(), nocDigest());
     var overlap = correlationCard();
@@ -1113,7 +1321,8 @@
     add(ops, copMap(), throughputCard());
     var sus = el("div", "ops ops-3");
     add(sus, storageRing(), unitMap(true), stageTrack(false));
-    add(panel, twin, overlap, ops, sus, nextCard(s.next));
+    add(deep, twin, overlap, ops, sus, nextCard(s.next));
+    panel.appendChild(deep);
   }
 
   /* Host resources as read when the view was built (ADR-0020). Each group
@@ -2397,6 +2606,7 @@
     $("tabs").hidden = true;
     $("panels").hidden = true;
     $("logout").hidden = true;
+    $("viewbar").hidden = true;
     $("login-msg").textContent = message || "";
     return request("GET", "/api/session").then(function (r) {
       state.loginToken = r.data.login_token || null;
@@ -2409,6 +2619,7 @@
     $("tabs").hidden = false;
     $("panels").hidden = false;
     $("logout").hidden = false;
+    $("viewbar").hidden = false;
     $("login-code").value = "";
     poll();
   }
@@ -2509,8 +2720,33 @@
     });
   }
 
+  /* Detail level and display mode: presentation only, kept in memory for this
+     page. Neither changes a request or what the page may do. */
+  var MODES = ["standard", "day", "night", "focus", "wall"];
+
+  function applyView() {
+    var coarse = !!(window.matchMedia && window.matchMedia("(pointer: coarse)").matches);
+    var root = document.documentElement;
+    if (root) { root.className = "view-" + state.view + " mode-" + state.mode + (coarse ? " pointer-coarse" : ""); }
+    $("view-field").setAttribute("aria-pressed", state.view === "field" ? "true" : "false");
+    $("view-analyst").setAttribute("aria-pressed", state.view === "analyst" ? "true" : "false");
+    MODES.forEach(function (m) { $("mode-" + m).setAttribute("aria-pressed", state.mode === m ? "true" : "false"); });
+  }
+
+  function setView(view) { state.view = view; applyView(); }
+
   function wire() {
     var names = Object.keys(SCREENS);
+    $("view-field").addEventListener("click", function () { setView("field"); });
+    $("view-analyst").addEventListener("click", function () { setView("analyst"); });
+    MODES.forEach(function (m) {
+      $("mode-" + m).addEventListener("click", function () { state.mode = m; applyView(); });
+    });
+    if (window.matchMedia) {
+      var mq = window.matchMedia("(pointer: coarse)");
+      if (mq.addEventListener) { mq.addEventListener("change", applyView); }
+    }
+    applyView();
     document.addEventListener("visibilitychange", function () {
       if (!state.model) { return; }
       clearObservationFreshness();

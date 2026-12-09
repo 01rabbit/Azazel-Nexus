@@ -1,0 +1,149 @@
+# OBSIDIAN Field COP — design
+
+Status: **prototype** on the branch `design/523-field-cop`, proposed in
+[ADR-0021](../adr/0021-obsidian-field-cop.md). Not accepted, not deployed.
+Nothing here has been evaluated with operators or on the pilot machine's
+touch screen.
+
+## Principle
+
+Give a specialist the depth to analyse, and give an operator who is not a
+specialist a screen they can run safely without that knowledge.
+
+Nexus is often the only console at a site with no SOC or NOC analyst on
+hand. The field operator has to understand what is happening and reach the
+right check or recovery step alone. A conventional SOC/NOC dashboard assumes
+an analyst reads it; this one does not.
+
+The screen answers four questions, in this order:
+
+1. What is happening?
+2. What does it touch?
+3. What is not known yet?
+4. What should I check next?
+
+The authority rules of ADR-0019 stand. Edge alone decides and enforces.
+M.I.O. advises. CORE, LITE and FULL are capability states. The page performs
+nothing. An unknown is never shown as healthy, zero or available.
+
+## Two levels of detail over one read model
+
+| | Field view (default) | Detail view |
+| --- | --- | --- |
+| For | the operator on site | the analyst, or the operator working with one |
+| Language | plain Japanese sentences, state words; machine codes hidden | state words with codes, evidence, timestamps, reasons |
+| INTEGRATED | headline, four awareness tiles, service map, next step, what it touches, what is not known | the earlier OBSIDIAN screen (four questions, constraint strip, SOC and NOC digests, overlap table, map, throughput, storage, units, setup track, next steps) |
+| Other screens | detail views (`details.detail-view`) folded away | everything |
+
+It is one page, not two applications. Switching the view changes presentation
+only: the same `ui-model/1` document, the same requests, the same rights.
+
+## The field INTEGRATED screen
+
+| Part | Source | Rule |
+| --- | --- | --- |
+| Headline | the worst tone among the four areas | fixed sentence per tone; the areas with that tone are named. Unknown has its own sentence: 不明は正常ではありません |
+| Awareness tiles: SERVICE, SECURITY, NETWORK, RESOURCE | `services`, `summary.events`, `summary.communication` with `noc` routes, `resources` (or `storage` when absent) | the area's own state word, one count the read model carries, a fixed caveat. A missing count is NOT MEASURED. Tap opens the area's screen |
+| Service map | the product's fixed structure; each unit's observed state from `services` | lines are structure, not observed dependency, and the caption says so. Mission-critical services are a dashed node with `unknown`: neither the dependency nor the health is observed |
+| Next step | `summary.next.items[0]` | the label text and one button, 確認手順を開く, that opens the item's screen. Commands stay in the detail view |
+| What it touches | areas whose tone is `bad` or `warn` | words only; none is a judgement |
+| What is not known | fixed gaps of this build (reachability, mission-service health), areas whose tone is `unknown`, unread resource groups, stale or absent sources | listed as facts; not an alarm |
+
+Any detail is two taps away: a tile or a map group opens its screen (one), the
+detail view or a card there (two).
+
+## Palette
+
+The owner specified this palette on 2026-12-09. It replaces the eight colours
+of ADR-0019. The screen is calm and low in saturation at rest; colour appears
+where a state needs attention.
+
+| Token | Value | Role | Contrast on the panel |
+| --- | --- | --- | --- |
+| `--fc-bg` | #0C111B | background | — |
+| `--fc-panel` | #131D2A | information area | — |
+| `--fc-border` | #293647 | dividers (decorative only: 1.4:1) | — |
+| `--fc-text` | #E3EBF4 | primary text | 14.1:1 |
+| `--fc-interactive` | #77BCD8 | what can be pressed, selection, focus | 8.1:1 |
+| `--fc-healthy` | #5BA99A | `ok` words only | 6.1:1 |
+| `--fc-warning` | #EFB35E | warning | 9.1:1 |
+| `--fc-critical` | #F87171 | fault | 6.1:1 |
+| `--fc-unknown` | #8290A0 | unknown | 5.2:1 |
+| `--fc-joint` | #C5A2F2 | Azazel brand and joint SOC/NOC work only | 7.9:1 |
+
+Control edges use `--control` #5F7C96 (3.9:1 on the panel, 4.3:1 on the
+background), because the border colour is too faint for a control. Every
+state keeps its word and symbol (● ▲ ■ ？ ◆) beside its colour, and unknown
+keeps a dashed edge.
+
+## Display modes
+
+All four use the same design system and the same data. None is a separate
+monitoring system.
+
+| Mode | When | What changes |
+| --- | --- | --- |
+| 標準 | default | as above |
+| DAY | outdoors, bright light | a light surface with darker state colours (every text pair 5.3:1 or more), heavier type, firm edges |
+| NIGHT | dark rooms | lower luminance and saturation for text, information and `ok`; warning and fault keep their colour |
+| FOCUS | during a fault | the headline, the areas with a warning or a fault, the next step and what it touches. Calm areas, the map and the unknown list wait. A warning or a fault is never hidden |
+| WALL | a wall or a desk across the room | 125% type, no side rail, the four areas and the map |
+
+The mode and the view are held in memory for the page; nothing is stored.
+
+## Touch
+
+Under a coarse pointer (the rugged tablet's touch screen):
+
+- controls are at least 56 CSS px, the five screens at least 68 CSS px;
+- no text is smaller than 14 CSS px;
+- the five screens move to a bottom bar, within thumb reach of a tablet held
+  in two hands;
+- nothing depends on hover: hover only changes an edge colour.
+
+The owner's target range was 56 to 64 CSS px. Whether 56 is enough with gloves
+has to be found on the pilot machine.
+
+## Adoption of the proposed concept
+
+| Element | In this prototype | Why, or what it needs |
+| --- | --- | --- |
+| Mission- and service-centric COP | yes, on INTEGRATED | |
+| Service dependency map at the centre | the product's structure with observed unit states | observed dependencies between services need a data source and an ADR |
+| SOC and NOC independent | kept | |
+| Unified incident management | no | NOC has no incidents yet; later |
+| Correlation timeline (drag to look back) | no | the read model holds the latest snapshot only; history needs a data path and an ADR |
+| Anomaly-first visuals | yes | |
+| AI decision support | the deterministic guidance stays; MODEL NOT PROVIDED | this build has no AI provider (ADR-0016); M.I.O. returns after first light (ADR-0015) |
+| Touch drill-down | yes, by tap; every gesture has a button | pinch has nothing to zoom while the map fits the screen |
+| Palette | adopted | |
+| Wallboard | WALL mode | |
+| Two layers (field and analyst) | yes | |
+
+Not built, by the rules above: fictitious healthy values, a route-switch
+button, a sustainment score.
+
+## Evaluation targets (provisional)
+
+These are design targets for a later evaluation. Nothing below has been
+measured.
+
+| Item | Target |
+| --- | --- |
+| Notice a fault | within 3 s |
+| Name the affected service | within 10 s |
+| Know the next check | within 5 s |
+| Reach a detail | within 2 taps |
+| State identification accuracy | 95% or more |
+| Representative task completion by non-specialists | 95% or more |
+| Dangerous mis-operation | 0 |
+| SUS | 80 or more |
+| Accessibility | WCAG 2.2 AA |
+| Offline use | every basic screen (already: no external resource) |
+
+## Not yet done
+
+- The field view of SOC, NOC, SUSTAINMENT and RECOVERY beyond folding their
+  detail views away.
+- Touch, gloves, outdoor light and the night mode on the pilot machine.
+- Operator evaluation against the targets above.

@@ -70,10 +70,11 @@ def test_measured_marks_are_not_drawn_in_brand_or_state_colour():
     for rule in (r"\.bar \{[^}]*background: var\(--data\)", r"\.ring\.p-50 \{ background: conic-gradient\(var\(--data\)",
                  r"\.cop-link\.is-observed \{[^}]*var\(--data\)"):
         assert re.search(rule, css), rule
-    for name, value in (("obsidian", "#0B0D12"), ("graphite", "#1B202B"), ("wisteria", "#A18DCD"),
-                        ("crimson", "#D74949"), ("amber", "#E3B66F"), ("emerald", "#4ADE80"),
-                        ("silver", "#E5E7EB"), ("slate", "#9CA3AF")):
-        assert f"--{name}: {value};" in css
+    # The Field COP palette the owner specified on 2026-12-09 (ADR-0021, proposed).
+    for name, value in (("bg", "#0C111B"), ("panel", "#131D2A"), ("border", "#293647"), ("text", "#E3EBF4"),
+                        ("interactive", "#77BCD8"), ("healthy", "#5BA99A"), ("warning", "#EFB35E"),
+                        ("critical", "#F87171"), ("unknown", "#8290A0"), ("joint", "#C5A2F2")):
+        assert f"--fc-{name}: {value};" in css
 
 
 def test_no_value_is_invented_for_what_the_read_model_lacks():
@@ -183,3 +184,46 @@ def test_the_resource_meter_is_quantized_without_inline_style():
     for n in range(21):
         assert f".hmeter .fill.lv-{n} {{ width: {n * 5}%; }}" in css
     assert re.search(r"\.hmeter \.fill \{[^}]*background: var\(--data\)", css)
+
+
+
+# -- Field COP (ADR-0021, proposed) ----------------------------------------------------------------
+
+
+def test_field_and_detail_views_are_one_page_over_one_read_model():
+    script = (STATIC / "app.js").read_text(encoding="utf-8")
+    page = (STATIC / "index.html").read_text(encoding="utf-8")
+    for control in ("view-field", "view-analyst", "mode-standard", "mode-day", "mode-night", "mode-focus", "mode-wall"):
+        assert f'id="{control}"' in page, control
+    body = _body(script, "var TONE_RANK", "  function integrated(panel)")
+    # No request, no action: the views only read state.model.
+    for forbidden in ("request(", "fetch(", "POST", "localStorage", "sessionStorage"):
+        assert forbidden not in body, forbidden
+    integrated = _body(script, "  function integrated(panel)", "  /* Host resources")
+    assert "fieldCop(panel)" in integrated and 'el("div", "analyst-only")' in integrated
+
+
+def test_the_field_view_invents_no_state_value_or_dependency():
+    script = (STATIC / "app.js").read_text(encoding="utf-8")
+    body = _body(script, "var TONE_RANK", "  function integrated(panel)")
+    # A missing count is written as NOT MEASURED, and the unknowns stay listed.
+    assert 'known ? String(a.value) : "NOT MEASURED"' in body
+    assert "まだ分かっていないこと" in body and "不明は正常ではありません" in body
+    # The map's lines are the product's structure, and it says so; mission services are unobserved.
+    assert "観測した依存関係ではありません" in body
+    assert "依存関係も健全性も観測していません" in body
+    assert 'badge("unknown")' in body
+    for forbidden in ("score", "Math.random", "remaining", "健全です", "問題ありません", "正常です"):
+        assert forbidden not in body, forbidden
+
+
+def test_touch_targets_and_modes_are_declared():
+    css = (STATIC / "app.css").read_text(encoding="utf-8")
+    assert ".pointer-coarse { --target: 56px; }" in css
+    assert re.search(r"\.pointer-coarse button, \.pointer-coarse select, \.pointer-coarse summary \{ min-height: 56px; \}", css)
+    assert re.search(r"\.pointer-coarse \.tabs \[role=tab\] \{[^}]*min-height: 68px", css)
+    for mode in (".mode-day {", ".mode-night {", ".mode-focus ", ".mode-wall "):
+        assert mode in css, mode
+    # FOCUS hides only what is calm; it never hides a fault or a warning.
+    assert ".mode-focus .aw.tone-ok, .mode-focus .aw.tone-info { display: none; }" in css
+    assert ".mode-focus .aw.tone-bad" not in css and ".mode-focus .aw.tone-warn" not in css

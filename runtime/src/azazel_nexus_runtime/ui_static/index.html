@@ -20,7 +20,7 @@
     </svg>
     <div class="brand-text">
       <span class="brand-name">AZAZEL-NEXUS</span>
-      <span class="brand-sub">OBSIDIAN · Operational Sustainment</span>
+      <span class="brand-sub">OBSIDIAN · Field COP</span>
     </div>
   </div>
 
@@ -48,6 +48,19 @@
     <div class="topbar-main">
       <span class="ro">READ-ONLY 読取専用</span>
       <div id="origin" class="origin"></div>
+    </div>
+    <div id="viewbar" class="viewbar" hidden>
+      <div class="segctl" role="group" aria-label="情報の詳細度">
+        <button type="button" id="view-field" aria-pressed="true">現場</button>
+        <button type="button" id="view-analyst" aria-pressed="false">詳細</button>
+      </div>
+      <div class="segctl" role="group" aria-label="表示モード">
+        <button type="button" id="mode-standard" aria-pressed="true">標準</button>
+        <button type="button" id="mode-day" aria-pressed="false">DAY</button>
+        <button type="button" id="mode-night" aria-pressed="false">NIGHT</button>
+        <button type="button" id="mode-focus" aria-pressed="false">FOCUS</button>
+        <button type="button" id="mode-wall" aria-pressed="false">WALL</button>
+      </div>
     </div>
     <div id="conn" class="conn" role="status"></div>
   </header>

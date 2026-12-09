@@ -1,31 +1,35 @@
-/* OBSIDIAN — Azazel-Nexus Operational Sustainment Console (ADR-0019, #523).
-   Tokens are specified in docs/obsidian/design.md. Brand (Wisteria) marks identity,
-   selection and focus only; state colours mark state only, and never alone: every
+/* OBSIDIAN Field COP — Azazel-Nexus operator console (ADR-0019, ADR-0021 proposed, #523).
+   Tokens are specified in docs/obsidian/field-cop.md. Interactive blue marks what can be
+   pressed, selection and focus; the brand violet marks identity and joint work only; state colours mark state only, and never alone: every
    tone keeps its word and symbol, and its edge keeps its own line style.
    No web font, no external resource, no inline style. */
 
 :root {
   color-scheme: dark;
-  /* base palette (owner-specified) */
-  --obsidian: #0B0D12; --graphite: #1B202B; --wisteria: #A18DCD; --crimson: #D74949;
-  --amber: #E3B66F; --emerald: #4ADE80; --silver: #E5E7EB; --slate: #9CA3AF;
+  /* Field COP palette (owner-specified, 2026-12-09; ADR-0021 proposed). Calm and low in
+     saturation at rest: a colour appears where a state needs attention. */
+  --fc-bg: #0C111B; --fc-panel: #131D2A; --fc-border: #293647; --fc-text: #E3EBF4;
+  --fc-interactive: #77BCD8; --fc-healthy: #5BA99A; --fc-warning: #EFB35E; --fc-critical: #F87171;
+  --fc-unknown: #8290A0; --fc-joint: #C5A2F2;
   /* surfaces */
-  --bg: var(--obsidian); --rail: #0E1117; --card: var(--graphite); --card-2: #222836; --line: #2A3140; --line-strong: #3A4356;
-  --control: #647089; /* control edges: 3.28:1 on graphite, 3.91:1 on obsidian */
-  --on-accent: var(--obsidian);
+  --bg: var(--fc-bg); --rail: #0A0E16; --card: var(--fc-panel); --card-2: #182435; --line: var(--fc-border); --line-strong: #3A4B62;
+  --control: #5F7C96; /* control edges: 3.9:1 on the panel, 4.3:1 on the background */
+  --on-accent: var(--fc-bg);
   /* text */
-  --fg: var(--silver); --muted: var(--slate); --faint: var(--slate);
-  /* brand and interaction */
-  --accent: var(--wisteria); --accent-bg: #241F33; --focus: #C9BCEB;
+  --fg: var(--fc-text); --muted: #A7B4C4; --faint: #A7B4C4; --silver: var(--fc-text); --slate: #A7B4C4;
+  /* interaction (focus, selection, what can be pressed) and brand (identity and joint SOC/NOC work only) */
+  --accent: var(--fc-interactive); --accent-bg: #142A39; --focus: #A9DAEE;
+  --wisteria: var(--fc-joint); --brand: var(--fc-joint);
   /* state */
-  --ok: var(--emerald); --ok-bg: #0F241A; --warn: var(--amber); --warn-bg: #2A2316;
-  --bad: var(--crimson); --bad-ink: #E86A6A; /* crimson text on graphite is 3.83:1; ink 5.2:1 */ --bad-bg: #2E1517;
-  --unknown: #C3C8D2; --unknown-bg: #1F2430;
-  --info: #9DB4CC; --info-bg: #17202C; /* neutral steel: information is neither brand nor state */
+  --ok: var(--fc-healthy); --ok-bg: #11241F; --warn: var(--fc-warning); --warn-bg: #2A2216;
+  --bad: var(--fc-critical); --bad-ink: var(--fc-critical); --bad-bg: #2C1519;
+  --unknown: var(--fc-unknown); --unknown-bg: #19212D;
+  --info: #9DB4CC; --info-bg: #15202D; /* neutral steel: information is neither brand nor state */
   /* data marks (measured quantities): neutral, never a state colour */
   --data: #9DB4CC; --data-2: #6F86A0; --grid: rgba(157, 180, 204, .06);
   --rail-w: 16rem;
-  --radius: 4px;
+  --radius: 6px;
+  --target: 48px; /* the smallest control; 56px under a coarse pointer */
   --mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, "DejaVu Sans Mono", monospace;
   font-family: "Noto Sans JP", "Noto Sans CJK JP", "Hiragino Sans", "Hiragino Kaku Gothic ProN", Meiryo,
     "Yu Gothic UI", system-ui, -apple-system, "Segoe UI", sans-serif;
@@ -519,3 +523,127 @@ table.loc td.unit { font-family: var(--mono); font-size: .82rem; overflow-wrap: 
 .hmeter .fill.lv-18 { width: 90%; }
 .hmeter .fill.lv-19 { width: 95%; }
 .hmeter .fill.lv-20 { width: 100%; }
+
+
+/* -- Field COP (ADR-0021 proposed) ---------------------------------------------------
+   Two levels of detail over one read model, and four display modes. */
+.view-field .analyst-only { display: none; }
+.view-analyst .field-only { display: none; }
+.view-field details.detail-view { display: none; }
+
+.viewbar { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; }
+.viewbar[hidden] { display: none; }
+.segctl { display: inline-flex; border: 1px solid var(--control); border-radius: var(--radius); overflow: hidden; }
+.segctl button { min-height: 40px; min-width: 3.4rem; padding: .3rem .8rem; border: 0; border-radius: 0; background: transparent;
+  color: var(--muted); font-size: .82rem; font-weight: 700; letter-spacing: .04em; }
+.segctl button + button { border-left: 1px solid var(--line); }
+.segctl button[aria-pressed=true] { background: var(--accent); color: var(--on-accent); }
+
+.field { display: flex; flex-direction: column; gap: 1rem; }
+.headline { display: flex; flex-wrap: wrap; align-items: center; gap: .3rem 1rem; padding: .9rem 1.2rem;
+  border: 1px solid var(--line); border-left-width: 6px; border-radius: var(--radius); background: var(--card); }
+.headline-mark { font-size: 1.6rem; line-height: 1; }
+.headline-text { margin: 0; font-size: 1.3rem; font-weight: 700; flex: 1 1 20rem; }
+.headline-where { margin: 0; flex: 1 1 100%; color: var(--muted); font-size: .95rem; padding-left: 2.6rem; }
+.headline.tone-bad { border-left-color: var(--bad); background: var(--bad-bg); } .headline.tone-bad .headline-mark { color: var(--bad); }
+.headline.tone-warn { border-left-color: var(--warn); background: var(--warn-bg); } .headline.tone-warn .headline-mark { color: var(--warn); }
+.headline.tone-unknown { border-left-color: var(--unknown); border-left-style: dashed; } .headline.tone-unknown .headline-mark { color: var(--unknown); }
+.headline.tone-info, .headline.tone-ok { border-left-color: var(--line-strong); }
+
+.aw-row { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .75rem; }
+button.aw { display: grid; grid-template-columns: 1fr auto; grid-template-areas: "en badge" "ja badge" "value value" "unit unit" "note note" "go go";
+  align-items: start; gap: .1rem .5rem; min-height: 11rem; padding: 1rem 1.1rem; text-align: left;
+  background: var(--card); border: 1px solid var(--line); border-top: 4px solid var(--line-strong); border-radius: var(--radius); color: var(--fg); }
+button.aw:hover { border-color: var(--accent); }
+.aw .badge { grid-area: badge; justify-self: end; }
+.aw-en { grid-area: en; font-family: var(--mono); font-size: .72rem; letter-spacing: .16em; color: var(--muted); }
+.aw-ja { grid-area: ja; font-size: 1.15rem; font-weight: 700; }
+.aw-value { grid-area: value; margin-top: .4rem; font-family: var(--mono); font-size: 2rem; font-weight: 700; line-height: 1.15; overflow-wrap: anywhere; }
+.aw-value.is-unknown { font-size: 1.1rem; color: var(--unknown); letter-spacing: .04em; }
+.aw-unit { grid-area: unit; font-size: .9rem; color: var(--muted); }
+.aw-note { grid-area: note; font-size: .85rem; color: var(--muted); margin-top: .3rem; }
+.aw-go { grid-area: go; justify-self: end; color: var(--accent); font-size: .85rem; font-weight: 700; margin-top: .3rem; }
+.aw.tone-bad { border-top-color: var(--bad); background: var(--bad-bg); }
+.aw.tone-warn { border-top-color: var(--warn); background: var(--warn-bg); }
+.aw.tone-unknown { border-top-color: var(--unknown); border-top-style: dashed; }
+
+.field-grid { display: grid; grid-template-columns: minmax(0, 1.7fr) minmax(18rem, 1fr); gap: 1rem; align-items: start; }
+.field-side { display: flex; flex-direction: column; gap: 1rem; }
+.field-step { font-size: 1.15rem; font-weight: 700; margin: .5rem 0 .75rem; }
+button.field-go { min-height: 56px; width: 100%; font-size: 1.05rem; }
+ul.plain { margin: .25rem 0; padding-left: 1.1rem; }
+ul.plain li { margin: .25rem 0; }
+.field-more { align-self: flex-start; min-height: var(--target); background: transparent; color: var(--accent); border-color: var(--control); }
+
+.smap { display: grid; grid-template-columns: minmax(9rem, 1fr) 5.5rem minmax(0, 2.4fr) 5.5rem minmax(9rem, 1fr); align-items: center; gap: 0; }
+.smap .cop-link { position: relative; height: 0; min-height: 0; border-top: 3px dashed var(--control); margin: 0; }
+.smap .cop-link.is-observed { border-top-style: solid; border-top-color: var(--data); }
+.smap .cop-cap { position: absolute; bottom: .45rem; left: 50%; transform: translateX(-50%); width: 5.5rem; text-align: center; font-size: .75rem; line-height: 1.3; color: var(--muted); }
+.smap-core { display: grid; grid-template-columns: repeat(auto-fit, minmax(9.5rem, 1fr)); gap: .5rem; padding: .75rem;
+  border: 1px solid var(--line-strong); border-radius: var(--radius); background: var(--card-2); }
+.smap-title { grid-column: 1 / -1; font-size: .8rem; font-weight: 700; color: var(--muted); letter-spacing: .04em; }
+button.smap-group { display: flex; flex-direction: column; align-items: flex-start; gap: .35rem; min-height: 4.5rem; padding: .55rem .7rem;
+  text-align: left; background: var(--card); border: 1px solid var(--line); color: var(--fg); }
+.smap-gname { font-size: .9rem; font-weight: 700; }
+.smap-chips { display: flex; flex-wrap: wrap; gap: .3rem; }
+.uchip { display: inline-flex; align-items: center; gap: .25rem; padding: .05rem .45rem; border: 1px solid var(--line); border-radius: 999px;
+  font-family: var(--mono); font-size: .75rem; }
+.uchip.u-active { border-color: var(--ok); } .uchip.u-active .u-mark { color: var(--ok); }
+.uchip.u-failed { border-color: var(--bad); background: var(--bad-bg); } .uchip.u-failed .u-mark { color: var(--bad); }
+.uchip.u-none { border-style: dashed; color: var(--muted); }
+.smap-mission { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem 1rem; margin-top: 1rem; padding: .7rem 1rem;
+  border: 1px dashed var(--unknown); border-radius: var(--radius); }
+
+/* DAY: outdoors and in bright light. A light surface, heavier type and firm edges. */
+.mode-day { color-scheme: light;
+  --bg: #F3F6F9; --rail: #E6ECF2; --card: #FFFFFF; --card-2: #EEF2F6; --line: #B8C4D2; --line-strong: #8C9AAC; --control: #5E7187;
+  --fg: #0C111B; --muted: #3C4A5C; --faint: #3C4A5C; --silver: #0C111B; --slate: #3C4A5C;
+  --accent: #0E5E80; --accent-bg: #D6EAF3; --focus: #0E5E80; --on-accent: #FFFFFF;
+  --ok: #1F6B5C; --ok-bg: #E2F1ED; --warn: #8A5300; --warn-bg: #FCEFD9; --bad: #B42323; --bad-ink: #B42323; --bad-bg: #FBE3E3;
+  --unknown: #4D5A6A; --unknown-bg: #E8EDF2; --info: #2F4F6F; --info-bg: #E5EDF5; --data: #2F5F86; --data-2: #5E7F9F; }
+.mode-day body { font-weight: 500; }
+/* NIGHT: dark rooms. Lower luminance and saturation at rest; warnings and faults keep their colour. */
+.mode-night { --fg: #B9C4D0; --silver: #B9C4D0; --muted: #8B97A5; --faint: #8B97A5; --slate: #8B97A5;
+  --bg: #070B12; --rail: #06090F; --card: #0E1520; --card-2: #111A27; --accent: #5D93AA; --on-accent: #070B12;
+  --ok: #5A9389; --info: #7D8FA3; --data: #7D8FA3; --unknown: #75808E; }
+/* FOCUS: during a fault. What happened, what it touches, the next check; the rest waits. */
+.mode-focus .analyst-only, .mode-focus .smap-card, .mode-focus .field-unknowns, .mode-focus .field-more { display: none; }
+.mode-focus .field-only { display: flex; }
+.mode-focus .aw.tone-ok, .mode-focus .aw.tone-info { display: none; }
+.mode-focus .field-grid { grid-template-columns: minmax(0, 1fr); }
+.mode-focus .headline-text { font-size: 1.6rem; }
+/* WALL: a wall or a desk across the room. Large type, the four areas and the map only. */
+.mode-wall { font-size: 125%; }
+.mode-wall .sidebar, .mode-wall .foot, .mode-wall .analyst-only, .mode-wall .field-side, .mode-wall .field-more { display: none; }
+.mode-wall .field-only { display: flex; }
+.mode-wall .app { grid-template-columns: minmax(0, 1fr); }
+.mode-wall .field-grid { grid-template-columns: minmax(0, 1fr); }
+
+/* Touch first: under a coarse pointer (the rugged tablet), larger targets, no
+   text under 14px, and the five screens as a bottom bar within thumb reach. */
+.pointer-coarse { --target: 56px; }
+.pointer-coarse button, .pointer-coarse select, .pointer-coarse summary { min-height: 56px; }
+.pointer-coarse .segctl button { min-height: 48px; }
+.pointer-coarse .small, .pointer-coarse .en, .pointer-coarse .fact-src, .pointer-coarse .aw-note, .pointer-coarse .uchip { font-size: .875rem; }
+.pointer-coarse .app { grid-template-columns: minmax(0, 1fr); padding-bottom: 76px; }
+.pointer-coarse .sidebar { position: fixed; inset: auto 0 0 0; z-index: 10; height: auto; padding: 0; gap: 0; flex-direction: row;
+  border-right: 0; border-top: 1px solid var(--line-strong); }
+.pointer-coarse .sidebar .brand, .pointer-coarse .sidebar-foot .authority { display: none; }
+.pointer-coarse .tabs { flex-direction: row; flex: 1 1 auto; gap: 0; }
+.pointer-coarse .tabs [role=tab] { flex: 1 1 0; min-height: 68px; flex-direction: column; justify-content: center; gap: .2rem;
+  padding: .3rem; border: 0; border-top: 4px solid transparent; border-radius: 0; font-size: .8rem; text-align: center; }
+.pointer-coarse .tabs [role=tab][aria-selected=true] { border-top-color: var(--accent); border-left-color: transparent; }
+.pointer-coarse #tab-soc, .pointer-coarse #tab-sustainment { margin-top: 0; }
+.pointer-coarse .sidebar-foot { margin: 0; padding: .4rem; border: 0; border-left: 1px solid var(--line); justify-content: center; }
+.pointer-coarse .sidebar #logout { min-height: 56px; }
+
+@media (max-width: 62rem) {
+  .aw-row { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .field-grid { grid-template-columns: minmax(0, 1fr); }
+  .smap { grid-template-columns: minmax(0, 1fr); }
+  .smap .cop-link { height: 2.2rem; border-top: 0; border-left: 3px dashed var(--control); margin-left: 50%; }
+  .smap .cop-link.is-observed { border-left-style: solid; border-left-color: var(--data); }
+  .smap .cop-cap { top: 50%; left: .75rem; transform: translateY(-50%); text-align: left; }
+}
+/* The field view reads in words: the machine code beside a state word is the analyst's. */
+.view-field .field .badge .en, .view-field .field .cop-node .en { display: none; }
