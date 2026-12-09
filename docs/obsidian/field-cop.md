@@ -72,6 +72,28 @@ by `tools/ui_icon_sprite.py` into an inline sprite in `index.html`: geometry
 only, the license text beside it, no file or request added. Every icon sits
 beside a word; none carries meaning alone.
 
+## Colour roles (2026-12-09 review)
+
+Measured on the first screen at the pilot's size (1087 × 563 CSS px), counting
+areas filled with a strongly coloured background:
+
+| State | Before | After |
+| --- | --- | --- |
+| Nothing to do (pilot-like data) | interactive blue 14.2% of the screen (the "keep watching" button) | none |
+| Warning (a failed unit, an open incident) | blue 14.2%, amber 1.0% | amber 1.0% and 11 amber edges; no blue fill |
+
+The rule, after ASM ("colour to establish the relative importance of
+information") and Few ("grab your attention when it's needed"): hue is for
+states. Controls stand out by luminance and shape.
+
+- The next action is a light neutral panel with a 10 px edge in its tone when
+  something is to be done, and an outline when nothing is. In NIGHT it is a dark
+  panel with the tone's edge, so no bright slab lights a dark room.
+- Selection (screens, view, mode) is a dark fill with an interactive underline.
+- Area icons are neutral; the tone chip beside them carries the state.
+- Warning and fault tiles take a 2 px edge in their tone.
+- The violet is left to the brand mark (the selected screen used it before).
+
 ## Palette
 
 The owner specified this palette on 2026-12-09. It replaces the eight colours

@@ -750,3 +750,34 @@ article.field-next > details.field-cmd[open] { grid-column: 1 / -1; grid-row: 2;
   article.field-next > details.field-cmd, article.field-next > details.field-cmd[open] { grid-column: 1; grid-row: auto; }
   article.field-next > details.field-cmd > summary { min-height: 60px; }
 }
+
+/* -- Colour roles (2026-12-09 review) -----------------------------------------------
+   Measured on the pilot-sized screen before this block: the interactive blue filled
+   14.2% of the first screen in every state, the warning amber 1.0% in a fault. Hue is
+   now kept for states (ASM: colour for what needs attention); controls stand out by
+   luminance and shape, and the brand violet is left to the brand mark.
+   - the next action: a light neutral fill with a stripe in its tone when something is
+     to be done; an outline when there is nothing to do;
+   - selection (tabs, view and mode): a dark fill and an underline, not a blue fill;
+   - area icons: neutral; the tone chip beside them carries the state;
+   - warning and fault tiles: a 2 px edge in the tone. */
+article.field-next button.field-go { background: transparent; color: var(--fg); border: 2px solid var(--control); }
+article.field-next button.field-go .ic { color: var(--muted); }
+article.field-next.tone-warn button.field-go, article.field-next.tone-bad button.field-go {
+  background: var(--fg); color: var(--bg); border: 0; border-left: 10px solid var(--warn); }
+article.field-next.tone-bad button.field-go { border-left-color: var(--bad); }
+article.field-next.tone-warn button.field-go .ic, article.field-next.tone-bad button.field-go .ic { color: var(--bg); }
+article.field-next.tone-warn button.field-go .go-kicker, article.field-next.tone-bad button.field-go .go-kicker,
+article.field-next.tone-warn button.field-go .go-sub, article.field-next.tone-bad button.field-go .go-sub { opacity: .8; }
+.segctl button[aria-pressed=true] { background: var(--accent-bg); color: var(--fg); box-shadow: inset 0 -3px 0 var(--accent); }
+.tabs [role=tab][aria-selected=true] { border-left-color: var(--accent); }
+.tabs [role=tab][aria-selected=true] svg, .tabs [role=tab][aria-selected=true] .ic { color: var(--accent); }
+.aw-glyph { color: var(--muted); }
+button.aw.tone-warn { border: 2px solid var(--warn); }
+button.aw.tone-bad { border: 2px solid var(--bad); }
+@media (max-width: 62rem) { .tabs [role=tab][aria-selected=true] { border-bottom-color: var(--accent); } }
+/* NIGHT keeps luminance low: the action is a dark panel with its tone's edge, not a light slab. */
+.mode-night article.field-next.tone-warn button.field-go, .mode-night article.field-next.tone-bad button.field-go {
+  background: var(--card-2); color: var(--fg); border: 2px solid var(--warn); border-left-width: 10px; }
+.mode-night article.field-next.tone-bad button.field-go { border-color: var(--bad); }
+.mode-night article.field-next.tone-warn button.field-go .ic, .mode-night article.field-next.tone-bad button.field-go .ic { color: var(--fg); }
