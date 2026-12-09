@@ -29,9 +29,9 @@ hash check after it is what establishes the installed version).
 | C2 | `az-ui` `MemoryCurrent` after 120 s polling | 37.3 MiB | 34.5 MiB | ≤ 47.3 MiB and ≤ 96 MiB | **pass** |
 | C3 | `az-ui` CPU over 120 s polling | 0.62 % of one CPU | 0.69 % | ≤ 2 % | **pass** |
 | C4 | Static payload (bytes) | 185 056 | 222 937 | reported | +20 % |
-| C5 | Host busy, all CPUs, 120 s, one page polling | 1.12 % (PSI cpu some avg60 0.00) | 1.25 % (0.00) | reported | UI-stopped comparison: **NOT RUN** (D2 not run) |
+| C5 | Host busy, all CPUs, 120 s | one page polling on v2: 1.12 % (PSI cpu some avg60 0.00) | one page polling: 1.25 % (0.00); UI stopped: 1.05 % (0.00) | reported | reported (single runs, no uncertainty estimate) |
 | D1 | Other `azazel-*` units across the UI restart | — | unchanged (8 units; the timer-driven `azazel-units-observe` was mid-run at the first read and matched 8 s later) | identical | **pass** |
-| D2 | UI stopped 120 s, other units continue | — | — | identical | **NOT RUN** (script staged; the owner's sudo was not entered during this session) |
+| D2 | UI stopped, other units continue | — | 5 other `azazel-*` units identical before, during and after (15:27 JST); UI socket active and `GET /` 200 after restart | identical; UI serves again | **pass** (stopped 120 s, longer than the 60 s in the plan, to share the run with C5) |
 | E1 | Headers on `/`, `/static/app.js`, `/api/view` | — | CSP, nosniff, no-referrer, no-store, DENY on all | all present | **pass** |
 | E2 | Unauthenticated `/api/view` | — | 401 | 401 | **pass** |
 | E3 | Query string | — | 400 | 400 | **pass** |
@@ -53,13 +53,14 @@ unsafe choices, NASA-TLX); touch on the CF-20 screen; browser CPU, RSS, power
 and temperature on the CF-20 (the browser ran on the Mac); battery operation;
 fault cases that change the node (link loss, observer stopped, Edge
 unreachable, storage or memory pressure, malformed snapshots, suspend and
-resume); long endurance. Also D2 and the UI-stopped half of C5, above.
+resume); long endurance.
 
 ## Conclusion
 
 On this pilot, OBSIDIAN served by the unchanged server met every registered
 threshold that was run: no render errors, latency, memory and CPU equal to
-the preview within noise, a clean 10-minute soak, and the server's security
-responses unchanged. It does not show operator benefit, touch usability,
+the preview within noise, a clean 10-minute soak, other units unaffected by a UI
+restart or a 120 s stop, and the server's security responses unchanged.
+It does not show operator benefit, touch usability,
 on-device browser cost, or behaviour under node faults; those remain open.
 The pilot keeps OBSIDIAN in place; the v2 backup restores it if needed.

@@ -169,6 +169,6 @@ that operators do better with OBSIDIAN.
 | Base | UI-05 branch (`feat/523-ui05-sustainment-view`, PR #531) |
 | Authority | Owner, 2026-12-09: place OBSIDIAN on the CF-20 by the preview's bind mount and measure |
 | Plan | [ui06-cf20-test-plan.md](ui06-cf20-test-plan.md), registered before measuring (`406e86f`) |
-| Results | [ui06-cf20-results.md](ui06-cf20-results.md): A1, A2, C1–C3, D1, E1–E5, F1 pass; D2 and the UI-stopped half of C5 NOT RUN; operator, touch, on-device browser, battery and fault cases NOT RUN |
+| Results | [ui06-cf20-results.md](ui06-cf20-results.md): A1, A2, C1–C3, D1, D2, E1–E5, F1 pass; C4, C5 reported; operator, touch, on-device browser, battery and fault cases NOT RUN |
 | Node state | OBSIDIAN served on the pilot through the preview drop-in; v2 backup kept; installed Nexus unchanged |
 | Go/No-Go | Go for review of UI-01…06 as a series. Definition of Done for #523 **not** met: operator evaluation, touch, on-device cost, fault tolerance and ADR-0020 remain open. |
