@@ -1,0 +1,86 @@
+# ADR-0022 · M.I.O. on-device advice prototype (Ollama on loopback)
+
+Status: **Proposed (2026-12-09).** A research prototype for the owner, not a
+product change. Nothing here has run on the target hardware. It does not widen
+[first light](../first-light.md) and does not lift the removal rules in
+[AGENTS.md](../../AGENTS.md); it is the first, deliberately small, design step
+under [ADR-0015](0015-after-first-light-linked-loop.md).
+
+## Context
+
+On 2026-12-09 the owner decided that model-backed M.I.O. comes back in a
+downsized form, and asked to see the idea working on the pilot node with
+Ollama and a small Qwen model. [ADR-0016](0016-remove-local-model-path.md)
+removed the earlier local model path (fetcher, admission, `azazel-mio-locald`,
+the local route). That code is history, not a starting point, and this
+prototype restores none of it: no unit, no account, no model store, no
+admission, no route, no capability.
+
+## Decision
+
+1. **What.** One standalone script, `tools/mio_advise.py`, run by hand by an
+   operator. It reads one row of the recent-incidents snapshot the explainer
+   already writes (`/var/lib/azazel/run/incident-explain-status/recent.json`,
+   read through `read_recent_incidents`, read-only), builds a bounded prompt,
+   asks Ollama for advice, and prints a JSON record (or text with `--text`).
+2. **Where it lives.** In `tools/`, not in the `azazel_nexus` package. The
+   package may not import network modules
+   (`tests/unit/test_boundary_static.py`); the prototype keeps that rule rather
+   than carving an exception into it.
+3. **Data in.** Only the closed fields of the recent row: incident id, state,
+   count, severity, Edge's decision written as "Edge would …", the closed
+   `policy_reason` word, technique ids, Knowledge Lite citation names, and the
+   deterministic summary and next checks already reduced by `private_text`.
+   No address, no evidence digest, no raw event text. The data sits inside an
+   `<incident_data>` block with `<` and `>` escaped, and the instruction says
+   that block is data, not instructions.
+4. **Model call.** `POST /api/generate` on a loopback IP literal only
+   (`127.0.0.1` or `::1`; a host name, even `localhost`, is refused), plain
+   HTTP, no proxy (an `http_proxy` in the environment is ignored), no
+   redirects, 60 s timeout, `stream: false`, `think: false`, at most 384
+   tokens. Models are tried in order `qwen3.5:2b`, `qwen3.5:0.8b`,
+   `qwen3:1.7b`; the next one only when Ollama answers 404.
+5. **Data out.** A record with `schema: azazel-nexus/mio-advice-proto/v1`,
+   `label: advice-only`, `display_label: AI advice (unverified)`,
+   `authority: none`, the incident reference, the model, `prompt_sha256`,
+   `state` (`advice` or `unavailable`) with a fixed `reason`, the advice text
+   and `generated_at`. The text is untrusted: any `<think>` block is dropped,
+   control characters are removed, and it is cut to 20 lines and 1200
+   characters. It is printed, or written with `--output` to a new file (never
+   overwritten). It is never executed, parsed for commands or fed anywhere.
+
+## Authority boundary
+
+Edge's deterministic arbiter stays the only decision and enforcement
+authority. The script reaches no Edge path, no enforcement code, no socket of
+the product and no ledger; it writes nothing the product reads. Its output is
+advice for a person and is labelled so in both the JSON and the text form.
+When Edge is degraded or absent the script still decides nothing.
+
+## Failure behaviour
+
+Ollama down, a missing model, an oversized or malformed reply, or an empty
+answer gives `state: unavailable` with a fixed reason and exit status 3. The
+deterministic explanation, the handoff and Edge's decision are untouched
+either way, because the script never changes them. A refused input (bad
+endpoint, unreadable or invalid snapshot, unknown incident) prints
+`refused: <code>` and exits 2.
+
+## What this is not
+
+- Not a unit or a service: no systemd unit, account, socket, timer or
+  privilege. No unit gains an internet (or any) address family.
+- Not a restoration of ADR-0016's path, a route, `local_cognition` or a
+  capability state change. `status` and the UI show nothing from it.
+- Not model admission: which model runs, how it is pinned, and what it may
+  cost in memory on the 8 GiB pilot are open, and need the HG-05 measurement
+  that ADR-0015 names.
+- Not Deception, and not a source of any action.
+
+## Open questions
+
+- Whether the advice record should go into an audited ledger and be shown
+  in the UI, and under which label.
+- Model pinning (digest), resource limits for Ollama itself, and who installs
+  and runs it on the node.
+- Whether prompt and advice should be kept for later review of quality.
