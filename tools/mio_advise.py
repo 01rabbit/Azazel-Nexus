@@ -15,6 +15,7 @@ Standard library only. The only address it contacts is Ollama on loopback.
 from __future__ import annotations
 
 import hashlib
+import http.client
 import ipaddress
 import json
 import re
@@ -122,7 +123,9 @@ def incident_data(row: dict) -> dict:
         "state": row["state"],
         "event_count": row["count"],
         "most_severe": row["most_severe"],
-        "edge_decision": f"Edge would {row['edge_would']} (Edge's own decision in observe-only mode; not executed)",
+        # Nexus sees only what Edge reported, not whether Edge carried it out.
+        "edge_decision": (f"Edge would {row['edge_would']} (Edge's decision; Nexus neither carries "
+                          "it out nor knows whether it was carried out)"),
         "policy_reason": row["policy_reason"],
         "technique_ids": list(row["technique_ids"]),
         "knowledge": [{"technique_id": r["technique_id"], "name": r["name"]}
@@ -189,6 +192,10 @@ def generate(endpoint: str, model: str, prompt: str, *, opener=None, timeout=TIM
         raise AdviceRefused("model_not_found" if error.code == 404 else "ollama_http_error") from None
     except (urllib.error.URLError, OSError, TimeoutError):
         raise AdviceRefused("ollama_unavailable") from None
+    except http.client.HTTPException:
+        # A truncated or non-HTTP reply (IncompleteRead, BadStatusLine, ...):
+        # not an OSError, and its cause is not printed either.
+        raise AdviceRefused("ollama_reply_refused") from None
     if len(raw) > MAX_RESPONSE_BYTES:
         raise AdviceRefused("ollama_reply_too_large")
     try:

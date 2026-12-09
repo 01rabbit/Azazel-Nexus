@@ -76,7 +76,8 @@ The standalone target is Edge + M.I.O. (including admitted on-premises AI) + Kno
   is admitted and withdrawn; how its advice is bounded, labelled and
   audited; how it relates to `FAST_ASSESS` and the deterministic handoff;
   what the capability states mean once it exists (`local_cognition`,
-  `LITE`, `FULL`).
+  `LITE`, `FULL`). A first, hand-run advice-only prototype is proposed in
+  [ADR-0022](0022-mio-ondevice-advice-prototype.md) (not yet accepted).
 - **Knowledge.** The minimal Knowledge Lite content and bounded advisory interface; whether optional external extension is justified later, with what egress, if any.
 - **Deception.** What is deployed, on which interface and isolation, and
   how it is driven by Edge's redirect decisions; what replaces the retired

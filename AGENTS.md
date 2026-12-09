@@ -173,6 +173,11 @@ the Mission Pack `model` kind.
 - M.I.O. advice is a premise of the product and is designed anew after first
   light ([ADR-0015](docs/adr/0015-after-first-light-linked-loop.md), direction
   only). Do not restore the removed code for it.
+- [ADR-0022](docs/adr/0022-mio-ondevice-advice-prototype.md) proposes one
+  hand-run, advice-only tool, `tools/mio_advise.py`, that asks Ollama on
+  loopback for advice: no unit, route, capability or display. It is **not an
+  exception** to these rules until the owner accepts that ADR; until then the
+  change carrying it stays a draft.
 
 ## Being removed next: do not extend
 
