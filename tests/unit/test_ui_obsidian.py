@@ -158,3 +158,28 @@ def test_correlation_pairs_by_time_only_and_says_it_is_not_a_cause():
     assert "重ならないことは、無関係であることの証明ではありません" in body
     # Only observations the read model carries: incident last_seen and the latest NOC snapshot.
     assert "r.last_seen" in body and "snap.observed_at" in body
+
+
+# -- ADR-0020: resource telemetry ------------------------------------------------------------------
+
+
+def test_resources_are_shown_as_read_with_no_threshold_or_estimate():
+    script = (STATIC / "app.js").read_text(encoding="utf-8")
+    body = _body(script, "function resourceGroup(g)", "  function chips(items, cls)")
+    # A group that was not read says so with its reason, never a number.
+    assert 'var v = resourceGroup(g) ? value : "NOT MEASURED";' in body
+    assert "reasonText(g && g.reason_code)" in body
+    assert 'section("resources")' in body
+    for forbidden in ("score", "remaining", "残り時間を", "> 80", ">= 90", "\"warn\"", "\"bad\"", "正常"):
+        assert forbidden not in body, forbidden
+    # power_now 0 on AC is not "no consumption".
+    assert "消費が無いという意味ではありません" in body
+    assert "RAPL" in body and "ACPI" in body
+    assert "ADR-0020（提案中" not in script and "未承認" not in script
+
+
+def test_the_resource_meter_is_quantized_without_inline_style():
+    css = (STATIC / "app.css").read_text(encoding="utf-8")
+    for n in range(21):
+        assert f".hmeter .fill.lv-{n} {{ width: {n * 5}%; }}" in css
+    assert re.search(r"\.hmeter \.fill \{[^}]*background: var\(--data\)", css)

@@ -26,6 +26,8 @@ import pytest
 from azazel_nexus.cli import main
 
 GOLDEN = Path(__file__).resolve().parents[1] / "fixtures" / "status-view"
+#: A fixed /proc and /sys tree for the resources section (ADR-0020).
+HOST_RESOURCES = Path(__file__).resolve().parents[1] / "fixtures" / "host-resources"
 AS_OF = "2026-09-21T04:01:00Z"
 NOW = datetime.fromisoformat(AS_OF).timestamp()
 BOOT = "0f0e0d0c-0b0a-4908-8706-050403020100"
@@ -181,6 +183,7 @@ def _fixed_storage(monkeypatch):
     usage = SimpleNamespace(f_blocks=1000, f_bfree=600, f_bavail=500, f_frsize=4096, f_flag=0)
     monkeypatch.setattr(status_view, "_storage_probes",
                         (lambda path: usage, lambda path: SimpleNamespace(st_dev=7)))
+    monkeypatch.setattr(status_view, "_resources_root", HOST_RESOURCES)
 
 
 def _base(tmp_path, monkeypatch, *, lab=False, fabric="absent", measured=True):
@@ -587,6 +590,28 @@ ALLOWED |= {"sections.knowledge_status.content_freshness_evaluated_at",
                     "read_only", "same_filesystem_as", "reason_code")),
                 "source", "source.kind", "source.observed_at", "source.withheld",
                 "source.withheld[]"))}
+
+# The resources section (ADR-0020): every field `host_resources` can write.
+_PRESSURE_LINE = ("avg10", "avg60", "avg300", "total_us")
+_BATTERY = ("index", "charge_state", "capacity_percent", "capacity_level", "energy_now_uwh",
+            "energy_full_uwh", "power_now_uw", "voltage_now_uv", "not_reported", "not_reported[]")
+ALLOWED |= {"sections.resources", *(f"sections.resources.{k}" for k in (
+    "status", "reason_code", "source", "source.kind", "source.observed_at", "source.not_read",
+    "source.not_read[]", "pressure",
+    *(f"pressure.{r}.{k}" for r in ("cpu", "memory", "io") for k in (
+        "", "status", "reason_code", "some", "full",
+        *(f"{line}.{f}" for line in ("some", "full") for f in _PRESSURE_LINE))),
+    "memory", *(f"memory.{k}" for k in ("status", "reason_code", "total_bytes", "available_bytes",
+                                         "swap_total_bytes", "swap_free_bytes")),
+    "load", *(f"load.{k}" for k in ("status", "reason_code", "avg1", "avg5", "avg15")),
+    "power", *(f"power.{k}" for k in ("status", "reason_code", "mains", "mains[]", "mains[].index",
+                                       "mains[].online", "batteries", "batteries[]",
+                                       *(f"batteries[].{f}" for f in _BATTERY))),
+    "thermal", *(f"thermal.{k}" for k in ("status", "reason_code", "package_celsius",
+                                           "package_celsius[]")),
+    "throttle", *(f"throttle.{k}" for k in ("status", "reason_code", "cpus_read", "core_events",
+                                             "package_events"))))}
+ALLOWED = {path.rstrip(".") for path in ALLOWED}
 
 # The NOC section (U3). Its snapshot below the top level is the closed shape
 # `noc_status.read_noc_status` checks; test_noc_status covers it.

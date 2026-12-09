@@ -1,7 +1,7 @@
 # Resource telemetry — investigation and security review (#523 UI-04)
 
-Status: **review of a proposed design** ([ADR-0020](../adr/0020-resource-telemetry-at-read.md)).
-Nothing is implemented. Measurements below are from the CF-20 pilot, read on
+Status: **review of the design accepted** as [ADR-0020](../adr/0020-resource-telemetry-at-read.md)
+(owner, 2026-12-09); implemented in `azazel_nexus.host_resources`. Measurements below are from the CF-20 pilot, read on
 2026-12-09 by an unprivileged account over SSH, read-only; no sudo, no write,
 no setting changed. They are single observations of an idle machine on AC
 power, not a benchmark.
@@ -51,10 +51,10 @@ check list, applied to a read-only display path.
 | Audit | No new action to audit. The values appear in `status --json` for the operator on the terminal. |
 | Attack, or only friction? | Not a security control; it adds no attack surface beyond reading world-readable host files inside an existing sandbox. |
 
-Open item for acceptance: `ProtectKernelTunables=yes` and `ProtectProc=invisible`
-on the UI unit are not expected to hide `/proc/pressure` or `/sys/class`
-(read-only, still readable), but this must be confirmed on the pilot inside the
-unit before acceptance.
+Confirmed on the pilot (ADR-0020, acceptance check): under the UI unit's
+sandbox properties, including `ProtectKernelTunables=yes` and
+`ProtectProc=invisible`, every proposed source was readable, and one read cost
+2.5 ms wall and 1.9 ms CPU.
 
 ## Alternatives considered
 

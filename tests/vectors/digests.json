@@ -197,7 +197,7 @@
       ]
     },
     "status.read_model": {
-      "sha256": "e09f67a6c979b23612cf91c19d579da4d81753162ef7f6639d64ed0b52641583",
+      "sha256": "f04681e82b2b7d77afac9c3ff0a275800d3746e1d31543498f5e975c661c3819",
       "covers": "status --json の read model（status-view/4）（test_status_view の golden 10 場面）。float の時刻は除外し、その path を記録",
       "history": [
         {
@@ -277,6 +277,12 @@
           "sha256": "e09f67a6c979b23612cf91c19d579da4d81753162ef7f6639d64ed0b52641583",
           "commit_note": "#512 separate gateway observation from passive observation",
           "reason": "The status model adds gateway gate readiness. The existing Services snapshot independently carries the gateway capture and producer unit states."
+        },
+        {
+          "date": "2026-12-09",
+          "sha256": "f04681e82b2b7d77afac9c3ff0a275800d3746e1d31543498f5e975c661c3819",
+          "commit_note": "ADR-0020 status の read model に resources 節を足す（#523）",
+          "reason": "製品の意味を意図して変えた（ADR-0020、オーナー承認 2026-12-09）。read model に resources 節（PSI・meminfo・loadavg・電源と電池・x86_pkg_temp・throttle の回数を status 実行時に読む）を足した。版は status-view/4 のまま（ADR-0007 D6 の追加）。場面は tests/fixtures/host-resources の固定ツリーを読む。PSI と load の平均、温度、observed_at は float なので excluded_floats に入る。--show 相当の比較で、resources 節とその float の path を除けば 10 場面とも変更前と一致することを確認した"
         }
       ]
     }

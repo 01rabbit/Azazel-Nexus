@@ -491,3 +491,31 @@ table.loc td.unit { font-family: var(--mono); font-size: .82rem; overflow-wrap: 
 @media (prefers-reduced-motion: no-preference) {
   .tabs [role=tab], .q, .cop-node, button { transition: background-color .12s ease, border-color .12s ease; }
 }
+
+/* ADR-0020: a measured resource row draws its value as one horizontal bar,
+   quantized to 5% steps like the other bars (no inline style under the CSP). */
+.gap.is-measured { border-style: solid; }
+.gap.is-measured .gap-value { color: var(--fg); }
+.hmeter { height: .45rem; margin-top: .25rem; background: var(--line); border-radius: 2px; overflow: hidden; }
+.hmeter .fill { display: block; height: 100%; background: var(--data); }
+.hmeter .fill.lv-0 { width: 0%; }
+.hmeter .fill.lv-1 { width: 5%; }
+.hmeter .fill.lv-2 { width: 10%; }
+.hmeter .fill.lv-3 { width: 15%; }
+.hmeter .fill.lv-4 { width: 20%; }
+.hmeter .fill.lv-5 { width: 25%; }
+.hmeter .fill.lv-6 { width: 30%; }
+.hmeter .fill.lv-7 { width: 35%; }
+.hmeter .fill.lv-8 { width: 40%; }
+.hmeter .fill.lv-9 { width: 45%; }
+.hmeter .fill.lv-10 { width: 50%; }
+.hmeter .fill.lv-11 { width: 55%; }
+.hmeter .fill.lv-12 { width: 60%; }
+.hmeter .fill.lv-13 { width: 65%; }
+.hmeter .fill.lv-14 { width: 70%; }
+.hmeter .fill.lv-15 { width: 75%; }
+.hmeter .fill.lv-16 { width: 80%; }
+.hmeter .fill.lv-17 { width: 85%; }
+.hmeter .fill.lv-18 { width: 90%; }
+.hmeter .fill.lv-19 { width: 95%; }
+.hmeter .fill.lv-20 { width: 100%; }

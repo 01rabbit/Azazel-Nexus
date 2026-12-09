@@ -1,9 +1,9 @@
 # ADR-0020 · Resource telemetry read at status time
 
-**Proposed** for [#523](https://github.com/01rabbit/Azazel-Nexus/issues/523)
-(UI-04). Not accepted, not implemented. The owner asked (2026-12-09) for UI-04
-to stop at this design ADR and its [security review](../obsidian/resource-telemetry-review.md).
-Implementation waits for acceptance of both.
+**Accepted** by the owner on 2026-12-09 for
+[#523](https://github.com/01rabbit/Azazel-Nexus/issues/523) (UI-04), after the
+design and its [security review](../obsidian/resource-telemetry-review.md).
+The acceptance check on the pilot is recorded [below](#acceptance-check-on-the-pilot).
 
 ## Context
 
@@ -18,11 +18,11 @@ What the CF-20 pilot exposes was read on 2026-12-09 as an unprivileged account,
 read-only (kernel 6.12, Debian 13, systemd 257). Results and per-source read
 cost are in the [review](../obsidian/resource-telemetry-review.md#what-the-pilot-exposes).
 
-## Decision (proposed)
+## Decision
 
 1. **No new daemon, account, timer, leaf, socket or privilege.** The status
    read model gains one section, `resources`, measured when `status` runs,
-   exactly as `storage` is (`source.kind: "read_at_status"`, `observed_at`).
+   as `storage` is (`source.kind: "host_files_at_read"`, `observed_at`).
    The UI reads it through the existing `--snapshot-reader ui` path inside the
    existing `azazel-ui.service` sandbox. `/api/view` is already cached for 2 s
    (`VIEW_CACHE_S`), which bounds the read rate.
@@ -33,7 +33,7 @@ cost are in the [review](../obsidian/resource-telemetry-review.md#what-the-pilot
    * `/proc/meminfo`: `MemTotal`, `MemAvailable`, `SwapTotal`, `SwapFree`.
    * `/proc/loadavg`: the three averages (context, not utilisation).
    * `/sys/class/power_supply/*`: for `type` Mains, `online`; for `type`
-     Battery, `status`, `capacity`, `capacity_level`, `energy_now`,
+     Battery, `status` (carried as `charge_state`), `capacity`, `capacity_level`, `energy_now`,
      `energy_full`, `power_now`, `voltage_now`. **Never** `serial_number`,
      `model_name` or `manufacturer` (inventory confidentiality §6). Supplies
      are keyed by kind and index, not by name.
@@ -58,17 +58,39 @@ cost are in the [review](../obsidian/resource-telemetry-review.md#what-the-pilot
 
 ## Consequences
 
-* A new status-view section means `status-view/5` or an additive field under
-  the D6 rules (ADR-0007): golden texts and vectors are regenerated with a
-  history entry.
+* The section is additive under ADR-0007 D6: the schema stays
+  `status-view/4`, a reader that does not know `resources` ignores it, and a
+  read model without it is `pending` (`section_absent_from_read_model`) on the
+  page, which then shows NOT MEASURED. The golden texts gain one line.
 * The added cost is bounded by measurement (review §budget) and must be
   re-measured inside the UI sandbox on the pilot before acceptance.
 * First Light is unchanged; HG-05's definition of the Core reserve is
   unchanged; nothing here feeds Edge or any decision.
 
-## Acceptance (if accepted)
+## Acceptance criteria
 
 Golden texts for present, absent and unreadable sources; a fixture without
 `resources` still renders NOT MEASURED; on the pilot, the UI unit reads every
 listed source under its sandbox (or reports `permission_denied`), and the
 measured cost of one `status` run stays within the review's budget.
+
+## Acceptance check on the pilot
+
+2026-12-09 15:38 JST, CF-20 (kernel 6.12, Debian 13, systemd 257), the owner
+typing sudo. The reader (`azazel_nexus.host_resources`, as committed with the
+implementation) ran under `systemd-run` as `azui` with the 23 sandbox
+properties of the installed `azazel-ui.service` (`ProtectSystem=strict`,
+`ProtectKernelTunables=yes`, `ProtectProc=invisible`, `PrivateDevices=yes`,
+`PrivateNetwork=yes`, the system-call filter and the rest), 50 rounds:
+
+| | Result |
+| --- | --- |
+| Sources | every group `measured`: PSI cpu, memory and io; meminfo; loadavg; one Mains supply; one battery with every listed attribute; one `x86_pkg_temp` zone; throttle counters of 4 CPUs. None `permission_denied`. |
+| Cost per read | wall median 2.53 ms (p90 3.06 ms), CPU median 1.91 ms |
+| Budget | wall ≤ 5 ms: met. CPU ≤ 2 ms: met, with little margin (Python's own cost per call is most of it) |
+
+The same reader outside the sandbox, as `rabbit`, gave the same states and
+2.42 ms wall, 1.89 ms CPU. This is a single run on an idle node on AC power.
+It does not measure the cost inside a full `status` run of the installed
+build, which is pinned (`a4f2249`) and was not changed; that is measured when
+a build with this section is installed.

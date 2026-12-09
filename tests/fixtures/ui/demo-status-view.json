@@ -1145,6 +1145,124 @@
       },
       "status": "observed"
     },
+    "resources": {
+      "load": {
+        "avg1": 0.1,
+        "avg15": 0.3,
+        "avg5": 0.2,
+        "reason_code": null,
+        "status": "measured"
+      },
+      "memory": {
+        "available_bytes": 6144000000,
+        "reason_code": null,
+        "status": "measured",
+        "swap_free_bytes": 1024000000,
+        "swap_total_bytes": 1024000000,
+        "total_bytes": 8192000000
+      },
+      "power": {
+        "batteries": [
+          {
+            "capacity_level": "Normal",
+            "capacity_percent": 99,
+            "energy_full_uwh": 26500000,
+            "energy_now_uwh": 26000000,
+            "index": 0,
+            "not_reported": [],
+            "power_now_uw": 0,
+            "charge_state": "Not charging",
+            "voltage_now_uv": 12300000
+          }
+        ],
+        "mains": [
+          {
+            "index": 0,
+            "online": true
+          }
+        ],
+        "reason_code": null,
+        "status": "measured"
+      },
+      "pressure": {
+        "cpu": {
+          "full": {
+            "avg10": 0.0,
+            "avg300": 0.0,
+            "avg60": 0.0,
+            "total_us": 0
+          },
+          "reason_code": null,
+          "some": {
+            "avg10": 0.0,
+            "avg300": 0.05,
+            "avg60": 0.12,
+            "total_us": 123456
+          },
+          "status": "measured"
+        },
+        "io": {
+          "full": {
+            "avg10": 0.0,
+            "avg300": 0.0,
+            "avg60": 0.0,
+            "total_us": 0
+          },
+          "reason_code": null,
+          "some": {
+            "avg10": 0.0,
+            "avg300": 0.05,
+            "avg60": 0.12,
+            "total_us": 123456
+          },
+          "status": "measured"
+        },
+        "memory": {
+          "full": {
+            "avg10": 0.0,
+            "avg300": 0.0,
+            "avg60": 0.0,
+            "total_us": 0
+          },
+          "reason_code": null,
+          "some": {
+            "avg10": 0.0,
+            "avg300": 0.05,
+            "avg60": 0.12,
+            "total_us": 123456
+          },
+          "status": "measured"
+        }
+      },
+      "reason_code": null,
+      "source": {
+        "kind": "host_files_at_read",
+        "not_read": [
+          "acpi_thermal_zones",
+          "rapl_energy",
+          "power_supply_identity",
+          "battery_design_capacity",
+          "unit_cgroups",
+          "processes"
+        ],
+        "observed_at": 1789963260.0
+      },
+      "status": "measured",
+      "thermal": {
+        "package_celsius": [
+          41.0
+        ],
+        "reason_code": null,
+        "status": "measured"
+      },
+      "throttle": {
+        "core_events": 0,
+        "cpus_read": 2,
+        "package_events": 0,
+        "reason_code": null,
+        "status": "measured"
+      }
+    },
     "operator_view": {
       "inputs": {
         "core_reserve": "readable",

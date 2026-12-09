@@ -1194,7 +1194,7 @@ def test_the_document_carries_the_operator_and_noc_sections(tmp_path, monkeypatc
     """A non-root UI reads these sections, not the root-only sources."""
     view = json.loads(DEMO.read_text(encoding="utf-8"))
     model = ui_model.project(view, origin={"kind": "fixture"}, served_at="t")
-    for name in ("knowledge_status", "mio_status", "services", "storage", "noc"):
+    for name in ("knowledge_status", "mio_status", "services", "storage", "noc", "resources"):
         assert model["sections"][name] == view["sections"][name], name
     assert model["pending"] == {}
 
