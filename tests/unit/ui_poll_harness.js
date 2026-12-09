@@ -29,15 +29,15 @@ vm.createContext(sandbox); vm.runInContext(fs.readFileSync(jsPath, "utf8"), sand
 const flush = async () => { for (let i = 0; i < 20; i++) await new Promise(r => setImmediate(r)); };
 const advance = async ms => { clock += ms; const due = timers.filter(t => t.at <= clock); timers = timers.filter(t => t.at > clock); for (const t of due) t.f(); await flush(); };
 const T = id => doc.getElementById(id).textContent;
-// The shipped page's screens by default. A page with other screens (the #523
-// design prototype) names them; the checks themselves do not change.
+// The page's screens (ADR-0019). The environment may name others; the checks
+// themselves do not change.
 const env = process.env;
-const PANELS = (env.UI_PANELS || "overview,incidents,noc,knowledge,detail,setup").split(",");
-const OBS_PANELS = (env.UI_OBSERVATION_PANELS || "detail").split(",");
-const SOC_PANEL = env.UI_SOC_PANEL || "incidents";
-const LAYOUT_ON = env.UI_LAYOUT_ON || "従来の表示に戻す";     // shown while the incident table is on
-const LAYOUT_OFF = env.UI_LAYOUT_OFF || "SOC 一覧レイアウトを試す"; // shown while it is off
-const TABLE_BY_DEFAULT = env.UI_TABLE_BY_DEFAULT === "1";
+const PANELS = (env.UI_PANELS || "integrated,soc,noc,sustainment,recovery").split(",");
+const OBS_PANELS = (env.UI_OBSERVATION_PANELS || "soc,noc").split(",");
+const SOC_PANEL = env.UI_SOC_PANEL || "soc";
+const LAYOUT_ON = env.UI_LAYOUT_ON || "全件をカードで表示";   // shown while the incident table is on
+const LAYOUT_OFF = env.UI_LAYOUT_OFF || "一覧表に戻す";       // shown while it is off
+const TABLE_BY_DEFAULT = (env.UI_TABLE_BY_DEFAULT || "1") === "1";
 const panelChars = () => PANELS.map(n => T("panel-" + n).length).reduce((a, b) => a + b, 0);
 const obsText = () => OBS_PANELS.map(n => T("panel-" + n)).join("\n");
 const ok = (b) => ({ status: 200, body: b });

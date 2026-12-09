@@ -17,7 +17,8 @@
   var state = { labels: null, csrf: null, loginToken: null, model: null,
     lastOk: null, timer: null, announced: "", failing: false, open: {}, gen: 0, fail: null, epoch: 0, hseq: 0, handoff: null,
     observationWindows: {}, observationTimers: [],
-    socLayout: false, incidentFilter: "all", incidentSort: "severity", selectedIncident: null };
+    socLayout: true, incidentFilter: "all", incidentSort: "severity", selectedIncident: null,
+    tput: [] };
 
   var LOGIN_ERRORS = {
     login_refused: "コードが違うか、使用済み・期限切れです。端末で azazel-nexus ui-login をもう一度実行してください。",
@@ -287,6 +288,15 @@
       children: (opts.notes || []).concat([tree(rows, 0)]) });
   }
 
+  /* A wide table scrolls inside its own box on a narrow screen instead of
+     widening the page; the box takes focus so the keyboard can scroll it. */
+  function scrollable(table) {
+    var wrap = el("div", "table-wrap");
+    wrap.tabIndex = 0;
+    wrap.appendChild(table);
+    return wrap;
+  }
+
   /* Storage: one row per location -- where, its word, available / total in
      readable units. A null value is left out, never shown as "なし". */
   function storageCard(title, sec) {
@@ -312,13 +322,24 @@
       var avail = humanBytes(loc.available_bytes);
       var total = humanBytes(loc.total_bytes);
       if (avail !== null || total !== null) { size.textContent = (avail !== null ? avail : "") + (total !== null ? " / " + total : ""); }
+      // The share of the total that is available, drawn from the same two numbers.
+      // No low/high threshold: the bar shows an amount, not a judgement.
+      if (typeof loc.available_bytes === "number" && typeof loc.total_bytes === "number" &&
+          loc.total_bytes > 0 && loc.available_bytes >= 0 && loc.available_bytes <= loc.total_bytes) {
+        var share = loc.available_bytes / loc.total_bytes;
+        var gauge = el("span", "gauge");
+        var meter = el("meter");
+        meter.min = 0; meter.max = 1; meter.value = share;
+        add(gauge, meter, el("span", "gauge-label", "空き " + (share * 100).toFixed(1) + "%"));
+        size.appendChild(gauge);
+      }
       add(tr, where, st, size);
       table.appendChild(tr);
     });
     var s = statusWithAccess(sec.status, sec.reason_code, null);
     return card(title, s.status, { reason: s.reason, wide: true,
       time: when("観測時刻", source.observed_at, source.reason_code),
-      children: [table, el("p", "small", "空きは root 以外が使える量（available）。")] });
+      children: [scrollable(table), el("p", "small", "空きは root 以外が使える量（available）。")] });
   }
 
   /* Units: one row per unit -- its word, systemd's three states, the reason. */
@@ -347,7 +368,7 @@
         add(tr, el("td", "unit", text(u.unit)), st, sd);
         table.appendChild(tr);
       });
-      children.push(table);
+      children.push(scrollable(table));
     }
     return card(title, s.status, { reason: s.reason, wide: true,
       time: when("観測時刻", source.written_at, source.reason_code), children: children });
@@ -445,6 +466,18 @@
 
   var BASIS_KINDS = ["observed", "ai_inference", "edge_decision", "execution_result"];
 
+  /* The read model names the screens of the earlier six-screen page
+     (ui-model/1 `next`). They map onto the five screens; the read model is unchanged.
+     A stale source is opened where its card now lives. */
+  var SCREEN_OF = { overview: "integrated", incidents: "soc", knowledge: "soc", noc: "noc", setup: "recovery", detail: "recovery" };
+  var SOURCE_SCREEN = { noc: "noc", services: "sustainment", knowledge_status: "soc",
+    mio_status: "soc", intake: "soc", explainer: "soc", recent: "soc" };
+
+  function screenFor(item) {
+    if (item.screen === "detail" && item.sources && SOURCE_SCREEN[item.sources[0]]) { return SOURCE_SCREEN[item.sources[0]]; }
+    return item.screen ? SCREEN_OF[item.screen] || null : null;
+  }
+
   function nextCard(a) {
     a = a || { status: null, items: [] };
     var ol = el("ol", "steps");
@@ -454,7 +487,13 @@
       if (item.sources) { li.appendChild(el("p", "small", "対象：" + item.sources.map(function (s) {
         return label("source", s); }).join("、"))); }
       if (item.step) { li.appendChild(el("p", "small", "手順：" + text(item.step))); }
-      if (item.screen) { li.appendChild(el("p", "small", "画面：" + text(state.labels.sections[item.screen] || item.screen))); }
+      var to = screenFor(item);
+      if (to) {
+        var go = goButton("go", to);
+        go.dataset.focusKey = "next-" + item.code;
+        go.textContent = state.labels.sections[to] + " を開く";
+        li.appendChild(go);
+      }
       if (item.command) { add(li, el("span", "small", "端末のコマンド（表示のみ。この画面は実行しない）"), el("code", "cmd", item.command)); }
       ol.appendChild(li);
     });
@@ -477,10 +516,11 @@
   }
 
   function layoutToggle(panel) {
-    var toggle = el("button", null, state.socLayout ? "従来の表示に戻す" : "SOC 一覧レイアウトを試す");
+    // OBSIDIAN opens SOC on the table (#415's layout); the card list stays one press away.
+    var toggle = el("button", null, state.socLayout ? "全件をカードで表示" : "一覧表に戻す");
     toggle.type = "button";
     toggle.dataset.focusKey = "layout";
-    toggle.setAttribute("aria-pressed", String(state.socLayout));
+    toggle.setAttribute("aria-pressed", String(!state.socLayout));
     toggle.addEventListener("click", function () { state.socLayout = !state.socLayout; render(); });
     panel.appendChild(toggle);
   }
@@ -543,17 +583,417 @@
     panel.appendChild(detail);
   }
 
-  function overview(panel) {
+  // -- graphical summaries (統合 and the screens they lead to) -----------------
+  // Each picture is drawn from the same fields the cards below show, with the
+  // same word and symbol; a missing or unread input is drawn as unknown, never
+  // as normal. Nothing here adds a fact or a judgement of its own.
+
+  function goButton(cls, screen) {
+    var b = el("button", cls);
+    b.type = "button";
+    b.addEventListener("click", function () { selectTab(screen, true); });
+    return b;
+  }
+
+  /* The four questions an operator acts on (the CCIR of this screen): the
+     answer word, how much of it rests on observation, and the screen to open. */
+  function questionBoard(panel) {
     var s = state.model.summary || {};
-    layoutToggle(panel);
-    if (state.socLayout) dashboardStatus(panel);
-    add(panel, el("p", "banner", "この画面は 4 つの問いに答えます。観測事実・AI の推測・Edge の判断・実際の執行結果を分けて示し、未知・古い・権限がない情報は「正常」と表示しません。専門的な情報は「専門情報」画面にあります。"));
+    var qs = [
+      ["通信は維持されているか", s.communication, "noc"],
+      ["何が起きているか", s.events, "soc"],
+      ["何を自動対処しているか", s.response, "soc"],
+      ["次に何をするか", s.next, "recovery"]
+    ];
+    var board = el("div", "qboard");
+    qs.forEach(function (q, i) {
+      var a = q[1] || { status: null, basis: [] };
+      var b = goButton("q tone-" + word(a.status).tone, q[2]);
+      b.dataset.focusKey = "q-" + i;
+      add(b, el("span", "q-num", "Q" + (i + 1)), el("span", "q-title", q[0]), badge(a.status));
+      var counts = el("span", "q-basis");
+      var total = 0;
+      (a.basis || []).forEach(function (x) { total++; });
+      BASIS_KINDS.forEach(function (kind) {
+        var n = (a.basis || []).filter(function (x) { return x.kind === kind; }).length;
+        if (n) { counts.appendChild(el("span", "chip", BASIS_TITLES[kind] + " " + n)); }
+      });
+      if (!total && i !== 3) { counts.appendChild(el("span", "chip dim", "根拠なし")); }
+      if (i === 3 && a.items && a.items.length) {
+        counts.appendChild(el("span", "q-next", label("next", a.items[0].code)));
+      }
+      add(b, counts, el("span", "q-go", state.labels.sections[q[2]] + " を開く →"));
+      board.appendChild(b);
+    });
+    panel.appendChild(board);
+  }
+
+  function copNode(kicker, name, status, lines, screen) {
+    var n = goButton("cop-node tone-" + word(status).tone, screen);
+    add(n, el("span", "cop-kicker", kicker), el("span", "cop-name", name), badge(status));
+    (lines || []).forEach(function (line) { if (line) { n.appendChild(el("span", "cop-line", line)); } });
+    return n;
+  }
+
+  function link(cls, caption) {
+    var l = el("div", "cop-link " + cls);
+    l.appendChild(el("span", "cop-cap", caption));
+    return l;
+  }
+
+  /* The picture of where this node sits: the uplink it observes, the Edge
+     that decides and enforces, and the two parts it reads. A line is solid
+     only where a path was observed; otherwise dashed. */
+  function copMap() {
+    var s = state.model.summary || {};
+    var comm = s.communication || {};
+    var route = (comm.basis || []).filter(function (b) { return b.code === "default_route"; })[0];
+    var noc = section("noc");
+    var reach = noc && noc.snapshot && noc.snapshot.uplink ? noc.snapshot.uplink.reachability : null;
+    var edge = section("edge_core") || {};
+    var services = section("services");
+    var units = services && services.snapshot && Array.isArray(services.snapshot.units) ? services.snapshot.units : [];
+    var running = units.filter(function (u) { return u.active_state === "active"; }).length;
+    var kl = section("knowledge_lite") || {};
+    var mio = section("mio") || {};
+    var observed = comm.status === "path_observed";
+    var map = el("div", "cop");
+    add(map,
+      copNode("上流", "既定経路", comm.status, [
+        route && route.families ? "IPv4：" + label("path", route.families.ipv4) + "　IPv6：" + label("path", route.families.ipv6) : null,
+        reach && reach.reason ? "到達性：" + reasonText(reach.reason) : null], "noc"),
+      link(observed ? "is-observed" : "is-unknown", observed ? "経路を観測" : "経路は未確認"),
+      copNode("このノード", "CF-20 · Nexus", services ? services.status : "not_collected", [
+        "観測・説明・助言のみ",
+        units.length ? "稼働中の unit " + running + " / " + units.length : null], "sustainment"),
+      link(edge.status === "absent" || !edge.status ? "is-unknown" : "is-observed", "判断と執行は Edge"),
+      copNode("判断・執行", "Edge", edge.status || null, [
+        edge.reason_code ? reasonText(edge.reason_code) : null,
+        s.response ? "自動対処：" + word(s.response.status).ja : null], "soc"),
+      el("div", "cop-drop"),
+      el("div", "cop-subs"));
+    var subs = map.lastChild;
+    add(subs,
+      copNode("参照", "Knowledge Lite", kl.status || null, [kl.reason_code ? reasonText(kl.reason_code) : null], "soc"),
+      copNode("助言", "M.I.O.", mio.status || null, [mio.reason_code ? reasonText(mio.reason_code) : null], "soc"));
+    var box = el("article", "card cop-card tone-info");
+    add(box, el("h3", null, "状況図"), map,
+      el("p", "small", "線は受動観測で経路を確かめた所だけ実線で描きます。到達性（疎通）は能動確認をしないため、この図からは分かりません。"));
+    return box;
+  }
+
+  /* Throughput of the uplink's egress interface, one sample per NOC
+     observation (deduplicated by its time), kept only while this page is open. */
+  function egressQuality() {
+    var noc = section("noc");
+    var snap = noc && noc.snapshot;
+    if (!snap || !snap.uplink || !snap.interfaces || !Array.isArray(snap.interfaces.value)) { return null; }
+    var v4 = snap.uplink.ipv4 && snap.uplink.ipv4.value && snap.uplink.ipv4.value.table_main;
+    var egress = v4 && Array.isArray(v4.egress_ifindex) ? v4.egress_ifindex[0] : undefined;
+    if (typeof egress !== "number") { return null; }
+    var iface = snap.interfaces.value.filter(function (i) { return i.ifindex === egress; })[0];
+    var q = iface && iface.quality;
+    if (!q || q.state !== "observed" || !q.value || typeof q.value.rx_bps !== "number" || typeof q.value.tx_bps !== "number") { return null; }
+    return { ifindex: egress, at: snap.observed_at, rx: q.value.rx_bps, tx: q.value.tx_bps };
+  }
+
+  function recordThroughput() {
+    var q = state.model ? egressQuality() : null;
+    if (!q || toEpoch(q.at) === null) { return; }
+    var last = state.tput[state.tput.length - 1];
+    if (last && last.at === q.at && last.ifindex === q.ifindex) { return; }
+    if (last && last.ifindex !== q.ifindex) { state.tput = []; }
+    state.tput.push(q);
+    if (state.tput.length > 40) { state.tput.shift(); }
+  }
+
+  function bps(n) {
+    if (n >= 1e6) { return (n / 1e6).toFixed(2) + " Mbps"; }
+    if (n >= 1e3) { return (n / 1e3).toFixed(1) + " kbps"; }
+    return Math.round(n) + " bps";
+  }
+
+  function spark(title, key, max) {
+    var row = el("div", "spark-row");
+    var bars = el("div", "spark");
+    bars.setAttribute("aria-hidden", "true");
+    state.tput.forEach(function (p) {
+      var level = max > 0 ? Math.round(p[key] / max * 20) : 0;
+      bars.appendChild(el("span", "bar lv-" + Math.max(0, Math.min(20, level))));
+    });
+    var latest = state.tput[state.tput.length - 1];
+    add(row, el("span", "spark-label", title), bars, el("span", "spark-value", latest ? bps(latest[key]) : "なし"));
+    return row;
+  }
+
+  function throughputCard() {
+    var box = el("article", "card tput-card tone-info");
+    box.appendChild(el("h3", null, "上流の通信量（受動観測）"));
+    if (!state.tput.length) {
+      box.appendChild(el("p", "small", "描ける観測がまだありません。NOC の受動観測に、既定経路の出口 interface の通信量が無いか、まだ届いていません。"));
+      return box;
+    }
+    var max = 0;
+    state.tput.forEach(function (p) { max = Math.max(max, p.rx, p.tx); });
+    add(box, spark("受信", "rx", max), spark("送信", "tx", max),
+      el("p", "small", "interface " + state.tput[0].ifindex + "。この画面を開いてからの観測 " + state.tput.length +
+        " 回分（NOC の観測は 60 秒ごとで、各回は約 1 秒間の計測）。" + (max > 0
+          ? "棒の高さは期間内の最大 " + bps(max) + " を上端とする比で、5% 刻みに丸めています。"
+          : "期間内の観測はすべて 0 bps でした（その 1 秒間に通信がなかったという観測で、不通の意味ではありません）。")),
+      when("最新の観測時刻", state.tput[state.tput.length - 1].at));
+    return box;
+  }
+
+  /* Storage: the share available on the state filesystem as a ring, drawn in
+     5% steps; the number beside it is exact. */
+  function storageRing() {
+    var sec = section("storage");
+    var box = el("article", "card ring-card tone-" + word(sec ? sec.status : "not_collected").tone);
+    box.appendChild(el("h3", null, "保存容量"));
+    var loc = sec && Array.isArray(sec.locations) ? sec.locations.filter(function (l) { return l.label === "state_root"; })[0] : null;
+    if (!loc || typeof loc.available_bytes !== "number" || typeof loc.total_bytes !== "number" || !(loc.total_bytes > 0)) {
+      add(box, badge(sec ? sec.status : "not_collected"), el("p", "small", "空き容量を描ける観測がありません。"));
+      return box;
+    }
+    var share = loc.available_bytes / loc.total_bytes;
+    var ring = el("div", "ring p-" + Math.round(share * 20) * 5);
+    ring.setAttribute("aria-hidden", "true");
+    add(ring, el("span", "ring-value", (share * 100).toFixed(1) + "%"), el("span", "ring-sub", "空き"));
+    var facts = el("div", "ring-facts");
+    add(facts, el("span", "ring-big", humanBytes(loc.available_bytes) + " 空き"),
+      el("span", null, "全体 " + humanBytes(loc.total_bytes) + "（root 以外が使える量）"),
+      el("span", "small", "状態の保存先（監査・Edge インシデントも同じファイルシステム）"),
+      when("観測時刻", sec.source ? sec.source.observed_at : null));
+    var row = el("div", "ring-row");
+    add(row, ring, facts);
+    add(box, row);
+    return box;
+  }
+
+  /* Units as a map: one tile per unit with its state in words. Inactive is
+     not a fault here: governed units stay masked until activation grants them. */
+  var UNIT_LOOK = {
+    active: ["u-active", "●", "稼働"], activating: ["u-busy", "◐", "起動中"], deactivating: ["u-busy", "◑", "停止中"],
+    reloading: ["u-busy", "◐", "再読込中"], inactive: ["u-idle", "○", "停止"], failed: ["u-failed", "■", "失敗"]
+  };
+
+  function unitMap(compact) {
+    var sec = section("services");
+    var units = sec && sec.snapshot && Array.isArray(sec.snapshot.units) ? sec.snapshot.units : [];
+    var box = el("article", "card units-card tone-" + word(sec ? sec.status : "not_collected").tone + (compact ? "" : " wide"));
+    box.appendChild(el("h3", null, "unit の状態マップ"));
+    if (!units.length) {
+      add(box, badge(sec ? sec.status : "not_collected"), el("p", "small", "unit の観測がありません。"));
+      return box;
+    }
+    var map = el("ul", "umap");
+    var tally = {};
+    units.forEach(function (u) {
+      var look = u.load_state === "not-loaded" ? ["u-none", "–", "読込なし"] :
+        (UNIT_LOOK[u.active_state] || ["u-none", "？", "不明"]);
+      tally[look[2]] = (tally[look[2]] || 0) + 1;
+      var li = el("li", "u " + look[0]);
+      var m = el("span", "u-mark", look[1]);
+      m.setAttribute("aria-hidden", "true");
+      add(li, m, el("span", "u-name", text(u.unit).replace(/^azazel-/, "").replace(/\.service$/, "")),
+        el("span", "u-state", look[2]));
+      map.appendChild(li);
+    });
+    add(box, map, el("p", "small", Object.keys(tally).map(function (k) { return k + " " + tally[k]; }).join("　") +
+      "。停止は異常の意味ではありません（統制下の unit は activation が許可するまで masked のままです）。"),
+      when("観測時刻", sec.source ? sec.source.written_at : null));
+    return box;
+  }
+
+  /* Setup as a track: one segment per step in the guide's order, the next
+     step marked. */
+  function stageTrack(wide) {
+    var guide = state.model.setup || {};
+    var steps = Array.isArray(guide.steps) ? guide.steps : [];
+    var next = state.model.summary && state.model.summary.next && state.model.summary.next.items &&
+      state.model.summary.next.items[0] ? state.model.summary.next.items[0].step : null;
+    var box = el("article", "card track-card tone-" + word(guide.status === "read" ? "read" : guide.status).tone + (wide ? " wide" : ""));
+    box.appendChild(el("h3", null, "セットアップの進行"));
+    if (!steps.length) {
+      add(box, badge(guide.status || null), reasonLine(guide.reason_code));
+      return box;
+    }
+    var track = el("ol", "track");
+    var tally = {};
+    steps.forEach(function (st, i) {
+      var w = word(st.status);
+      tally[w.ja] = (tally[w.ja] || 0) + 1;
+      var li = el("li", "seg tone-" + w.tone + (st.name === next ? " is-next" : ""));
+      var m = el("span", "seg-mark", state.labels.tones[w.tone] ? state.labels.tones[w.tone].mark : "？");
+      m.setAttribute("aria-hidden", "true");
+      add(li, m, el("span", "seg-num", String(i + 1)), el("span", "seg-name", text(st.name)),
+        el("span", "sr-only", "：" + w.ja + (st.name === next ? "（次の手順）" : "")));
+      track.appendChild(li);
+    });
+    add(box, track, el("p", "small", Object.keys(tally).map(function (k) { return k + " " + tally[k]; }).join("　") +
+      (next ? "。次の手順：" + next : "")));
+    return box;
+  }
+
+  function basisOf(answer, code) {
+    return ((answer || {}).basis || []).filter(function (b) { return b.code === code; })[0] || null;
+  }
+
+  /* One fact in a digest: a large value, what it is, and where it came from.
+     A value that was not observed is written as such, never as 0. */
+  function fact(value, what, source, tone) {
+    var known = value !== null && value !== undefined;
+    var f = el("div", "fact" + (known ? "" : " is-unknown") + (tone ? " tone-" + tone : ""));
+    add(f, el("span", "fact-value", known ? String(value) : "NOT MEASURED"),
+      el("span", "fact-what", what), source ? el("span", "fact-src", source) : null);
+    return f;
+  }
+
+  function digestHead(box, kicker, title, status, screen) {
+    var h = el("div", "digest-head");
+    var go = goButton("go", screen);
+    go.dataset.focusKey = "digest-" + screen;
+    go.textContent = "開く";
+    add(h, el("span", "kicker", kicker), el("h3", null, title), badge(status), go);
+    box.appendChild(h);
+  }
+
+  /* SOC and NOC side by side at equal width: neither is a sub-view of the other. */
+  function socDigest() {
+    var s = state.model.summary || {};
+    var ev = s.events || {};
+    var total = basisOf(ev, "open_incidents_total");
+    var listed = basisOf(ev, "open_incidents_listed");
+    var resp = basisOf(s.response, "would_not_executed");
+    var listUsable = !!listed && !listed.reason_code;
+    var box = el("article", "card digest tone-" + word(ev.status).tone);
+    digestHead(box, "SOC", "セキュリティ運用", ev.status, "soc");
+    var facts = el("div", "facts");
+    add(facts,
+      fact(total ? total.count : null, "未解決インシデント（総数）", "intake の台帳"),
+      // A list that could not be used counts nothing: its 0 is not "none" (R389-02).
+      fact(listUsable ? listed.count : null, "保持一覧の未解決行", listUsable ? "表示 " + listed.shown + " 行中" : "一覧を使えない"),
+      fact(!listUsable ? null : listed.most_severe === null || listed.most_severe === undefined ? "なし" : listed.most_severe,
+        "最も重い severity（小さいほど重い）", "保持一覧"),
+      fact(resp ? Object.keys(resp.actions || {}).reduce(function (n, k) { return n + resp.actions[k]; }, 0) : null,
+        "Edge の判断 would（未実行）", "実行結果：なし（observe-only）"));
+    add(box, facts, ev.reason_code ? reasonLine(ev.reason_code) : null);
+    return box;
+  }
+
+  function nocDigest() {
+    var s = state.model.summary || {};
+    var comm = s.communication || {};
+    var noc = section("noc");
+    var snap = noc && noc.snapshot;
+    var up = snap && snap.uplink ? snap.uplink : {};
+    function routes(fam) {
+      var f = up[fam];
+      if (!f || f.state !== "observed" || !f.value || !f.value.table_main) { return null; }
+      return f.value.table_main.default_routes;
+    }
+    var q = egressQuality();
+    var box = el("article", "card digest tone-" + word(comm.status).tone);
+    digestHead(box, "NOC", "ネットワーク運用", comm.status, "noc");
+    var facts = el("div", "facts");
+    add(facts,
+      fact(routes("ipv4"), "IPv4 の既定経路", "受動観測（netlink）"),
+      fact(routes("ipv6"), "IPv6 の既定経路", "受動観測（netlink）"),
+      fact(q ? bps(q.rx) + " / " + bps(q.tx) : null, "出口 link の受信 / 送信", q ? "interface " + q.ifindex + "・約 1 秒の計測" : "通信量の観測なし"),
+      fact(null, "到達性・任務サービスの健全性", "能動確認をしないため未測定"));
+    add(box, facts, noc && noc.source ? when("観測時刻", noc.source.written_at, noc.source.reason_code) : null);
+    return box;
+  }
+
+  /* What limits what this screen can tell. Each item is a fact about the
+     build or the read model, not a judgement of the node. */
+  function constraintStrip() {
+    var cap = section("capability") || {};
+    var audit = (section("health") || []).filter(function (h) { return h.subject === "audit"; })[0];
+    var auditStatus = audit ? statusWithAccess(audit.status, audit.reason_code, "audit_status") : { status: null };
+    var strip = el("ul", "constraints");
+    [["実行モード", "observe-only", "Edge の判断は would（未実行）。Nexus は執行しない", "info"],
+      ["能力の状態（権限ではない）", cap.state || null, cap.state ? "fixed component set" : "未取得", cap.state ? "info" : "unknown"],
+      ["監査", audit ? word(auditStatus.status).ja : null, "health：audit", audit ? word(auditStatus.status).tone : "unknown"],
+      ["到達性", null, "能動確認なし（受動観測のみ）", "unknown"],
+      ["任務サービスの健全性", null, "独立したサービス観測なし", "unknown"],
+      ["電力・温度・負荷", null, "この読取 API に無い（UI-04）", "unknown"]].forEach(function (c) {
+      var li = el("li", "constraint tone-" + c[3]);
+      add(li, el("span", "c-name", c[0]), el("span", "c-value", c[1] === null ? "NOT MEASURED" : c[1]),
+        el("span", "c-note", c[2]));
+      strip.appendChild(li);
+    });
+    return strip;
+  }
+
+  function integrated(panel) {
+    var s = state.model.summary || {};
+    questionBoard(panel);
+    add(panel, el("h3", "sr-only", "重要な制約"), constraintStrip());
+    var twin = el("div", "twin");
+    add(twin, socDigest(), nocDigest());
+    var ops = el("div", "ops");
+    add(ops, copMap(), throughputCard());
+    var sus = el("div", "ops ops-3");
+    add(sus, storageRing(), unitMap(true), stageTrack(false));
+    add(panel, twin, ops, sus, nextCard(s.next));
+  }
+
+  /* Resources the sustainment screen needs and the read model does not carry.
+     Each is shown as not measured with the work unit that would add it; no
+     value, threshold or remaining time is made up (docs/obsidian/screens.md). */
+  var RESOURCE_GAPS = [
+    ["電源", "AC／バッテリー駆動・残量・消費電力", "/sys/class/power_supply"],
+    ["CPU", "使用率と処理待ち（PSI cpu）", "/proc/stat・/proc/pressure/cpu"],
+    ["メモリ", "使用状況と memory pressure", "/proc/meminfo・/proc/pressure/memory"],
+    ["I/O", "I/O pressure", "/proc/pressure/io"],
+    ["温度", "温度と熱による性能低下の兆候", "/sys/class/thermal・hwmon"]
+  ];
+
+  function resourceGaps() {
+    var box = el("article", "card wide tone-unknown");
+    box.appendChild(el("h3", null, "資源テレメトリー（未計測）"));
+    var grid = el("ul", "gaps");
+    RESOURCE_GAPS.forEach(function (g) {
+      var li = el("li", "gap");
+      add(li, el("span", "gap-name", g[0]), el("span", "gap-value", "NOT MEASURED"), el("span", "gap-what", g[1]),
+        el("span", "fact-src", "候補の取得元：" + g[2]));
+      grid.appendChild(li);
+    });
+    add(box, grid, el("p", "small", "この読取 API はこれらを持ちません。取得経路を足すには設計 ADR とセキュリティレビューが先に要ります（UI-04）。残り時間や閾値は表示しません。"));
+    return box;
+  }
+
+  function chips(items, cls) {
+    var box = el("div", "chips");
+    (items || []).forEach(function (x) { box.appendChild(el("span", "chip " + cls, text(x))); });
+    if (!(items || []).length) { box.appendChild(el("span", "dim", "なし")); }
+    return box;
+  }
+
+  function capabilityCard() {
+    var cap = section("capability");
+    if (!cap) { return pendingCard("能力の状態", "capability"); }
+    var setup = state.model.setup || {};
+    return card("能力の状態（CORE／LITE／FULL は権限ではない）", cap.status, { reason: cap.reason_code, time: evaluatedAt(),
+      children: [kv([["状態", cap.state], ["根拠", cap.source ? cap.source.kind : null],
+        ["HG-05（Core 予約の測定）", setup.hg05 ? badge(setup.hg05) : "未取得"]]),
+        block("維持している能力"), chips(cap.retained, ""), block("失っている能力"), chips(cap.lost, "dim")], wide: true });
+  }
+
+  function sustainment(panel) {
+    var top = el("div", "ops ops-2");
+    add(top, storageRing(), unitMap(true));
+    panel.appendChild(top);
     var grid = el("div", "grid");
-    add(grid, answerCard("通信は維持されているか", s.communication),
-      answerCard("何が起きているか", s.events),
-      answerCard("何を自動対処しているか", s.response),
-      nextCard(s.next));
+    add(grid, card("任務サービスの継続", "unknown", { wide: true, time: evaluatedAt(), children: [
+      el("p", null, "任務に必須のサービスを独立に観測する仕組みはまだありません。Nexus や link が動いていることは、任務が続いている証拠になりません。"),
+      el("p", "small", "装置の稼働・通信経路・資源は下と NOC 画面に分けて示します。")] }),
+      resourceGaps(), capabilityCard());
     panel.appendChild(grid);
+    var c = detailCards();
+    detailView(panel, "sustainment", "詳細ビュー：保存容量・サービス・M.I.O. の上限", [c.storage, c.services,
+      section("services") ? unitsCard("稼働サービス（unit ごと）", section("services")) : null, c.operator_view]);
   }
 
   /* The operator_view section (S-04): the profile, the provider (none in this
@@ -596,10 +1036,12 @@
       time: evaluatedAt(), children: children });
   }
 
-  function detail(panel) {
-    var grid = el("div", "grid");
-    // First: which admission gates refuse, and what this account could read.
-    add(grid, operatorViewCard(section("operator_view")));
+  /* The cards of the former "専門情報" screen, unchanged in content. Each is
+     placed in the detail view of the screen it belongs to (docs/obsidian/
+     migration.md); none is dropped. */
+  function detailCards() {
+    var c = {};
+    c.operator_view = operatorViewCard(section("operator_view"));
     var edge = section("edge_core") || {};
     var enf = section("enforcement") || {};
     var observation = section("observation");
@@ -607,7 +1049,7 @@
     if (commissioning === "verified_observation" &&
         (!observation || observation.status !== "ready" || !observationCurrent())) { commissioning = "not_read"; }
     var edgeStatus = statusWithAccess(edge.status, edge.reason_code, null);
-    add(grid, card("防御状態（Edge）", edgeStatus.status, {
+    c.edge = card("防御状態（Edge）", edgeStatus.status, {
       reason: edgeStatus.reason, time: edge.probe && edge.probe.observed_at
         ? when("probe 観測時刻", edge.probe.observed_at) : evaluatedAt(),
       children: [kv([
@@ -618,33 +1060,33 @@
         ["probe 結果", edge.probe ? edge.probe.result : null],
         ["セキュリティ上の指摘", (edge.findings || []).filter(function (f) { return f.security; }).length + " 件"]
       ])]
-    }));
+    });
     [["observation", "パッシブ観測（評価時点）"],
       ["gateway_observation", "ゲートウェイ観測の許可（評価時点）"]].forEach(function (entry) {
       var reading = section(entry[0]);
       if (reading && reading.status === "ready" && !observationCurrent(entry[0])) {
         reading = { status: "unavailable", reason_code: "observation_status_stale" };
       }
-      add(grid, reading ? card(entry[1], reading.status, {
+      c[entry[0]] = reading ? card(entry[1], reading.status, {
         reason: reading.reason_code, time: evaluatedAt()
-      }) : pendingCard(entry[1], entry[0]));
+      }) : pendingCard(entry[1], entry[0]);
     });
     var services = section("services");
     var units = services && services.freshness === "fresh" && services.snapshot
       ? services.snapshot.units : [];
-    [["azazel-edge-gateway-source.service", "ゲートウェイのキャプチャサービス"],
-      ["azazel-edge-gateway.service", "ゲートウェイの観測送信サービス"]].forEach(function (entry) {
+    [["azazel-edge-gateway-source.service", "ゲートウェイのキャプチャサービス", "gateway_source"],
+      ["azazel-edge-gateway.service", "ゲートウェイの観測送信サービス", "gateway_send"]].forEach(function (entry) {
       var unit = (units || []).find(function (row) { return row.unit === entry[0]; });
-      add(grid, card(entry[1], unit && unit.active_state || "unknown", {
+      c[entry[2]] = card(entry[1], unit && unit.active_state || "unknown", {
         time: when("観測時刻", services && services.source && services.source.written_at)
-      }));
+      });
     });
-    add(grid, card("実行モード", "observe-only-fixed", { tone: "info",
+    c.mode = card("実行モード", "observe-only-fixed", { tone: "info",
       reason: state.model.authority ? state.model.authority.reason_code : null, time: evaluatedAt(),
-      children: [el("p", null, "observe-only：Nexus は Edge の実行結果を受理しない構成です。「実行中」の表示枠はありません。Edge の判断は常に would（未実行）として表示します。")] }));
+      children: [el("p", null, "observe-only：Nexus は Edge の実行結果を受理しない構成です。「実行中」の表示枠はありません。Edge の判断は常に would（未実行）として表示します。")] });
     var noc = section("noc");
-    add(grid, noc ? genericCard("通信（NOC）", noc, { compact: true, access: "noc_status" })
-      : pendingCard("通信（NOC）", "noc"));
+    c.noc = noc ? genericCard("通信（NOC）の受動観測（全項目）", noc, { access: "noc_status" })
+      : pendingCard("通信（NOC）の受動観測（全項目）", "noc");
     var mio = section("mio") || {};
     var mioStatus = statusWithAccess(mio.status, mio.reason_code, "mio_route_ledger");
     var reading = mio.reading || {};
@@ -654,56 +1096,59 @@
     var evidence = { operator_snapshot: "運用者向け snapshot", route_ledger_record: "route ledger の記録" };
     var mioSnap = section("mio_status");
     var mioNotes = pairNotes(mioStatus, mioSnap, "mio_status", "mio-entryd");
-    add(grid, card("AI 経路（M.I.O.）", mioStatus.status, { reason: mioStatus.reason,
+    c.mio = card("AI 経路（M.I.O.）", mioStatus.status, { reason: mioStatus.reason,
       time: when("記録時刻", reading.observed_at, mio.reason_code),
       children: mioNotes.direct.concat([kv([["上限（記録）", reading.ceiling], ["状態", reading.state],
         ["変化していない期間（情報）", duration(mio.age_s)],
         ["書き手（entryd）の生存", badge(live.status)],
         ["生存の証拠", Object.prototype.hasOwnProperty.call(evidence, live.evidence) ? evidence[live.evidence] : "なし"],
         live.reason_code ? ["生存の判定理由", reasonLine(live.reason_code)] : null]),
-        prose(reading.notice)]) }));
-    add(grid, mioSnap ? genericCard("AI 経路（運用者向け snapshot）", mioSnap, { compact: true, access: "mio_status",
-      notes: mioNotes.snap }) : pendingCard("AI 経路（運用者向け snapshot）", "mio_status"));
-    var kl = section("knowledge_lite") || {};
-    var klStatus = statusWithAccess(kl.status, kl.reason_code, "knowledge_lite");
-    var ks = section("knowledge_status");
-    var klNotes = pairNotes(klStatus, ks, "knowledge_status", "knowledge-lited");
-    add(grid, card("Knowledge Lite", klStatus.status, { reason: klStatus.reason,
-      time: evaluatedAt(), children: klNotes.direct.concat([kv([["鮮度", kl.freshness ? badge(kl.freshness) : null],
-        ["世代", kl.generation]])]) }));
-    add(grid, ks ? genericCard("Knowledge Lite（運用者向け snapshot）", ks, { compact: true, access: "knowledge_status",
-      notes: klNotes.snap }) : pendingCard("Knowledge Lite（運用者向け snapshot）", "knowledge_status"));
-    var services = section("services");
-    var units = (section("health") || []).filter(function (h) { return h.subject === "systemd units"; })[0];
-    add(grid, services ? genericCard("サービス", services, { compact: true, access: "units_status" }) : card("サービス", "not_collected", {
+        prose(reading.notice)]) });
+    c.mio_snap = mioSnap ? genericCard("AI 経路（運用者向け snapshot）", mioSnap, { compact: true, access: "mio_status",
+      notes: mioNotes.snap }) : pendingCard("AI 経路（運用者向け snapshot）", "mio_status");
+    var healthUnits = (section("health") || []).filter(function (h) { return h.subject === "systemd units"; })[0];
+    c.services = services ? genericCard("サービス", services, { compact: true, access: "units_status" }) : card("サービス", "not_collected", {
       reason: state.model.pending.services, time: evaluatedAt(),
-      children: units ? [reasonLine(units.reason_code)] : [] }));
+      children: healthUnits ? [reasonLine(healthUnits.reason_code)] : [] });
     var storage = section("storage");
     var audit = (section("health") || []).filter(function (h) { return h.subject === "audit"; })[0];
-    if (storage) { add(grid, storageCard("保存容量", storage)); } else {
+    if (storage) { c.storage = storageCard("保存容量", storage); } else {
       var auditStatus = audit ? statusWithAccess(audit.status, audit.reason_code, "audit_status") : { status: null, reason: null };
-      add(grid, card("保存容量", "not_collected", { reason: state.model.pending.storage, time: evaluatedAt(),
+      c.storage = card("保存容量", "not_collected", { reason: state.model.pending.storage, time: evaluatedAt(),
         children: [block("監査の容量（auditd の snapshot）"), audit ? badge(auditStatus.status) : null,
           audit ? reasonLine(auditStatus.reason) : null, audit && audit.detail ? el("p", "small", audit.detail) : null,
-          audit && audit.source ? when("観測時刻", audit.source.written_at, audit.source.reason_code) : null] }));
+          audit && audit.source ? when("観測時刻", audit.source.written_at, audit.source.reason_code) : null] });
     }
     var loop = section("edge_loop") || {};
-    ["intake", "explainer"].forEach(function (name) {
-      var part = loop[name] || {};
-      var src = part.source || {};
-      var s = statusWithAccess(part.status, part.reason_code,
-        name === "intake" ? "edge_intake_status" : "incident_explain_status");
-      add(grid, card(name === "intake" ? "Edge 受信（intake）" : "説明器（explainer）", s.status, {
-        reason: s.reason, time: when("観測時刻", src.written_at, src.reason_code) }));
-    });
+    // The intake card is the SOC screen's own (with its counts); the explainer's is here.
+    var part = loop.explainer || {};
+    var src = part.source || {};
+    var ex = statusWithAccess(part.status, part.reason_code, "incident_explain_status");
+    c.explainer = card("説明器（explainer）", ex.status, {
+      reason: ex.reason, time: when("観測時刻", src.written_at, src.reason_code) });
     var fabric = section("fabric") || {};
-    add(grid, card("Fabric 状態表示", fabric.status, { reason: fabric.reason_code, time: evaluatedAt(),
-      children: [kv([["版", fabric.version]])] }));
+    c.fabric = card("Fabric 状態表示", fabric.status, { reason: fabric.reason_code, time: evaluatedAt(),
+      children: [kv([["版", fabric.version]])] });
     var integ = section("integration") || {};
-    add(grid, card("継続するもの", "continuing", { tone: "info", time: evaluatedAt(),
-      children: [el("p", null, "どの状態でも継続：" + text((integ.continues || []).map(function (c) {
-        var ja = knownText(c); return ja === null ? c : ja + "（" + c + "）"; })))] }));
-    panel.appendChild(grid);
+    c.continues = card("継続するもの", "continuing", { tone: "info", time: evaluatedAt(),
+      children: [el("p", null, "どの状態でも継続：" + text((integ.continues || []).map(function (x) {
+        var ja = knownText(x); return ja === null ? x : ja + "（" + x + "）"; })))] });
+    return c;
+  }
+
+  /* A screen's detail view: the full cards for this domain, folded so
+     the screen opens on its summary. The open state survives the 5-second
+     re-render and is discarded with the view. */
+  function detailView(panel, key, title, nodes) {
+    var d = el("details", "detail-view");
+    d.open = !!state.open["dv-" + key];
+    d.addEventListener("toggle", function () { state.open["dv-" + key] = d.open; });
+    var s = el("summary", null, title);
+    s.dataset.focusKey = "dv-" + key;
+    var grid = el("div", "grid");
+    nodes.forEach(function (n) { if (n) { grid.appendChild(n); } });
+    add(d, s, grid);
+    panel.appendChild(d);
   }
 
   /* One citation (#362): what it cites, and -- when the row carries them --
@@ -1126,10 +1571,22 @@
     return node;
   }
 
-  function incidents(panel) {
-    layoutToggle(panel);
+  function soc(panel) {
     var loop = section("edge_loop") || {};
     add(panel, el("p", "banner", "観測事実・Edge の判断（would・未実行）・実際の執行結果・助言・参照根拠を分けて表示します。Nexus は判断も執行もしません。"));
+    panel.appendChild(socDigest());
+    var recent = loop.recent || {};
+    layoutToggle(panel);
+    if (state.socLayout) {
+      incidentTable(panel, recent);
+    } else {
+      var rows = recent.snapshot && Array.isArray(recent.snapshot.incidents) ? recent.snapshot.incidents : [];
+      var list2 = el("div", "grid");
+      rows.forEach(function (row) { list2.appendChild(incidentCard(row)); });
+      if (!rows.length) { list2.appendChild(el("p", null, "表示できるインシデントはありません（一覧が無いか、読めないか、空です）。")); }
+      add(panel, el("h3", "section-title", "インシデント一覧（カード）"), list2);
+    }
+    add(panel, el("h3", "section-title", "SOC の情報源"));
     var grid = el("div", "grid");
     var intake = loop.intake || {};
     var isrc = intake.source || {};
@@ -1146,28 +1603,130 @@
     }
     add(grid, card("Edge 受信（intake）", is.status, { reason: is.reason,
       time: when("観測時刻", isrc.written_at, isrc.reason_code), children: children }));
-    var recent = loop.recent || {};
     var rs = statusWithAccess(recent.status, recent.reason_code, "incident_recent");
     var rsrc = recent.source || {};
     add(grid, card("最近のインシデント（一覧の snapshot）", rs.status, { reason: rs.reason,
       time: when("観測時刻", rsrc.written_at, rsrc.reason_code) }));
     panel.appendChild(grid);
-    if (state.socLayout) { incidentTable(panel, recent); return; }
-    var rows = recent.snapshot && Array.isArray(recent.snapshot.incidents) ? recent.snapshot.incidents : [];
-    var list2 = el("div", "grid");
-    rows.forEach(function (row) { list2.appendChild(incidentCard(row)); });
-    if (!rows.length) { list2.appendChild(el("p", null, "表示できるインシデントはありません（一覧が無いか、読めないか、空です）。")); }
-    add(panel, el("h2", null, "インシデント一覧"), list2);
+    dashboardStatus(panel);
+    var c = detailCards();
+    detailView(panel, "soc-edge", "詳細ビュー：Edge・実行モード・説明器", [c.edge, c.mode, c.explainer]);
+    detailView(panel, "soc-mio", "詳細ビュー：M.I.O. の助言経路", [c.mio, c.mio_snap]);
+    detailView(panel, "soc-knowledge", "詳細ビュー：Knowledge Lite と引用元", knowledgeCards());
+  }
+
+  /* NOC: the passive observation as a table, one row per interface (by
+     ifindex, no name or address). A role is shown only from commissioning
+     evidence; without it every row says ROLE UNKNOWN. Link state is not
+     reachability. */
+  function obsValue(item, fmt) {
+    if (!item) { return el("span", "dim", "未取得"); }
+    if (item.state !== "observed") {
+      var u = el("span", "dim", "不明");
+      u.appendChild(el("span", "en", item.reason || item.state));
+      return u;
+    }
+    return fmt ? fmt(item.value) : text(item.value);
+  }
+
+  function cell(cls, v) {
+    var td = el("td", cls);
+    if (v instanceof Node) { td.appendChild(v); } else { td.textContent = text(v); }
+    return td;
+  }
+
+  /* A lease file's facts as the observer counted them; the remaining time is
+     relative to the observation, not to now. */
+  function dhcpText(v) {
+    if (!v || typeof v !== "object") { return text(v); }
+    var parts = [text(v.client)];
+    if (v.expires_never) { parts.push("無期限"); } else if (v.expired) { parts.push("期限切れ"); }
+    else if (typeof v.remaining_s === "number") { parts.push("観測時点で残り " + duration(v.remaining_s)); }
+    return parts.join("・");
+  }
+
+  function ifaceTable(snap, roleWord) {
+    var ifs = snap.interfaces && Array.isArray(snap.interfaces.value) ? snap.interfaces.value : [];
+    var table = el("table", "loc iface");
+    var cap = el("caption", null, "interface（ifindex。名前・アドレスは表示しない）");
+    var head = el("tr");
+    ["ifindex", "役割", "operstate", "carrier", "MTU", "速度", "受信 / 送信", "誤り / 破棄（差分）", "アドレス数", "DHCP"].forEach(function (h) {
+      var th = el("th", null, h); th.scope = "col"; head.appendChild(th);
+    });
+    var thead = el("thead"); thead.appendChild(head);
+    var tbody = el("tbody");
+    ifs.forEach(function (i) {
+      var tr = el("tr");
+      var q = i.quality;
+      add(tr,
+        cell("num", i.ifindex),
+        cell("role", roleWord),
+        cell(null, obsValue(i.operstate)),
+        cell(null, obsValue(i.carrier, function (v) { return v ? "あり" : "なし"; })),
+        cell("num", obsValue(i.mtu)),
+        cell("num", obsValue(i.speed_mbps, function (v) { return v + " Mbps"; })),
+        cell("num", obsValue(q, function (v) { return bps(v.rx_bps) + " / " + bps(v.tx_bps); })),
+        cell("num", obsValue(q, function (v) {
+          return (v.rx_errors_delta + v.tx_errors_delta) + " / " + (v.rx_dropped_delta + v.tx_dropped_delta); })),
+        cell("num", obsValue(i.addresses, function (v) { return "v4 " + v.ipv4 + "・v6 " + v.ipv6; })),
+        cell(null, obsValue(i.dhcp, dhcpText)));
+      tbody.appendChild(tr);
+    });
+    add(table, cap, thead, tbody);
+    if (!ifs.length) { return el("p", null, "interface の観測がありません。"); }
+    return scrollable(table);
+  }
+
+  function uplinkCard(snap) {
+    var up = snap.uplink || {};
+    function fam(name) {
+      var f = up[name];
+      return obsValue(f, function (v) {
+        var m = v.table_main || {};
+        return "既定経路 " + m.default_routes + "・出口 ifindex " + ((m.egress_ifindex || []).join(", ") || "なし") +
+          (m.linkdown ? "・linkdown" : "") + (m.dead ? "・dead" : "");
+      });
+    }
+    var reach = up.reachability;
+    return card("上流（既定経路）", (state.model.summary.communication || {}).status, { time: when("観測時刻", snap.written_at),
+      children: [kv([["IPv4", fam("ipv4")], ["IPv6", fam("ipv6")],
+        ["到達性", reach && reach.state === "observed" ? text(reach.value) : el("span", "dim", "NOT MEASURED（能動確認をしない）")]]),
+        el("p", "small", "link があることと、外部のサービスに届くことは別です。この画面は後者を測りません。")] });
+  }
+
+  function dnsCard(snap) {
+    var dns = snap.dns || {};
+    var routes = snap.routes;
+    return card("DNS 設定・経路表", snap.collection, { time: when("観測時刻", snap.written_at), children: [kv([
+      ["resolv.conf", obsValue(dns.resolv_conf, function (v) { return text(v.kind) + "・nameserver " + v.nameservers + "・search " + v.search_domains; })],
+      ["systemd-resolved の上流", obsValue(dns.systemd_resolved_upstream, function (v) { return "nameserver " + v.nameservers; })],
+      ["名前解決", dns.resolution && dns.resolution.state === "observed" ? text(dns.resolution.value) : el("span", "dim", "NOT MEASURED（能動確認をしない）")],
+      ["経路（main）", obsValue(routes, function (v) { var m = v.table_main || {}; return "IPv4 " + m.ipv4 + "・IPv6 " + m.ipv6; })],
+      ["経路（その他の表）", obsValue(routes, function (v) { var o = v.other_tables || {}; return "IPv4 " + o.ipv4 + "・IPv6 " + o.ipv6; })]
+    ])] });
   }
 
   function noc(panel) {
     var sec = section("noc");
-    var grid = el("div", "grid");
-    if (sec) { grid.appendChild(genericCard("NOC 受動観測", sec, { access: "noc_status" })); } else {
-      grid.appendChild(card("NOC 受動観測", "not_collected", { reason: state.model.pending.noc, time: evaluatedAt(),
-        children: [el("p", null, "interface・経路・DNS／DHCP 設定・通信量と誤りは、read model に NOC 節があると表示されます。到達性と名前解決は能動確認しません（受動観測のみ）。interface 名・アドレスはこの画面に出しません。")] }));
+    panel.appendChild(nocDigest());
+    var ops = el("div", "ops");
+    var snap = sec && sec.snapshot;
+    add(ops, snap ? uplinkCard(snap) : pendingCard("上流（既定経路）", "noc"), throughputCard());
+    panel.appendChild(ops);
+    if (snap) {
+      var roleWord = sec.role && sec.role.status !== "unknown" ? text(sec.role.status) : "ROLE UNKNOWN";
+      var box = el("article", "card wide tone-" + word(sec.status).tone);
+      add(box, el("h3", null, "interface"), ifaceTable(snap, roleWord),
+        el("p", "small", "役割は commissioning の証拠があるときだけ表示します。証拠が無いので推測で WAN・LAN・AP を割り当てません" +
+          (sec.role && sec.role.reason_code ? "（" + reasonText(sec.role.reason_code) + "）" : "") + "。"),
+        when("観測時刻", snap.written_at), sec.source ? el("p", "small", "鮮度：" + word(sec.source.freshness).ja + "・書き手 " + text(sec.source.writer)) : null);
+      var grid = el("div", "grid");
+      add(grid, box, dnsCard(snap));
+      panel.appendChild(grid);
     }
-    panel.appendChild(grid);
+    var c = detailCards();
+    detailView(panel, "noc-observation", "詳細ビュー：観測の許可・ゲートウェイ観測", [c.observation, c.gateway_observation, c.gateway_source, c.gateway_send]);
+    detailView(panel, "noc-raw", "詳細ビュー：NOC 受動観測の全項目", [c.noc]);
   }
 
   /* The verified bundle's display facts (#362). `null` is "none", and a fact
@@ -1185,26 +1744,26 @@
       ["最も近い期限", b.next_expiry ? when("期限", b.next_expiry) : fact("next_expiry")]]);
   }
 
-  function knowledge(panel) {
-    var grid = el("div", "grid");
+  function knowledgeCards() {
+    var items = [];
     var kl = section("knowledge_lite") || {};
     var s = statusWithAccess(kl.status, kl.reason_code, "knowledge_lite");
     var readiness = kl.readiness || {};
     var crypto = kl.cryptographic_implementation || {};
     var ks = section("knowledge_status");
     var notes = pairNotes(s, ks, "knowledge_status", "knowledge-lited");
-    add(grid, card("Knowledge Lite", s.status, { reason: s.reason, time: evaluatedAt(), children: notes.direct.concat([
+    items.push(card("Knowledge Lite", s.status, { reason: s.reason, time: evaluatedAt(), children: notes.direct.concat([
       kv([["鮮度", kl.freshness ? badge(kl.freshness) : null], ["世代", kl.generation],
         ["機能としての成立", readiness.word], ["暗号実装", crypto.status ? badge(crypto.status) : null]]),
       block("bundle（信頼済みのときだけ）"), bundleFacts(kl),
       reasonLine(crypto.reason_code), block("意味すること"), prose(readiness.means),
       block("意味しないこと"), list((readiness.does_not_mean || []).map(prose))]) }));
-    add(grid, ks ? genericCard("Knowledge Lite（運用者向け snapshot）", ks, { access: "knowledge_status", notes: notes.snap })
+    items.push(ks ? genericCard("Knowledge Lite（運用者向け snapshot）", ks, { access: "knowledge_status", notes: notes.snap })
       : pendingCard("Knowledge Lite（運用者向け snapshot）", "knowledge_status"));
     var modules = section("external_modules") || [];
     modules.forEach(function (m) {
       if (String(m.name).indexOf("Knowledge") === -1) { return; }
-      add(grid, card("外部 Knowledge peer（" + text(m.name) + "）", m.state, { time: evaluatedAt(), children: [
+      items.push(card("外部 Knowledge peer（" + text(m.name) + "）", m.state, { time: evaluatedAt(), children: [
         el("p", null, m.state === "absent" ? "未設定：peer は commission されていません（無いのが設計どおりの状態）。" : ""),
         prose(m.reason)] }));
     });
@@ -1219,16 +1778,17 @@
         refs.push(item);
       });
     });
-    add(grid, card("引用元（最近のインシデントの参照根拠）", refs.length ? "read" : "none", { time: evaluatedAt(),
+    items.push(card("引用元（最近のインシデントの参照根拠）", refs.length ? "read" : "none", { time: evaluatedAt(),
       children: [refs.length ? list(refs) : el("p", null, "引用はありません。")] }));
-    panel.appendChild(grid);
+    return items;
   }
 
-  function setup(panel) {
+  function recovery(panel) {
     if (state.model.lab_host) {
       panel.appendChild(el("p", "banner", "LAB HOST：このホストはラボ用です。commission などの本番手順はここでは利用できません。"));
     }
     add(panel, el("p", "banner", "コマンドは表示するだけです。この画面は何も実行しません。端末で内容を確認してから実行してください。"));
+    if (state.model.setup && Array.isArray(state.model.setup.steps)) { panel.appendChild(stageTrack(true)); }
     var grid = el("div", "grid");
     var guide = state.model.setup || {};
     if (guide.status !== "read") {
@@ -1257,11 +1817,17 @@
           ? when("観測時刻", h.source.written_at, h.source.reason_code) : evaluatedAt(),
         children: [prose(h.detail)] }));
     });
-    var services = section("services");
-    add(grid, services ? unitsCard("サービス（unit ごと）", services)
-      : pendingCard("サービス（unit ごと）", "services"));
-    var storage = section("storage");
-    add(grid, storage ? storageCard("保存容量（場所ごと）", storage) : pendingCard("保存容量（場所ごと）", "storage"));
+    grid.appendChild(unitMap(true));
+    var handoff = el("article", "card tone-info");
+    add(handoff, el("h3", null, "証拠の引継ぎ"),
+      el("p", null, "インシデントごとの引継ぎパッケージ（handoff.json・handoff.ja.md・manifest.json）は、SOC 画面の各インシデントから取得し、この画面のブラウザーで digest を照合してから保存します。サーバー側には何も書きません。"),
+      state.model.capabilities && state.model.capabilities.handoff === false
+        ? el("p", "small", "fixture 表示では引継ぎを作れません。") : null);
+    var toSoc = goButton("go", "soc");
+    toSoc.dataset.focusKey = "handoff-soc";
+    toSoc.textContent = state.labels.sections.soc + " を開く";
+    handoff.appendChild(toSoc);
+    grid.appendChild(handoff);
     var actions = section("next_actions") || [];
     var acts = el("div", "card tone-info");
     acts.appendChild(el("h3", null, "次の操作（status の next）"));
@@ -1283,10 +1849,11 @@
         children: [list(enf.missing_profiles)] }));
     }
     panel.appendChild(grid);
+    var c = detailCards();
+    detailView(panel, "recovery-integration", "詳細ビュー：Fabric・継続するもの", [c.fabric, c.continues]);
   }
 
-  var SCREENS = { overview: overview, incidents: incidents, noc: noc, knowledge: knowledge, detail: detail,
-    setup: setup };
+  var SCREENS = { integrated: integrated, soc: soc, noc: noc, sustainment: sustainment, recovery: recovery };
 
   function originBanner() {
     var box = $("origin");
@@ -1312,7 +1879,7 @@
       var a = s[p[1]];
       parts.push(p[0] + " " + word(a ? a.status : null).ja);
     });
-    return "概況：" + parts.join("、");
+    return "統合：" + parts.join("、");
   }
 
   function render() {
@@ -1321,6 +1888,7 @@
     var focusPanel = active && active.closest ? active.closest("[role=tabpanel]") : null;
     var focusPanelId = focusPanel && focusPanel.id;
     originBanner();
+    recordThroughput();
     Object.keys(SCREENS).forEach(function (name) {
       var panel = $("panel-" + name);
       clear(panel);
@@ -1408,8 +1976,9 @@
     state.fail = null;
     state.failing = false;
     state.open = {};
+    state.tput = [];
     // Selection, filters and layout belong to the view that was just discarded (logout, 401, 403, 421).
-    state.selectedIncident = null; state.incidentFilter = "all"; state.incidentSort = "severity"; state.socLayout = false;
+    state.selectedIncident = null; state.incidentFilter = "all"; state.incidentSort = "severity"; state.socLayout = true;
     Object.keys(SCREENS).forEach(function (n) { clear($("panel-" + n)); });
     clear($("conn"));
     state.announced = "";
@@ -1534,6 +2103,9 @@
   }
 
   function selectTab(name, focus) {
+    // A different screen starts at its top; the periodic re-render keeps the position.
+    var current = $("panel-" + name);
+    if (current && current.hidden) { window.scrollTo(0, 0); }
     Object.keys(SCREENS).forEach(function (n) {
       var tab = $("tab-" + n);
       var on = n === name;
@@ -1557,8 +2129,9 @@
       tab.addEventListener("click", function () { selectTab(name, false); });
       tab.addEventListener("keydown", function (event) {
         var next = null;
-        if (event.key === "ArrowRight") { next = names[(index + 1) % names.length]; }
-        if (event.key === "ArrowLeft") { next = names[(index + names.length - 1) % names.length]; }
+        // The list is vertical on a wide screen and wraps across on a narrow one: both pairs move.
+        if (event.key === "ArrowRight" || event.key === "ArrowDown") { next = names[(index + 1) % names.length]; }
+        if (event.key === "ArrowLeft" || event.key === "ArrowUp") { next = names[(index + names.length - 1) % names.length]; }
         if (event.key === "Home") { next = names[0]; }
         if (event.key === "End") { next = names[names.length - 1]; }
         if (next) { event.preventDefault(); selectTab(next, true); }

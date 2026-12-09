@@ -1147,9 +1147,9 @@ def test_storage_is_a_table_and_direct_and_snapshot_cards_say_where_they_read():
     same thing say which path they are, and say so when they disagree."""
     script = _code((STATIC / "app.js").read_text(encoding="utf-8"))
     assert 'storageCard("保存容量", storage)' in script
-    assert 'storageCard("保存容量（場所ごと）", storage)' in script
     assert "function humanBytes(" in script
-    assert script.count("pairNotes(") >= 4  # the helper, two pairs on the overview, one on Knowledge
+    # The helper, the M.I.O. pair and the Knowledge Lite pair (both on SOC, ADR-0019).
+    assert script.count("pairNotes(") >= 3
     reasons = _labels()["reasons"]
     assert "この情報源" in reasons["access_permission_denied"]
 

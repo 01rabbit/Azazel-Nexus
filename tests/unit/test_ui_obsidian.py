@@ -1,0 +1,91 @@
+"""The OBSIDIAN console (ADR-0019, #523): five screens, SOC and NOC coequal,
+no invented state or value, every former detail card still placed.
+
+The page's browser rules (text only, CSP, labels, polling, handoff) are tested
+by the existing UI tests; these are the checks that belong to the design.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+from pathlib import Path
+
+REPO = Path(__file__).resolve().parents[2]
+STATIC = REPO / "runtime" / "src" / "azazel_nexus_runtime" / "ui_static"
+
+
+def test_five_screens_with_soc_and_noc_side_by_side():
+    page = (STATIC / "index.html").read_text(encoding="utf-8")
+    tabs = re.findall(r'role="tab" id="tab-([a-z]+)"', page)
+    assert tabs == ["integrated", "soc", "noc", "sustainment", "recovery"]
+    panels = re.findall(r'role="tabpanel" id="panel-([a-z]+)"', page)
+    assert panels == tabs
+    labels = json.loads((STATIC / "labels.json").read_text(encoding="utf-8"))
+    assert list(labels["sections"]) == tabs
+    script = (STATIC / "app.js").read_text(encoding="utf-8")
+    assert "var SCREENS = { integrated: integrated, soc: soc, noc: noc, sustainment: sustainment, recovery: recovery };" in script
+    # SOC and NOC digests share one two-column row on the integrated screen.
+    assert "add(twin, socDigest(), nocDigest());" in script
+    css = (STATIC / "app.css").read_text(encoding="utf-8")
+    assert ".twin { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr));" in css
+
+
+def test_every_read_model_screen_and_source_has_a_place():
+    """`ui-model/1` names the shipped screens in `next`; each lands on one of the five."""
+    script = (STATIC / "app.js").read_text(encoding="utf-8")
+    mapping = re.search(r"var SCREEN_OF = \{([^}]*)\}", script).group(1)
+    assert set(re.findall(r"(\w+):", mapping)) == {"overview", "incidents", "knowledge", "noc", "setup", "detail"}
+    from azazel_nexus import ui_model
+    sources = re.search(r"var SOURCE_SCREEN = \{([^}]*)\}", script).group(1)
+    named = set(re.findall(r"(\w+):", sources))
+    labels = json.loads((STATIC / "labels.json").read_text(encoding="utf-8"))
+    assert named == set(labels["summary"]["source"])
+    assert ui_model.NEXT_CODES  # the vocabulary the mapping serves is unchanged
+
+
+def test_the_shipped_cards_are_all_still_placed():
+    """Every card of the former 専門情報 screen is built and placed in some detail view."""
+    script = (STATIC / "app.js").read_text(encoding="utf-8")
+    body = script[script.index("function detailCards()"):script.index("function detailView(")]
+    built = set(re.findall(r"\bc\.(\w+) = ", body))
+    built |= {"observation", "gateway_observation"}  # c[entry[0]]
+    built |= {"gateway_source", "gateway_send"}  # c[entry[2]]
+    used = set()
+    for call in re.findall(r"detailView\(panel, \"[^\"]+\", \"[^\"]+\", \[([^\]]*)\]", script):
+        used |= set(re.findall(r"\bc\.(\w+)", call))
+    assert built == used, (built - used, used - built)
+
+
+def test_no_state_word_is_invented():
+    """A badge only carries a word the label table defines (or null, shown as unknown)."""
+    script = (STATIC / "app.js").read_text(encoding="utf-8")
+    labels = json.loads((STATIC / "labels.json").read_text(encoding="utf-8"))
+    literal = set(re.findall(r'card\("[^"]+", "([a-z_\-]+)"', script))
+    assert literal <= set(labels["words"]), literal - set(labels["words"])
+
+
+def test_measured_marks_are_not_drawn_in_brand_or_state_colour():
+    css = (STATIC / "app.css").read_text(encoding="utf-8")
+    for rule in (r"\.bar \{[^}]*background: var\(--data\)", r"\.ring\.p-50 \{ background: conic-gradient\(var\(--data\)",
+                 r"\.cop-link\.is-observed \{[^}]*var\(--data\)"):
+        assert re.search(rule, css), rule
+    for name, value in (("obsidian", "#0B0D12"), ("graphite", "#1B202B"), ("wisteria", "#A18DCD"),
+                        ("crimson", "#D74949"), ("amber", "#E3B66F"), ("emerald", "#4ADE80"),
+                        ("silver", "#E5E7EB"), ("slate", "#9CA3AF")):
+        assert f"--{name}: {value};" in css
+
+
+def test_no_value_is_invented_for_what_the_read_model_lacks():
+    script = (STATIC / "app.js").read_text(encoding="utf-8")
+    # Resource telemetry and reachability are written as not measured, not as numbers.
+    assert '"NOT MEASURED"' in script
+    for forbidden in ("Math.random", "remaining_time", "mission_score", "sustainment_index", "battery_percent"):
+        assert forbidden not in script
+
+
+def test_the_preview_tool_is_fixture_only_and_loopback_only():
+    tool = (REPO / "tools" / "ui_fixture_preview.py").read_text(encoding="utf-8")
+    assert 'socket.create_server(("127.0.0.1", args.port)' in tool
+    assert "build_app(sock, fixture=fixture," in tool
+    assert "fixture=None" not in tool and "LiveSource" not in tool
