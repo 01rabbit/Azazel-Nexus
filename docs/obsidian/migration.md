@@ -136,3 +136,15 @@ that operators do better with OBSIDIAN.
 | Not done | Audit record **count** is not in auditd's snapshot (it reports bytes and segments); shown as what it is, not estimated. AI-generated guidance: none exists in this build (ADR-0016); the incident card's existing AI and deterministic advice blocks are unchanged. Handoff (`/api/handoff/`) unchanged. |
 | Tests | as UI-02, plus three UI-03 checks in `test_ui_obsidian.py` |
 | Go/No-Go | Go for review. Not merged. |
+
+### UI-04
+
+| Item | Value |
+| --- | --- |
+| Issue | #523 (UI-04) |
+| Base | UI-03 branch (`feat/523-ui03-guidance-audit`, PR #529) |
+| Scope set by the owner | Investigation, design ADR and security review only; no new code path until accepted |
+| Change | [ADR-0020](../adr/0020-resource-telemetry-at-read.md) (proposed), [resource-telemetry-review.md](resource-telemetry-review.md); the SUSTAINMENT gauge note names ADR-0020 |
+| Investigation | CF-20, 2026-12-09, unprivileged and read-only: PSI, meminfo, AC and battery, `x86_pkg_temp`, throttle counters are world-readable and cost about 1.6 ms wall per round; ACPI zones cost about 29 ms; RAPL is root-only |
+| Not done | Any implementation; the in-sandbox read check on the pilot (an acceptance item) |
+| Go/No-Go | No-Go for implementation until the owner accepts ADR-0020 and the review. |
