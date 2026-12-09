@@ -1,0 +1,74 @@
+# ADR-0020 · Resource telemetry read at status time
+
+**Proposed** for [#523](https://github.com/01rabbit/Azazel-Nexus/issues/523)
+(UI-04). Not accepted, not implemented. The owner asked (2026-12-09) for UI-04
+to stop at this design ADR and its [security review](../obsidian/resource-telemetry-review.md).
+Implementation waits for acceptance of both.
+
+## Context
+
+The SUSTAINMENT screen ([ADR-0019](0019-obsidian-operator-console.md)) shows
+power, CPU and memory pressure, I/O pressure and temperature as NOT MEASURED:
+the status read model does not carry them. [Operational sustainment](../operational-sustainment.md)
+asks for resource constraints to be observed separately from service outcomes,
+with unknowns explicit and no invented thresholds or forecasts, and forbids a
+parallel telemetry system or a sustainment daemon by default.
+
+What the CF-20 pilot exposes was read on 2026-12-09 as an unprivileged account,
+read-only (kernel 6.12, Debian 13, systemd 257). Results and per-source read
+cost are in the [review](../obsidian/resource-telemetry-review.md#what-the-pilot-exposes).
+
+## Decision (proposed)
+
+1. **No new daemon, account, timer, leaf, socket or privilege.** The status
+   read model gains one section, `resources`, measured when `status` runs,
+   exactly as `storage` is (`source.kind: "read_at_status"`, `observed_at`).
+   The UI reads it through the existing `--snapshot-reader ui` path inside the
+   existing `azazel-ui.service` sandbox. `/api/view` is already cached for 2 s
+   (`VIEW_CACHE_S`), which bounds the read rate.
+2. **Sources, all world-readable and cheap on the pilot:**
+   * `/proc/pressure/{cpu,memory,io}`: `some`/`full` avg10, avg60, avg300 and
+     `total`, copied as numbers. Read only; the collector never writes to these
+     files (writing registers a trigger).
+   * `/proc/meminfo`: `MemTotal`, `MemAvailable`, `SwapTotal`, `SwapFree`.
+   * `/proc/loadavg`: the three averages (context, not utilisation).
+   * `/sys/class/power_supply/*`: for `type` Mains, `online`; for `type`
+     Battery, `status`, `capacity`, `capacity_level`, `energy_now`,
+     `energy_full`, `power_now`, `voltage_now`. **Never** `serial_number`,
+     `model_name` or `manufacturer` (inventory confidentiality §6). Supplies
+     are keyed by kind and index, not by name.
+   * `/sys/class/thermal/thermal_zone*` whose `type` is `x86_pkg_temp`, and
+     `/sys/devices/system/cpu/cpu*/thermal_throttle/{core,package}_throttle_count`.
+3. **Not read:** ACPI thermal zones (about 29 ms per round on the pilot, which
+   queries the embedded controller), RAPL `energy_uj` (root-only since
+   CVE-2020-8694; reading it would need a privilege this design refuses),
+   cgroup files of other units, `/proc/<pid>`.
+4. **Each value carries its own state** (`observed` with `age_s`, or `unknown`
+   with a fixed reason: `absent`, `permission_denied`, `unparsable`,
+   `not_reported`). A missing value is never 0. `power_now = 0` while `AC
+   online = 1` is reported as read, with the note that a battery not
+   discharging reports 0, not as "no consumption".
+5. **No derived judgement.** No threshold, score, remaining time or "healthy"
+   word. CPU utilisation needs two samples and is not computed; PSI `some`
+   is the stall signal. A conditional endurance estimate (UI-05) is a separate
+   decision that needs measured discharge under a declared workload.
+6. **Display:** the SUSTAINMENT gauges replace NOT MEASURED with the read
+   values and their age; a source that is unknown stays NOT MEASURED with its
+   reason.
+
+## Consequences
+
+* A new status-view section means `status-view/5` or an additive field under
+  the D6 rules (ADR-0007): golden texts and vectors are regenerated with a
+  history entry.
+* The added cost is bounded by measurement (review §budget) and must be
+  re-measured inside the UI sandbox on the pilot before acceptance.
+* First Light is unchanged; HG-05's definition of the Core reserve is
+  unchanged; nothing here feeds Edge or any decision.
+
+## Acceptance (if accepted)
+
+Golden texts for present, absent and unreadable sources; a fixture without
+`resources` still renders NOT MEASURED; on the pilot, the UI unit reads every
+listed source under its sandbox (or reports `permission_denied`), and the
+measured cost of one `status` run stays within the review's budget.
