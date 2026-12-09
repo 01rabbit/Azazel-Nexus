@@ -160,3 +160,15 @@ that operators do better with OBSIDIAN.
 | Not done | Temporal Advantage measures (need First Defense #513 and the #4 / Azazel #67 comparison), conditional endurance (needs measured discharge under a declared workload and mission-service observation), resource axes beyond storage (ADR-0020 pending) |
 | Tests | as UI-03, plus three UI-05 checks in `test_ui_obsidian.py`; 337 passed, 6 failed (real-process, macOS) |
 | Go/No-Go | Go for review. Not merged. |
+
+### UI-06
+
+| Item | Value |
+| --- | --- |
+| Issue | #523 (UI-06) |
+| Base | UI-05 branch (`feat/523-ui05-sustainment-view`, PR #531) |
+| Authority | Owner, 2026-12-09: place OBSIDIAN on the CF-20 by the preview's bind mount and measure |
+| Plan | [ui06-cf20-test-plan.md](ui06-cf20-test-plan.md), registered before measuring (`406e86f`) |
+| Results | [ui06-cf20-results.md](ui06-cf20-results.md): A1, A2, C1–C3, D1, E1–E5, F1 pass; D2 and the UI-stopped half of C5 NOT RUN; operator, touch, on-device browser, battery and fault cases NOT RUN |
+| Node state | OBSIDIAN served on the pilot through the preview drop-in; v2 backup kept; installed Nexus unchanged |
+| Go/No-Go | Go for review of UI-01…06 as a series. Definition of Done for #523 **not** met: operator evaluation, touch, on-device cost, fault tolerance and ADR-0020 remain open. |
