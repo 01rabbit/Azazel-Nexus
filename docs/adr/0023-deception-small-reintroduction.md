@@ -17,7 +17,7 @@ the removed design needed (a namespace, `CAP_SYS_ADMIN`, root units, AppArmor,
 `azdecoy`, the exposure tier, approval v3) comes back, and no file is restored
 from the archive.
 
-The [Temporal Advantage handoff](../temporal-advantage-handoff.md) allows "No
+The [Temporal Advantage handoff](../temporal-advantage-handoff.md) says "No
 new runtime until individual ADR approval and applicable prerequisites". The
 prerequisites that apply here are the ordering after first light
 ([#478](https://github.com/01rabbit/Azazel-Nexus/issues/478)), with First
@@ -28,15 +28,16 @@ these hold:
 
 1. the owner has accepted this ADR;
 2. open questions 4 (the conflict below) and 5 are answered;
-3. first light (#478) has completed, or the owner has decided explicitly to
-   run before it, given the Azazel #83 preparation gate that precedes formal
-   hardware testing;
+3. first light (#478) and First Defense (#513) have completed, or the owner
+   has decided explicitly to run before them, given the Azazel #83
+   preparation gate that precedes formal hardware testing;
 4. the owner says to run it.
 
 A demo on 2026-12-11 is a target, not a promise; it depends on item 3.
 
 **Conflict.** ADR-0015 says Deception, when it comes back, "is directed by
-Edge decisions and changes no authority". The handoff's acceptance line for
+Edge decisions and changes no authority". The handoff's summary says
+"Deception is bounded by Edge approval", and its acceptance line for
 Deception Lite asks for an "isolated minimal decoy and observation, authorized
 by Edge". The tripwire departs from that in two ways: the operator enables it
 and Edge neither directs nor authorises it, and it runs in the host's network
@@ -57,11 +58,14 @@ sends none. It does not redirect, block, throttle or answer.
 - **No privilege.** A socket unit binds; the accepting service runs as a new
   unprivileged account `aztripwire` with no capability, no internet address
   family and no writable path. No namespace, `nft`, `ip` or AppArmor.
-- **Evidence, through the existing path.** Each contact becomes a record
-  sent to the existing intake; intake selects that route by the
-  kernel-attested peer identity of `aztripwire`, not by a static key. A
-  contact opens or extends a Nexus-origin incident that reaches the incident
-  ledger, the explainer, auditd, status and the UI with a fixed explanation.
+- **Evidence, in its own record class.** Each contact becomes a tripwire
+  contact record sent to the existing intake, which selects that route by
+  the kernel-attested peer identity of `aztripwire`, not by a static key.
+  The intake writes it to a tripwire ledger kept apart from Edge's incident
+  ledger, and auditd records it under a new non-Edge event name, never
+  `edge.incident.*`. Status and the UI show contacts with a fixed
+  explanation. This ADR opens no incident of Nexus origin: whether contacts
+  are ever grouped into incidents or reach the explainer is deferred item 6.
 - **Disabled by default and outside first light.** No loop unit depends on
   the tripwire, and first light runs with it off.
 - **No redirect.** An Edge `redirect` is still shown as "Edge would …"; I4,
@@ -74,7 +78,8 @@ Edge's deterministic arbiter stays the only decision and enforcement
 authority. The tripwire decides and enforces nothing and can start or stop no
 unit. Its records never pass through Edge's parser, never use Edge's event
 names, never join or impersonate Edge records, and carry no Edge severity or
-decision. They never count toward Edge's liveness or incidents, so contacts cannot
+decision. They never count toward Edge's liveness, its incident ledger or
+the intake's `open_incidents`, so contacts cannot
 make a stopped Edge look alive, debit no Edge budget and are never advice
 input. The copy says "contact", never "contained", "blocked" or "attack",
 and states that Edge's decision is not part of the record.
@@ -88,15 +93,13 @@ and states that Edge's decision is not part of the record.
   address is what the network reports; a LAN host can spoof another's. A
   record names an address and does not attribute the contact to a host, and
   the copy says so. Per-source caps, if any, fall under deferred item 3.
-- **Evidence can be exhausted on purpose** by a few LAN hosts using up the
-  tripwire's own caps. Status must say so, and the caps must never consume
-  Edge's share of intake, the ledger or auditd.
+- **Evidence can be exhausted on purpose** through the tripwire's own caps.
+  Status must say so, and the caps never consume Edge's share of intake or
+  auditd.
 - **Benign contacts and fingerprinting.** Inventory apps and an admin's scan
   trip it too, hence "contact"; accept-and-close is easy to fingerprint.
-- **Operator configuration.** The listen address is a host value set in an
-  operator drop-in, which could also add root commands or hand the port to
-  another service. That is no escalation for a root operator, but the
-  drop-in may set only the listen address, and the product refuses any other
+- **Operator configuration.** The listen address is set in an operator
+  drop-in, which may set nothing else; the product refuses any other
   directive, `ExecStartPre` included (deferred item 4).
 - **Scope pressure on first light,** bounded by the start conditions above.
 
@@ -118,10 +121,13 @@ and states that Edge's decision is not part of the record.
 
 1. Socket and boot ordering, keeping every loop unit free of the tripwire.
 2. Intake routing, framing and backpressure, and sharing reader capacity.
-3. Incident caps, evidence and ledger bounds, explainer and auditd budgets.
+3. Contact caps, tripwire ledger bounds and the auditd budget.
 4. Address source and validation: address and prefix, the socket and peer
    checks, the bridge confinement mechanism and the drop-in check.
 5. Status words and the additive tripwire section of the status read model.
+6. Whether contacts are grouped into a separate tripwire incident class or
+   reach the explainer. Either would need its own owner decision, since
+   Nexus opens no incident of its own today.
 
 ## What would change on acceptance
 
@@ -144,7 +150,11 @@ and states that Edge's decision is not part of the record.
   YYYY-MM-DD): a tripwire is reintroduced. The removal of the decoy design,
   I4, HG-06, the exposure tier and approval v3 stands, and so does the
   residue check."
-- **ADR-0015 and the handoff** (open question 4), dated amendments:
+- **auditd** accepts one new non-Edge event name for a tripwire contact, from
+  the intake's uid only; its `edge.incident.*` set is unchanged.
+- **ADR-0015 and the handoff** (open question 4), dated amendments to
+  ADR-0015, to the handoff's summary sentence "Deception is bounded by Edge
+  approval" and to its Deception Lite acceptance row:
   "Deception, when it comes back, changes no authority; a part that moves
   traffic is directed and authorised by Edge. An operator-enabled observer
   that moves nothing, such as the tripwire of ADR-0023, is allowed."
