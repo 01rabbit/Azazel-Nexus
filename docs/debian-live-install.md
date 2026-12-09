@@ -449,6 +449,16 @@ installer. For example, create the environment with
 is available; Debian Live images may differ in which Python support packages
 they include.
 
+Create the environment and install into it under umask 022 (for example
+`sudo sh -c 'umask 022 && python3 -m venv /opt/azazel-nexus/venv'`, and the
+same for the `pip install`). The units run as service accounts, which reach
+the environment only through its "other" permission bits; pip writes files
+with the process umask, and an environment built at umask 077 is unreadable
+to all of them. The offline install bundle builds its venv at umask 022
+whatever the caller's. After creating the accounts, `install.sh` checks as
+the `azui` account that the wrappers execute and the runtime imports, and
+refuses to continue if they do not.
+
 After installing both distributions into the venv, run the host integration
 step. It validates imports and generates the fixed wrappers before changing
 account records, Nexus state directories, or systemd state:
