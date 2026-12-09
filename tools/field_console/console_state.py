@@ -122,9 +122,28 @@ def _read_json(path: Path) -> Optional[Any]:
 
 
 def latest_advice(directory: str = ADVICE_DIR) -> Optional[dict]:
-    """The newest advice record written by the M.I.O. prototype, if any."""
+    """The newest advice record written by the M.I.O. prototype, if any.
+
+    Advice on a real incident wins; the demo subdirectory is read only when
+    there is none, and its records keep their demo label.
+    """
+    record = _newest_advice(Path(directory))
+    if record is None:
+        record = _newest_advice(Path(directory) / "demo")
+    return record
+
+
+def _str(record: dict, *keys: str) -> str:
+    for key in keys:
+        value = record.get(key)
+        if isinstance(value, str):
+            return value
+    return UNKNOWN
+
+
+def _newest_advice(directory: Path) -> Optional[dict]:
     try:
-        files = [p for p in Path(directory).iterdir() if p.suffix == ".json" and p.is_file()]
+        files = [p for p in directory.iterdir() if p.suffix == ".json" and p.is_file()]
     except OSError:
         return None
     for path in sorted(files, key=lambda p: p.stat().st_mtime, reverse=True)[:5]:
@@ -132,15 +151,20 @@ def latest_advice(directory: str = ADVICE_DIR) -> Optional[dict]:
         if not isinstance(record, dict):
             continue
         text = record.get("advice_text")
+        incident = record.get("incident_id")
         return {
             "file": path.name,
-            "state": record.get("state") if isinstance(record.get("state"), str) else UNKNOWN,
-            "model": record.get("model") if isinstance(record.get("model"), str) else UNKNOWN,
-            "generated_at": record.get("generated_at") if isinstance(record.get("generated_at"), str) else UNKNOWN,
-            "incident_id": dig(record, "incident_ref", "incident_id"),
+            "state": _str(record, "state"),
+            "model": _str(record, "model"),
+            "generated_at": _str(record, "created_at", "generated_at"),
+            "incident_id": incident if isinstance(incident, str) else dig(record, "incident_ref", "incident_id"),
+            "label": _str(record, "label"),
+            "demo": record.get("input") == "demo",
+            "grounded_techniques": [t for t in record.get("grounded_techniques") or [] if isinstance(t, str)][:8],
+            "unverified_values": len(record.get("unverified_values") or []),
             "text": text[:2000] if isinstance(text, str) else "",
             "truncated": bool(record.get("truncated")),
-            "reason": record.get("reason") if isinstance(record.get("reason"), str) else UNKNOWN,
+            "reason": _str(record, "reason"),
         }
     return None
 

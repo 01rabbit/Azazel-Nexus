@@ -150,7 +150,15 @@ function renderAdvice(advice) {
     box.replaceChildren(meta, h("p", {}, `助言は得られませんでした（${show(advice.reason)}）。`));
     return;
   }
-  box.replaceChildren(meta,
+  const notes = [];
+  if (advice.demo) notes.push(h("p", { class: "small" }, "デモ入力への助言です。実際のインシデントではありません。"));
+  if (advice.grounded_techniques && advice.grounded_techniques.length) {
+    notes.push(h("p", { class: "small" }, `Knowledge で根拠にした技法: ${advice.grounded_techniques.join(", ")}`));
+  }
+  if (advice.unverified_values) {
+    notes.push(h("p", { class: "small" }, `入力に無い番号やアドレスが ${advice.unverified_values} 件あります。そのまま信じないでください。`));
+  }
+  box.replaceChildren(meta, ...notes,
     h("div", { class: "advice-text" }, advice.text + (advice.truncated ? "\n（長いため途中で切っています）" : "")),
     h("p", { class: "small" }, "ローカルモデルの文章で、内容は確かめられていません。Edge の判断を変えるものではありません。"));
 }
