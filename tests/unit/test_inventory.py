@@ -155,6 +155,52 @@ def test_a_mac_alone_is_not_an_identity(tmp_path):
     assert readout.fields["permanent_mac"] == "aa:bb:cc:dd:ee:ff"
 
 
+def _usb_tree(tmp_path: Path, name: str = "enxusb0") -> Path:
+    """A USB NIC as sysfs has it: `device` is the USB interface (`…:1.0`),
+    and the vendor/product IDs sit on the USB device one level up."""
+
+    root = tmp_path / "sys"
+    usb_device = root / "devices" / "pci0000:00" / "0000:00:14.0" / "usb2" / "2-1"
+    usb_interface = usb_device / "2-1:1.0"
+    usb_interface.mkdir(parents=True)
+    (usb_device / "idVendor").write_text("0bda\n")
+    (usb_device / "idProduct").write_text("8153\n")
+    (usb_interface / "bInterfaceNumber").write_text("00\n")
+    net = root / "class" / "net"
+    interface = net / name
+    interface.mkdir(parents=True)
+    (interface / "device").symlink_to("../../../devices/pci0000:00/0000:00:14.0/usb2/2-1/2-1:1.0")
+    (interface / "address").write_text(CURRENT_MAC + "\n")
+    return net
+
+
+def test_a_usb_nic_is_identified_by_its_usb_device(tmp_path):
+    """A USB adapter (a dock's Ethernet, a USB Wi-Fi AP) reads its IDs from the
+    USB device above its interface; before this it was never commissionable."""
+
+    (readout,) = read_interfaces(_usb_tree(tmp_path), permanent_mac_reader=a_reader())
+
+    assert readout.fields["usb_vid_pid"] == "0bda:8153"
+    assert readout.fields["pci_id"] is None
+    assert readout.is_commissionable is True
+
+
+def test_a_parent_is_read_only_for_a_usb_interface(tmp_path):
+    """A PCI device never borrows IDs from the directory above it."""
+
+    tree = _tree(tmp_path)
+    bus = tmp_path / "sys" / "devices" / "pci0000:00" / "0000:04:00.0"
+    (bus / "vendor").unlink()
+    (bus / "device").unlink()
+    (bus.parent / "idVendor").write_text("0bda\n")
+    (bus.parent / "idProduct").write_text("8153\n")
+
+    (readout,) = read_interfaces(tree, permanent_mac_reader=a_reader())
+
+    assert readout.fields["usb_vid_pid"] is None
+    assert readout.is_commissionable is False
+
+
 @pytest.mark.parametrize(
     "raw", ["00:00:00:00:00:00", "", None, "not-a-mac", "aa:bb:cc:dd:ee", "AA-BB-CC-DD-EE-FF"]
 )
