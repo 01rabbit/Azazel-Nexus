@@ -1,5 +1,9 @@
 # Azazel-Nexus
 
+> **Codename:** `OBSIDIAN`
+
+Obsidian can be shaped into a blade or polished into a mirror. The name reflects an operator’s resolve to protect what matters, reflect on what they see, and act with clarity.
+
 **Azazel-Nexus** is the architecture and implementation space for a field-deployable Azazel system: a rugged Linux PC that can observe a network boundary, make deterministic defensive decisions locally, enforce approved actions, and explain what it did.
 
 The system is designed around a simple operational rule:
