@@ -119,6 +119,9 @@ inline style; the exact number is always printed beside the shape.
 | Detail view | The shipped UI's cards for a domain, folded; open state survives refresh, discarded on logout | as the shipped cards |
 | Guidance panel (UI-03) | On every screen: observed facts, current constraints, missing information and the read model's own next checks for that screen. Deterministic and advisory; says MODEL NOT PROVIDED unless `operator_view.provider.state` is `available`. Sends nothing, adds no control. | `summary`, `pending`, `operator_view.provider`, the screen's sections |
 | Audit chain card (UI-03) | auditd's snapshot: chain verification, size and segments, free space against auditd's own warning thresholds, rate-limited summaries; a warning is shown first, the snapshot's word is kept; withheld fields are named | `health[audit].capacity`, `withheld`, `source` |
+| Continuity matrix (UI-05) | Seven separate axes (Nexus itself, defensive capability, path, mission-essential service, resources, observation confidence, recoverability), each with what was observed and what it does not show; no total | `services`, `capability`, `edge_core`, `summary.communication`, `storage`, source freshness, `setup` |
+| Effect and endurance cards (UI-05) | Temporal Advantage and conditional endurance shown as not available, with what evidence would be needed | — (by design) |
+| SOC/NOC overlap (UI-05) | Incident `last_seen` beside NOC observations (error/drop deltas, link down, path down) within 5 minutes, with the gap in seconds and a fixed note that time proximity is not a cause | `edge_loop.recent`, `noc.snapshot`, `summary.communication` |
 | Incident table and detail | #415's table (sort, filter, selection kept across refresh) as SOC's default; the card list one press away; facts, Edge *would*, execution result, advice, citations, provenance and handoff kept apart | `edge_loop.recent` |
 
 ## 5. Constraints carried over unchanged

@@ -122,3 +122,39 @@ def test_the_audit_card_shows_the_snapshot_capacity_and_withheld_fields():
         assert "c." + field in body, field
         assert field in AUDIT_CAPACITY_FIELDS or field in ("rate_limited_total",), field
     assert "伏せた項目" in body
+
+
+# -- UI-05: sustainment and correlation ------------------------------------------------------------
+
+
+def _body(script, start, end):
+    return script[script.index(start):script.index(end)]
+
+
+def test_continuity_is_seven_separate_axes_with_no_total():
+    script = (STATIC / "app.js").read_text(encoding="utf-8")
+    body = _body(script, "function continuityMatrix()", "function effectCards()")
+    for axis in ("Nexus 自身", "防御能力", "通信経路", "任務必須サービス", "資源の制約", "観測の確度", "復旧の可能性"):
+        assert f'continuityRow("{axis}"' in body, axis
+    assert body.count("continuityRow(") == 7
+    assert "合計した点数はありません" in body
+    assert 'continuityRow("任務必須サービス", "unknown"' in body
+    for forbidden in ("score", "index", "Math.min(", "reduce("):
+        assert forbidden not in body, forbidden
+
+
+def test_defensive_effect_and_endurance_are_not_shown_before_evidence():
+    script = (STATIC / "app.js").read_text(encoding="utf-8")
+    body = _body(script, "function effectCards()", "var CORRELATION_WINDOW_S")
+    assert 'card("防御効果（Temporal Advantage）", "unknown"' in body
+    assert 'card("継続可能時間の条件付き推定", "unknown"' in body
+    assert "#513" in body and "#4" in body
+
+
+def test_correlation_pairs_by_time_only_and_says_it_is_not_a_cause():
+    script = (STATIC / "app.js").read_text(encoding="utf-8")
+    body = _body(script, "var CORRELATION_WINDOW_S", "  function sustainment(panel)")
+    assert "時間的に近いだけです" in body and "分かりません" in body
+    assert "重ならないことは、無関係であることの証明ではありません" in body
+    # Only observations the read model carries: incident last_seen and the latest NOC snapshot.
+    assert "r.last_seen" in body and "snap.observed_at" in body

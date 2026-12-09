@@ -148,3 +148,15 @@ that operators do better with OBSIDIAN.
 | Investigation | CF-20, 2026-12-09, unprivileged and read-only: PSI, meminfo, AC and battery, `x86_pkg_temp`, throttle counters are world-readable and cost about 1.6 ms wall per round; ACPI zones cost about 29 ms; RAPL is root-only |
 | Not done | Any implementation; the in-sandbox read check on the pilot (an acceptance item) |
 | Go/No-Go | No-Go for implementation until the owner accepts ADR-0020 and the review. |
+
+### UI-05
+
+| Item | Value |
+| --- | --- |
+| Issue | #523 (UI-05) |
+| Base | UI-04 branch (`docs/523-ui04-resource-adr`, PR #530) |
+| Change | SUSTAINMENT: continuity matrix (seven axes, no total), defensive-effect and endurance cards stating why nothing is shown; INTEGRATED: SOC/NOC overlap table by time only |
+| Data | existing `ui-model/1` only. The overlap uses the latest NOC snapshot (no history exists) and the retained incidents' `last_seen` |
+| Not done | Temporal Advantage measures (need First Defense #513 and the #4 / Azazel #67 comparison), conditional endurance (needs measured discharge under a declared workload and mission-service observation), resource axes beyond storage (ADR-0020 pending) |
+| Tests | as UI-03, plus three UI-05 checks in `test_ui_obsidian.py`; 337 passed, 6 failed (real-process, macOS) |
+| Go/No-Go | Go for review. Not merged. |

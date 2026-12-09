@@ -1026,7 +1026,7 @@
       var setup = state.model.setup || {};
       return {
         facts: ["能力の状態：" + text(cap.state) + "（権限ではない）", "HG-05：" + (setup.hg05 ? word(setup.hg05).ja : "未取得")],
-        limits: ["電力・PSI・温度は測っていない（UI-04：ADR とセキュリティレビューが先）", "残り時間や閾値は推定しない",
+        limits: ["電力・PSI・温度は測っていない（ADR-0020 提案中、未承認）", "残り時間や閾値は推定しない",
           "装置の稼働は任務の継続の証拠ではない"]
       };
     },
@@ -1108,11 +1108,12 @@
     add(panel, el("h3", "sr-only", "重要な制約"), constraintStrip(), guidance("integrated"));
     var twin = el("div", "twin");
     add(twin, socDigest(), nocDigest());
+    var overlap = correlationCard();
     var ops = el("div", "ops");
     add(ops, copMap(), throughputCard());
     var sus = el("div", "ops ops-3");
     add(sus, storageRing(), unitMap(true), stageTrack(false));
-    add(panel, twin, ops, sus, nextCard(s.next));
+    add(panel, twin, overlap, ops, sus, nextCard(s.next));
   }
 
   /* Resources the sustainment screen needs and the read model does not carry.
@@ -1157,8 +1158,147 @@
         block("維持している能力"), chips(cap.retained, ""), block("失っている能力"), chips(cap.lost, "dim")], wide: true });
   }
 
+  /* -- UI-05: sustainment and correlation -----------------------------------------
+     Seven separate axes, never added up. Each row says what was observed and
+     what it does not show. A running node is not evidence of a continuing
+     mission; a detection is not enforcement; a time coincidence is not a cause. */
+
+  function sourceFreshness() {
+    var tally = { fresh: 0, other: 0 };
+    var loop = section("edge_loop") || {};
+    [section("noc"), section("services"), section("knowledge_status"), section("mio_status"), loop.intake, loop.recent, loop.explainer]
+      .forEach(function (s) {
+        if (!s) { tally.other++; return; }
+        var f = s.source && s.source.freshness || s.freshness;
+        if (f === "fresh") { tally.fresh++; } else { tally.other++; }
+      });
+    return tally;
+  }
+
+  function continuityRow(axis, value, evidence, caveat) {
+    var tr = el("tr");
+    var th = el("th", null, axis); th.scope = "row";
+    var v = el("td");
+    v.appendChild(value instanceof Node ? value : badge(value));
+    add(tr, th, v, el("td", null, evidence), el("td", "small", caveat));
+    return tr;
+  }
+
+  function continuityMatrix() {
+    var s = state.model.summary || {};
+    var cap = section("capability") || {};
+    var edge = section("edge_core") || {};
+    var services = section("services");
+    var units = services && services.snapshot && Array.isArray(services.snapshot.units) ? services.snapshot.units : [];
+    var running = units.filter(function (u) { return u.active_state === "active"; }).length;
+    var storage = section("storage");
+    var root = storage && Array.isArray(storage.locations) ? storage.locations.filter(function (l) { return l.label === "state_root"; })[0] : null;
+    var fr = sourceFreshness();
+    var guide = state.model.setup || {};
+    var pending = (guide.steps || []).filter(function (st) { return st.status !== "done" && st.status !== "not-applicable"; }).length;
+    var table = el("table", "loc continuity");
+    var head = el("tr");
+    ["軸", "状態", "観測したこと", "これが示さないこと"].forEach(function (h) { var th = el("th", null, h); th.scope = "col"; head.appendChild(th); });
+    var thead = el("thead"); thead.appendChild(head);
+    var tbody = el("tbody");
+    add(tbody,
+      continuityRow("Nexus 自身", services ? services.status : "not_collected",
+        units.length ? "稼働中の unit " + running + " / " + units.length : "unit の観測なし", "装置が動いていても任務が続いているとは限らない"),
+      continuityRow("防御能力", edge.status || null,
+        "能力の状態 " + text(cap.state) + "（維持 " + (cap.retained || []).length + "・喪失 " + (cap.lost || []).length + "）。執行は Edge、Nexus は observe-only",
+        "CORE／LITE／FULL は権限ではない。防御が効いたことは示さない"),
+      continuityRow("通信経路", (s.communication || {}).status, "受動観測の既定経路", "到達性・サービスに届くことは測っていない"),
+      continuityRow("任務必須サービス", "unknown", "独立したサービス観測は無い", "未知を正常として扱わない"),
+      continuityRow("資源の制約", storage ? storage.status : "not_collected",
+        root && root.total_bytes > 0 ? "状態の保存先の空き " + (root.available_bytes / root.total_bytes * 100).toFixed(1) + "%。電力・PSI・温度は未計測（ADR-0020 提案中）" : "保存容量の観測なし",
+        "残り時間は推定しない"),
+      continuityRow("観測の確度", fr.other ? "unknown" : "fresh", "新しい情報源 " + fr.fresh + "・それ以外（古い・不明・未取得）" + fr.other,
+        "新しいことは正しいことではない"),
+      continuityRow("復旧の可能性", guide.status === "read" ? (pending ? "needed" : "done") : guide.status || null,
+        guide.status === "read" ? "セットアップの未完了 " + pending + " 手順" + (explainerBroken() ? "・説明器のチェーン破損" : "") : "セットアップ手順は未取得",
+        "手順があることは、復旧できることの証明ではない"));
+    add(table, el("caption", null, "7 つの軸は別々に読みます。合計した点数はありません。"), thead, tbody);
+    var box = el("article", "card wide tone-info");
+    add(box, el("h3", null, "任務継続の見取り図"), scrollable(table), evaluatedAt());
+    return box;
+  }
+
+  /* Effects the read model cannot show yet, said with what would be needed. */
+  function effectCards() {
+    var out = [];
+    out.push(card("防御効果（Temporal Advantage）", "unknown", { time: evaluatedAt(), children: [
+      el("p", null, "表示できません。このノードは observe-only で、実行された防御はありません（実行結果は常に「なし」）。"),
+      el("p", "small", "攻撃進行の抑制・対応時間・正常サービスへの影響・獲得した時間・復旧時間・防御に要した資源は、First Defense（#513）以後に、#4／Azazel #67 の比較実験で独立に観測されてから表示します。")] }));
+    out.push(card("継続可能時間の条件付き推定", "unknown", { time: evaluatedAt(), children: [
+      el("p", null, "出しません。推定に要る実測（放電の推移、宣言した負荷、任務必須サービスの観測）がありません。"),
+      el("p", "small", "電池残量は ADR-0020 が承認されれば読めますが、それだけでは残り時間になりません。")] }));
+    return out;
+  }
+
+  /* SOC and NOC observations that happened close in time, side by side.
+     The window is a display choice, not a detection rule; nothing is inferred. */
+  var CORRELATION_WINDOW_S = 300;
+
+  function nocEvents() {
+    var noc = section("noc");
+    var snap = noc && noc.snapshot;
+    if (!snap || typeof snap.observed_at !== "number") { return []; }
+    var out = [];
+    var ifs = snap.interfaces && Array.isArray(snap.interfaces.value) ? snap.interfaces.value : [];
+    ifs.forEach(function (i) {
+      var q = i.quality && i.quality.state === "observed" ? i.quality.value : null;
+      if (q && (q.rx_errors_delta + q.tx_errors_delta + q.rx_dropped_delta + q.tx_dropped_delta) > 0) {
+        out.push({ at: snap.observed_at, what: "interface " + i.ifindex + " で誤り・破棄 " +
+          (q.rx_errors_delta + q.tx_errors_delta) + " / " + (q.rx_dropped_delta + q.tx_dropped_delta) + "（約 1 秒の計測）" });
+      }
+      if (i.carrier && i.carrier.state === "observed" && i.carrier.value === false && i.operstate && i.operstate.value === "down") {
+        out.push({ at: snap.observed_at, what: "interface " + i.ifindex + " の link が落ちている" });
+      }
+    });
+    var comm = (state.model.summary || {}).communication || {};
+    if (comm.status === "path_down_observed" || comm.status === "no_default_route_observed") {
+      out.push({ at: snap.observed_at, what: word(comm.status).ja });
+    }
+    return out;
+  }
+
+  function correlationCard() {
+    var loop = section("edge_loop") || {};
+    var rows = loop.recent && loop.recent.snapshot && Array.isArray(loop.recent.snapshot.incidents) ? loop.recent.snapshot.incidents : [];
+    var noc = nocEvents();
+    var pairs = [];
+    rows.forEach(function (r) {
+      if (typeof r.last_seen !== "number") { return; }
+      noc.forEach(function (n) {
+        var gap = Math.abs(n.at - r.last_seen);
+        if (gap <= CORRELATION_WINDOW_S) { pairs.push({ inc: r, noc: n, gap: gap }); }
+      });
+    });
+    var box = el("article", "card wide tone-info");
+    box.appendChild(el("h3", null, "SOC と NOC の観測の重なり（時刻のみ）"));
+    if (!pairs.length) {
+      add(box, el("p", null, rows.length && noc.length ? "前後 " + (CORRELATION_WINDOW_S / 60) + " 分以内に重なる観測はありません。" :
+        "並べられる観測がありません（" + (!rows.length ? "SOC の保持一覧が空か読めない" : "NOC 側に誤り・破棄・link 断の観測が無い") + "）。"),
+        el("p", "small", "NOC の観測は最新の 1 回分だけで、履歴はありません。重ならないことは、無関係であることの証明ではありません。"));
+      return box;
+    }
+    var table = el("table", "loc");
+    var head = el("tr");
+    ["SOC：インシデント（最終観測）", "NOC：観測", "時刻差"].forEach(function (h) { var th = el("th", null, h); th.scope = "col"; head.appendChild(th); });
+    var thead = el("thead"); thead.appendChild(head);
+    var tbody = el("tbody");
+    pairs.forEach(function (p) {
+      var tr = el("tr");
+      add(tr, cell(null, text(p.inc.incident_id) + "・severity " + text(p.inc.most_severe)), cell(null, p.noc.what), cell("num", Math.round(p.gap) + " 秒"));
+      tbody.appendChild(tr);
+    });
+    add(table, thead, tbody);
+    add(box, scrollable(table), el("p", "note warn", "▲ 時間的に近いだけです。攻撃が通信を乱したのか、混雑や故障なのかは、この表からは分かりません。"));
+    return box;
+  }
+
   function sustainment(panel) {
-    panel.appendChild(guidance("sustainment"));
+    add(panel, guidance("sustainment"), continuityMatrix());
     var top = el("div", "ops ops-2");
     add(top, storageRing(), unitMap(true));
     panel.appendChild(top);
@@ -1167,6 +1307,7 @@
       el("p", null, "任務に必須のサービスを独立に観測する仕組みはまだありません。Nexus や link が動いていることは、任務が続いている証拠になりません。"),
       el("p", "small", "装置の稼働・通信経路・資源は下と NOC 画面に分けて示します。")] }),
       resourceGaps(), capabilityCard());
+    effectCards().forEach(function (c) { grid.appendChild(c); });
     panel.appendChild(grid);
     var c = detailCards();
     detailView(panel, "sustainment", "詳細ビュー：保存容量・サービス・M.I.O. の上限", [c.storage, c.services,
