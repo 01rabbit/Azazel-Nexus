@@ -261,16 +261,31 @@ def test_static_files_are_served(served, name, kind):
     assert body == (CONSOLE / "static" / name).read_bytes()
 
 
-def test_page_has_three_views_dashboard_first_and_the_authority_line(served):
+def test_page_has_the_field_cop_screens_dashboard_first_and_the_authority_line(served):
     response, body = _get(served, "/", "127.0.0.1:8450")
     page = body.decode()
-    tabs = [page.index(f'id="tab-{name}"') for name in ("dashboard", "loop", "net")]
+    order = ["dashboard", "soc", "noc", "loop", "sustainment", "recovery", "net"]
+    tabs = [page.index(f'id="tab-{name}"') for name in order]
     assert tabs == sorted(tabs)
+    for name in order:
+        assert f'id="panel-{name}"' in page
     assert 'id="tab-dashboard" aria-controls="panel-dashboard" aria-selected="true"' in page
-    assert 'class="view-field mode-day"' in page  # DAY is the default
-    assert 'id="mode-night"' in page
+    assert 'class="view-field mode-day"' in page  # 現場 and 昼 are the defaults
+    assert 'id="mode-night"' in page and 'id="view-analyst"' in page
     assert "判断と遮断は Edge だけが行います" in page
     assert "__CSRF_TOKEN__" not in page
+
+
+def test_visible_words_are_japanese():
+    page = (CONSOLE / "static" / "index.html").read_text()
+    for word in (">DAY<", ">NIGHT<", "INTEGRATED", "SUSTAINMENT", "RECOVERY"):
+        assert word not in page, word
+    cop = (CONSOLE / "static" / "cop.js").read_text()
+    for word in ("NOT MEASURED", "MODEL NOT PROVIDED", "ROLE UNKNOWN", "LAB HOST"):
+        assert word not in cop, word
+    state = (CONSOLE / "console_state.py").read_text()
+    for word in ("UPSTREAM", "INTAKE", "EXPLAIN", '"AUDIT"'):
+        assert word not in state, word
 
 
 # -- the page's colour rules (run with node) ----------------------------------------------
@@ -370,3 +385,39 @@ def test_install_copies_every_console_file():
     script = (CONSOLE / "install.sh").read_text()
     for path in sorted(CONSOLE.glob("*.py")) + sorted((CONSOLE / "static").iterdir()):
         assert f" {path.name}" in script, path.name
+
+
+# -- units: the loop's audit writer and helpers that are idle by design -----------------
+
+
+def _unit(name, load="loaded", active="inactive", status="read"):
+    if status != "read":
+        return {"unit": name, "status": "unknown", "load_state": None, "active_state": None,
+                "sub_state": None, "reason_code": "bus_unavailable"}
+    return {"unit": name, "status": "read", "load_state": load, "active_state": active,
+            "sub_state": "dead", "reason_code": None}
+
+
+@pytest.mark.skipif(NODE is None, reason="node is not installed")
+def test_audit_box_shows_the_loop_writer_and_helpers_stay_neutral():
+    cop = (CONSOLE / "static" / "cop.js").read_text()
+    assert '["監査", ["azazel-auditd-loop.service"], "recovery"]' in cop
+    units = [_unit("azazel-auditd.service"), _unit("azazel-auditd-loop.service", active="active"),
+             _unit("azazel-auditd-loop.service"), _unit("azazel-mio-referenced.service", load="not-found"),
+             _unit("azazel-commissiond.service", active="failed"), _unit("azazel-edge-core.service", status="unknown"),
+             _unit("azazel-units-observe.service")]
+    looks = _cop(f"{json.dumps(units)}.map(function (u) {{ return cop.unitLook(u); }})")
+    assert looks[0] == ["u-none", "–", "待機（起動時の補助）"]      # the bootstrap helper is not a failure
+    assert looks[1] == ["u-active", "●", "稼働"]
+    assert looks[2] == ["u-idle", "○", "停止"]                      # the loop writer stopped is shown as stopped
+    assert looks[3] == ["u-none", "–", "この構成に無い"]
+    assert looks[4] == ["u-failed", "■", "失敗"]                    # a helper's failure is still a failure
+    assert looks[5] == ["u-none", "？", "不明"]                      # unknown is never green
+    assert looks[6][2].startswith("待機")
+    counted = _cop(f"cop.countedUnits({json.dumps(units)}).map(function (u) {{ return u.unit; }})")
+    assert counted == ["azazel-auditd-loop.service", "azazel-auditd-loop.service",
+                       "azazel-commissiond.service", "azazel-edge-core.service"]
+    # Nothing on this node pulled it in: neutral and not counted.
+    idle = [_unit("azazel-watchdog.service", load="not-loaded")]
+    assert _cop(f"cop.unitLook({json.dumps(idle[0])})")[0] == "u-none"
+    assert _cop(f"cop.countedUnits({json.dumps(idle)}).length") == 0

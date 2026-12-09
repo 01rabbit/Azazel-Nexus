@@ -13,8 +13,17 @@ pre { font-family: var(--mono); font-size: .85em; white-space: pre-wrap; overflo
   padding: .5rem .75rem; background: var(--bg); border: 1px solid var(--line); border-radius: var(--radius); }
 #panels > section > p.small { max-width: 60rem; }
 /* On touch the rail names the screen; the dashboard's title gives its height to the content (as on the Field COP). */
-.pointer-coarse #panel-dashboard > h2 { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+.pointer-coarse.view-field #panel-dashboard > h2 { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
 .pointer-coarse .tabs [role=tab] .tab-ja { font-size: .875rem; }
+/* Seven screens instead of the Field COP's five: on the pilot's 563 px high screen a
+   100 px row would push two of them below the fold, so each row is 76 px (about 15 mm,
+   above the 12 mm the measurement asks for any control; the Field COP gave the rail 20 mm). */
+.pointer-coarse .tabs [role=tab] { min-height: 76px; }
+.pointer-coarse .tabs { gap: 2px; }
+/* In the field level every word is Japanese: the machine code beside a state word is the
+   analyst's and shows only in 詳細. */
+.view-field .en { display: none !important; }
+.kicker { letter-spacing: .06em; }
 
 /* -- linked loop ------------------------------------------------------------------ */
 .loop { display: flex; flex-wrap: wrap; align-items: stretch; gap: .75rem 0; padding: 1rem; margin: 1rem 0;

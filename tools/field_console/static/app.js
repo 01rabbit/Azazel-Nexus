@@ -1,6 +1,6 @@
 // OBSIDIAN field console (prototype). Builds the page from /api/dashboard,
-// /api/state and /api/net. The dashboard itself is drawn by cop.js (the Field
-// COP's field view, #535). Text from the host is always set as text, never
+// /api/state and /api/net. The five Field COP screens (#535) are drawn by
+// cop.js. Text from the host is always set as text, never
 // parsed as HTML.
 "use strict";
 
@@ -35,21 +35,30 @@ async function api(path, body) {
   return { ok: res.ok, status: res.status, value };
 }
 
-// -- display mode (DAY by default, NIGHT for dark rooms) -------------------------
-// Presentation only, kept in memory for this page, as on the Field COP.
-const view = { mode: "day" };
+// -- detail level and display mode ------------------------------------------------
+// 現場 (field) by default with 詳細 (detail) one press away, and 昼 (light, the
+// default) or 夜 (dark), as on the Field COP. Presentation only, kept in memory.
+const view = { level: "field", mode: "day" };
 function applyView() {
   // The pilot's Firefox reports no coarse pointer while its touch screen works
   // (Field COP measurement, 2026-12-09): touch points count as well.
   const coarse = Boolean(window.matchMedia && window.matchMedia("(pointer: coarse)").matches) ||
     (typeof navigator !== "undefined" && navigator.maxTouchPoints > 0);
-  document.documentElement.className = `view-field mode-${view.mode}${coarse ? " pointer-coarse" : ""}`;
+  document.documentElement.className = `view-${view.level} mode-${view.mode}${coarse ? " pointer-coarse" : ""}`;
   for (const m of ["day", "night"]) {
     document.getElementById(`mode-${m}`).setAttribute("aria-pressed", view.mode === m ? "true" : "false");
   }
+  for (const v of ["field", "analyst"]) {
+    document.getElementById(`view-${v}`).setAttribute("aria-pressed", view.level === v ? "true" : "false");
+  }
+  if (window.FieldCop) window.FieldCop.setView(view.level);
 }
+function setLevel(level) { view.level = level; applyView(); }
 for (const m of ["day", "night"]) {
   document.getElementById(`mode-${m}`).addEventListener("click", () => { view.mode = m; applyView(); });
+}
+for (const v of ["field", "analyst"]) {
+  document.getElementById(`view-${v}`).addEventListener("click", () => setLevel(v));
 }
 if (window.matchMedia) {
   const mq = window.matchMedia("(pointer: coarse)");
@@ -58,16 +67,18 @@ if (window.matchMedia) {
 applyView();
 
 // -- tabs ----------------------------------------------------------------------
+// The five Field COP screens share one read (/api/dashboard); the linked loop
+// reads /api/state; network roles read /api/net when opened.
+const COP_TABS = new Set(["dashboard", "soc", "noc", "sustainment", "recovery"]);
 const tabs = [...document.querySelectorAll('[role="tab"]')];
-const POLL = { dashboard: 5000, loop: 10000 };
 let current = "dashboard";
 let pollTimer = null;
 function schedule() {
   clearTimeout(pollTimer);
-  const ms = POLL[current];
+  const ms = COP_TABS.has(current) ? 5000 : current === "loop" ? 10000 : 0;
   if (!ms) return;
   pollTimer = setTimeout(async () => {
-    await (current === "dashboard" ? refreshDashboard() : refresh());
+    await (COP_TABS.has(current) ? refreshDashboard() : refresh());
     schedule();
   }, ms);
 }
@@ -83,7 +94,7 @@ function select(tab) {
   current = name;
   document.getElementById("conn").replaceChildren();
   if (name === "net") loadNet();
-  else if (name === "dashboard") refreshDashboard();
+  else if (COP_TABS.has(name)) refreshDashboard();
   else refresh();
   schedule();
 }
@@ -103,8 +114,9 @@ tabs.forEach((t, i) => {
   });
 });
 
-// -- view 1: dashboard (the Field COP's field view) --------------------------------
-const dash = { labels: null, model: null, lastOk: null, fail: null, announced: "" };
+// -- views 1-5: the Field COP screens (drawn by cop.js) ----------------------------
+const dash = { labels: null, model: null, lastOk: null, fail: null };
+if (window.FieldCop) window.FieldCop.hooks({ go, applyView: (level) => setLevel(level) });
 
 function originLine() {
   const box = document.getElementById("origin");
@@ -113,19 +125,19 @@ function originLine() {
   const origin = m.origin || {};
   const parts = [];
   if (origin.kind === "fixture") {
-    parts.push(h("p", { class: "banner" }, "fixture 表示：保存済みの read model を表示しています。このノードの現在の状態ではありません。"));
+    parts.push(h("p", { class: "banner" }, "保存済みの記録を表示しています（fixture）。このノードの今の状態ではありません。"));
   } else {
     parts.push(h("p", { class: "small" }, `出所：このノードの ${show(origin.reader)}（${show(origin.account)} で読取）と、この画面が直接読んだ資源`));
   }
   if (m.read_model && m.read_model.status !== "read") {
-    parts.push(h("p", { class: "banner bad" }, "read model を取得できません。状態はすべて「不明」として扱います。"));
+    parts.push(h("p", { class: "banner bad" }, "状態の読み取りモデルを取得できません。状態はすべて「不明」として扱います。"));
   }
   box.replaceChildren(...parts);
 }
 
 function connLine() {
   const box = document.getElementById("conn");
-  if (current !== "dashboard") return;
+  if (!COP_TABS.has(current)) return;
   if (dash.fail) {
     const kept = dash.model && dash.lastOk
       ? `下の内容は ${new Date(dash.lastOk).toLocaleTimeString("ja-JP")} に取得した前回の表示です。現在の状態を確かめたものではありません。`
@@ -136,34 +148,18 @@ function connLine() {
   }
 }
 
-function drawDashboard() {
-  const panel = document.getElementById("dashboard");
-  if (!dash.model || !dash.labels || !window.FieldCop) {
+function drawUnread() {
+  for (const name of COP_TABS) {
+    const panel = document.getElementById(`panel-${name}`);
+    if (panel.querySelector(".headline, .card")) continue;
     panel.replaceChildren(h("div", { class: "headline tone-unknown" },
       h("div", { class: "headline-body" }, h("p", { class: "headline-text" }, "状態を読めていません"),
         h("p", { class: "headline-where" }, "読めるまでは、どの項目も正常とは扱いません。"))));
-    return;
   }
-  const keepY = window.scrollY;
-  const active = document.activeElement;
-  const focusKey = active && active.dataset && active.dataset.focusKey;
-  let said;
-  try {
-    said = window.FieldCop.render(panel, dash.model, dash.labels, { go, rerender: drawDashboard });
-  } catch (e) {
-    panel.replaceChildren(h("p", { class: "banner bad" }, "この画面を表示できません（表示側の内部エラー）。"));
-    return;
-  }
-  if (focusKey) {
-    for (const n of panel.querySelectorAll("[data-focus-key]")) {
-      if (n.dataset.focusKey === focusKey) { n.focus({ preventScroll: true }); break; }
-    }
-  }
-  if (window.scrollY !== keepY) window.scrollTo(0, keepY);
-  if (said && said !== dash.announced) { dash.announced = said; document.getElementById("live").textContent = said; }
 }
 
 async function refreshDashboard() {
+  const started = { wall: Date.now(), monotonic: performance.now() };
   try {
     if (!dash.labels) {
       const l = await api("/static/labels.json");
@@ -173,7 +169,7 @@ async function refreshDashboard() {
     const { ok, value } = await api("/api/dashboard");
     if (!ok) {
       dash.fail = value && value.error ? value.error : "サーバーから状態を読めませんでした。";
-    } else if (!value || value.schema !== "azazel-nexus/ui-model/1") {
+    } else if (!value || value.schema !== "azazel-nexus/ui-model/1" || typeof value.sections !== "object") {
       dash.fail = "応答の形式が想定と違うため、表示に使いませんでした。";
     } else {
       dash.model = value;
@@ -185,17 +181,34 @@ async function refreshDashboard() {
   }
   originLine();
   connLine();
-  drawDashboard();
+  if (!dash.model || !dash.labels || !window.FieldCop) { drawUnread(); return; }
+  try {
+    window.FieldCop.update(dash.model, dash.labels, { lastOk: dash.lastOk, fail: Boolean(dash.fail), started });
+  } catch (e) {
+    document.getElementById("panel-dashboard").replaceChildren(
+      h("p", { class: "banner bad" }, "この画面を表示できません（表示側の内部エラー）。"));
+  }
 }
 
-// -- view 2: linked loop ----------------------------------------------------------
+// -- view 6: linked loop ----------------------------------------------------------
+// A state word from the node in Japanese, through the Field COP's vocabulary
+// when it has the word; otherwise as written.
+function ja(v) {
+  const words = dash.labels && dash.labels.words;
+  return words && typeof v === "string" && Object.prototype.hasOwnProperty.call(words, v) ? words[v][0] : show(v);
+}
+function reasonJa(code) {
+  const reasons = dash.labels && dash.labels.reasons;
+  return reasons && Object.prototype.hasOwnProperty.call(reasons, code) ? reasons[code] : show(code);
+}
+const SUB_STATES = { running: "実行中", exited: "終了済み", dead: "停止", failed: "失敗", waiting: "待機", listening: "待ち受け", start: "起動中" };
 function unitWord(u) {
   if (!u || u.active === null) return ["unknown", UNKNOWN];
-  if (u.active === "active") return ["ok", `動作中（${show(u.sub)}）`];
+  if (u.active === "active") return ["ok", `動作中（${SUB_STATES[u.sub] || show(u.sub)}）`];
   if (u.active === "failed") return ["bad", "失敗"];
   if (u.active === "activating" || u.active === "reloading") return ["warn", "起動中"];
   if (u.load === "not-found") return ["unknown", "未導入"];
-  return ["warn", `停止（${show(u.active)}）`];
+  return ["warn", `停止（${ja(u.active)}）`];
 }
 
 function nodeLines(node, state) {
@@ -204,9 +217,9 @@ function nodeLines(node, state) {
   switch (node.key) {
     case "upstream": return [line(`既定経路: ${show(node.detail && node.detail.default_route_interface)}`)];
     case "edge": return [
-      line(`ゲートウェイ観測: ${show(s.gateway_observation && s.gateway_observation.status)}` +
-        (s.gateway_observation && s.gateway_observation.reason_code ? `（${s.gateway_observation.reason_code}）` : "")),
-      line(`観測: ${show(s.observation && s.observation.status)}`),
+      line(`ゲートウェイ観測: ${ja(s.gateway_observation && s.gateway_observation.status)}` +
+        (s.gateway_observation && s.gateway_observation.reason_code ? `（${reasonJa(s.gateway_observation.reason_code)}）` : "")),
+      line(`観測: ${ja(s.observation && s.observation.status)}`),
       line(`遮断の準備: ${s.enforcement && s.enforcement.ready === true ? "整っている（Edge 側）" : s.enforcement && s.enforcement.ready === false ? "整っていない" : UNKNOWN}`),
     ];
     case "intake": return [line("Edge のイベントを記録へ取り込む")];
@@ -215,14 +228,14 @@ function nodeLines(node, state) {
       line(`待ち: ${show(s.explainer && s.explainer.pending)}`),
     ];
     case "knowledge": return [
-      line(`準備: ${show(s.knowledge && s.knowledge.readiness)}`),
+      line(`準備: ${ja(s.knowledge && s.knowledge.readiness)}`),
       line(`静的項目: ${show(s.knowledge && s.knowledge.static_count)}`),
-      line(`状態: ${show(s.knowledge && s.knowledge.status)}`),
+      line(`状態: ${ja(s.knowledge && s.knowledge.status)}`),
     ];
     case "mio": {
       const o = state.ollama || {};
       return [
-        line(`上限: ${show(s.mio && s.mio.ceiling)}`),
+        line(`上限: ${ja(s.mio && s.mio.ceiling)}`),
         line(`Ollama: ${o.reachable ? `応答あり・モデル ${o.models.length} 個・読み込み中 ${o.loaded.length} 個` : "応答なし"}`),
       ];
     }
@@ -260,7 +273,7 @@ function renderLoop(state) {
   });
   parts.push(h("div", { class: "link-gap", "aria-hidden": "true" }));
   parts.push(h("div", { class: "node design" },
-    h("span", { class: "kicker" }, "DECEPTION"),
+    h("span", { class: "kicker" }, "設計段階"),
     h("span", { class: "node-name" }, state.deception.name),
     badge("unknown", state.deception.state),
     h("span", { class: "node-line" }, "この試作は何も動かしません。")));
@@ -312,7 +325,7 @@ function renderIncidents(inc) {
     h("thead", {}, h("tr", {}, ["ID", "状態", "件数", "重大度", "Edge の判断", "最終"].map((t) => h("th", { scope: "col" }, t)))),
     h("tbody", {}, inc.rows.map((r) => h("tr", {},
       h("td", { class: "mono" }, show(r.incident_id)), h("td", {}, show(r.state)), h("td", {}, show(r.count)),
-      h("td", {}, show(r.most_severe)), h("td", {}, r.edge_would ? `Edge would ${r.edge_would}` : UNKNOWN),
+      h("td", {}, show(r.most_severe)), h("td", {}, r.edge_would ? `未実行の判断：${r.edge_would}` : UNKNOWN),
       h("td", { class: "mono" }, show(r.last_seen)))))));
 }
 
@@ -331,9 +344,9 @@ function renderNexus(state) {
   const o = state.ollama || {};
   const rows = [
     ["status --json", s.readable ? `読めた（${show(s.as_of)}）` : "読めなかった"],
-    ["Edge の判断・遮断", s.enforcement && s.enforcement.observe_only === true ? "観測のみ（observe-only）" : show(s.enforcement && s.enforcement.reason_code)],
-    ["監査", show(s.audit && s.audit.status)],
-    ["M.I.O. 状態", show(s.mio && s.mio.status)],
+    ["Edge の判断・遮断", s.enforcement && s.enforcement.observe_only === true ? "観測のみ" : reasonJa(s.enforcement && s.enforcement.reason_code)],
+    ["監査", ja(s.audit && s.audit.status)],
+    ["M.I.O. 状態", ja(s.mio && s.mio.status)],
     ["Ollama のモデル", o.models && o.models.length ? o.models.join(", ") : UNKNOWN],
     ["読み込み中のモデル", o.loaded && o.loaded.length ? o.loaded.join(", ") : "なし"],
   ];
@@ -362,7 +375,7 @@ async function refresh() {
   }
 }
 
-// -- view 3: network roles ---------------------------------------------------------
+// -- view 7: network roles ---------------------------------------------------------
 const net = { data: null, roles: {}, uplinkMode: "", lastPlanOk: false, timer: null };
 
 function kindWord(d) {
@@ -538,5 +551,6 @@ document.getElementById("btn-apply").addEventListener("click", async () => {
   await loadNet(true);
 });
 
-const start = { "#net": "tab-net", "#loop": "tab-loop" }[location.hash] || "tab-dashboard";
-select(document.getElementById(start));
+// A link such as #soc opens that screen; anything else opens the dashboard.
+const named = /^#[a-z]+$/.test(location.hash) ? document.getElementById(`tab-${location.hash.slice(1)}`) : null;
+select(named && named.getAttribute("role") === "tab" ? named : document.getElementById("tab-dashboard"));

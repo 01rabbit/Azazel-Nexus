@@ -135,5 +135,16 @@ class Dashboard:
             if self._cache and 0 <= now - self._cache[0] < CACHE_S:
                 return self._cache[1], self._cache[2]
             status, body = self._build()
-            self._cache = (now, status, body)
+            # As ui_serve: a document that says an observation is ready carries a
+            # freshness budget of its own (≤ 2 s), so it is never served again.
+            self._cache = None if _ready_route(body) else (now, status, body)
             return status, body
+
+
+def _ready_route(body: bytes) -> bool:
+    try:
+        sections = json.loads(body).get("sections") or {}
+    except (ValueError, AttributeError):
+        return False
+    return any(isinstance(sections.get(name), dict) and sections[name].get("available") is True
+               for name in ("observation", "gateway_observation"))

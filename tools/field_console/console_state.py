@@ -31,18 +31,18 @@ UNKNOWN = None
 #: The loop as the console draws it, in order, then Deception beside it.
 #: `units` decide whether a node counts as active; `extra` are shown only.
 NODES = (
-    {"key": "upstream", "name": "上流", "kicker": "UPSTREAM", "units": ()},
-    {"key": "edge", "name": "Edge ゲートウェイ（観測）", "kicker": "EDGE",
+    {"key": "upstream", "name": "上流", "kicker": "外側", "units": ()},
+    {"key": "edge", "name": "Edge ゲートウェイ（観測）", "kicker": "観測",
      "units": ("azazel-debian-gateway", "azazel-edge-gateway"),
      "extra": ("azazel-debian-gateway-ap", "azazel-debian-gateway-dns",
                "azazel-gateway-observation-watch")},
-    {"key": "intake", "name": "取り込み", "kicker": "INTAKE", "units": ("azazel-edge-intaked",)},
-    {"key": "explain", "name": "説明", "kicker": "EXPLAIN", "units": ("azazel-incident-explaind",)},
-    {"key": "knowledge", "name": "Knowledge Lite", "kicker": "KNOWLEDGE",
+    {"key": "intake", "name": "取り込み", "kicker": "受信", "units": ("azazel-edge-intaked",)},
+    {"key": "explain", "name": "説明", "kicker": "説明", "units": ("azazel-incident-explaind",)},
+    {"key": "knowledge", "name": "Knowledge Lite", "kicker": "参照",
      "units": ("azazel-knowledge-lited",)},
-    {"key": "mio", "name": "M.I.O. 助言", "kicker": "M.I.O.", "units": ("azazel-mio-entryd",),
+    {"key": "mio", "name": "M.I.O. 助言", "kicker": "助言", "units": ("azazel-mio-entryd",),
      "extra": ("ollama",)},
-    {"key": "audit", "name": "監査", "kicker": "AUDIT", "units": ("azazel-auditd-loop",)},
+    {"key": "audit", "name": "監査", "kicker": "記録", "units": ("azazel-auditd-loop",)},
 )
 
 
