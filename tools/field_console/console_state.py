@@ -97,7 +97,7 @@ def restart_service(unit: str, run=_run) -> dict:
         return {"ok": False, "error": "この画面から再起動できるサービスではありません。"}
     if unit == "azazel-field-console":
         # Answer first; the restart lands a moment later.
-        rc, _ = run(["systemd-run", "--on-active=2", "--unit=azazel-field-console-restart",
+        rc, _ = run(["systemd-run", "--on-active=2", "--unit=azazel-field-console-restart", "--collect",
                      "/bin/systemctl", "restart", "azazel-field-console.service"], 10.0)
     else:
         rc, _ = run(["systemctl", "restart", "--no-block", unit + ".service"], 10.0)
