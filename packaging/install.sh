@@ -466,21 +466,51 @@ fi
 
 systemctl daemon-reload
 
-# Masked, not merely disabled. A disabled unit is one `systemctl start` away
-# from running; a masked one refuses until the activation controller unmasks
-# it, which it does only against a generation whose digest it just re-derived.
+# The governed units the controller never grants stay masked, not merely
+# disabled: a disabled unit is one `systemctl start` away from running. The
+# bootstrap path reads these links in /etc.
 systemctl mask azazel-commissiond.service
 systemctl mask azazel-auditd.service
-systemctl mask azazel-auditd-loop.service
 systemctl mask azazel-watchdog.service
-systemctl mask azazel-edge-core.service
-systemctl mask azazel-edge-gateway.service
-systemctl mask azazel-edge-probed.service
-systemctl mask azazel-incident-explaind.service
-systemctl mask azazel-edge-intaked.service
-systemctl mask azazel-mio-entryd.service
-systemctl mask azazel-mio-referenced.service
-systemctl mask azazel-knowledge-lited.service
+
+# The grantable units (ADR-0025). Each is enabled, so every boot queues its
+# start job, and that job runs only if this boot's pass wrote its grant
+# marker under /run (`ConditionPathExists=`) after `azazel-activated.service`
+# (`Requires=`, `After=`). Their masks are runtime masks, which end with the
+# boot: a persistent mask left by a withholding pass would give the next boot
+# no start job, and the controller holds no authority to start one.
+GRANTABLE_UNITS="azazel-auditd-loop.service azazel-edge-core.service azazel-edge-gateway.service azazel-edge-probed.service azazel-incident-explaind.service azazel-edge-intaked.service azazel-mio-entryd.service azazel-mio-referenced.service azazel-knowledge-lited.service"
+
+# An older build left persistent masks on them, which the controller (runtime
+# masks only) cannot lift. They are removed here and named in a note the next
+# pass records in the activation ledger. A link the operator placed by hand
+# looks the same and is removed too; the message below says so.
+unmasked=""
+for unit in $GRANTABLE_UNITS; do
+    link="/etc/systemd/system/$unit"
+    if [ -L "$link" ] && [ "$(readlink "$link")" = /dev/null ]; then
+        rm -f "$link"
+        unmasked="$unmasked $unit"
+    fi
+done
+if [ -n "$unmasked" ]; then
+    note=/var/lib/azazel/state/install-unmask.json
+    units_json=$(printf '"%s",' $unmasked)
+    umask 077
+    printf '{"schema":"azazel-install-unmask/v1","units":[%s]}\n' "${units_json%,}" > "$note.tmp"
+    umask 022
+    chown root:root "$note.tmp"
+    chmod 0600 "$note.tmp"
+    mv -f "$note.tmp" "$note"
+    systemctl daemon-reload
+    echo "Removed persistent masks an older build left on:$unmasked"
+    echo "The next activation pass records them. If you had masked any of"
+    echo "these yourself, mask it again with: systemctl mask --runtime <unit>"
+fi
+for unit in $GRANTABLE_UNITS; do
+    systemctl enable "$unit"
+    systemctl mask --runtime "$unit"
+done
 
 # Resolve this fixed rule name through tmpfiles configuration precedence so
 # administrator overrides are not bypassed. The vendor rule preserves existing

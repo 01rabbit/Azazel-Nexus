@@ -585,7 +585,7 @@ class SystemdUnitController(UnitController):
         if isinstance(text, bytes):
             text = text.decode("utf-8", "replace")
         word = str(text).strip()
-        if word == "masked":
+        if word in {"masked", "masked-runtime"}:
             return UnitState.MASKED
         if word == "enabled":
             return UnitState.ENABLED

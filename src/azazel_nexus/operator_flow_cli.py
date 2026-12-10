@@ -235,9 +235,11 @@ def collect(args, *, now, root=None):
             if not any(path(base + unit).is_file() for base in
                        ("/lib/systemd/system/", "/usr/lib/systemd/system/")):
                 missing_units.append(unit)
-            link = path("/etc/systemd/system/" + unit)
-            if link.is_symlink() and link.readlink() == Path("/dev/null"):
-                masks.append(unit)
+            for base, label in (("/etc/systemd/system/", unit),
+                                ("/run/systemd/system/", unit + " (runtime)")):
+                link = path(base + unit)
+                if link.is_symlink() and link.readlink() == Path("/dev/null"):
+                    masks.append(label)
         return Observation(
             State.UNKNOWN, "live unit state unobserved (no service-manager calls); observed masks: "
             + (", ".join(masks) if masks else "none")

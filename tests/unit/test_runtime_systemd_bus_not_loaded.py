@@ -175,3 +175,17 @@ def test_activation_pass_with_masked_unloaded_units_is_safe_not_rollback_failed(
     assert outcome.granted == ()
     assert all(manager.state(n) is UnitState.MASKED for n in names)
     assert list(AuditLedger(tmp_path / "var/lib/azazel/state/activation.jsonl"))
+
+
+@pytest.mark.parametrize("state", ["masked", "masked-runtime"])
+def test_an_unloaded_grantable_unit_with_a_runtime_mask_is_inactive(state):
+    """ADR-0025: a grantable unit's mask may be the runtime one."""
+
+    def exchange(interface, member, signature, body, **kwargs):
+        if member == "GetUnit":
+            return Reply("", [], no_such_unit=True)
+        if member == "GetUnitFileState":
+            return Reply("s", [state])
+        raise AssertionError(member)
+
+    assert SystemdUnitCalls(exchange)("GetInactiveState", "azazel-mio-entryd.service") is True

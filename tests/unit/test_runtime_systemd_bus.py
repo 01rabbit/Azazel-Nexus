@@ -744,3 +744,23 @@ def test_bus_session_sends_getall_of_the_unit_interface_for_a_grantable_unit():
     message = bus.messages[0]
     assert (message.path, message.interface, message.member, message.signature,
             message.body) == (path, PROPERTIES_INTERFACE, "GetAll", "s", [UNIT_INTERFACE])
+
+
+def test_a_grantable_units_mask_and_unmask_are_runtime_and_others_stay_persistent():
+    """ADR-0025: only the grantable units' masks end with the boot."""
+    calls = []
+
+    def exchange(interface, member, signature, body, **kwargs):
+        calls.append((member, body))
+        return Reply("a(sss)", [[]])
+
+    client = SystemdUnitCalls(exchange)
+    for unit in ("azazel-mio-entryd.service", "azazel-auditd.service"):
+        client("MaskUnitFiles", unit)
+        client("UnmaskUnitFiles", unit)
+    assert calls == [
+        ("MaskUnitFiles", [["azazel-mio-entryd.service"], True, False]),
+        ("UnmaskUnitFiles", [["azazel-mio-entryd.service"], True]),
+        ("MaskUnitFiles", [["azazel-auditd.service"], False, False]),
+        ("UnmaskUnitFiles", [["azazel-auditd.service"], False]),
+    ]
