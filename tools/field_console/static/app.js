@@ -260,24 +260,27 @@ function nodeLines(node, state) {
   }
 }
 
-// The lure: AP side only, answers and records, never blocks. Self-tests from the
-// gateway's own address are counted apart, as on the SOC screen.
+// Deception (prototype): upstream Suricata -> Edge redirects (decides, applies,
+// expires) -> relay -> decoy namespace. Nexus shows it; it applies nothing.
 function deceptionNode(d) {
   const line = (text) => h("span", { class: "node-line" }, text);
-  const l = d.lure || {};
-  const unit = d.unit || {};
-  const sm = l.summary || {};
-  let tone = "unknown", word = "読めない";
+  const units = d.units || {};
+  const names = [["azazel-wan-suricata", "上流の見張り"], ["azazel-edge-enforce", "Edge の誘導"],
+    ["azazel-decoy-relay", "中継"], ["azazel-lure-decoy", "おとり"]];
+  const down = names.filter(([u]) => !units[u] || units[u].active !== "active").map(([, w]) => w);
+  const edge = d.edge || {};
+  const redirects = d.redirects || [];
+  const evidenceOk = typeof d.evidence_age_s === "number" && d.evidence_age_s < 600;
+  let tone = "ok", word = "待受中";
+  if (down.length || !evidenceOk) [tone, word] = ["bad", "使えない"];
+  else if (redirects.length) [tone, word] = ["warn", "誘導中"];
+  else if (edge.redirects_24h) [tone, word] = ["warn", "誘導あり"];
   const lines = [];
-  if (l.state === "not_installed") { word = "未導入"; lines.push(line("おとりは入っていません")); }
-  else if (l.state === "read") {
-    const active = unit.active === "active";
-    const others = Math.max(0, (sm.last_24h || 0) - (sm.last_24h_self || 0));
-    [tone, word] = !active ? ["bad", "停止"] : others > 0 ? ["warn", "接触あり"] : ["ok", "待受中"];
-    lines.push(line(active ? "AP 側 2323・8081 で待受" : "待受が止まっています"),
-      line(`24 時間の接触: ${others} 件${sm.last_24h_self ? `（自己試験 ${sm.last_24h_self} 件は除く）` : ""}`),
-      line("答えて記録するだけで、遮断はしません"));
-  }
+  if (down.length) lines.push(line(`止まっている：${down.join("・")}`));
+  if (!evidenceOk) lines.push(line("おとりの切り離しを確かめられていません"));
+  lines.push(line(redirects.length ? `いま誘導中 ${redirects.length} 件` : "いま誘導中の送信元はありません"),
+    line(`24 時間：検知 ${edge.alerts_24h || 0}・誘導 ${edge.redirects_24h || 0}`),
+    line("誘導を決めて実行するのは Edge だけ"));
   return h("div", { class: `node tone-${tone}` },
     h("span", { class: "kicker" }, "おとり"),
     h("span", { class: "node-name" }, d.name || "Deception"),

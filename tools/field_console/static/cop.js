@@ -1768,7 +1768,7 @@
       el("span", "lp-fact", "1〜6 のすべてを記録"));
     var lure = lureLook();
     var dec = goButton("lp-audit lp-lure tone-" + lure.tone, "soc");
-    add(dec, el("span", "lp-role", "おとり"), el("span", "lp-name", "Deception（lure）"),
+    add(dec, el("span", "lp-role", "おとり"), el("span", "lp-name", "Deception"),
       el("span", "lp-state tone-" + lure.tone, LOOP_MARK[lure.tone] + " " + lure.word));
     lure.facts.forEach(function (f) { dec.appendChild(el("span", "lp-fact", f)); });
     add(band, aud, dec);
@@ -1782,29 +1782,33 @@
     return box;
   }
 
-  /* The lure (tools/lure): a listener on the AP side that answers like a
-     router's telnet and admin page and records each contact. Nobody has a
-     reason to touch it, so any contact is a sign worth a look; it blocks
-     nothing, and Edge alone decides. */
+  /* Deception (prototype, tools/edge_decoy): Suricata watches the upstream
+     side; Edge alone decides to redirect a scanning or brute-forcing source to
+     the decoy, applies it and lets it expire; a relay hands the flow into the
+     decoy's own network namespace over a slowed link; the decoy answers like
+     SSH and a router login page and records. Nexus only shows these. */
+  var DECEPTION_UNITS = [["azazel-wan-suricata", "上流の見張り"], ["azazel-edge-enforce", "Edge の誘導"],
+    ["azazel-decoy-relay", "中継"], ["azazel-lure-decoy", "おとり"]];
+
   function lureLook() {
     var light = state.loop && state.loop.light;
-    var l = light && light.lure;
-    var unit = light && light.units ? light.units["azazel-lure"] : null;
-    if (!l || l.state === "not_installed") { return { tone: "unknown", word: "未導入", facts: ["おとりは入っていません"], s: null }; }
-    if (l.state !== "read") { return { tone: "unknown", word: "読めない", facts: ["記録を読めません"], s: null }; }
-    var sm = l.summary || {};
-    var active = unit && unit.active === "active";
-    var last = (sm.latest || [])[0];
-    var own = sm.self_sources || [];
-    var mine = sm.last_24h_self || 0;
-    var others = Math.max(0, (sm.last_24h || 0) - mine);
-    var outside = (sm.latest || []).filter(function (e) { return own.indexOf(e.src) < 0; });
-    last = outside[0];
-    var facts = [active ? "AP 側 2323・8081 で待受" : "待受が止まっています", "24 時間の接触 " + others + " 件"];
-    if (mine) { facts.push("自己試験 " + mine + " 件は数えていません"); }
-    if (last) { facts.push("最新 " + shortTime(last.at) + " " + text(last.src) + " → " + (last.service === "http" ? "管理画面" : "telnet")); }
-    var tone = !active ? "bad" : others > 0 ? "warn" : "ok";
-    return { tone: tone, word: !active ? "停止" : tone === "warn" ? "接触あり" : "待受中", facts: facts, s: sm };
+    var d = light && light.deception;
+    if (!d) { return { tone: "unknown", word: "読めない", facts: ["記録を読めません"], d: null }; }
+    var units = d.units || {};
+    var down = DECEPTION_UNITS.filter(function (u) { return !units[u[0]] || units[u[0]].active !== "active"; });
+    var edge = d.edge || {};
+    var redirects = d.redirects || [];
+    var l = d.lure && d.lure.state === "read" ? d.lure.summary || {} : null;
+    var contacts = l ? l.redirected_24h || 0 : 0;
+    var evidenceOk = typeof d.evidence_age_s === "number" && d.evidence_age_s < 600;
+    var facts = [];
+    if (down.length) { facts.push("止まっている：" + down.map(function (u) { return u[1]; }).join("・")); }
+    if (!evidenceOk) { facts.push("おとりの切り離しを確かめられていません（Edge は誘導しません）"); }
+    facts.push(redirects.length ? "いま誘導中 " + redirects.length + " 件" : "いま誘導中の送信元はありません");
+    facts.push("24 時間：検知 " + (edge.alerts_24h || 0) + "・誘導 " + (edge.redirects_24h || 0) + "・おとりへの接触 " + contacts);
+    var tone = down.length || !evidenceOk ? "bad" : redirects.length ? "warn" : (edge.redirects_24h || contacts) ? "warn" : "ok";
+    var word = down.length || !evidenceOk ? "使えない" : redirects.length ? "誘導中" : tone === "warn" ? "誘導あり" : "待受中";
+    return { tone: tone, word: word, facts: facts, d: d, s: l };
   }
 
   function shortTime(iso) {
@@ -1814,32 +1818,93 @@
     return ("0" + d.getHours()).slice(-2) + ":" + ("0" + d.getMinutes()).slice(-2);
   }
 
+  function secondsWord(n) {
+    if (typeof n !== "number") { return "－"; }
+    return n <= 0 ? "まもなく解除" : "あと " + n + " 秒";
+  }
+
+  var PORT_WORD = { 22: "SSH（22）", 80: "Web（80）", 8080: "Web（8080）" };
+
+  function deceptionFlow(look) {
+    var d = look.d || {};
+    var units = d.units || {};
+    var edge = d.edge || {};
+    var steps = [
+      ["上流の見張り", "Suricata", (edge.alerts_24h || 0) + " 件検知", "azazel-wan-suricata"],
+      ["判断と誘導", "Edge", (edge.redirects_24h || 0) + " 件誘導・期限つき", "azazel-edge-enforce"],
+      ["隔離区画へ", "中継・帯域制限", "64 kbit/s・遅延 250 ms", "azazel-decoy-relay"],
+      ["おとり", "SSH・管理画面", (look.s ? look.s.redirected_24h || 0 : 0) + " 件記録", "azazel-lure-decoy"],
+    ];
+    var row = el("div", "dc-flow");
+    steps.forEach(function (st, i) {
+      var on = units[st[3]] && units[st[3]].active === "active";
+      var cell = el("div", "dc-step tone-" + (on ? "ok" : "bad"));
+      add(cell, el("span", "dc-role", st[0]), el("span", "dc-name", st[1]), el("span", "dc-fact", on ? st[2] : "止まっています"));
+      if (i) { row.appendChild(el("span", "dc-arrow", "→")); }
+      row.appendChild(cell);
+    });
+    return row;
+  }
+
   function lureCard() {
     var look = lureLook();
+    var d = look.d || {};
     var box = el("article", "card wide tone-" + look.tone);
-    add(box, el("h3", null, "Deception（lure）への接触"), el("p", null, look.facts.join("・")));
-    var rows = look.s ? look.s.latest || [] : [];
+    add(box, el("h3", null, "Deception：上流からの攻撃をおとりへ"), el("p", null, look.facts.join("・")), deceptionFlow(look));
+
+    var redirects = d.redirects || [];
+    if (redirects.length) {
+      var t = el("table", "kv lure-table");
+      var hr = el("tr");
+      ["誘導中の送信元", "狙った所", "解除まで"].forEach(function (h) { hr.appendChild(el("th", null, h)); });
+      t.appendChild(hr);
+      redirects.forEach(function (r) {
+        var tr = el("tr");
+        [text(r.src), PORT_WORD[r.port] || text(r.port), secondsWord(r.seconds_left)].forEach(function (v) { tr.appendChild(el("td", null, v)); });
+        t.appendChild(tr);
+      });
+      add(box, el("h4", null, "いま誘導している相手"), scrollable(t));
+    }
+
+    var recent = (d.edge && d.edge.recent) || [];
+    if (recent.length) {
+      var t2 = el("table", "kv lure-table");
+      var h2 = el("tr");
+      ["時刻", "送信元", "検知", "Edge の判断", "結果"].forEach(function (h) { h2.appendChild(el("th", null, h)); });
+      t2.appendChild(h2);
+      recent.slice(0, 6).forEach(function (r) {
+        var tr = el("tr");
+        var act = { redirect: "おとりへ誘導", throttle: "通信量の制限", notify: "通知のみ", observe: "観測のみ" }[r.action] || text(r.action);
+        var res = r.result === "applied" ? "実行した" : /protected/.test(String(r.reason) + String(r.result)) ? "守る通信なので見送り" :
+          r.result === "planned_not_applied" ? "計画のみ" : text(r.result);
+        [shortTime(new Date(r.at * 1000).toISOString()), text(r.src), (PORT_WORD[r.port] || text(r.port)) + " " + text(r.signature),
+          act, res].forEach(function (v) { tr.appendChild(el("td", null, v)); });
+        t2.appendChild(tr);
+      });
+      add(box, el("h4", null, "上流での検知と Edge の判断"), scrollable(t2));
+    }
+
+    var rows = look.s ? (look.s.latest || []).filter(function (r) { return r.via === "edge_redirect"; }) : [];
     if (rows.length) {
       var table = el("table", "kv lure-table");
       var head = el("tr");
-      ["時刻", "送信元", "相手にした所", "入力された名前", "パスワード", "結果"].forEach(function (h) { head.appendChild(el("th", null, h)); });
+      ["時刻", "攻撃者", "狙った所", "おとりが見せたもの", "入力された名前", "パスワード"].forEach(function (h) { head.appendChild(el("th", null, h)); });
       table.appendChild(head);
       rows.forEach(function (r) {
         var tr = el("tr");
-        var mine = (look.s.self_sources || []).indexOf(r.src) >= 0;
-        [shortTime(r.at), text(r.src) + (mine ? "（この装置・自己試験）" : ""), r.service === "http" ? "管理画面 " + text((r.http || {}).method) + " " + text((r.http || {}).path) : "telnet",
+        var shown = r.service === "ssh" ? "SSH の入口" + (r.ssh && r.ssh.client ? "（相手：" + text(r.ssh.client) + "）" : "") :
+          "ルーター管理画面 " + text((r.http || {}).method) + " " + text((r.http || {}).path);
+        [shortTime(r.at), text(r.src), PORT_WORD[r.redirected_from_port] || text(r.redirected_from_port), shown,
           r.username === null || r.username === undefined ? "－" : text(r.username),
-          typeof r.password_len === "number" ? r.password_len + " 文字（中身は記録しない）" : "－", text(r.outcome)]
+          typeof r.password_len === "number" ? r.password_len + " 文字（中身は記録しない）" : "－"]
           .forEach(function (v) { tr.appendChild(el("td", null, v)); });
         table.appendChild(tr);
       });
-      box.appendChild(scrollable(table));
-      var top = (look.s.top_sources || []).map(function (t) { return text(t.src) + " " + t.count + " 件"; });
-      if (top.length) { box.appendChild(el("p", "small", "多い送信元：" + top.join("・"))); }
+      add(box, el("h4", null, "おとりが記録したこと"), scrollable(table));
     } else if (look.s) {
-      box.appendChild(el("p", "small", "まだ誰も触れていません。AP につながった端末からこの装置の 2323 番や 8081 番に触れると、ここに出ます。"));
+      box.appendChild(el("p", "small", "おとりはまだ誰の相手もしていません。上流側から走査や SSH の総当たりがあると、Edge がその相手だけをここへ誘導します。"));
     }
-    box.appendChild(el("p", "small", "おとりは答えて記録するだけで、遮断はしません。判断と遮断は Edge が行います。"));
+    box.appendChild(el("p", "small", "誘導するかどうかを決め、規則を入れて期限で外すのは Edge だけです。Nexus は記録を表示するだけです。"));
     return box;
   }
 
@@ -2785,7 +2850,7 @@
       add(panel, el("h3", "section-title", "インシデント一覧（カード）"), list2);
     }
     // The incidents come first on SOC, then who touched the lure; the guidance follows.
-    add(panel, el("h3", "section-title", "おとりへの接触"), lureCard(), guidance("soc"), el("h3", "section-title", "SOC の情報源"));
+    add(panel, el("h3", "section-title", "おとりへの誘導"), lureCard(), guidance("soc"), el("h3", "section-title", "SOC の情報源"));
     var grid = el("div", "grid");
     var intake = loop.intake || {};
     var isrc = intake.source || {};

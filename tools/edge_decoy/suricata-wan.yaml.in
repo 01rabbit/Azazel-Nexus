@@ -1,0 +1,44 @@
+%YAML 1.1
+---
+# Upstream (WAN) watch for the prototype deception loop. Rendered by
+# edge-decoy-setup with the commissioned WAN interface and address.
+vars:
+  address-groups:
+    HOME_NET: "[@WAN_IP@/32]"
+    EXTERNAL_NET: "!$HOME_NET"
+  port-groups:
+    SSH_PORTS: "22"
+    HTTP_PORTS: "80"
+default-log-dir: /var/log/azazel-wan-suricata/
+classification-file: /etc/suricata/classification.config
+reference-config-file: /etc/suricata/reference.config
+default-rule-path: /etc/azazel-edge-decoy
+rule-files:
+  - wan.rules
+outputs:
+  - eve-log:
+      enabled: yes
+      filetype: regular
+      filename: eve.json
+      filemode: 640
+      types:
+        - alert
+af-packet:
+  - interface: @WAN_IF@
+    cluster-id: 98
+    cluster-type: cluster_flow
+    defrag: yes
+    checksum-checks: no
+app-layer:
+  protocols:
+    ssh:
+      enabled: yes
+    http:
+      enabled: yes
+detect:
+  profile: low
+logging:
+  default-log-level: notice
+  outputs:
+    - console:
+        enabled: yes

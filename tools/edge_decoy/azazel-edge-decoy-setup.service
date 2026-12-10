@@ -1,0 +1,12 @@
+[Unit]
+Description=Azazel prototype: decoy namespace, its slowed link, Edge's nft chains, upstream Suricata config
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/bin/sh /opt/azazel-edge-decoy/edge-decoy-setup.sh
+
+[Install]
+WantedBy=multi-user.target

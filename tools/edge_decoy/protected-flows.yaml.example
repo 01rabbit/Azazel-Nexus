@@ -1,0 +1,9 @@
+# /etc/azazel-edge/protected-flows.yaml (root 0600). Edge never restricts these.
+protected_flows:
+  version: 1
+  entries:
+    - {name: field-lan, role: management, network: 172.16.0.0/24}
+    - {name: operator-console, role: management, network: 192.0.2.10/32}
+  roles_not_applicable:
+    - {role: expert_contact, approved_by: field-lead, reason: no expert line on this node}
+    - {role: mission, approved_by: field-lead, reason: no mission link on this node}

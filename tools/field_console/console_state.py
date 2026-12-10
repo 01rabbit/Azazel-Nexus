@@ -23,7 +23,13 @@ UNITS = (
     "azazel-debian-gateway-ap", "azazel-debian-gateway-dns",
     "azazel-gateway-observation-watch", "azazel-edge-gateway", "ollama",
     "azazel-mio-advise-watch", "azazel-lure",
+    "azazel-wan-suricata", "azazel-edge-enforce", "azazel-lure-decoy", "azazel-decoy-relay",
 )
+#: The prototype deception loop (tools/edge_decoy): upstream Suricata -> Edge
+#: (enforcing, redirects with expiring leases) -> relay -> decoy namespace.
+DECEPTION_UNITS = ("azazel-wan-suricata", "azazel-edge-enforce", "azazel-decoy-relay", "azazel-lure-decoy")
+EDGE_ENFORCE_EVENTS = "/var/lib/azazel-edge-enforce/events.jsonl"
+DECOY_EVIDENCE = "/run/azazel-edge/decoy-separation.json"
 #: The lure (tools/lure): its own summary function, loaded from where it is installed.
 LURE_MODULE = "/opt/azazel-lure/lure.py"
 NEXUS_CLI = "/opt/azazel-nexus/venv/bin/azazel-nexus"
@@ -357,9 +363,10 @@ def loop_light(run=_run, opener=None) -> dict:
     unit states (one `systemctl show`), the default route and Ollama. Cheap
     enough for the dashboard's 5-second poll; never runs `status --json`."""
     route = _default_route()
-    return {"units": units(run), "default_route_interface": route,
+    unit_state = units(run)
+    return {"units": unit_state, "default_route_interface": route,
             "default_route_known": route is not None, "ollama": ollama(opener),
-            "lure": lure_light(), "ap": ap_light(run)}
+            "lure": lure_light(), "deception": deception_light(run, unit_state), "ap": ap_light(run)}
 
 
 HOSTAPD_CONF = "/etc/hostapd/azazel-gateway.conf"
@@ -478,6 +485,101 @@ def ap_join(conf_path: str = HOSTAPD_CONF) -> dict:
             "qr": "data:image/svg+xml;base64," + base64.b64encode(svg.encode("utf-8")).decode("ascii")}
 
 
+def _tail_lines(path: str, limit_bytes: int = 512 * 1024) -> list[str]:
+    try:
+        with open(path, "rb") as f:
+            f.seek(0, os.SEEK_END)
+            size = f.tell()
+            f.seek(max(0, size - limit_bytes))
+            data = f.read()
+    except OSError:
+        return []
+    lines = data.decode("utf-8", errors="replace").splitlines()
+    return lines[1:] if size > limit_bytes else lines
+
+
+def edge_decisions(path: str = EDGE_ENFORCE_EVENTS, now: Optional[float] = None) -> dict:
+    """What the enforcing Edge decided about upstream alerts, newest first.
+    Nexus reads Edge's own record; it decides and applies nothing."""
+    now = time.time() if now is None else now
+    rows = []
+    for line in _tail_lines(path):
+        try:
+            d = json.loads(line)
+        except ValueError:
+            continue
+        n, e = d.get("normalized") or {}, d.get("enforcement") or {}
+        if not n or not e:
+            continue
+        meta = e.get("metadata") or {}
+        at = n.get("ingest_epoch")
+        rows.append({
+            "at": at, "src": n.get("src_ip"), "port": n.get("target_port"),
+            "signature": n.get("attack_type"), "sid": n.get("sid"), "severity": n.get("severity"),
+            "action": e.get("selected_action"), "result": e.get("result"),
+            "reason": e.get("policy_reason"), "decoy_port": meta.get("selected_decoy_port"),
+            "due": meta.get("release_due_epoch"), "token": meta.get("release_owner_token"),
+            "errors": [str(x)[:160] for x in (e.get("errors") or [])][:3],
+        })
+    day = [r for r in rows if isinstance(r["at"], (int, float)) and now - r["at"] < 86400]
+    return {
+        "alerts_24h": len(day),
+        "redirects_24h": sum(1 for r in day if r["action"] == "redirect" and r["result"] == "applied"),
+        "recent": rows[-12:][::-1],
+    }
+
+
+def active_redirects(run=_run, decisions=None, now: Optional[float] = None) -> list[dict]:
+    """Edge's redirect rules in force now (read from nftables, never changed)."""
+    now = time.time() if now is None else now
+    rc, out = run(["nft", "-j", "list", "chain", "inet", "azazel_edge", "prerouting"], 5.0)
+    if rc != 0:
+        return []
+    try:
+        items = json.loads(out).get("nftables", [])
+    except ValueError:
+        return []
+    due = {r.get("token"): r.get("due") for r in (decisions or [])}
+    found = []
+    for item in items:
+        rule = item.get("rule")
+        if not rule or not str(rule.get("comment", "")).startswith("azazel-edge:"):
+            continue
+        src = port = decoy = None
+        for ex in rule.get("expr", []):
+            m = ex.get("match")
+            if m:
+                field = (m.get("left") or {}).get("payload", {}).get("field")
+                if field == "saddr":
+                    src = m.get("right")
+                elif field == "dport":
+                    port = m.get("right")
+            if "redir" in ex:
+                decoy = (ex.get("redir") or {}).get("port")
+        until = due.get(rule.get("comment"))
+        found.append({"src": src, "port": port, "decoy_port": decoy,
+                      "seconds_left": int(until - now) if isinstance(until, (int, float)) else None})
+    return found
+
+
+def deception_light(run=_run, unit_state=None, now: Optional[float] = None) -> dict:
+    now = time.time() if now is None else now
+    unit_state = unit_state if unit_state is not None else units(run)
+    try:
+        ev = json.loads(Path(DECOY_EVIDENCE).read_text(encoding="utf-8"))
+        evidence_age = int(now - float(ev.get("observed_epoch")))
+    except (OSError, ValueError, TypeError):
+        evidence_age = None
+    decisions = edge_decisions(now=now)
+    return {
+        "units": {u: unit_state.get(u) for u in DECEPTION_UNITS},
+        "evidence_age_s": evidence_age,
+        "edge": decisions,
+        "redirects": active_redirects(run, decisions["recent"], now),
+        "lure": lure_light(),
+    }
+
+
 def lure_light(module_path: str = LURE_MODULE, events=None) -> dict:
     """The lure's contacts as its own `summary()` counts them, or why not."""
     import importlib.util
@@ -513,8 +615,7 @@ def collect(run=_run, opener=None, *, advice_dir: str = ADVICE_DIR,
         "at": int(clock()),
         "nodes": nodes,
         "links": links,
-        "deception": {"name": "Deception（lure）", "lure": lure_light(),
-                      "unit": unit_state.get("azazel-lure")},
+        "deception": dict(deception_light(run, unit_state), name="Deception（おとり）"),
         "status": status,
         "ollama": ollama(opener),
         "advice": latest_advice(advice_dir),

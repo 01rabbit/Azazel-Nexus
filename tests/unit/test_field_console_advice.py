@@ -179,7 +179,7 @@ def test_loop_light_reads_units_route_and_ollama_without_status():
                               for _ in console_state.UNITS)
 
     light = console_state.loop_light(run=run, opener=_FailingOpener())
-    assert calls == ["systemctl"]
+    assert calls.count("systemctl") == 1 and console_state.NEXUS_CLI not in calls
     assert light["units"]["azazel-mio-advise-watch"]["active"] == "active"
     assert light["ollama"]["reachable"] is False
     assert "default_route_known" in light

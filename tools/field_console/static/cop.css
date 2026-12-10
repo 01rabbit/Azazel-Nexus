@@ -896,3 +896,11 @@ article.field-next.is-routine > details.field-cmd > summary { min-height: 56px; 
 .join-facts { display: flex; flex-direction: column; gap: .2rem; }
 .join-value { font-family: var(--mono); font-size: 1.6rem; font-weight: 800; letter-spacing: .04em; }
 .join-hide { margin-top: .5rem; align-self: flex-start; }
+.dc-flow { display: flex; flex-wrap: nowrap; align-items: stretch; gap: .4rem; margin: .6rem 0 .8rem; }
+.dc-step { flex: 1 1 0; min-width: 6.5rem; display: flex; flex-direction: column; gap: .1rem; padding: .5rem .7rem; border-radius: 8px; border: 2px solid var(--line, #c8d0da); }
+.dc-step.tone-ok { border-color: var(--ok, #2e7d4f); }
+.dc-step.tone-bad { border-color: var(--bad, #b3261e); }
+.dc-role { font-size: .8rem; opacity: .8; }
+.dc-name { font-weight: 800; }
+.dc-fact { font-size: .9rem; }
+.dc-arrow { align-self: center; font-weight: 800; font-size: 1.2rem; }

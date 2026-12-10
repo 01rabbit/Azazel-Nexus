@@ -1,0 +1,43 @@
+[Unit]
+Description=Azazel-Edge core, enforcing (prototype): redirect detected upstream sources to the decoy, with expiring leases
+Requires=azazel-edge-decoy-setup.service
+After=azazel-edge-decoy-setup.service azazel-wan-suricata.service
+
+[Service]
+Type=simple
+EnvironmentFile=/etc/azazel-edge-decoy/edge.env
+Environment=AZAZEL_EVE_PATH=/var/log/azazel-wan-suricata/eve.json
+Environment=AZAZEL_DEFENSE_ENFORCE=true
+Environment=AZAZEL_DEFENSE_DRY_RUN=false
+Environment=AZAZEL_DEFENSE_ENFORCE_LEVEL=semi-auto
+Environment=AZAZEL_DEFENSE_ALLOW_HIGH_IMPACT_AUTO=true
+Environment=AZAZEL_DEFENSE_ACTION_TTL_SEC=120
+Environment=AZAZEL_PROTECTED_FLOWS_PATH=/etc/azazel-edge/protected-flows.yaml
+Environment=AZAZEL_REDIRECT_POLICY_PATH=/etc/azazel-edge-decoy/redirect_policy.yaml
+Environment=AZAZEL_DEFENSE_RELEASE_LEDGER=/var/lib/azazel-edge-enforce/release-ledger.json
+Environment=AZAZEL_NORMALIZED_EVENT_LOG=/var/lib/azazel-edge-enforce/events.jsonl
+Environment=AZAZEL_UNDELIVERED_SPOOL=/var/lib/azazel-edge-enforce/undelivered.jsonl
+Environment=AZAZEL_FORWARD_AI=false
+Environment=AZAZEL_EVENT_STDOUT=summary
+ExecStart=/opt/azazel/edge-core/bin/azazel-edge-core
+WorkingDirectory=/var/lib/azazel-edge-enforce
+StateDirectory=azazel-edge-enforce
+StateDirectoryMode=0750
+Restart=on-failure
+RestartSec=5
+CapabilityBoundingSet=CAP_NET_ADMIN
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadWritePaths=/var/lib/azazel-edge-enforce
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+SystemCallArchitectures=native
+RestrictAddressFamilies=AF_UNIX AF_INET AF_NETLINK
+
+[Install]
+WantedBy=multi-user.target

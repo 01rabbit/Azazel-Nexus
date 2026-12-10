@@ -250,3 +250,33 @@ def test_the_shipped_translation_table_is_valid_json_of_strings():
     path = Path(__file__).resolve().parents[2] / "tools" / "field_console" / "mio_ja.json"
     table = json.loads(path.read_text(encoding="utf-8"))
     assert len(table) > 50 and all(isinstance(k, str) and isinstance(v, str) and v for k, v in table.items())
+
+
+def test_edge_decisions_and_active_redirects_read_edges_own_record(tmp_path):
+    import json as _json
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tools" / "field_console"))
+    import console_state
+    now = 1_800_000_000.0
+    row = {"normalized": {"ingest_epoch": now - 10, "src_ip": "198.51.100.7", "target_port": 22,
+                          "attack_type": "AZAZEL WAN SSH brute force", "sid": 9100001, "severity": 2},
+           "enforcement": {"selected_action": "redirect", "result": "applied", "policy_reason": "x",
+                           "metadata": {"selected_decoy_port": 12222, "release_due_epoch": now + 50,
+                                        "release_owner_token": "azazel-edge:release-1"}}}
+    path = tmp_path / "events.jsonl"
+    path.write_text(_json.dumps(row) + "\n{bad\n")
+    got = console_state.edge_decisions(str(path), now=now)
+    assert got["alerts_24h"] == 1 and got["redirects_24h"] == 1 and got["recent"][0]["src"] == "198.51.100.7"
+    chain = {"nftables": [{"rule": {"comment": "azazel-edge:release-1", "expr": [
+        {"match": {"left": {"payload": {"field": "saddr"}}, "right": "198.51.100.7"}},
+        {"match": {"left": {"payload": {"field": "dport"}}, "right": 22}},
+        {"redir": {"port": 12222}}]}}, {"rule": {"comment": "other", "expr": []}}]}
+    redirects = console_state.active_redirects(lambda argv, t: (0, _json.dumps(chain)), got["recent"], now=now)
+    assert redirects == [{"src": "198.51.100.7", "port": 22, "decoy_port": 12222, "seconds_left": 50}]
+
+
+def test_lure_takes_the_attacker_from_the_relay_and_ignores_its_own_check():
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tools" / "lure"))
+    import lure
+    assert lure._proxy_v1(b"PROXY TCP4 198.51.100.7 192.0.2.1 40000 22\r\n") == ("198.51.100.7", 40000, 22)
+    for bad in (None, b"", b"PROXY TCP6 ::1 ::1 1 2\r\n", b"PROXY TCP4 x 192.0.2.1 1 2\r\n", b"PROXY TCP4 1.2.3.4 5.6.7.8 0 22\r\n"):
+        assert lure._proxy_v1(bad) is None

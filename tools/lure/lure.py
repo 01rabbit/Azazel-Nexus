@@ -21,6 +21,8 @@ import collections
 import json
 import os
 import signal
+import socket
+import struct
 import sys
 import time
 from datetime import datetime, timezone
@@ -43,6 +45,11 @@ ROTATE_BYTES = 5 * 1024 * 1024
 USERNAME_MAX = 64
 FIELD_MAX = 200
 
+#: What the decoy SSH says first. The handshake never completes (no key exchange
+#: is implemented), so a client or a brute-force tool records the attempt and fails.
+SSH_BANNER = b"SSH-2.0-OpenSSH_8.9p1 Ubuntu-3ubuntu0.10\r\n"
+SO_ORIGINAL_DST = 80
+SERVICES = ("telnet", "http", "ssh")
 TELNET_BANNER = b"\r\nlogin: "
 TELNET_PASSWORD = b"Password: "
 TELNET_REFUSAL = b"Login incorrect\r\n"
@@ -207,15 +214,25 @@ class Lure:
         self.rate = RateLimit(per_minute)
         self.clock = clock
         self.servers: list[asyncio.AbstractServer] = []
+        self.proxy_protocol = False
+        self.defaults = True
 
-    async def start(self) -> tuple[int, int]:
-        """Bind both listeners; return the bound (telnet, http) ports."""
-        telnet = await asyncio.start_server(lambda r, w: self._serve(r, w, "telnet"),
-                                            self.listen, self.telnet_port)
-        http = await asyncio.start_server(lambda r, w: self._serve(r, w, "http"),
-                                          self.listen, self.http_port)
-        self.servers = [telnet, http]
-        return telnet.sockets[0].getsockname()[1], http.sockets[0].getsockname()[1]
+    async def start(self, extra: tuple = ()) -> tuple[int, int]:
+        """Bind both listeners, and the decoy listeners in `extra`
+        ((address, port, service), the targets Edge redirects to); return the
+        bound (telnet, http) ports."""
+        self.servers = []
+        if self.defaults:
+            self.servers.append(await asyncio.start_server(lambda r, w: self._serve(r, w, "telnet"),
+                                                           self.listen, self.telnet_port))
+            self.servers.append(await asyncio.start_server(lambda r, w: self._serve(r, w, "http"),
+                                                           self.listen, self.http_port))
+        for address, port, service in extra:
+            self.servers.append(await asyncio.start_server(
+                lambda r, w, svc=service: self._serve(r, w, svc), address, port))
+        if not self.defaults:
+            return 0, 0
+        return self.servers[0].sockets[0].getsockname()[1], self.servers[1].sockets[0].getsockname()[1]
 
     async def close(self) -> None:
         for server in self.servers:
@@ -233,7 +250,33 @@ class Lure:
             "bytes_in": 0, "duration_ms": 0, "outcome": "closed",
             "username": None, "password_len": None, "http": None,
         }
+        original = _original_dst(writer.get_extra_info("socket"))
+        if original and original[1] != event["dst_port"]:
+            # Edge redirected this flow here: say where the attacker was going.
+            event["redirected_from_port"] = original[1]
         conn = _Conn(reader, started + self.connection_seconds, self.read_limit)
+        if self.proxy_protocol:
+            # Behind the relay: the first line names the attacker and the port
+            # the attacker was going to before Edge redirected the flow.
+            try:
+                header = await conn.until(b"\r\n")
+            except (asyncio.TimeoutError, Oversize):
+                header = None
+            parsed = _proxy_v1(header)
+            if parsed is None:
+                event["outcome"] = "bad_relay_header"
+                writer.close()
+                self.recorder.write(event)
+                return
+            event["src"], event["sport"], event["redirected_from_port"] = parsed
+            event["via"] = "edge_redirect"
+            if event["src"].startswith("127."):
+                # The gateway's own separation check: answer, record nothing.
+                writer.write(SSH_BANNER if service == "ssh" else b"")
+                await writer.drain()
+                writer.close()
+                return
+            conn.bytes_in = 0
         counted = False
         try:
             if self.active >= self.max_concurrent or not self.rate.allow(event["src"]):
@@ -243,6 +286,8 @@ class Lure:
             counted = True
             if service == "telnet":
                 await self._telnet(conn, writer, event)
+            elif service == "ssh":
+                await self._ssh(conn, writer, event)
             else:
                 await self._http(conn, writer, event)
         except asyncio.TimeoutError:
@@ -280,6 +325,20 @@ class Lure:
         event["password_len"] = len(strip_telnet(line).rstrip(b"\r\n\x00"))
         writer.write(TELNET_REFUSAL)
         await writer.drain()
+
+    async def _ssh(self, conn: _Conn, writer: asyncio.StreamWriter, event: dict) -> None:
+        """Banner, the client's identification line, then its first packet
+        (the key exchange offer) is read and the connection dropped."""
+        writer.write(SSH_BANNER)
+        await writer.drain()
+        line = await conn.until(b"\n")
+        if line is None:
+            return
+        event["ssh"] = {"client": escape(line.rstrip(b"\r\n"), FIELD_MAX)}
+        try:
+            await asyncio.wait_for(conn._more(), timeout=2)
+        except (asyncio.TimeoutError, Oversize):
+            pass
 
     async def _http(self, conn: _Conn, writer: asyncio.StreamWriter, event: dict) -> None:
         head = await conn.until(b"\r\n\r\n")
@@ -324,6 +383,34 @@ class Lure:
         writer.write(b"HTTP/1.1 " + status + b"\r\nContent-Type: text/html; charset=utf-8\r\n"
                      b"Content-Length: " + str(len(page)).encode() + b"\r\nConnection: close\r\n\r\n" + page)
         await writer.drain()
+
+
+def _proxy_v1(line: Optional[bytes]) -> Optional[tuple[str, int, int]]:
+    """`PROXY TCP4 <src> <dst> <sport> <dport>` -> (src, sport, dport)."""
+    if not line:
+        return None
+    parts = line.rstrip(b"\r\n").split(b" ")
+    if len(parts) != 6 or parts[0] != b"PROXY" or parts[1] != b"TCP4":
+        return None
+    try:
+        src = socket.inet_ntoa(socket.inet_aton(parts[2].decode("ascii")))
+        sport, dport = int(parts[4]), int(parts[5])
+    except (OSError, ValueError, UnicodeDecodeError):
+        return None
+    if not (0 < sport < 65536 and 0 < dport < 65536):
+        return None
+    return src, sport, dport
+
+
+def _original_dst(sock) -> Optional[tuple[str, int]]:
+    """The destination before an iptables/nftables REDIRECT (Linux, IPv4)."""
+    if sock is None or sock.family != socket.AF_INET:
+        return None
+    try:
+        raw = sock.getsockopt(socket.SOL_IP, SO_ORIGINAL_DST, 16)
+    except OSError:
+        return None
+    return socket.inet_ntoa(raw[4:8]), struct.unpack("!H", raw[2:4])[0]
 
 
 def _basic(value: bytes) -> tuple[Optional[bytes], Optional[bytes]]:
@@ -384,6 +471,8 @@ def summary(path: Path = DEFAULT_EVENTS, now: Optional[float] = None,
         "last_24h_self": sum(1 for e, t in zip(events, times)
                              if t is not None and now - t < 86400 and e.get("src") in own),
         "self_sources": sorted(own),
+        "redirected_24h": sum(1 for e, t in zip(events, times)
+                              if t is not None and now - t < 86400 and e.get("redirected_from_port")),
         "by_service": {k: v for k, v in sorted(by_service.items()) if k},
         "top_sources": [{"src": s, "count": c} for s, c in sources.most_common(5)],
         "latest": events[-10:][::-1],
@@ -391,9 +480,13 @@ def summary(path: Path = DEFAULT_EVENTS, now: Optional[float] = None,
 
 
 async def _run(args) -> int:
-    lure = Lure(args.listen, args.telnet_port, args.http_port, args.events)
-    ports = await lure.start()
-    print(f"lure: listening on {args.listen} telnet={ports[0]} http={ports[1]}", file=sys.stderr)
+    lure = Lure(args.listen, args.telnet_port, args.http_port, args.events,
+                connection_seconds=args.connection_seconds)
+    lure.proxy_protocol = args.proxy_protocol
+    lure.defaults = not args.decoys_only
+    await lure.start(tuple(args.decoy))
+    print("lure: listening on " + ", ".join(
+        f"{s.sockets[0].getsockname()[0]}:{s.sockets[0].getsockname()[1]}" for s in lure.servers), file=sys.stderr)
     stop = asyncio.Event()
     loop = asyncio.get_running_loop()
     for sig in (signal.SIGTERM, signal.SIGINT):
@@ -403,12 +496,25 @@ async def _run(args) -> int:
     return 0
 
 
+def _decoy_spec(text: str) -> tuple[str, int, str]:
+    host_port = text.rsplit(":", 2)
+    if len(host_port) != 3 or host_port[2] not in SERVICES or not host_port[1].isdigit():
+        raise argparse.ArgumentTypeError("ADDRESS:PORT:SERVICE (service: ssh, http, telnet)")
+    return host_port[0], int(host_port[1]), host_port[2]
+
+
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description="Azazel lure (records only; never blocks)")
     parser.add_argument("--listen", default=DEFAULT_LISTEN)
     parser.add_argument("--telnet-port", type=int, default=DEFAULT_TELNET_PORT)
     parser.add_argument("--http-port", type=int, default=DEFAULT_HTTP_PORT)
     parser.add_argument("--events", type=Path, default=DEFAULT_EVENTS)
+    parser.add_argument("--decoy", type=_decoy_spec, action="append", default=[],
+                        help="ADDRESS:PORT:SERVICE, a target Edge redirects to (service: ssh, http, telnet)")
+    parser.add_argument("--decoys-only", action="store_true", help="only the --decoy listeners")
+    parser.add_argument("--proxy-protocol", action="store_true",
+                        help="each connection starts with a PROXY v1 line from the relay")
+    parser.add_argument("--connection-seconds", type=float, default=CONNECTION_SECONDS)
     parser.add_argument("--summary", action="store_true", help="print a JSON summary of the events and exit")
     args = parser.parse_args(argv)
     if args.summary:

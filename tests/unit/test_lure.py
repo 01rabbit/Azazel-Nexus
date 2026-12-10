@@ -167,3 +167,37 @@ def test_the_unit_is_unprivileged_and_confined_to_the_ap_side():
                  "StateDirectory=azazel/lure", "MemoryMax=64M"):
         assert line in unit
     assert "decoy" not in unit.lower() and "ExecStartPre" not in unit and "User=root" not in unit
+
+
+def test_ssh_decoy_sends_a_banner_and_records_the_client_line(tmp_path):
+    import asyncio as aio
+
+    async def go():
+        events = tmp_path / "events.jsonl"
+        decoy = lure.Lure("127.0.0.1", 0, 0, events)
+        await decoy.start((("127.0.0.1", 0, "ssh"),))
+        port = decoy.servers[2].sockets[0].getsockname()[1]
+        reader, writer = await aio.open_connection("127.0.0.1", port)
+        banner = await reader.readline()
+        writer.write(b"SSH-2.0-libssh_0.9.6\r\n")
+        await writer.drain()
+        await reader.read()
+        writer.close()
+        await aio.sleep(0.05)
+        await decoy.close()
+        return banner, [json.loads(line) for line in events.read_text().splitlines()]
+
+    banner, rows = aio.run(go())
+    assert banner.startswith(b"SSH-2.0-OpenSSH")
+    assert rows[0]["service"] == "ssh" and rows[0]["ssh"] == {"client": "SSH-2.0-libssh_0.9.6"}
+    assert "redirected_from_port" not in rows[0]
+
+
+def test_decoy_spec_is_strict():
+    import argparse
+    import pytest
+    _decoy_spec = lure._decoy_spec
+    assert _decoy_spec("0.0.0.0:12222:ssh") == ("0.0.0.0", 12222, "ssh")
+    for bad in ("0.0.0.0:12222", "0.0.0.0:x:ssh", "0.0.0.0:22:ftp"):
+        with pytest.raises(argparse.ArgumentTypeError):
+            _decoy_spec(bad)

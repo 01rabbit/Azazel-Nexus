@@ -1,0 +1,13 @@
+[Unit]
+Description=Azazel prototype: Suricata on the upstream interface (scan and SSH brute force toward the gateway)
+Requires=azazel-edge-decoy-setup.service
+After=azazel-edge-decoy-setup.service
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/suricata -c /etc/azazel-edge-decoy/suricata-wan.yaml --af-packet --pidfile /run/azazel-wan-suricata.pid
+Restart=on-failure
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target
