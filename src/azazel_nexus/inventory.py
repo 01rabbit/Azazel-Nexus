@@ -221,13 +221,23 @@ def _observe(
     device = _read_text(device_dir / "device")
     id_vendor = _read_text(device_dir / "idVendor")
     id_product = _read_text(device_dir / "idProduct")
+    serial = _read_text(device_dir / "serial")
+    # A USB network interface's `device` is the USB *interface* (it carries
+    # `bInterfaceNumber`); the vendor/product IDs and the serial belong to the
+    # USB device one level up. Read them there, and only there: one level, and
+    # only from a USB interface, so a PCI device never borrows its parent's.
+    if _read_text(device_dir / "bInterfaceNumber") is not None:
+        usb_device = device_dir / ".."
+        id_vendor = id_vendor or _read_text(usb_device / "idVendor")
+        id_product = id_product or _read_text(usb_device / "idProduct")
+        serial = serial or _read_text(usb_device / "serial")
 
     fields: dict[str, str | None] = {
         "bus_path": _bus_path(device_dir),
         "permanent_mac": normalize_permanent_mac(permanent_mac_reader(kernel_name)),
         "pci_id": f"{vendor}:{device}" if vendor and device else None,
         "usb_vid_pid": f"{id_vendor}:{id_product}" if id_vendor and id_product else None,
-        "serial": _read_text(device_dir / "serial"),
+        "serial": serial,
         "driver": _read_link_name(device_dir / "driver"),
         "firmware_version": _read_text(device_dir / "firmware_version"),
         "wireless_phy": _read_text(interface_dir / "phy80211" / "name"),
