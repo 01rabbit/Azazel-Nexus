@@ -501,6 +501,18 @@ def users_light(run=_run, conf_path: str = HOSTAPD_CONF) -> dict:
     config = usershape.load()
     view = usershape.view(config, usershape.leases(), stations)
     wan = usershape.wan_interface()
+    # A lease outlives the device: a device counts as here when the AP sees it
+    # or the LAN has a live neighbour entry for its address.
+    rc, out = run(["ip", "-j", "neigh", "show", "dev", "br0"], 3)
+    try:
+        live = {n.get("dst") for n in json.loads(out) if not set(n.get("state") or []) & {"FAILED", "INCOMPLETE"}} \
+            if rc == 0 else None
+    except ValueError:
+        live = None
+    if live is not None:
+        for d in view.get("devices") or []:
+            if d.get("present") and d.get("link") != "wifi" and d.get("address") not in live:
+                d["present"] = False
     view["measured"] = usershape.measure(config, wan)
     view["upstream"] = wan
     return view

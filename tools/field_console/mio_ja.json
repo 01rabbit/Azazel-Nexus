@@ -80,5 +80,10 @@
  "Benign or misconfigured activity": "問題のない活動、または設定ミスによる活動",
  "Insufficient evidence to distinguish": "見分けるための証拠が足りない",
  "Whether Edge carried out its decision": "Edge が判断どおりに実行したか",
- "Source and destination addresses are not available to this advice": "この助言では送信元と宛先のアドレスを参照できません"
+ "Source and destination addresses are not available to this advice": "この助言では送信元と宛先のアドレスを参照できません",
+ "An approved automation or monitoring baseline is not included in the frame.": "承認済みの自動処理や監視の平常時の基準が、入力に含まれていません。",
+ "No source or account identity is supplied in the current privacy-reduced frame.": "個人情報を減らした入力のため、送信元やアカウントの識別情報は渡されていません。",
+ "Privilege escalation, exploit success, and host post-condition are not established by the supplied alert.": "権限昇格、攻撃の成功、ホストへの影響は、この警告からは確かめられていません。",
+ "The frame does not establish whether any authentication succeeded after the observed failures.": "観測された失敗のあとにログインが成功したかどうかは、入力からはわかりません。",
+ "Whether the source returns after the lease ends": "誘導の期限が切れたあと、同じ相手が戻ってくるかどうか"
 }

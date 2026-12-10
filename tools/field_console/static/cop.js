@@ -1989,7 +1989,8 @@
         var tr = el("tr");
         var act = { redirect: "おとりへ誘導", throttle: "通信量の制限", notify: "通知のみ", observe: "観測のみ" }[r.action] || text(r.action);
         var res = r.result === "applied" ? "実行した" : /protected/.test(String(r.reason) + String(r.result)) ? "守る通信なので見送り" :
-          r.result === "planned_not_applied" ? "計画のみ" : text(r.result);
+          r.result === "planned_not_applied" ? "計画のみ" : r.result === "extended" ? "誘導の期限を延長" :
+          r.result === "no_disruptive_action" ? "見送り" : text(r.result);
         [shortTime(new Date(r.at * 1000).toISOString()), text(r.src), SID_WORD[r.sid] || ((PORT_WORD[r.port] || text(r.port)) + " " + text(r.signature)),
           act, res].forEach(function (v) { tr.appendChild(el("td", null, v)); });
         t2.appendChild(tr);
