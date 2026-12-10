@@ -911,7 +911,12 @@ def write_console(write_dir: Path, record: dict) -> Path:
     demo = record["input"] == "demo"
     target = ensure_dir(console_dir(write_dir, demo))
     stamp = record["created_at"].replace("-", "").replace(":", "")
-    path = target / f"{stamp}-{'demo-' if demo else ''}{record['incident_id']}.json"
+    name = f"{stamp}-{'demo-' if demo else ''}{record['incident_id']}"
+    # The no-model guidance and the model's advice on one incident can start
+    # in the same second: the second one gets a suffix, never overwrites.
+    path = target / f"{name}.json"
+    if os.path.lexists(path):
+        path = target / f"{name}-{record['state']}.json"
     write_new(path, record, 0o644)
     return path
 
