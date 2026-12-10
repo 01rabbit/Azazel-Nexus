@@ -12,6 +12,8 @@ done
 # The journal stays bounded on a node that may run for weeks.
 install -d -m 0755 /etc/systemd/journald.conf.d
 printf '[Journal]\nSystemMaxUse=512M\nRuntimeMaxUse=64M\n' > /etc/systemd/journald.conf.d/50-azazel-balance.conf
+# Logs the deception loop writes stay bounded too.
+install -m 0644 "$src/azazel-proto.logrotate" /etc/logrotate.d/azazel-proto
 systemctl daemon-reload
 systemctl restart systemd-journald
 echo "node-balance: installed; restart the listed services to apply"
