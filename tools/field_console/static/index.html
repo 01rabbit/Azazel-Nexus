@@ -62,6 +62,7 @@ SOFTWARE.
 -->
 <svg class="sprite" aria-hidden="true" focusable="false">
 <symbol id="i-activity" viewBox="0 0 24 24"><path d="M22 12h-2.48a2 2 0 0 0-1.93 1.46l-2.35 8.36a.25.25 0 0 1-.48 0L9.24 2.18a.25.25 0 0 0-.48 0l-2.35 8.36A2 2 0 0 1 4.49 12H2"/></symbol>
+<symbol id="i-bot" viewBox="0 0 24 24"><path d="M12 8V4H8"/><rect width="16" height="12" x="4" y="8" rx="2"/><path d="M2 14h2"/><path d="M20 14h2"/><path d="M15 13v2"/><path d="M9 13v2"/></symbol>
 <symbol id="i-battery-medium" viewBox="0 0 24 24"><path d="M10 14v-4"/><path d="M22 14v-4"/><path d="M6 14v-4"/><rect x="2" y="6" width="16" height="12" rx="2"/></symbol>
 <symbol id="i-chevron-right" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></symbol>
 <symbol id="i-circle-check" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="m16 9-5.5 5.5L8 12"/></symbol>
@@ -122,6 +123,8 @@ SOFTWARE.
       <svg class="ic" aria-hidden="true" focusable="false"><use href="#i-life-buoy"/></svg><span class="tab-label"><span class="tab-ja">復旧</span></span></button>
     <button type="button" role="tab" id="tab-net" aria-controls="panel-net" aria-selected="false" tabindex="-1">
       <svg class="ic" aria-hidden="true" focusable="false"><use href="#i-settings"/></svg><span class="tab-label"><span class="tab-ja">ネットワーク割り当て</span></span></button>
+    <button type="button" role="tab" id="tab-mio" aria-controls="panel-mio" aria-selected="false" tabindex="-1">
+      <svg class="ic" aria-hidden="true" focusable="false"><use href="#i-bot"/></svg><span class="tab-label"><span class="tab-ja">M.I.O. 設定</span></span></button>
   </nav>
 
   <div class="sidebar-foot">
@@ -211,6 +214,28 @@ SOFTWARE.
         <button type="button" id="btn-apply" disabled>反映</button>
       </div>
       <div id="plan" aria-live="polite"></div>
+    </section>
+    <section role="tabpanel" id="panel-mio" aria-labelledby="tab-mio" tabindex="0" hidden>
+      <h2>M.I.O. 設定</h2>
+      <p class="small">M.I.O. が助言を作るときに、どの AI を使うかを選びます。AI へは必ず M.I.O. を通ります。次のインシデントの助言から反映されます。選んだ AI が使えないときは、モデルを使わない決まった手順の案内になります。判断と遮断は、どの設定でも Edge だけが行います。</p>
+      <article class="card" id="mio-now"></article>
+      <form id="mio-form" class="card" novalidate>
+        <fieldset>
+          <legend>使い方</legend>
+          <label class="choice"><input type="radio" name="mio-route" value="local"> 端末内モデル（この端末の Ollama）</label>
+          <label class="choice"><input type="radio" name="mio-route" value="none"> モデルなし（決まった手順の案内だけ）</label>
+          <label class="choice"><input type="radio" name="mio-route" value="external" disabled> 外部の AI（使う許可の仕組みができるまで選べません）</label>
+        </fieldset>
+        <fieldset id="mio-models">
+          <legend>使うモデルと試す順番（端末内モデルのとき）</legend>
+          <ol id="mio-model-list" class="mio-models"></ol>
+        </fieldset>
+        <div class="actions">
+          <button type="button" id="mio-reset">今の設定に戻す</button>
+          <button type="submit" id="mio-save" class="primary">反映</button>
+        </div>
+      </form>
+      <div id="mio-result" aria-live="polite"></div>
     </section>
   </main>
 

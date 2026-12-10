@@ -94,6 +94,7 @@ function select(tab) {
   current = name;
   document.getElementById("conn").replaceChildren();
   if (name === "net") loadNet();
+  else if (name === "mio") loadMio();
   else if (COP_TABS.has(name)) refreshDashboard();
   else refresh();
   schedule();
@@ -579,6 +580,100 @@ document.getElementById("btn-apply").addEventListener("click", async () => {
   }
   markStale();
   await loadNet(true);
+});
+
+// -- M.I.O. route (writes the route file the advice prototype reads) -------------
+const mio = { data: null, route: null, models: [] };
+const MIO_SOURCE = { file: "設定ファイル", default: "既定（ファイルなし）", refused: "設定ファイルを読めません（モデルを使いません）" };
+
+function mioInstalledWord(m) {
+  if (m.installed === true) return badge("ok", "● 入っています");
+  if (m.installed === false) return badge("bad", "■ 入っていません");
+  return badge("unknown", "？ 不明（Ollama が応答しません）");
+}
+
+function renderMioNow(advice) {
+  const cur = mio.data.current;
+  const routeWord = cur.route ? ROUTE_WORDS[cur.route] : "モデルなし";
+  const rows = [
+    ["今の設定", cur.route === "local" ? `${routeWord}（${cur.models.join(" → ")}）` : routeWord],
+    ["読んだ所", `${MIO_SOURCE[cur.source] || show(cur.source)} ・ ${mio.data.file}`],
+  ];
+  if (advice && advice.version === 2) {
+    const used = advice.route_used === "local" ? `${ROUTE_WORDS.local}（${show(advice.model)}）` : ROUTE_WORDS.none;
+    const why = advice.route_used === "local" ? "" : `（${show(advice.fallback_reason || advice.route_refusal)}）`;
+    rows.push(["最新の助言", `${used}${why} ・ ${show(advice.generated_at)}`]);
+  } else {
+    rows.push(["最新の助言", "まだありません"]);
+  }
+  document.getElementById("mio-now").replaceChildren(
+    h("h3", {}, "いまの状態"),
+    h("table", { class: "kv" }, h("tbody", {}, rows.map(([k, v]) => h("tr", {}, h("th", { scope: "row" }, k), h("td", {}, v))))));
+}
+
+function renderMioForm() {
+  for (const r of document.querySelectorAll('input[name="mio-route"]')) r.checked = r.value === mio.route;
+  document.getElementById("mio-models").disabled = mio.route !== "local";
+  const order = [...mio.models, ...mio.data.allowed_models.map((m) => m.name).filter((n) => !mio.models.includes(n))];
+  const info = Object.fromEntries(mio.data.allowed_models.map((m) => [m.name, m]));
+  document.getElementById("mio-model-list").replaceChildren(...order.map((name) => {
+    const on = mio.models.includes(name);
+    const pos = mio.models.indexOf(name);
+    const box = h("input", { type: "checkbox", checked: on, onchange: () => {
+      mio.models = on ? mio.models.filter((n) => n !== name) : [...mio.models, name];
+      renderMioForm();
+    } });
+    const up = h("button", { type: "button", disabled: !on || pos === 0, "aria-label": `${name} を先に試す`, onclick: () => {
+      const next = [...mio.models];
+      [next[pos - 1], next[pos]] = [next[pos], next[pos - 1]];
+      mio.models = next;
+      renderMioForm();
+    } }, "先に試す");
+    return h("li", {}, h("span", { class: "order" }, on ? `${pos + 1}.` : "－"),
+      h("label", { class: "choice" }, box, h("span", { class: "mono" }, name)), mioInstalledWord(info[name]), up);
+  }));
+}
+
+async function loadMio() {
+  const [{ ok, value }, adv] = await Promise.all([api("/api/mio-route"), api("/api/advice")]);
+  if (!ok) { document.getElementById("mio-result").replaceChildren(h("p", {}, "M.I.O. の設定を読めませんでした。")); return; }
+  mio.data = value;
+  mio.route = value.current.route === "local" ? "local" : "none";
+  mio.models = value.current.route === "local" ? [...value.current.models] : value.allowed_models.map((m) => m.name);
+  renderMioNow(adv.ok ? adv.value.advice : null);
+  renderMioForm();
+}
+
+for (const r of document.querySelectorAll('input[name="mio-route"]')) {
+  r.addEventListener("change", () => { mio.route = r.value; renderMioForm(); });
+}
+document.getElementById("mio-reset").addEventListener("click", () => {
+  document.getElementById("mio-result").replaceChildren();
+  loadMio();
+});
+document.getElementById("mio-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const out = document.getElementById("mio-result");
+  if (mio.route === "local" && !mio.models.length) {
+    out.replaceChildren(h("div", { class: "card tone-bad" }, h("p", {}, "端末内モデルを使うときは、モデルを 1 つ以上選んでください。")));
+    return;
+  }
+  const body = mio.route === "local" ? { route: "local", models: mio.models } : { route: mio.route };
+  const button = document.getElementById("mio-save");
+  button.disabled = true;
+  const { ok, value } = await api("/api/mio-route", body);
+  button.disabled = false;
+  if (!ok) {
+    out.replaceChildren(h("div", { class: "card tone-bad" }, h("p", {}, value.error || "反映できませんでした。")));
+  } else {
+    const cur = value.current;
+    const word = cur.route === "local" ? `${ROUTE_WORDS.local}（${cur.models.join(" → ")}）` : ROUTE_WORDS[cur.route] || "モデルなし";
+    out.replaceChildren(h("div", { class: "card" }, h("p", {}, `反映しました: ${word}。次のインシデントの助言から使います。`),
+      h("p", { class: "small" }, `変更の記録: ${value.history.at}（前: ${value.history.before.route ? ROUTE_WORDS[value.history.before.route] : "読めない設定"}）`)));
+  }
+  await loadMio();
+  const first = out.querySelector("p");
+  if (first) document.getElementById("live").textContent = first.textContent;
 });
 
 // A link such as #soc opens that screen; anything else opens the dashboard.

@@ -150,6 +150,14 @@ sudo python3 -I tools/field_console/netroles.py confirm
 sudo python3 -I tools/field_console/netroles.py rollback [BACKUP_DIR]
 ```
 
+## M.I.O. 設定
+
+メニューの「M.I.O. 設定」で、M.I.O. が助言を作るときに使う AI を選びます。選べるのは「端末内モデル」（この端末の Ollama。使うモデルと試す順番も選ぶ）と「モデルなし」です。外部の AI は、使う許可の仕組みができるまで選べません。
+
+反映すると、`/etc/azazel/field-console/mio-route.json` を root 所有、0644 で書き換えます。助言の試作（`tools/mio_advise.py`）はインシデントごとにこのファイルを読むので、次の助言から変わります。変更は前後の値とともに `/var/lib/azazel/field-console/mio-route/history.jsonl` に追記します。画面はファイルを助言の試作と同じ検査で読み、読めないときは「モデルを使いません」と表示します。
+
+使える語とモデルの一覧は `tools/field_console/mioroute.py` と `tools/mio_advise.py` の両方にあり、同じでなければなりません。どの設定でも、判断と遮断は Edge だけが行います。
+
 ## 起動と開き方
 
 タブレット上で、リポジトリのチェックアウトから root で入れます。

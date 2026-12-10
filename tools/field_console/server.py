@@ -2,9 +2,9 @@
 
     python3 -I tools/field_console/server.py
 
-Three views: the dashboard (the Field COP's field view, read only), the
-linked loop (read only) and network role assignment (changes host networking
-as root). There is no operator login: anyone who can reach
+Views: the Field COP screens and the linked loop (read only), network role
+assignment (changes host networking as root) and the M.I.O. route (writes the
+route file the advice prototype reads). There is no operator login: anyone who can reach
 loopback on the tablet can use it. That is below the Zero Trust baseline and
 acceptable only for this prototype (see docs/obsidian/field-console.md).
 
@@ -33,6 +33,7 @@ if str(HERE) not in sys.path:  # `python3 -I` does not add the script's director
 
 import console_state  # noqa: E402
 import dashboard  # noqa: E402
+import mioroute  # noqa: E402
 import netroles  # noqa: E402
 
 HOST = "127.0.0.1"
@@ -107,6 +108,8 @@ class Handler(BaseHTTPRequestHandler):
             self._send(status, body, "application/json; charset=utf-8")
         elif path == "/api/net":
             self._json(HTTPStatus.OK, netroles.overview(self.env))
+        elif path == "/api/mio-route":
+            self._json(HTTPStatus.OK, mioroute.overview())
         else:
             self._json(HTTPStatus.NOT_FOUND, {"error": "見つかりません。"})
 
@@ -145,7 +148,8 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         path = self.path.split("?", 1)[0]
-        if path not in ("/api/net/plan", "/api/net/apply", "/api/net/confirm", "/api/net/rollback"):
+        if path not in ("/api/net/plan", "/api/net/apply", "/api/net/confirm", "/api/net/rollback",
+                        "/api/mio-route"):
             if self._host_ok():
                 self._json(HTTPStatus.NOT_FOUND, {"error": "見つかりません。"})
             return
@@ -156,7 +160,9 @@ class Handler(BaseHTTPRequestHandler):
             self._json(HTTPStatus.CONFLICT, {"error": "別の変更を処理中です。少し待ってください。"})
             return
         try:
-            if path == "/api/net/plan":
+            if path == "/api/mio-route":
+                self._json(HTTPStatus.OK, mioroute.write(body))
+            elif path == "/api/net/plan":
                 plan = netroles.plan_from_request(self.env, body)
                 self._json(HTTPStatus.OK, plan.public(self.env))
             elif path == "/api/net/apply":
@@ -170,7 +176,7 @@ class Handler(BaseHTTPRequestHandler):
                 self._json(HTTPStatus.OK, netroles.confirm(self.env))
             else:
                 self._json(HTTPStatus.OK, netroles.rollback(self.env))
-        except netroles.NetRolesError as exc:
+        except (netroles.NetRolesError, mioroute.RouteError) as exc:
             self._json(HTTPStatus.CONFLICT, {"error": str(exc)})
         except Exception as exc:  # noqa: BLE001 - name the type only; a message could carry input
             self._json(HTTPStatus.INTERNAL_SERVER_ERROR, {"error": f"処理に失敗しました（{type(exc).__name__}）。"})
