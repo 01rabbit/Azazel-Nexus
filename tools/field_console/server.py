@@ -102,7 +102,10 @@ class Handler(BaseHTTPRequestHandler):
             self._json(HTTPStatus.OK, console_state.collect())
         elif path == "/api/advice":
             # The newest M.I.O. advice record only (a file read), for the SOC screen.
-            self._json(HTTPStatus.OK, {"advice": console_state.latest_advice()})
+            # Also the cheap reads the dashboard's loop picture needs (no status run).
+            self._json(HTTPStatus.OK, {"advice": console_state.latest_advice(),
+                                       "loop": console_state.loop_light(),
+                                       "mio_route": mioroute.read_current()})
         elif path == "/api/dashboard":
             status, body = self.dash.document()
             self._send(status, body, "application/json; charset=utf-8")

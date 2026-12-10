@@ -116,7 +116,7 @@ tabs.forEach((t, i) => {
 });
 
 // -- views 1-5: the Field COP screens (drawn by cop.js) ----------------------------
-const dash = { labels: null, model: null, lastOk: null, fail: null, advice: null };
+const dash = { labels: null, model: null, lastOk: null, fail: null, advice: null, loop: null };
 if (window.FieldCop) window.FieldCop.hooks({ go, applyView: (level) => setLevel(level) });
 
 function originLine() {
@@ -128,7 +128,7 @@ function originLine() {
   if (origin.kind === "fixture") {
     parts.push(h("p", { class: "banner" }, "保存済みの記録を表示しています（fixture）。このノードの今の状態ではありません。"));
   } else {
-    parts.push(h("p", { class: "small" }, `出所：このノードの ${show(origin.reader)}（${show(origin.account)} で読取）と、この画面が直接読んだ資源`));
+    parts.push(h("p", { class: "small analyst-only" }, `出所：このノードの ${show(origin.reader)}（${show(origin.account)} で読取）と、この画面が直接読んだ資源`));
   }
   if (m.read_model && m.read_model.status !== "read") {
     parts.push(h("p", { class: "banner bad" }, "状態の読み取りモデルを取得できません。状態はすべて「不明」として扱います。"));
@@ -185,15 +185,17 @@ async function refreshDashboard() {
   try {
     const a = await api("/api/advice");
     dash.advice = a.ok && a.value ? a.value.advice || null : null;
+    dash.loop = a.ok && a.value ? { light: a.value.loop || null, route: a.value.mio_route || null } : null;
   } catch (e) {
     dash.advice = null;
+    dash.loop = null;
   }
   originLine();
   connLine();
   if (!dash.model || !dash.labels || !window.FieldCop) { drawUnread(); return; }
   try {
     window.FieldCop.update(dash.model, dash.labels, { lastOk: dash.lastOk, fail: Boolean(dash.fail), started,
-      advice: dash.advice });
+      advice: dash.advice, loop: dash.loop });
   } catch (e) {
     document.getElementById("panel-dashboard").replaceChildren(
       h("p", { class: "banner bad" }, "この画面を表示できません（表示側の内部エラー）。"));

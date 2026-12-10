@@ -93,10 +93,12 @@ def test_a_v1_record_is_still_read_and_marked_old(tmp_path):
     assert advice["version"] == 1 and advice["text"] == "状況: …"
 
 
-def test_the_advice_endpoint_serves_the_newest_record_only():
+def test_the_advice_endpoint_serves_the_newest_record_and_the_cheap_loop_reads():
     import http.client
     server_mod = _load("field_console_server_advice", "server.py")
     server_mod.console_state.latest_advice = lambda: {"version": 2, "route_used": "none"}
+    server_mod.console_state.loop_light = lambda: {"units": {}, "ollama": {"reachable": False}}
+    server_mod.mioroute.read_current = lambda: {"route": "local", "models": ["qwen3.5:2b"], "source": "file"}
     httpd = server_mod.ThreadingHTTPServer(("127.0.0.1", 0), server_mod.Handler)
     threading.Thread(target=httpd.serve_forever, daemon=True).start()
     try:
@@ -104,7 +106,10 @@ def test_the_advice_endpoint_serves_the_newest_record_only():
         conn.request("GET", "/api/advice", headers={"Host": "127.0.0.1:8450"})
         response = conn.getresponse()
         assert response.status == 200
-        assert json.loads(response.read()) == {"advice": {"version": 2, "route_used": "none"}}
+        assert json.loads(response.read()) == {
+            "advice": {"version": 2, "route_used": "none"},
+            "loop": {"units": {}, "ollama": {"reachable": False}},
+            "mio_route": {"route": "local", "models": ["qwen3.5:2b"], "source": "file"}}
         conn.close()
     finally:
         httpd.shutdown()
@@ -163,3 +168,31 @@ def test_the_soc_panel_shows_no_model_and_the_disabled_external_route(tmp_path):
 @pytest.mark.skipif(NODE is None, reason="node is not installed")
 def test_the_soc_panel_without_a_record_says_so():
     assert any("まだありません" in line for line in _panel(None))
+
+
+def test_loop_light_reads_units_route_and_ollama_without_status():
+    calls = []
+
+    def run(argv, timeout):
+        calls.append(argv[0])
+        return 0, "\n\n".join("Id=x\nActiveState=active\nSubState=running\nLoadState=loaded"
+                              for _ in console_state.UNITS)
+
+    light = console_state.loop_light(run=run, opener=_FailingOpener())
+    assert calls == ["systemctl"]
+    assert light["units"]["azazel-mio-advise-watch"]["active"] == "active"
+    assert light["ollama"]["reachable"] is False
+    assert "default_route_known" in light
+
+
+class _FailingOpener:
+    def open(self, *_a, **_k):
+        raise OSError("no ollama in the test")
+
+
+def test_the_dashboard_draws_the_linked_loop_and_lets_it_set_the_headline():
+    cop = (CONSOLE / "static" / "cop.js").read_text()
+    assert "function loopPicture()" in cop and "fieldHeadline(areas, loop.loopAreas)" in cop
+    assert '"判断・遮断", "Edge"' in cop and "判断と遮断は Edge だけ" in cop
+    # A routine step (setup) no longer sits above the loop as the loudest card.
+    assert "ROUTINE_NEXT = { continue_setup: true, keep_monitoring: true }" in cop

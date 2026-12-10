@@ -20,6 +20,7 @@ UNITS = (
     "azazel-knowledge-lited", "azazel-mio-entryd", "azazel-debian-gateway",
     "azazel-debian-gateway-ap", "azazel-debian-gateway-dns",
     "azazel-gateway-observation-watch", "azazel-edge-gateway", "ollama",
+    "azazel-mio-advise-watch",
 )
 NEXUS_CLI = "/opt/azazel-nexus/venv/bin/azazel-nexus"
 OLLAMA = "http://127.0.0.1:11434"
@@ -285,6 +286,15 @@ def _all_active(unit_state: dict, names) -> Optional[bool]:
     if any(w is None for w in words):
         return None
     return all(w == "active" for w in words)
+
+
+def loop_light(run=_run, opener=None) -> dict:
+    """What the dashboard's loop picture needs beyond the status read model:
+    unit states (one `systemctl show`), the default route and Ollama. Cheap
+    enough for the dashboard's 5-second poll; never runs `status --json`."""
+    route = _default_route()
+    return {"units": units(run), "default_route_interface": route,
+            "default_route_known": route is not None, "ollama": ollama(opener)}
 
 
 def collect(run=_run, opener=None, *, advice_dir: str = ADVICE_DIR,

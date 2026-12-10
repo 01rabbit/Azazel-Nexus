@@ -1392,7 +1392,10 @@
     ok: "確かめた範囲では、すべて正常です"
   };
 
-  function fieldHeadline(areas) {
+  function fieldHeadline(areas, extra) {
+    var unk = el("span", "unk-chip");
+    add(unk, icon("circle-help"), el("span", null, "分からないこと " + unknownItems(areas).length));
+    areas = areas.concat(extra || []);
     var top = areas.reduce(function (m, a) { return Math.max(m, TONE_RANK[a.tone] || 0); }, 0);
     var tone = Object.keys(TONE_RANK).filter(function (t) { return TONE_RANK[t] === top; })[0];
     var hit = areas.filter(function (a) { return TONE_RANK[a.tone] === top; }).map(function (a) { return a.ja; });
@@ -1402,8 +1405,6 @@
     var body = el("div", "headline-body");
     add(body, el("p", "headline-text", HEADLINES[tone]),
       top >= TONE_RANK.unknown ? el("p", "headline-where", hit.join("・")) : null);
-    var unk = el("span", "unk-chip");
-    add(unk, icon("circle-help"), el("span", null, "分からないこと " + unknownItems(areas).length));
     add(box, mark, body, unk);
     return box;
   }
@@ -1487,11 +1488,11 @@
     keep_monitoring: "このまま見守る"
   };
 
-  function fieldNext() {
+  function fieldNext(routine) {
     var s = state.model.summary || {};
     var a = s.next || { status: null, items: [] };
     var item = (a.items || [])[0];
-    var box = el("article", "field-next tone-" + toneOf(a.status));
+    var box = el("article", "field-next tone-" + (routine ? "info" : toneOf(a.status)) + (routine ? " is-routine" : ""));
     box.appendChild(el("h3", "sr-only", "次に何をするか"));
     if (!item) {
       box.appendChild(el("p", "field-step", "この画面が求めている手順はありません。"));
@@ -1513,7 +1514,8 @@
     if (!to) { act.addEventListener("click", function () { state.open[okey] = true; render(); }); }
     box.appendChild(act);
     var guide = el("details", "field-cmd");
-    var changes = !!item.command && (g.changes || /^sudo\b/.test(item.command));
+    // A help or read-only command changes nothing, whatever the step's kind.
+    var changes = !!item.command && (/^sudo\b/.test(item.command) || (g.changes && !/\s--help$/.test(item.command)));
     if (changes) { guide.className = "field-cmd changes"; }
     add(guide, el("summary", "field-cmd-kind", !item.command ? "手順と注意を見る"
         : changes ? "▲ 端末での手順を見る（ノードを変える操作です）" : "◆ 端末での手順を見る（読むだけの操作です）"),
@@ -1572,7 +1574,7 @@
       b.appendChild(chips);
       core.appendChild(b);
     });
-    var edgeNode = copNode("判断・執行", "Edge", edge.status || null, [edge.reason_code ? reasonText(edge.reason_code) : null], "soc");
+    var edgeNode = copNode("判断・執行", "Edge Core（端末内）", edge.status || null, [edge.reason_code ? reasonText(edge.reason_code) : null], "soc");
     var mission = el("div", "smap-mission tone-unknown");
     add(mission, el("span", "smap-gname", "任務に必須のサービス"), badge("unknown"),
       el("span", "small", "依存関係も健全性も観測していません"));
@@ -1585,6 +1587,131 @@
       services && services.source ? when("ユニットの観測時刻", services.source.written_at) : null);
     return box;
   }
+
+  /* The linked loop on the dashboard (console prototype): Edge observes,
+     Nexus takes in and explains with Knowledge Lite, M.I.O. advises, a person
+     checks, and Edge alone decides. Each node is drawn from what was read this
+     round (the status model, one `systemctl show`, Ollama, the advice record);
+     an unread input is drawn as unknown. Normal is quiet; anything else is
+     marked. The arrows are the product's fixed order, not an observed flow. */
+  var LOOP_MARK = { ok: "●", warn: "▲", bad: "■", unknown: "？", info: "◆" };
+  var LOOP_WORD = { ok: "稼働", warn: "注意", bad: "停止", unknown: "不明", info: "情報" };
+  // Why the advice went without a model (mio_advise.py); an unlisted code is shown as written.
+  var MIO_WHY = {
+    ollama_timeout: "モデルの応答が時間切れ", ollama_unavailable: "モデルに接続できない",
+    ollama_reply_refused: "モデルの返答を受け付けなかった", reply_refused: "モデルの返答を受け付けなかった",
+    validation_rejected: "M.I.O. の検査で不採用", model_refused: "許可外のモデル",
+    external_route_not_authorized: "外部の AI は未許可", route_config_refused: "設定ファイルを読めない",
+    knowledge_unavailable: "Knowledge を読めない"
+  };
+
+  function loopUnitsTone(names) {
+    var light = state.loop && state.loop.light;
+    if (!light || !light.units) { return "unknown"; }
+    var tones = names.map(function (n) {
+      var a = (light.units[n] || {}).active;
+      if (a === "active") { return "ok"; }
+      if (a === "failed") { return "bad"; }
+      if (a === "inactive" || a === "deactivating" || a === "activating") { return "warn"; }
+      return "unknown";
+    });
+    return worstTone(tones);
+  }
+
+  function loopNode(area, step, role, name, tone, facts, screen) {
+    var n = goButton("lp-node lp-" + area + " tone-" + tone, screen);
+    n.dataset.focusKey = "lp-" + area;
+    var head = el("span", "lp-head");
+    add(head, el("span", "lp-step", step), el("span", "lp-role", role));
+    var mark = el("span", "lp-state tone-" + tone, LOOP_MARK[tone] + " " + LOOP_WORD[tone]);
+    add(n, head, el("span", "lp-name", name), mark);
+    facts.forEach(function (f) { if (f) { n.appendChild(el("span", "lp-fact", f)); } });
+    return n;
+  }
+
+  function loopArrow(area, glyph, on) {
+    var a = el("span", "lp-arrow lp-" + area + (on ? " is-on" : ""), glyph);
+    a.setAttribute("aria-hidden", "true");
+    return a;
+  }
+
+  function loopPicture() {
+    var light = state.loop && state.loop.light;
+    var s = state.model.summary || {};
+    var gw = section("gateway_observation") || {};
+    var kl = section("knowledge_lite") || {};
+    var route = state.loop && state.loop.route;
+    var adv = state.advice;
+    var units = light && light.units ? light.units : {};
+
+    var upIf = light && light.default_route_known ? light.default_route_interface : null;
+    var edgeTone = worstTone([loopUnitsTone(["azazel-debian-gateway", "azazel-debian-gateway-ap", "azazel-edge-gateway"]),
+      gw.status === "ready" ? "ok" : toneOf(gw.status)]);
+    var n1 = loopNode("n1", "1", "観測", "Edge ゲートウェイ", edgeTone, [
+      gw.status === "ready" ? "観測の許可：準備完了" : "観測の許可：" + word(gw.status).ja,
+      light ? (upIf ? "上流：" + upIf : "上流：経路なし") : "上流：不明"], "noc");
+
+    var total = basisOf(s.events, "open_incidents_total");
+    var n2 = loopNode("n2", "2", "受付・説明", "Nexus", loopUnitsTone(["azazel-edge-intaked", "azazel-incident-explaind"]), [
+      total && typeof total.count === "number" ? "未解決のインシデント " + total.count + " 件" : "インシデント数：不明"], "soc");
+
+    var ready = ((kl.readiness || {}).word) || null;
+    var count = (kl.bundle || {}).static_count;
+    var klTone = worstTone([loopUnitsTone(["azazel-knowledge-lited"]), ready === "functional" ? "ok" : ready ? "warn" : "unknown"]);
+    var n3 = loopNode("n3", "3", "参照", "Knowledge Lite", klTone, [
+      ready === "functional" ? "使える状態" : "状態：" + (ready || "不明"),
+      typeof count === "number" ? "ATT&CK 技法 " + count + " 件" : null], "soc");
+
+    var routeWord = !route ? "設定：不明" : route.route === "local" ? "設定：端末内モデル" : route.route === "none" ? "設定：モデルなし" : "設定：読めない（モデルなし）";
+    var mioTone = loopUnitsTone(["azazel-mio-entryd", "azazel-mio-advise-watch"]);
+    var lastLine = "最新の助言：まだありません";
+    if (adv && adv.version === 2) {
+      if (adv.route_used === "local") {
+        lastLine = "最新の助言：" + text(adv.model) + " で作成";
+      } else {
+        var why = adv.fallback_reason || adv.route_refusal;
+        lastLine = "最新の助言：モデルなし（" + (MIO_WHY[why] || text(why)) + "）";
+        if (route && route.route === "local") { mioTone = worstTone([mioTone, "warn"]); }
+      }
+    }
+    if (route && route.route === "local") {
+      mioTone = worstTone([mioTone, loopUnitsTone(["ollama"])]);
+    }
+    var n4 = loopNode("n4", "4", "助言", "M.I.O.", mioTone, [routeWord, lastLine], "mio");
+
+    var n5 = loopNode("n5", "5", "確認", "運用者", "info", ["助言は未検証。採るかは人が決める"], "soc");
+
+    var auth = state.model.authority || {};
+    var n6 = loopNode("n6", "6", "判断・遮断", "Edge", "info", [
+      auth.edge_decisions === "would_not_executed" ? "今は観測のみ（遮断しない）" : "判断の記録：" + text(auth.edge_decisions),
+      "判断と遮断は Edge だけ"], "soc");
+
+    function on(a, b) { return a.className.indexOf("tone-ok") !== -1 && b.className.indexOf("tone-ok") !== -1; }
+    var ring = el("div", "lp-ring");
+    add(ring, n1, loopArrow("a12", "→", on(n1, n2)), n2, loopArrow("a23", "→", on(n2, n3)), n3,
+      loopArrow("a34", "↓", on(n3, n4)), n4, loopArrow("a45", "←", true), n5, loopArrow("a56", "←", true), n6,
+      loopArrow("a61", "↑", true));
+
+    var band = el("div", "lp-band");
+    var audTone = loopUnitsTone(["azazel-auditd-loop"]);
+    var aud = goButton("lp-audit tone-" + audTone, "recovery");
+    add(aud, el("span", "lp-role", "記録"), el("span", "lp-name", "監査"),
+      el("span", "lp-state tone-" + audTone, LOOP_MARK[audTone] + " " + LOOP_WORD[audTone]),
+      el("span", "lp-fact", "1〜6 のすべてを記録"));
+    var dec = el("div", "lp-future");
+    add(dec, el("span", "lp-name", "Deception"), el("span", "lp-fact", "設計段階・未実装"));
+    add(band, aud, dec);
+
+    var box = el("article", "card lp-card");
+    // The headline reads these too, so the loop and the sentence above it never disagree.
+    box.loopAreas = [[n1, "Edge ゲートウェイ"], [n2, "Nexus 受付・説明"], [n3, "Knowledge Lite"], [n4, "M.I.O."], [aud, "監査"]]
+      .map(function (p) { return { ja: p[1], tone: (p[0].className.match(/tone-(\w+)/) || [])[1] || "unknown" }; });
+    add(box, el("h3", null, "連携ループ"), ring, band,
+      el("p", "small", "矢印は製品の決まった順番で、通信を観測した線ではありません。押すと関係する画面を開きます。"));
+    return box;
+  }
+
+  var ROUTINE_NEXT = { continue_setup: true, keep_monitoring: true };
 
   function fieldCop(panel) {
     var areas = awareness();
@@ -1599,7 +1726,13 @@
     more.addEventListener("click", function () { setView("analyst"); });
     // Read order for a glance on a 563 px high screen: what is happening, what
     // to do, then the four areas; what it touches and what is not known follow.
-    add(field, el("h3", "sr-only", "現場向けの状況"), fieldHeadline(areas), fieldNext(), row, grid, serviceMap(), more);
+    // The question first, the loop second; an urgent step goes between them,
+    // a routine one (setup, keep watching) after the details.
+    var first = ((state.model.summary || {}).next || {}).items;
+    var routine = !first || !first.length || ROUTINE_NEXT[first[0].code] === true;
+    var loop = loopPicture();
+    add(field, el("h3", "sr-only", "現場向けの状況"), fieldHeadline(areas, loop.loopAreas), routine ? null : fieldNext(false),
+      loop, row, grid, routine ? fieldNext(true) : null, more);
     panel.appendChild(field);
   }
 
@@ -1608,6 +1741,7 @@
     fieldCop(panel);
     var deep = el("div", "analyst-only");
     questionBoard(deep);
+    deep.appendChild(serviceMap());
     add(deep, el("h3", "sr-only", "重要な制約"), constraintStrip(), guidance("integrated"));
     var twin = el("div", "twin");
     add(twin, socDigest(), nocDigest());
@@ -2840,6 +2974,7 @@
       state.lastOk = info.lastOk || null;
       state.fail = info.fail ? { kind: "network" } : null;
       state.advice = info.advice || null;
+      state.loop = info.loop || null;
       if (info.fail) { clearObservationFreshness(); } else if (info.started) { armObservationFreshness(info.started); }
       if (state.model) { render(); }
     },

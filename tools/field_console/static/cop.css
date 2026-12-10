@@ -807,3 +807,53 @@ button.aw.tone-ok { border: 2px solid var(--ok); }
 .heat { grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "name val" "bar bar"; row-gap: .15rem; }
 .heat-name { grid-area: name; } .heat-val { grid-area: val; } .heat .hmeter { grid-area: bar; height: .5rem; }
 .gap .hmeter { height: .6rem; }
+
+/* -- the linked loop on the dashboard (console prototype) ------------------------
+   A ring read clockwise: 1 → 2 → 3 on top, 4 ← 5 ← 6 below, 6 ↑ 1 closes it.
+   Normal is quiet (a thin edge and a small mark); warn, bad and unknown are
+   drawn louder, with their symbol and word as well as colour. */
+.lp-card { border-left-color: var(--data); }
+.lp-ring { display: grid; grid-template-columns: minmax(0, 1fr) 2rem minmax(0, 1fr) 2rem minmax(0, 1fr);
+  grid-template-areas: "n1 a12 n2 a23 n3" "a61 . . . a34" "n6 a56 n5 a45 n4"; align-items: stretch; margin-top: .5rem; }
+.lp-n1 { grid-area: n1; } .lp-n2 { grid-area: n2; } .lp-n3 { grid-area: n3; }
+.lp-n4 { grid-area: n4; } .lp-n5 { grid-area: n5; } .lp-n6 { grid-area: n6; }
+.lp-a12 { grid-area: a12; } .lp-a23 { grid-area: a23; } .lp-a34 { grid-area: a34; }
+.lp-a45 { grid-area: a45; } .lp-a56 { grid-area: a56; } .lp-a61 { grid-area: a61; }
+button.lp-node, button.lp-audit { display: flex; flex-direction: column; align-items: flex-start; gap: .2rem; min-height: 7rem;
+  padding: .6rem .75rem; text-align: left; background: var(--card); color: var(--fg); border: 1px solid var(--line);
+  border-top: 3px solid var(--line-strong); border-radius: var(--radius); font: inherit; cursor: pointer; }
+button.lp-node:hover, button.lp-audit:hover { border-color: var(--accent); }
+.lp-node.tone-warn, .lp-audit.tone-warn { border: 2px solid var(--warn); border-top-width: 5px; background: var(--warn-bg); }
+.lp-node.tone-bad, .lp-audit.tone-bad { border: 2px solid var(--bad); border-top-width: 5px; background: var(--bad-bg); }
+.lp-node.tone-unknown, .lp-audit.tone-unknown { border: 2px dashed var(--unknown); }
+.lp-node.tone-info { border-top-color: var(--info); }
+.lp-head { display: flex; align-items: baseline; gap: .4rem; }
+.lp-step { font-family: var(--mono); font-weight: 800; font-size: .9rem; color: var(--muted); }
+.lp-role { font-size: .8rem; font-weight: 700; color: var(--muted); letter-spacing: .04em; }
+.lp-name { font-size: 1.05rem; font-weight: 800; line-height: 1.25; }
+.lp-state { font-size: .85rem; font-weight: 700; }
+.lp-state.tone-ok { color: var(--ok); } .lp-state.tone-info { color: var(--info); } .lp-state.tone-unknown { color: var(--unknown); }
+.lp-state.tone-warn { color: var(--warn); } .lp-state.tone-bad { color: var(--bad-ink); }
+.lp-fact { font-size: .85rem; line-height: 1.35; overflow-wrap: anywhere; }
+.lp-arrow { display: flex; align-items: center; justify-content: center; font-size: 1.3rem; font-weight: 800; color: var(--control); }
+.lp-arrow.is-on { color: var(--data); }
+.lp-a34, .lp-a61 { min-height: 1.6rem; }
+.lp-band { display: flex; flex-wrap: wrap; gap: .5rem; margin-top: .6rem; }
+.lp-band .lp-audit { flex: 1 1 14rem; min-height: 0; flex-direction: row; flex-wrap: wrap; align-items: baseline; gap: .2rem .6rem; }
+.lp-future { flex: 0 1 14rem; display: flex; flex-wrap: wrap; align-items: baseline; gap: .2rem .6rem; padding: .6rem .75rem;
+  border: 1px dashed var(--control); border-radius: var(--radius); color: var(--muted); }
+.lp-future .lp-name { font-size: .95rem; }
+
+/* A routine next step (setup, keep watching) is a short row, not the headline. */
+.field-next.is-routine button.field-go { min-height: 56px; padding: .5rem 1rem; }
+.field-next.is-routine button.field-go .field-step { font-size: 1rem; }
+.field-next.is-routine .go-kicker { font-size: .75rem; }
+
+@media (max-width: 40rem) {
+  .lp-ring { grid-template-columns: minmax(0, 1fr); grid-template-areas: "n1" "a12" "n2" "a23" "n3" "a34" "n4" "a45" "n5" "a56" "n6" "a61"; }
+  .lp-arrow { min-height: 1.4rem; font-size: 0; }
+  .lp-arrow::after { content: "↓"; font-size: 1.2rem; }
+  .lp-a61::after { content: "↺ 1 へ戻る"; font-size: .85rem; }
+}
+@media (forced-colors: active) { button.lp-node, button.lp-audit, .lp-future { border-color: CanvasText; } }
+article.field-next.is-routine > details.field-cmd > summary { min-height: 56px; }
