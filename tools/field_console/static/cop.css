@@ -787,10 +787,17 @@ button.aw.tone-bad { border: 2px solid var(--bad); }
 /* -- Colour by meaning (owner, 2026-12-09) -------------------------------------------
    green = checked and fine, yellow = attention, red = warning, grey = not checked.
    Every colour keeps its icon shape and word. Heat bars draw what is left. */
-.tchip.tone-ok { color: var(--bg); background: var(--ok); border-color: var(--ok); }
-button.aw.tone-ok { border: 2px solid var(--ok); }
+/* Normal is quiet: green ink on an outline, a thin edge. Only attention, warning
+   and not-checked are drawn loud (filled chip, thick edge, pale panel or dash),
+   so the eye lands on what differs (recommendation 3, 2026-12-10). */
+.tchip.tone-ok { color: var(--ok); background: transparent; border-color: var(--ok); font-weight: 600; }
+button.aw.tone-ok { border: 1px solid var(--line); border-top: 3px solid var(--ok); }
 .headline.tone-ok { border-left-color: var(--ok); }
-.headline.tone-ok .headline-mark { background: var(--ok); color: var(--bg); }
+.headline.tone-ok .headline-mark { color: var(--ok); }
+.tchip.tone-unknown { color: var(--fg); background: var(--card-2); border: 2px dashed var(--unknown); }
+button.aw.tone-unknown { border: 2px dashed var(--unknown); background: var(--card-2); }
+button.aw.tone-warn { border-width: 2px; border-top-width: 6px; background: var(--warn-bg); }
+button.aw.tone-bad { border-width: 2px; border-top-width: 6px; background: var(--bad-bg); }
 .heats { display: flex; flex-direction: column; gap: .3rem; margin-top: .2rem; }
 .heat { display: grid; grid-template-columns: 6.5rem minmax(0, 1fr) 3.2rem; align-items: center; gap: .5rem; font-size: .9rem; }
 .heat-name { color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

@@ -15,10 +15,15 @@ pre { font-family: var(--mono); font-size: .85em; white-space: pre-wrap; overflo
 /* On touch the rail names the screen; the dashboard's title gives its height to the content (as on the Field COP). */
 .pointer-coarse.view-field #panel-dashboard > h2 { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
 .pointer-coarse .tabs [role=tab] .tab-ja { font-size: .875rem; }
-/* Seven screens instead of the Field COP's five: on the pilot's 563 px high screen a
-   100 px row would push two of them below the fold, so each row is 76 px (about 15 mm,
-   above the 12 mm the measurement asks for any control; the Field COP gave the rail 20 mm). */
-.pointer-coarse .tabs [role=tab] { min-height: 76px; }
+/* Eight screens instead of the Field COP's five. On the pilot's 563 px high screen
+   eight rows of 76 px pushed the last two below the fold, and the two longest names
+   broke onto a second line. Each row is now 60 px (the touch target this console
+   uses everywhere, about 13 mm at the pilot's 2x scale, above the 12 mm asked for any
+   control) and the rail is wide enough for 「ネットワーク割り当て」 on one line, so all
+   eight fit in one screen (recommendation 4, 2026-12-10). */
+.pointer-coarse .app { grid-template-columns: 9.5rem minmax(0, 1fr); }
+.pointer-coarse .tabs [role=tab] { min-height: 60px; gap: .15rem; padding: .25rem .2rem; }
+.pointer-coarse .tabs [role=tab] .tab-ja { white-space: nowrap; letter-spacing: 0; }
 .pointer-coarse .tabs { gap: 2px; }
 /* In the field level every word is Japanese: the machine code beside a state word is the
    analyst's and shows only in 詳細. */
@@ -103,3 +108,7 @@ button.danger { border: 2px solid var(--bad); }
   .link::after { display: none; }
 }
 @media (forced-colors: active) { .node { border-color: CanvasText; } }
+/* At the pilot's 2x scale the longest card head (icon, 「サービス」, the state chip)
+   was 1 px wider than its card; a little less space keeps the chip inside the edge. */
+.pointer-coarse .aw-head { gap: .3rem; }
+.pointer-coarse .aw-head .tchip { padding-inline: .45rem; }
