@@ -1287,6 +1287,8 @@
     if (e.result === "applied") {
       t += "Edge がその相手の " + (PORT_WORD[e.original_port] || e.original_port) + " への新しい接続をおとり（" + e.decoy_port + "）へ誘導しました" +
         (e.lease_s ? "（" + e.lease_s + " 秒で Edge が自分で解除）" : "") + "。";
+    } else if (e.result === "cooldown") {
+      t += "同じ相手への誘導が合計 1 時間に達したため、Edge は 15 分間誘導を休止しています（Edge の安全策）。";
     } else if (e.result === "refused_protected") {
       t += "守る通信の相手なので、Edge は誘導しませんでした。";
     } else { t += "Edge は誘導していません。"; }
@@ -1989,6 +1991,7 @@
         var tr = el("tr");
         var act = { redirect: "おとりへ誘導", throttle: "通信量の制限", notify: "通知のみ", observe: "観測のみ" }[r.action] || text(r.action);
         var res = r.result === "applied" ? "実行した" : /protected/.test(String(r.reason) + String(r.result)) ? "守る通信なので見送り" :
+          /cooldown/.test(String(r.reason)) ? "休止中（同じ相手への誘導は合計 1 時間まで。その後 15 分は誘導しない Edge の安全策）" :
           r.result === "planned_not_applied" ? "計画のみ" : r.result === "extended" ? "誘導の期限を延長" :
           r.result === "no_disruptive_action" ? "見送り" : text(r.result);
         [shortTime(new Date(r.at * 1000).toISOString()), text(r.src), SID_WORD[r.sid] || ((PORT_WORD[r.port] || text(r.port)) + " " + text(r.signature)),

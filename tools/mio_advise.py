@@ -549,7 +549,7 @@ EDGE_KIND_TEXT = {
     "scan_then_web": "an upstream source scanned many ports of the gateway and then reached the web port",
     "port_scan": "an upstream source scanned many ports of the gateway",
 }
-EDGE_RESULTS = {"applied", "refused_protected", "no_disruptive_action", "planned_not_applied", "unknown"}
+EDGE_RESULTS = {"applied", "refused_protected", "cooldown", "no_disruptive_action", "planned_not_applied", "unknown"}
 
 
 def read_edge_incidents(path: Path) -> list:
@@ -597,6 +597,9 @@ def edge_facts(edge: dict) -> list:
             + f"; redirects applied so far: {edge['redirects_applied']}")
         facts.append("the decoy runs without a network of its own and its replies are slowed; "
                      "it refuses every login and records only usernames and password lengths")
+    elif edge["result"] == "cooldown":
+        facts.append("Edge did not redirect again: the same flow used up its cumulative redirect time "
+                     "and Edge holds it in a cooldown (Edge's own safety gate)")
     elif edge["result"] == "refused_protected":
         facts.append("Edge refused to redirect: the source is in a protected management flow")
     else:

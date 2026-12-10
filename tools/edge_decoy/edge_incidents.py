@@ -100,6 +100,7 @@ def build(edge_rows: list, decoy_rows: list, now: float) -> dict:
         action = last_e.get("selected_action") if last_e.get("selected_action") in ACTIONS else "observe"
         reason = str(last_e.get("policy_reason") or "")
         protected = "protected_flow" in reason
+        cooldown = "cooldown" in reason
         base_reason = reason.split(":", 1)[0]
         service = "http" if g["sid"] == 9100003 else "ssh"
         contacts = [r for r in decoy_rows if r.get("src") == g["src"] and r.get("via") == "edge_redirect"
@@ -125,6 +126,7 @@ def build(edge_rows: list, decoy_rows: list, now: float) -> dict:
                 "kind": SID_KIND[g["sid"]],
                 "side": "upstream",
                 "result": "applied" if applied else ("refused_protected" if protected else
+                                                     "cooldown" if cooldown else
                                                      str(last_e.get("result") or "unknown")[:32]),
                 "redirects_applied": len(applied),
                 "original_port": meta.get("original_dst_port") if isinstance(meta.get("original_dst_port"), int) else None,
