@@ -285,9 +285,14 @@ then, and the checks below do not apply.
 
 1. **Unit state before the first reboot.** Two units are enabled and not
    started: `azazel-activated.service` and
-   `azazel-edge-probe-preflight.service`. Every governed unit is masked
-   (the `systemctl mask` lines of `install.sh`: the commissioning, audit,
-   watchdog, Edge, explainer, M.I.O. and Knowledge services).
+   `azazel-edge-probe-preflight.service`. The commissioning, audit and
+   watchdog services are masked persistently (the `systemctl mask` lines of
+   `install.sh`). The nine grantable units (the loop's audit writer, the
+   Edge, explainer, M.I.O. and Knowledge services) are enabled and masked
+   for this boot only (`systemctl mask --runtime`,
+   [ADR-0025](adr/0025-granted-units-start-after-withholding-boot.md)): from
+   the next boot on, each starts only when that boot's activation pass
+   writes its grant marker.
    The observer timers and `azazel-ui.socket` are neither enabled nor masked.
 
    ```sh
@@ -295,12 +300,14 @@ then, and the checks below do not apply.
    systemctl is-enabled azazel-mio-entryd.service azazel-knowledge-lited.service azazel-auditd.service
    ```
 
-   The first command prints `enabled` twice; the second prints `masked`
-   for each. `azazel-nexus setup` prints the controller, the core governed units, entryd
+   The first command prints `enabled` twice; the second prints
+   `masked-runtime` for the two grantable units and `masked` for auditd.
+   After the first reboot the grantable units read `enabled`, held by their
+   grant marker and `Requires=azazel-activated.service`. `azazel-nexus setup` prints the controller, the core governed units, entryd
    and Knowledge Lite in its `activation-units` step as a
    `systemctl status ... --no-pager` command (not the preflight); it
-   reads only unit files and `/dev/null` masks and never asks the service
-   manager.
+   reads only unit files and `/dev/null` masks (in `/etc`, and in `/run`
+   marked `(runtime)`) and never asks the service manager.
 
 2. **First boot: the controller's decision.** On the normal path the
    controller makes one pass and exits. The same `ExecStart` branches to the

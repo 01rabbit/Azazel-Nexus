@@ -846,7 +846,8 @@ re-apply §3.1 and §3.4 only.
 
 Without reverting (only possible when N7 and N8 were not run): stop and
 re-mask the loop units (`sudo systemctl stop …`, `sudo systemctl reset-failed`,
-`sudo systemctl mask …` for the five or six units); remove
+`sudo systemctl mask --runtime …` for the five or six units, never a
+persistent mask, which no later grant can lift); remove
 `approval.json`/`approval.sig`; `sudo systemctl mask azazel-activated.service`;
 move `selection.json` back from `/root/azn-quarantine`; the quarantined
 `commissioning-proposal.sig` belongs to the **old** volume, and moving it back

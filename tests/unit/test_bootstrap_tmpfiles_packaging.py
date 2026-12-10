@@ -101,7 +101,7 @@ def test_installer_respects_tmpfiles_override_precedence_without_starting_servic
     script = (PACKAGING / "install.sh").read_text()
     call = "systemd-tmpfiles --create azazel-nexus-bootstrap.conf"
     assert script.count(call) == 1
-    assert script.index("systemctl mask azazel-knowledge-lited.service") < script.index(call)
+    assert script.index('systemctl mask --runtime "$unit"') < script.index(call)
     assert script.index(call) < script.index("systemctl enable azazel-activated.service")
     assert "systemd-tmpfiles --create /" not in script
 
