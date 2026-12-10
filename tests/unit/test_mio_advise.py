@@ -610,3 +610,34 @@ def test_watch_unit_is_loopback_only_and_unprivileged():
     assert "--watch" in lines["ExecStart"] and "ExecStartPre" not in lines
     assert "CAP_SYS_ADMIN" not in unit and "AppArmorProfile" not in unit
     assert lines["CapabilityBoundingSet"] == ""
+
+
+def _edge_snapshot(tmp_path, edge):
+    row = explained_row("")
+    row = {**row, "edge_would": "redirect", "policy_reason": "severity_high_redirect_to_decoy"}
+    path = tmp_path / "incidents.json"
+    path.write_text(json.dumps({"schema": mio_advise.EDGE_INCIDENTS_SCHEMA, "written_at": 1.0,
+                                "incidents": [{"row": row, "edge": edge}]}))
+    return path
+
+
+def test_upstream_incident_frame_says_edge_carried_out_the_redirect(tmp_path):
+    edge = {"kind": "scan_then_ssh", "result": "applied", "redirects_applied": 1, "original_port": 22,
+            "decoy_port": 12222, "lease_s": 120, "decoy_contacts": 2, "decoy_login_attempts": 3,
+            "decoy_web_requests": 0, "src": "198.51.100.7", "username": "root"}
+    rows = mio_advise.read_edge_incidents(_edge_snapshot(tmp_path, edge))
+    assert len(rows) == 1
+    row, clean = rows[0]
+    assert "src" not in clean and "username" not in clean
+    frame = mio_advise.build_frame(row, now="2026-12-10T00:00:00Z", edge=clean).to_dict()
+    text = json.dumps(frame)
+    assert frame["current_defensive_state"] == "REDIRECT"
+    assert "198.51.100.7" not in text and "root" not in text
+    assert "HONEYPOT_INTERACTION_OBSERVED" in frame["known_facts"]
+    assert any("result=applied" in f and "port 22" in f and "port 12222" in f for f in frame["known_facts"])
+    assert "Whether Edge carried out its decision" not in frame["unknowns"]
+
+
+def test_upstream_snapshot_refuses_an_unknown_kind(tmp_path):
+    assert mio_advise.read_edge_incidents(_edge_snapshot(tmp_path, {"kind": "anything", "result": "applied"})) == []
+    assert mio_advise.read_edge_incidents(tmp_path / "absent.json") == []
