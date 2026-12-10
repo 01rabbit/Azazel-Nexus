@@ -1,11 +1,10 @@
 # ADR-0025 · Granted units start in the boot after a withholding pass
 
-Status: **Proposed (2026-12-11).** Design only. Nothing here is implemented.
-The owner answered the open questions on 2026-12-11 (recorded below); the
-ADR itself is not yet accepted.
-The defect it answers was observed on the pilot machine with the prototype
-branch `proto/field-console-netroles` installed; the activation path involved
-is `main`'s, unchanged by that branch.
+Status: **accepted (2026-12-11), owner decision.** Nothing here is
+implemented; implementation is a separate PR. The defect it answers was
+observed on the pilot machine with the prototype branch
+`proto/field-console-netroles` installed; the activation path involved is
+`main`'s, unchanged by that branch.
 
 ## Context
 
@@ -41,7 +40,7 @@ specify `300s`. With 60 s, a slow unlock withholds one boot and leaves the
 following boot idle, and only an operator's manual start or a second reboot
 recovers the node.
 
-## Decision (proposed)
+## Decision
 
 **Masks the controller places are runtime masks.** `MaskUnitFiles` is called
 with `runtime=true` and `UnmaskUnitFiles` with `runtime=true`, so a mask lives
