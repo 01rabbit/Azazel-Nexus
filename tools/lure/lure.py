@@ -363,11 +363,17 @@ def _when(row: dict) -> Optional[float]:
         return None
 
 
-def summary(path: Path = DEFAULT_EVENTS, now: Optional[float] = None) -> dict:
-    """Counts and the latest events, for the console. Reads only."""
+def summary(path: Path = DEFAULT_EVENTS, now: Optional[float] = None,
+            self_sources: tuple = (DEFAULT_LISTEN,)) -> dict:
+    """Counts and the latest events, for the console. Reads only.
+
+    Contacts from the gateway's own address are the operator's self-tests:
+    they are counted apart (``last_24h_self``) so they do not read as an intruder.
+    """
     now = time.time() if now is None else now
     events = read_events(path)
     times = [_when(e) for e in events]
+    own = set(self_sources)
     by_service = collections.Counter(e.get("service") for e in events)
     sources = collections.Counter(e.get("src") for e in events)
     return {
@@ -375,6 +381,9 @@ def summary(path: Path = DEFAULT_EVENTS, now: Optional[float] = None) -> dict:
         "total": len(events),
         "last_24h": sum(1 for t in times if t is not None and now - t < 86400),
         "last_hour": sum(1 for t in times if t is not None and now - t < 3600),
+        "last_24h_self": sum(1 for e, t in zip(events, times)
+                             if t is not None and now - t < 86400 and e.get("src") in own),
+        "self_sources": sorted(own),
         "by_service": {k: v for k, v in sorted(by_service.items()) if k},
         "top_sources": [{"src": s, "count": c} for s, c in sources.most_common(5)],
         "latest": events[-10:][::-1],

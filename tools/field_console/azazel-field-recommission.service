@@ -1,0 +1,20 @@
+# One-button re-commissioning runner for the field console (prototype).
+# Started by the console (systemctl start --no-block) and again on every boot;
+# it does nothing unless its state file says a run is pending. Runs as root
+# because commissioning and activation are root ceremonies; it signs with the
+# owner's seed kept on this node by the owner's decision (2026-12-10).
+[Unit]
+Description=Azazel field console: re-commissioning runner (prototype)
+After=network-online.target azazel-activated.service
+Wants=network-online.target
+ConditionPathExists=/var/lib/azazel/field-console/recommission/state.json
+
+[Service]
+Type=exec
+ExecStart=/opt/azazel-nexus/venv/bin/python -I /opt/azazel-field-console/recommission.py run
+TimeoutStartSec=infinity
+RuntimeMaxSec=7200
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

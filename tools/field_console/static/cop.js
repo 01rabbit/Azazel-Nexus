@@ -1727,9 +1727,15 @@
     var sm = l.summary || {};
     var active = unit && unit.active === "active";
     var last = (sm.latest || [])[0];
-    var facts = [active ? "AP 側 2323・8081 で待受" : "待受が止まっています", "24 時間の接触 " + (sm.last_24h || 0) + " 件"];
+    var own = sm.self_sources || [];
+    var mine = sm.last_24h_self || 0;
+    var others = Math.max(0, (sm.last_24h || 0) - mine);
+    var outside = (sm.latest || []).filter(function (e) { return own.indexOf(e.src) < 0; });
+    last = outside[0];
+    var facts = [active ? "AP 側 2323・8081 で待受" : "待受が止まっています", "24 時間の接触 " + others + " 件"];
+    if (mine) { facts.push("自己試験 " + mine + " 件は数えていません"); }
     if (last) { facts.push("最新 " + shortTime(last.at) + " " + text(last.src) + " → " + (last.service === "http" ? "管理画面" : "telnet")); }
-    var tone = !active ? "bad" : (sm.last_24h || 0) > 0 ? "warn" : "ok";
+    var tone = !active ? "bad" : others > 0 ? "warn" : "ok";
     return { tone: tone, word: !active ? "停止" : tone === "warn" ? "接触あり" : "待受中", facts: facts, s: sm };
   }
 
@@ -1752,7 +1758,8 @@
       table.appendChild(head);
       rows.forEach(function (r) {
         var tr = el("tr");
-        [shortTime(r.at), text(r.src), r.service === "http" ? "管理画面 " + text((r.http || {}).method) + " " + text((r.http || {}).path) : "telnet",
+        var mine = (look.s.self_sources || []).indexOf(r.src) >= 0;
+        [shortTime(r.at), text(r.src) + (mine ? "（この装置・自己試験）" : ""), r.service === "http" ? "管理画面 " + text((r.http || {}).method) + " " + text((r.http || {}).path) : "telnet",
           r.username === null || r.username === undefined ? "－" : text(r.username),
           typeof r.password_len === "number" ? r.password_len + " 文字（中身は記録しない）" : "－", text(r.outcome)]
           .forEach(function (v) { tr.appendChild(el("td", null, v)); });

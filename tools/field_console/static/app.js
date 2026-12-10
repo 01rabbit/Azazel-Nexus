@@ -700,3 +700,102 @@ document.getElementById("mio-form").addEventListener("submit", async (e) => {
 // A link such as #soc opens that screen; anything else opens the dashboard.
 const named = /^#[a-z]+$/.test(location.hash) ? document.getElementById(`tab-${location.hash.slice(1)}`) : null;
 select(named && named.getAttribute("role") === "tab" ? named : document.getElementById("tab-dashboard"));
+
+// -- one-button re-commissioning (runs on the node; the banner shows on every screen) --
+// The field user presses one button. The node checks, records, signs, reboots twice
+// and verifies by itself; on a stop it names the step and a short code to read out.
+const rc = { data: null, arming: null, lost: 0, dismissed: "" };
+
+function rcSteps(run) {
+  const total = run.steps.length;
+  const doneCount = run.steps.filter((s) => s.status === "done").length;
+  const pips = h("ol", { class: "rc-pips", "aria-label": `手順 ${total} 段のうち ${doneCount} 段が終わりました` },
+    run.steps.map((s, i) => h("li", { class: `rc-pip rc-${s.status}`, title: `${i + 1}. ${s.label}` },
+      h("span", { class: "rc-num" }, String(i + 1)), h("span", { class: "rc-label" }, s.label))));
+  return pips;
+}
+
+function rcStartButtons(mode, label, note) {
+  if (rc.arming === mode) {
+    return h("div", { class: "rc-confirm" },
+      h("p", {}, note),
+      h("div", { class: "actions" },
+        h("button", { type: "button", class: "primary rc-big", onclick: () => rcStart(mode) }, "始める"),
+        h("button", { type: "button", onclick: () => { rc.arming = null; renderRc(); } }, "やめる")));
+  }
+  return h("button", { type: "button", class: "primary rc-big", onclick: () => { rc.arming = mode; renderRc(); } }, label);
+}
+
+function renderRc() {
+  const box = document.getElementById("rc-banner");
+  const d = rc.data;
+  if (!d) { box.hidden = true; return; }
+  const run = d.run;
+  const note = "再起動が 2 回あり、20 分ほどかかります。その間 Wi-Fi は一時的に切れます。電源は抜かないでください。";
+  let tone = "", body = [];
+  if (rc.lost && run && run.status === "pending") {
+    tone = "warn";
+    body = [h("h2", {}, "再起動しています"), h("p", {}, "画面がしばらく応答しません。そのまま待ってください。戻ると続きから自動で進みます。")];
+  } else if (run && run.status === "pending") {
+    const i = run.steps.findIndex((s) => s.status !== "done");
+    const step = run.steps[i] || {};
+    tone = "info";
+    body = [h("h2", {}, "守りを組み直しています"),
+      h("p", { class: "rc-now" }, `手順 ${i + 1}/${run.steps.length}：${step.label || ""}`),
+      rcSteps(run),
+      h("p", { class: "small" }, "触らずに待ってください。再起動しても続きから自動で進みます。")];
+  } else if (run && run.status === "failed") {
+    const e = run.error || {};
+    const i = run.steps.findIndex((s) => s.status === "failed");
+    tone = "bad";
+    body = [h("h2", {}, `手順 ${i + 1}/${run.steps.length}「${e.label || ""}」で止まりました`),
+      h("p", { class: "rc-code" }, "本部に伝える番号：", h("strong", {}, e.code || UNKNOWN)),
+      h("p", {}, e.message || ""),
+      rcSteps(run),
+      rcStartButtons(run.mode, "もう一度試す", "止まった所から、または最初から安全な所までやり直します。" + note),
+      h("details", { class: "analyst-only" }, h("summary", {}, "記録の末尾（詳しい人向け）"), h("pre", {}, (d.log || []).join("\n")))];
+  } else if (run && run.status === "done" && rc.dismissed !== run.finished_at
+             && Date.now() - Date.parse(run.finished_at) < 3600 * 1000) {
+    const r = run.result || {};
+    tone = "ok";
+    body = [h("h2", {}, "組み直しが終わりました。守りは動いています"),
+      h("p", {}, `ゲートウェイ観測：${show(r.gateway_observation)}・知識：${show(r.knowledge_lite)}・承認：${show(r.activation)}`),
+      h("button", { type: "button", onclick: () => { rc.dismissed = run.finished_at; renderRc(); } }, "閉じる")];
+  } else if (d.needed && d.ready) {
+    tone = "warn";
+    body = [h("h2", {}, "経路を変えたので、守りの組み直しが必要です"),
+      h("p", {}, "新しい経路を記録し直し、署名して、守りを起動し直します。ボタンを押せば最後まで自動で進みます。"),
+      rcStartButtons("full", "守りを組み直す", note)];
+  } else if (d.ready && d.approval_seconds_left !== null && d.approval_seconds_left < 24 * 3600) {
+    const hours = Math.max(0, Math.floor(d.approval_seconds_left / 3600));
+    tone = d.approval_seconds_left <= 0 ? "bad" : "warn";
+    body = [h("h2", {}, d.approval_seconds_left <= 0 ? "守りの承認の期限が切れています" : `守りの承認の期限まであと ${hours} 時間です`),
+      h("p", {}, "期限が切れると、次の起動で守りが起動しません。更新すると 3 日延びます。"),
+      rcStartButtons("renew", "承認を更新する", note)];
+  }
+  box.className = `rc-banner tone-${tone}`;
+  box.hidden = !body.length;
+  box.replaceChildren(...body);
+}
+
+async function rcStart(mode) {
+  rc.arming = null;
+  const { ok, value } = await api("/api/recommission/start", { mode });
+  if (!ok) {
+    document.getElementById("rc-banner").replaceChildren(h("h2", {}, "始められませんでした"), h("p", {}, value.error || ""));
+    return;
+  }
+  await loadRc();
+}
+
+async function loadRc() {
+  try {
+    const { ok, value } = await api("/api/recommission");
+    if (ok) { rc.data = value; rc.lost = 0; }
+  } catch (err) {
+    rc.lost += 1;
+  }
+  renderRc();
+}
+loadRc();
+setInterval(loadRc, 5000);

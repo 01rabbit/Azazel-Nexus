@@ -35,6 +35,7 @@ import console_state  # noqa: E402
 import dashboard  # noqa: E402
 import mioroute  # noqa: E402
 import netroles  # noqa: E402
+import recommission  # noqa: E402
 
 HOST = "127.0.0.1"
 PORT = 8450
@@ -111,6 +112,8 @@ class Handler(BaseHTTPRequestHandler):
             self._send(status, body, "application/json; charset=utf-8")
         elif path == "/api/net":
             self._json(HTTPStatus.OK, netroles.overview(self.env))
+        elif path == "/api/recommission":
+            self._json(HTTPStatus.OK, recommission.overview())
         elif path == "/api/mio-route":
             body = mioroute.overview()
             body["trial"] = mioroute.trial_state()
@@ -154,7 +157,7 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         path = self.path.split("?", 1)[0]
         if path not in ("/api/net/plan", "/api/net/apply", "/api/net/confirm", "/api/net/rollback",
-                        "/api/mio-route", "/api/mio-trial"):
+                        "/api/mio-route", "/api/mio-trial", "/api/recommission/start"):
             if self._host_ok():
                 self._json(HTTPStatus.NOT_FOUND, {"error": "見つかりません。"})
             return
@@ -169,6 +172,17 @@ class Handler(BaseHTTPRequestHandler):
                 self._json(HTTPStatus.OK, mioroute.write(body))
             elif path == "/api/mio-trial":
                 self._json(HTTPStatus.OK, mioroute.trial_start())
+            elif path == "/api/recommission/start":
+                if netroles.pending(self.env):
+                    raise netroles.NetRolesError("経路の変更がまだ確定していません。先に確定してください。")
+                mode = body.get("mode", "full")
+                if mode not in recommission.MODES:
+                    self._json(HTTPStatus.BAD_REQUEST, {"error": "種類が正しくありません。"})
+                    return
+                try:
+                    self._json(HTTPStatus.OK, recommission.start(mode))
+                except RuntimeError as exc:
+                    self._json(HTTPStatus.CONFLICT, {"error": str(exc)})
             elif path == "/api/net/plan":
                 plan = netroles.plan_from_request(self.env, body)
                 self._json(HTTPStatus.OK, plan.public(self.env))
