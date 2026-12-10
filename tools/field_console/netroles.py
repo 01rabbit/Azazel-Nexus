@@ -533,9 +533,10 @@ def render_nft(wan: str, old_tables: list[tuple[str, str]] = ()) -> str:
              "# Written by the Azazel field console (prototype).",
              f"# Uplink (WAN): {wan}. Protected LAN: {BRIDGE} {LAN_NETWORK}.",
              ""]
-    for family, name in [*old_tables, *tables]:
-        if (family, name) in tables and (family, name) in old_tables:
-            continue
+    # Every table this file ever wrote is emptied first ("table" then "delete" is
+    # nft's idempotent idiom); skipping one that already existed appended the new
+    # rules to the old ones on each reload.
+    for family, name in dict.fromkeys([*old_tables, *tables]):
         lines += [f"table {family} {name}", f"delete table {family} {name}"]
     w = f'"{wan}"'
     b = f'"{BRIDGE}"'
