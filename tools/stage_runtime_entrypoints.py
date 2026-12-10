@@ -18,6 +18,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import pwd
 import shlex
 import stat
 import subprocess
@@ -28,10 +29,15 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 LIBEXEC_RELATIVE = Path("usr/libexec/azazel")
+#: The libexec directory's declared mode (install_platform's
+#: DirectoryDestination). Set explicitly: mkdir follows the umask, and at 077
+#: it made a directory no service account could enter (#525).
+LIBEXEC_MODE = 0o755
 sys.path.insert(0, str(ROOT / "src"))
 sys.path.insert(0, str(ROOT / "runtime" / "src"))
 
 from azazel_nexus_runtime import startup_wrapper  # noqa: E402
+from azazel_nexus_runtime.hardening import SYSTEM_ACCOUNTS  # noqa: E402
 from azazel_nexus_runtime.install_platform import (  # noqa: E402
     CURRENT_INSTALL_PLATFORM_PROFILES,
     InstallPlatformProfile,
@@ -197,7 +203,15 @@ def _wrapper(
 def _check_runtime_imports(
     interpreter: Path, daemons: dict[str, str], *, root: Path = ROOT,
     import_paths: tuple[str, ...] | None = None,
+    account: str | None = None, executables: tuple[str, ...] = (),
 ) -> None:
+    """Import every declared entrypoint in an isolated child.
+
+    With ``account`` the child runs as that account, with its primary group
+    and no supplementary group, and first confirms it may execute each of
+    ``executables``. Root reads and executes regardless of mode, so only a
+    check run as a service account shows what the units will meet (#525).
+    """
     if import_paths is None:
         import_paths = _discover_import_paths(interpreter)
     with (root / "runtime" / "pyproject.toml").open("rb") as stream:
@@ -214,6 +228,11 @@ def _check_runtime_imports(
         _import_bootstrap(import_paths)
         + "import importlib\n"
         "import importlib.metadata\n"
+        "import os\n"
+        f"executables = {executables!r}\n"
+        "for path in executables:\n"
+        "    if not os.access(path, os.X_OK):\n"
+        "        raise PermissionError(f'cannot execute {path}')\n"
         f"targets = {targets!r}\n"
         f"required_modules = {required_modules!r}\n"
         "for distribution, module, expected in required_modules:\n"
@@ -228,6 +247,15 @@ def _check_runtime_imports(
         "    if not callable(entrypoint):\n"
         "        raise TypeError(f'{module}:{name} is not callable')\n"
     )
+    identity: dict[str, object] = {}
+    if account is not None:
+        if account not in SYSTEM_ACCOUNTS:
+            raise ValueError("import check account is not a declared system account")
+        try:
+            group = pwd.getpwnam(account).pw_gid
+        except KeyError as error:
+            raise ValueError(f"service account {account} does not exist") from error
+        identity = {"user": account, "group": group, "extra_groups": []}
     try:
         result = subprocess.run(
             [str(interpreter), "-IS", "-c", code],
@@ -237,25 +265,29 @@ def _check_runtime_imports(
             timeout=30,
             check=False,
             env=staging_environment(),
+            **identity,
         )
     except (OSError, subprocess.TimeoutExpired) as error:
+        if account is not None and isinstance(error, PermissionError):
+            # The child could not even execute the interpreter as the account:
+            # a directory on its path is not searchable by others.
+            raise ValueError(
+                f"service account {account} cannot execute {interpreter}: {error.strerror}"
+            ) from error
         raise ValueError(
             "runtime entrypoint import check could not complete"
         ) from error
     if result.returncode != 0:
         detail = result.stderr.strip().splitlines()
         summary = detail[-1][:240] if detail else "import check failed"
+        if account is not None:
+            raise ValueError(
+                f"service account {account} cannot run the runtime: {summary}"
+            )
         raise ValueError(f"runtime entrypoint import check failed: {summary}")
 
 
-def stage(
-    interpreter: Path | str,
-    *,
-    destdir: Path | None = None,
-    root: Path = ROOT,
-    profile_id: str = "debian-13-systemd-installer-v1",
-) -> list[Path]:
-    """Write wrappers to the selected profile's fixed libexec path."""
+def _selected_interpreter(interpreter: Path | str) -> Path:
     if not isinstance(interpreter, Path) and type(interpreter) is not str:
         raise ValueError("selected Python interpreter path must be text")
     interpreter_text = str(interpreter)
@@ -272,8 +304,10 @@ def stage(
         raise ValueError(
             "selected Python interpreter must be an absolute executable file"
         )
+    return interpreter_path
 
-    daemons = declared_daemons(root)
+
+def _libexec_destination(profile_id: str, destdir: Path | None) -> Path:
     profiles = {
         profile.profile_id: profile
         for profile in CURRENT_INSTALL_PLATFORM_PROFILES
@@ -295,6 +329,21 @@ def stage(
     destination = output_root / relative_libexec
     if destination.exists() and (destination.is_symlink() or not destination.is_dir()):
         raise ValueError("runtime entrypoint destination must be a real directory")
+    return destination
+
+
+def stage(
+    interpreter: Path | str,
+    *,
+    destdir: Path | None = None,
+    root: Path = ROOT,
+    profile_id: str = "debian-13-systemd-installer-v1",
+) -> list[Path]:
+    """Write wrappers to the selected profile's fixed libexec path."""
+    interpreter_path = _selected_interpreter(interpreter)
+    interpreter_text = str(interpreter_path)
+    daemons = declared_daemons(root)
+    destination = _libexec_destination(profile_id, destdir)
     targets = [destination / name for name in daemons]
     if any(path.is_symlink() for path in targets):
         raise ValueError("refusing to replace a symlink runtime entrypoint")
@@ -310,6 +359,8 @@ def stage(
     # obscure a path that the installer would never be allowed to replace.
     _check_runtime_imports(interpreter_path, daemons, root=root, import_paths=import_paths)
     destination.mkdir(parents=True, exist_ok=True)
+    # Also corrects a directory an earlier run left at another mode.
+    destination.chmod(LIBEXEC_MODE)
 
     staged: list[Path] = []
     for name, data in wrappers.items():
@@ -339,6 +390,31 @@ def stage(
     return staged
 
 
+def verify_account_access(
+    interpreter: Path | str,
+    *,
+    account: str,
+    root: Path = ROOT,
+    profile_id: str = "debian-13-systemd-installer-v1",
+) -> None:
+    """Confirm a service account can execute the staged wrappers and import the runtime.
+
+    The installer runs this after the accounts exist. The environment and the
+    wrappers are root-owned, so every daemon account reaches them only through
+    the "other" permission bits, and one account without supplementary groups
+    answers for all of them.
+    """
+    interpreter_path = _selected_interpreter(interpreter)
+    daemons = declared_daemons(root)
+    destination = _libexec_destination(profile_id, None)
+    executables = tuple(str(destination / name) for name in daemons)
+    _check_runtime_imports(
+        interpreter_path, daemons, root=root,
+        import_paths=_discover_import_paths(interpreter_path),
+        account=account, executables=executables,
+    )
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
@@ -355,9 +431,27 @@ def main(argv: list[str] | None = None) -> int:
         ),
         help="registered host install profile; unknown profiles are refused",
     )
+    parser.add_argument(
+        "--verify-account",
+        choices=SYSTEM_ACCOUNTS,
+        help="stage nothing; confirm this service account can execute the staged "
+        "wrappers and import the runtime (needs root, no DESTDIR)",
+    )
     args = parser.parse_args(argv)
     destdir_text = os.environ.get("DESTDIR")
     destdir = Path(destdir_text) if destdir_text else None
+    if args.verify_account is not None:
+        if destdir is not None:
+            parser.error("--verify-account checks the host install and refuses DESTDIR")
+        try:
+            verify_account_access(
+                args.python, account=args.verify_account,
+                profile_id=args.platform_profile,
+            )
+        except (OSError, ValueError, KeyError) as error:
+            parser.error(str(error))
+        print(f"service account {args.verify_account} can run the staged runtime entrypoints")
+        return 0
     try:
         staged = stage(
             args.python, destdir=destdir, profile_id=args.platform_profile

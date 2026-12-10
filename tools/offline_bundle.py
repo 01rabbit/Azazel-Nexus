@@ -1587,8 +1587,18 @@ _FIXED_ENV = {"PATH": "/usr/sbin:/usr/bin:/sbin:/bin", "LANG": "C.UTF-8", "LC_AL
 INSTALLER_OPTIONS = ("--without-service-manager", "--without-accounts", "--gateway")
 
 
+#: The umask the venv is built under, whatever the caller's (#525). The venv
+#: is built inside a 0700 directory, so what is inside it is not exposed until
+#: ``install`` opens that directory; but the modes inside are the ones the
+#: service accounts later need, and pip writes every file with the process
+#: umask. At 077 the whole site-packages came out 0600 and no daemon could
+#: import the runtime.
+VENV_UMASK = 0o022
+
+
 def _run(argv: list[str]) -> None:
-    result = subprocess.run(argv, env=_FIXED_ENV, capture_output=True, text=True, check=False)
+    result = subprocess.run(argv, env=_FIXED_ENV, capture_output=True, text=True, check=False,
+                            umask=VENV_UMASK)
     if result.returncode != 0:
         raise BundleRefused(
             f"{' '.join(argv[:4])} ... exited {result.returncode}: {result.stderr.strip()[-2000:]}"

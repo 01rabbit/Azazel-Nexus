@@ -109,6 +109,7 @@ so that an account that is not root reads what root would:
 | `services` | `azazel-units-observe.timer` runs `az-units-observe` (as `azprobe`, `AF_UNIX` only) every 30 s; it reads `LoadState`/`ActiveState`/`SubState` of the packaged services through a read-only reader (`units-status/v1`) | `run/units-status`, `2750 azprobe:azazel-operator` | 120 s |
 | `noc` | `azazel-noc-observe.timer` runs `az-noc-observe` (as `aznoc`, `AF_NETLINK AF_UNIX`, `IPAddressDeny=any`) every 60 s: the passive collection of `az-nexus-noc`, projected to counts and codes by ifindex (`noc-status/v1`, [NOC observation](noc-observation.md) §7a) | `run/noc-status`, `2750 aznoc:azazel-operator` | 300 s |
 | `storage` | `statvfs` at read time under fixed labels (`state_root`, `audit`, `edge_incidents`, `models`, `mission_data`); no path is reported | none | measured now |
+| `resources` | read at read time from world-readable host files: PSI (`/proc/pressure/{cpu,memory,io}`), `/proc/meminfo`, `/proc/loadavg`, AC and battery attributes, the `x86_pkg_temp` zone and the CPU throttle counters ([ADR-0020](adr/0020-resource-telemetry-at-read.md)); supplies by kind and index, no identity file, no ACPI zone, no RAPL; each group `measured` or `unknown` with `absent`, `permission_denied`, `unparsable` or `not_reported` | none | measured now |
 
 Each snapshot is written by temp file and rename (`0640`), refused by its
 reader when it is a symlink, not a regular file, oversized, malformed, outside
