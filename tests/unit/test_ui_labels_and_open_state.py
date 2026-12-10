@@ -15,10 +15,12 @@ def _t(name):
 
 
 def test_names_are_distinct():
+    """Five screens (ADR-0019), each with one name; the folded views say they are detail views."""
     html, labels, js = _t("index.html"), _t("labels.json"), _t("app.js")
-    assert ">専門情報</button>" in html and ">詳細</button>" not in html
-    assert '"detail": "専門情報"' in labels and '"detail": "詳細"' not in labels
-    assert "「専門情報」画面" in js and "「詳細」画面" not in js
+    for tab in ("INTEGRATED 統合", "SOC セキュリティ", "NOC ネットワーク", "SUSTAINMENT 持続", "RECOVERY 復旧"):
+        assert tab + "</button>" in html, tab
+    assert '"detail": "専門情報"' not in labels and "「専門情報」画面" not in js and "「詳細」画面" not in js
+    assert js.count('"詳細ビュー：') >= 7
     assert "案内の詳細（競合説明" in js and "詳細（競合説明" not in js.replace("案内の詳細（競合説明", "")
     assert "案内の属性：" in js
 

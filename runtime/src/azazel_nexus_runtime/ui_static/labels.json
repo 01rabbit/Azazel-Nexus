@@ -532,6 +532,8 @@
     "unit_failed": "失敗した unit がある",
     "unit_state_unread": "状態を読めなかった unit がある",
     "no_location_measured": "どの保存場所も測定できなかった",
+    "no_resource_measured": "どの資源の値も読めなかった",
+    "unparsable": "読めたが、決まった形式ではなかった",
     "status_unrecognised": "Knowledge Lite の応答が既知の語彙に無い",
     "bus_unavailable": "systemd のバスに接続できない",
     "read_refused": "unit 状態の読取が拒否された",
@@ -545,6 +547,7 @@
     "netlink_malformed": "netlink の応答が壊れている",
     "socket_not_netlink": "netlink ではないソケットが渡された",
     "not_reported": "カーネルが値を報告していない",
+    "permission_denied": "この account には読む権限が無い",
     "file_absent": "ファイルが無い",
     "file_not_regular": "通常ファイルではない",
     "file_unparsable": "ファイルを解釈できない",
@@ -592,12 +595,11 @@
     "no_provider_in_build": "このビルドには AI の提供元が無い（ADR-0016）"
   },
   "sections": {
-    "overview": "概況（4 つの問い）",
-    "incidents": "インシデント",
-    "noc": "NOC",
-    "knowledge": "Knowledge",
-    "detail": "専門情報",
-    "setup": "セットアップ・復旧"
+    "integrated": "INTEGRATED 統合状況",
+    "soc": "SOC セキュリティ運用",
+    "noc": "NOC ネットワーク運用",
+    "sustainment": "SUSTAINMENT 作戦持続",
+    "recovery": "RECOVERY 復旧・証拠・引継ぎ"
   },
   "keys": {
     "active_checks": "能動確認",
@@ -806,11 +808,11 @@
     "next": {
       "read_model_unavailable": "状態を読めない。端末で azazel-nexus status を実行して確認する",
       "check_uplink": "通信の経路を確認する（NOC 画面。必要ならネットワーク担当へ連絡）",
-      "review_incidents_and_hand_off": "インシデント画面で内容を確認し、専門家へ引き継ぐ",
-      "check_failed_units": "失敗している unit を確認する（セットアップ・復旧画面）",
+      "review_incidents_and_hand_off": "SOC 画面でインシデントを確認し、専門家へ引き継ぐ",
+      "check_failed_units": "失敗している unit を確認する（RECOVERY 画面）",
       "enable_observers": "観測器（NOC・unit 状態）が有効化されていない。端末で次のコマンドを実行して有効化する",
       "check_unreadable_sources": "この画面で読めない情報源がある。端末で azazel-nexus status を確認し、必要なら install.sh を再実行する",
-      "check_stale_sources": "古くなった情報源がある。書き手の daemon が止まっていないか確認する（詳細画面）",
+      "check_stale_sources": "古くなった情報源がある。書き手の daemon が止まっていないか確認する（その情報源の画面の詳細ビュー）",
       "continue_setup": "セットアップの次の手順を進める",
       "keep_monitoring": "対応が必要な項目はない。この画面で監視を続ける"
     },

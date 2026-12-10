@@ -1,11 +1,12 @@
 # Optional SOC read layout
 
-Refs #415. The overview and incident screens offer an optional layout toggle;
-classic presentation is the default on reload and after logout. This is a
+Refs #415. Since [ADR-0019](adr/0019-obsidian-operator-console.md) the SOC
+screen opens on this table; the card list is one press away ("全件をカードで表示"),
+and the table is the default again on reload and after logout. This is a
 browser presentation of existing read-model sections. It adds no endpoint,
 read leaf, daemon request, writable store, dependency or polling loop.
 
-The overview adds cards for retained-list coverage, Edge intake freshness,
+The SOC screen's sources add cards for retained-list coverage, Edge intake freshness,
 audit, Knowledge Lite and M.I.O. advisory status. Existing access/status
 vocabulary is retained. A retained row count is not the total open count or an
 execution count. Existing four-question summary remains authoritative for the

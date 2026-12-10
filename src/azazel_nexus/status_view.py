@@ -117,6 +117,8 @@ REASON_CODES = frozenset({
     # The operator snapshots (U2): their own words, beside Knowledge Lite's.
     "capability_record_uncertain", "unit_failed", "unit_state_unread",
     "no_location_measured", "status_unrecognised",
+    # The resources section (ADR-0020).
+    "no_resource_measured",
     # The NOC section (U3).
     "collection_failed", "active_check_not_performed", "role_evidence_not_provided",
     # The operator_view section (S-04, `operator_view_source`).
@@ -1076,6 +1078,30 @@ def _storage(now) -> dict:
                        "withheld": ["path"]}}
 
 
+#: The host files the `resources` section reads; `None` is the host's own
+#: `/`. A test sets it to a fixture tree so every scenario reads the same.
+_resources_root = None
+#: Sources ADR-0020 leaves unread on purpose, named so a reader does not take
+#: their absence for an oversight.
+RESOURCES_NOT_READ = ("acpi_thermal_zones", "rapl_energy", "power_supply_identity",
+                      "battery_design_capacity", "unit_cgroups", "processes")
+
+
+def _resources(now) -> dict:
+    """Host resources read now (ADR-0020). Display only: no threshold, no score."""
+
+    from .host_resources import read_resources
+
+    groups = read_resources(_resources_root)
+    flat = [*groups["pressure"].values(), *(v for k, v in groups.items() if k != "pressure")]
+    measured = any(group["status"] == "measured" for group in flat)
+    return {"status": "measured" if measured else "unknown",
+            "reason_code": None if measured else "no_resource_measured",
+            **groups,
+            "source": {"kind": "host_files_at_read", "observed_at": now,
+                       "not_read": list(RESOURCES_NOT_READ)}}
+
+
 #: The NOC snapshot's top-level fields (U3). Below them the snapshot is the
 #: closed shape `noc_status.read_noc_status` checked, copied as checked.
 NOC_FIELDS = ("collection", "reason_code", "observed_at", "active_checks", "interfaces",
@@ -1239,6 +1265,7 @@ def build(
         "services": _guarded_section(_services, now, reader),
         "storage": storage,
         "noc": _guarded_section(_noc, now, reader),
+        "resources": _guarded_section(_resources, now),
         "operator_view": _operator_view(report, mio_status, storage),
     }
     sections["next_actions"] = _next_actions(report, lab_host, terminal, commissioning_status, observation)
@@ -1488,8 +1515,46 @@ def _text_operator_snapshots(sections, out) -> None:
     storage = sections.get("storage") or {}
     print(f"    storage: {storage.get('status', 'unavailable')}"
           + (f" ({storage['reason_code']})" if storage.get("reason_code") else ""), file=out)
+    _text_resources(sections.get("resources"), out)
     print("    an observer that is not enabled writes nothing: its line says never read "
           "(azazel-nexus setup, step operator-observers)", file=out)
+
+
+def _text_resources(section, out) -> None:
+    """One line of host resources as read; no threshold, no judgement."""
+
+    if not isinstance(section, dict) or "pressure" not in section:
+        print(f"    resources: {(section or {}).get('status', 'unavailable')}", file=out)
+        return
+    parts = []
+    for name in ("cpu", "memory", "io"):
+        group = section["pressure"][name]
+        parts.append(f"{name} pressure some avg60 {group['some']['avg60']:.2f}"
+                     if group["status"] == "measured" else f"{name} pressure {group['reason_code']}")
+    memory = section["memory"]
+    parts.append(f"memory available {memory['available_bytes'] // 1048576} of "
+                 f"{memory['total_bytes'] // 1048576} MiB" if memory["status"] == "measured"
+                 else f"memory {memory['reason_code']}")
+    power = section["power"]
+    if power["status"] == "measured":
+        mains = [m["online"] for m in power["mains"]]
+        parts.append("AC " + ("online" if True in mains else "offline" if mains and None not in mains
+                              else "not reported"))
+        for battery in power["batteries"]:
+            level = battery["capacity_percent"]
+            parts.append(f"battery {battery['index']} "
+                         + (f"{level} %" if level is not None else "not reported"))
+    else:
+        parts.append(f"power {power['reason_code']}")
+    thermal = section["thermal"]
+    parts.append("package " + "/".join(f"{c:.1f} C" for c in thermal["package_celsius"])
+                 if thermal["status"] == "measured" else f"temperature {thermal['reason_code']}")
+    throttle = section["throttle"]
+    parts.append(f"throttle events core {throttle['core_events']} package {throttle['package_events']}"
+                 if throttle["status"] == "measured" else f"throttle {throttle['reason_code']}")
+    print(f"    resources: {section['status']}"
+          + (f" ({section['reason_code']})" if section.get("reason_code") else "")
+          + "; " + "; ".join(parts), file=out)
 
 
 def _text_operator_view(section, out) -> None:
