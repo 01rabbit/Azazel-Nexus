@@ -1,6 +1,6 @@
 [Unit]
 Description=Azazel-Edge core, enforcing (prototype): redirect detected upstream sources to the decoy, with expiring leases
-Requires=azazel-edge-decoy-setup.service
+Wants=azazel-edge-decoy-setup.service
 After=azazel-edge-decoy-setup.service azazel-wan-suricata.service
 
 [Service]

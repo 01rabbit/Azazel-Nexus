@@ -1,6 +1,6 @@
 [Unit]
 Description=Azazel prototype: Suricata on the upstream interface (scan and SSH brute force toward the gateway)
-Requires=azazel-edge-decoy-setup.service
+Wants=azazel-edge-decoy-setup.service
 After=azazel-edge-decoy-setup.service
 
 [Service]

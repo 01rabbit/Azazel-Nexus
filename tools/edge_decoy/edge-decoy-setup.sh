@@ -50,10 +50,17 @@ table inet azazel_edge {
 NFT
 fi
 
-tc qdisc replace dev "$wan_if" root handle 1: htb default 10
+# Idempotent: keep an existing htb root (the users' role classes hang off it).
+if ! tc qdisc show dev "$wan_if" root | grep -q "htb 1:"; then
+  tc qdisc replace dev "$wan_if" root handle 1: htb default 10
+fi
 tc class replace dev "$wan_if" parent 1: classid 1:10 htb rate 1gbit
 tc class replace dev "$wan_if" parent 1: classid 1:20 htb rate "$RATE" ceil "$RATE"
-tc qdisc replace dev "$wan_if" parent 1:20 handle 20: netem delay "$DELAY" "$JITTER"
+if tc qdisc show dev "$wan_if" | grep -q "netem 20:"; then
+  tc qdisc change dev "$wan_if" parent 1:20 handle 20: netem delay "$DELAY" "$JITTER"
+else
+  tc qdisc add dev "$wan_if" parent 1:20 handle 20: netem delay "$DELAY" "$JITTER"
+fi
 tc filter replace dev "$wan_if" parent 1: protocol ip prio 1 handle 0x2e fw flowid 1:20
 
 mkdir -p $CONF /var/log/azazel-wan-suricata
