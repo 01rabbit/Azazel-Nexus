@@ -1,8 +1,8 @@
 # Azazel-Nexus
 
-> **Codename:** `OBSIDIAN`
+> **Codename:** `DOMINION`
 
-Obsidian can be shaped into a blade or polished into a mirror. The name reflects an operator’s resolve to protect what matters, reflect on what they see, and act with clarity.
+DOMINION represents the ability to maintain operational control and freedom of action within an explicitly authorized mission environment, even under cyber threats, disruption and resource constraints. It reflects Nexus's role in integrating SOC/NOC capabilities, supporting operator decisions and sustaining legitimate services. The name does not imply expanded enforcement authority: Azazel-Edge alone retains deterministic decision and enforcement authority.
 
 ## Cyber Operational Sustainment System
 

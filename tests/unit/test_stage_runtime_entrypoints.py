@@ -516,3 +516,142 @@ def test_edge_package_unit_cannot_supply_another_staging_command(tmp_path, direc
     (units / "azazel-edge-core.service").write_text("[Service]\n" + directive + "\n")
     with pytest.raises(ValueError):
         declared_daemons(tmp_path)
+
+
+@pytest.mark.parametrize("existing", [False, True])
+def test_libexec_directory_gets_its_declared_mode_whatever_the_umask(
+    tmp_path, monkeypatch, existing,
+):
+    # #525: at umask 077 mkdir made /usr/libexec/azazel 0700, and every unit
+    # failed with 203/EXEC. A directory an earlier run left at 0700 is fixed too.
+    from tools import stage_runtime_entrypoints as staging
+
+    monkeypatch.setattr(staging, "_check_runtime_imports", lambda *_args, **_kwargs: None)
+    import_dir = tmp_path / "runtime-site-packages"
+    import_dir.mkdir()
+    monkeypatch.setattr(staging, "_discover_import_paths", lambda *_args: (os.fspath(import_dir),))
+    destdir = tmp_path / "image-root"
+    directory = destdir / LIBEXEC
+    if existing:
+        directory.mkdir(parents=True)
+        directory.chmod(0o700)
+    previous = os.umask(0o077)
+    try:
+        stage(Path(sys.executable), destdir=destdir)
+    finally:
+        os.umask(previous)
+    assert stat.S_IMODE(directory.stat().st_mode) == 0o755
+
+
+def _account_check_root(tmp_path: Path) -> Path:
+    runtime = tmp_path / "runtime"
+    runtime.mkdir(exist_ok=True)
+    (runtime / "pyproject.toml").write_text('[project]\ndependencies = []\n', encoding="utf-8")
+    (tmp_path / "site-packages").mkdir(exist_ok=True)
+    return tmp_path
+
+
+def _paths(root: Path) -> tuple[str, ...]:
+    return (os.fspath(root / "site-packages"),)
+
+
+def test_account_import_check_runs_as_the_account_without_supplementary_groups(
+    tmp_path, monkeypatch,
+):
+    from types import SimpleNamespace
+
+    from tools import stage_runtime_entrypoints as staging
+
+    root = _account_check_root(tmp_path)
+    observed = []
+
+    def run(command, **kwargs):
+        observed.append((command, kwargs))
+        return SimpleNamespace(returncode=0, stdout="", stderr="")
+
+    monkeypatch.setattr(staging.subprocess, "run", run)
+    monkeypatch.setattr(staging.pwd, "getpwnam", lambda name: SimpleNamespace(pw_gid=4242))
+    staging._check_runtime_imports(
+        Path(sys.executable), {"az-ui": "azazel_nexus_runtime.ui_serve:main"},
+        root=root, import_paths=_paths(root), account="azui",
+        executables=("/usr/libexec/azazel/az-ui",),
+    )
+    ((command, kwargs),) = observed
+    assert kwargs["user"] == "azui"
+    assert kwargs["group"] == 4242
+    assert kwargs["extra_groups"] == []
+    assert "os.access(path, os.X_OK)" in command[3]
+    assert "'/usr/libexec/azazel/az-ui'" in command[3]
+
+
+def test_root_import_check_does_not_change_identity(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+
+    from tools import stage_runtime_entrypoints as staging
+
+    observed = []
+    monkeypatch.setattr(
+        staging.subprocess, "run",
+        lambda command, **kwargs: observed.append(kwargs) or SimpleNamespace(
+            returncode=0, stdout="", stderr=""),
+    )
+    staging._check_runtime_imports(
+        Path(sys.executable), {}, root=_account_check_root(tmp_path),
+        import_paths=_paths(tmp_path),
+    )
+    assert not {"user", "group", "extra_groups"} & set(observed[0])
+
+
+def test_account_import_check_refuses_an_undeclared_account(tmp_path, monkeypatch):
+    from tools import stage_runtime_entrypoints as staging
+
+    monkeypatch.setattr(staging.subprocess, "run", pytest.fail)
+    with pytest.raises(ValueError, match="not a declared system account"):
+        staging._check_runtime_imports(
+            Path(sys.executable), {}, root=_account_check_root(tmp_path),
+            import_paths=_paths(tmp_path), account="root",
+        )
+
+
+def test_import_check_refuses_a_wrapper_that_cannot_be_executed(tmp_path):
+    from tools import stage_runtime_entrypoints as staging
+
+    wrapper = tmp_path / "az-ui"
+    wrapper.write_text("#!/bin/sh\n", encoding="ascii")
+    wrapper.chmod(0o644)
+    # The child replaces sys.path with these, so they must hold the stdlib.
+    paths = staging._discover_import_paths(Path(sys.executable))
+    root = _account_check_root(tmp_path)
+    with pytest.raises(ValueError, match="cannot execute"):
+        staging._check_runtime_imports(
+            Path(sys.executable), {}, root=root,
+            import_paths=paths, executables=(str(wrapper),),
+        )
+    wrapper.chmod(0o755)
+    staging._check_runtime_imports(
+        Path(sys.executable), {}, root=root,
+        import_paths=paths, executables=(str(wrapper),),
+    )
+
+
+def test_verify_account_refuses_destdir(monkeypatch, capsys):
+    from tools import stage_runtime_entrypoints as staging
+
+    monkeypatch.setenv("DESTDIR", "/tmp/image")
+    monkeypatch.setattr(staging, "verify_account_access", pytest.fail)
+    with pytest.raises(SystemExit) as raised:
+        staging.main(["--python", sys.executable, "--verify-account", "azui"])
+    assert raised.value.code == 2
+    assert "refuses DESTDIR" in capsys.readouterr().err
+
+
+def test_installer_fixes_its_umask_and_checks_as_a_service_account_before_writing():
+    installer = (ROOT / "packaging" / "install.sh").read_text(encoding="utf-8")
+    umask = installer.index("\numask 022\n")
+    first_account = installer.index("useradd --system")
+    verify = installer.index("--verify-account azui")
+    first_directory = installer.index("make_dir 0755 root /etc/azazel")
+    assert umask < installer.index("python_fixed -IS -c")
+    assert first_account < verify < first_directory
+    assert 'if [ "$WITH_ACCOUNTS" = yes ] && [ -z "${DESTDIR:-}" ]; then' in installer
+    assert "SERVICE ACCOUNT ACCESS NOT VERIFIED" in installer

@@ -17,6 +17,11 @@
 # without the other fails CI, so the mandatory defaults in IMPLEMENTATION_SPEC
 # 3 cannot drift away from the installer that is supposed to apply them.
 set -eu
+# Every mode below is meant to be the declared one, not the caller's. `install
+# -d -m` and `install -m` already say so; the libexec wrappers' directory and
+# anything a helper creates follow the process umask, and a root shell at 077
+# left /usr/libexec/azazel at 0700 so that no unit could start (#525).
+umask 022
 
 HERE=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 REPO_ROOT=$(CDPATH= cd -- "$HERE/.." && pwd)
@@ -290,6 +295,29 @@ else
     echo "ACCOUNT STAGE NOT EXECUTED: no account or group was created, and"
     echo "no directory was given an owner. The modes below are applied; the"
     echo "ownership the layout declares is not."
+fi
+
+# The staging check above imports the runtime as root, and root reads and
+# executes whatever the modes say. The units run as service accounts. A venv
+# built at umask 077 passes as root and fails every unit with 203/EXEC or an
+# ImportError (#525), so repeat the check as one of them now that it exists.
+# azui is in no supplementary group, and the venv and the wrappers are
+# root-owned, so what azui can reach every daemon account can reach.
+if [ "$WITH_ACCOUNTS" = yes ] && [ -z "${DESTDIR:-}" ]; then
+    if ! python_fixed -IS "$STAGER" --python "$PYTHON" \
+        --platform-profile "$INSTALL_PROFILE_ID" --verify-account azui; then
+        echo "refusing to install: the service accounts cannot run the runtime." >&2
+        echo "The Python environment behind $PYTHON and $LIBEXEC must be" >&2
+        echo "readable (and its directories searchable) by accounts other than" >&2
+        echo "root. An environment built under umask 077 is not: rebuild it" >&2
+        echo "under umask 022 (docs/debian-live-install.md). No directory or" >&2
+        echo "unit was installed; the accounts above were created." >&2
+        exit 1
+    fi
+else
+    echo "SERVICE ACCOUNT ACCESS NOT VERIFIED: without accounts on this host,"
+    echo "or with DESTDIR, nothing checked that the units' accounts can execute"
+    echo "the wrappers and import the runtime."
 fi
 
 # One declaration, two ways of applying it. The ownership is what needs root,
