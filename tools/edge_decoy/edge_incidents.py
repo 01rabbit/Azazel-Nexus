@@ -39,7 +39,7 @@ ACTIONS = {"observe", "notify", "throttle", "redirect", "isolate"}
 POLICY_REASONS = {"severity_critical_contains_immediately", "severity_high_redirect_to_decoy",
                   "severity_elevated_throttle_reversible", "severity_moderate_operator_notification",
                   "baseline_observe_only"}
-GAP_S = 1800          # a source quiet this long starts a new incident
+GAP_S = 600           # a source quiet this long starts a new incident
 WINDOW_S = 6 * 3600   # incidents older than this are dropped
 OPEN_S = 600
 TAIL_BYTES = 2 * 1024 * 1024
