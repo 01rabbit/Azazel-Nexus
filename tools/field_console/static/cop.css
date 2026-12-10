@@ -904,3 +904,11 @@ article.field-next.is-routine > details.field-cmd > summary { min-height: 56px; 
 .dc-name { font-weight: 800; }
 .dc-fact { font-size: .9rem; }
 .dc-arrow { align-self: center; font-weight: 800; font-size: 1.2rem; }
+.users-card input[type="text"], .users-card input[type="number"], .users-card select { min-height: 40px; font-size: 1rem; padding: 0 .5rem; }
+.users-card input.users-name { width: 9rem; }
+.users-card input[type="number"] { width: 6.5rem; }
+.users-card select { width: 8.5rem; }
+.users-card button { min-height: 40px; margin: .15rem .25rem .15rem 0; white-space: nowrap; padding: 0 .8rem; }
+.users-card td { white-space: nowrap; vertical-align: middle; }
+.users-card tr.dim td { opacity: .6; }
+.users-msg { font-weight: 700; }

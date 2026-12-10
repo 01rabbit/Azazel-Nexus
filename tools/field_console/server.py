@@ -112,6 +112,8 @@ class Handler(BaseHTTPRequestHandler):
             self._send(status, body, "application/json; charset=utf-8")
         elif path == "/api/net":
             self._json(HTTPStatus.OK, netroles.overview(self.env))
+        elif path == "/api/users":
+            self._json(HTTPStatus.OK, console_state.users_light())
         elif path == "/api/recommission":
             self._json(HTTPStatus.OK, recommission.overview())
         elif path == "/api/mio-route":
@@ -157,7 +159,7 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         path = self.path.split("?", 1)[0]
         if path not in ("/api/net/plan", "/api/net/apply", "/api/net/confirm", "/api/net/rollback",
-                        "/api/mio-route", "/api/mio-trial", "/api/recommission/start", "/api/ap/join"):
+                        "/api/mio-route", "/api/mio-trial", "/api/recommission/start", "/api/ap/join", "/api/users"):
             if self._host_ok():
                 self._json(HTTPStatus.NOT_FOUND, {"error": "見つかりません。"})
             return
@@ -172,6 +174,20 @@ class Handler(BaseHTTPRequestHandler):
                 self._json(HTTPStatus.OK, mioroute.write(body))
             elif path == "/api/mio-trial":
                 self._json(HTTPStatus.OK, mioroute.trial_start())
+            elif path == "/api/users":
+                import usershape
+                try:
+                    config = usershape.update(usershape.load(), usershape.leases(), body)
+                except usershape.Refused as exc:
+                    self._json(HTTPStatus.BAD_REQUEST, {"error": str(exc)})
+                    return
+                usershape.save(config)
+                errors = usershape.apply(usershape.plan(config, usershape.leases(), usershape.wan_interface()))
+                view = console_state.users_light()
+                view["applied"] = not errors
+                if errors:
+                    view["error"] = "設定は保存しましたが、帯域の反映に失敗しました：" + errors[0]
+                self._json(HTTPStatus.OK, view)
             elif path == "/api/ap/join":
                 self._json(HTTPStatus.OK, console_state.ap_join())
             elif path == "/api/recommission/start":

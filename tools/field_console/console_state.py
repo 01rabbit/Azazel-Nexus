@@ -448,6 +448,23 @@ def ap_light(run=_run, conf_path: str = HOSTAPD_CONF, leases_path: str = DNSMASQ
             "stations": stations, "stations_readable": rc == 0, "leases": len(leases)}
 
 
+def users_light(run=_run, conf_path: str = HOSTAPD_CONF) -> dict:
+    """LAN users, roles and bandwidth (tools/field_console/usershape.py).
+    MAC addresses stay inside; the console gets opaque ids."""
+    import usershape
+    stations = {}
+    ap = _hostapd(conf_path).get("interface")
+    if ap:
+        rc, dump = run(["iw", "dev", ap, "station", "dump"], 3)
+        if rc == 0:
+            for block in re.split(r"^Station ", dump, flags=re.M)[1:]:
+                mac = (_MAC.match(block) or [None])[0]
+                sig = re.search(r"signal:\s*(-?\d+)", block)
+                if mac:
+                    stations[mac.lower()] = {"signal_dbm": int(sig.group(1)) if sig else None}
+    return usershape.view(usershape.load(), usershape.leases(), stations)
+
+
 def ap_join(conf_path: str = HOSTAPD_CONF) -> dict:
     """What a phone needs to join the access point: the SSID, the passphrase
     and a QR code of both. Only on an explicit request from the console (a POST

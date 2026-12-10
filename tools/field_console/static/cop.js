@@ -3054,6 +3054,143 @@
       .catch(function () { join.error = "読み込めませんでした。"; var b = document.querySelector(".ap-join"); if (b) { b.replaceWith(apJoinBlock()); } });
   }
 
+  /* Users and bandwidth (owner, 2026-12-10): the operator names each device on
+     the LAN and gives it a role; each role has a download and an upload
+     ceiling, applied by the console as standing configuration (usershape.py).
+     Edge alone restricts a source for what it did. The card keeps one DOM
+     node while someone is editing, so the 5-second redraw never eats typing. */
+  var users = { data: null, box: null, editing: false, message: null, timer: null };
+
+  function usersFetch() {
+    fetch("/api/users", { cache: "no-store", credentials: "same-origin" })
+      .then(function (r) { return r.json(); })
+      .then(function (v) { users.data = v; if (!users.editing) { usersRender(); } })
+      .catch(function () {});
+  }
+
+  function usersPost(payload) {
+    var token = document.querySelector('meta[name="field-console-token"]').content;
+    users.message = "反映しています…";
+    usersRender(true);
+    return fetch("/api/users", { method: "POST", cache: "no-store", credentials: "same-origin",
+      headers: { "Content-Type": "application/json", "X-Field-Console-Token": token }, body: JSON.stringify(payload) })
+      .then(function (r) { return r.json(); })
+      .then(function (v) {
+        if (v.error && !v.devices) { users.message = v.error; }
+        else { users.data = v; users.message = v.error || "反映しました。"; users.editing = false; }
+        usersRender(true);
+      })
+      .catch(function () { users.message = "送れませんでした。"; usersRender(true); });
+  }
+
+  function rateWord(k) {
+    if (!k) { return "制限なし"; }
+    return k >= 1000 ? (Math.round(k / 100) / 10) + " Mbit/s" : k + " kbit/s";
+  }
+
+  function usersCard() {
+    if (!users.timer) { usersFetch(); users.timer = setInterval(usersFetch, 10000); }
+    if (!users.box) { users.box = el("article", "card wide users-card"); usersRender(true); }
+    return users.box;
+  }
+
+  function usersRender(force) {
+    if (!users.box || (users.editing && !force)) { return; }
+    var box = users.box;
+    box.replaceChildren();
+    add(box, el("h3", null, "利用者と帯域"),
+      el("p", "small", "LAN（有線・Wi-Fi）につないだ端末に名前とロールを付けます。ロールごとに下り・上りの上限をかけます。未登録の端末は既定のロールで扱います。"));
+    var v = users.data;
+    if (!v) { box.appendChild(el("p", null, "読み込んでいます…")); return; }
+    if (users.message) { box.appendChild(el("p", "users-msg", users.message)); }
+    var roles = v.roles || [];
+
+    var t = el("table", "kv users-table");
+    var hr = el("tr");
+    ["名前", "端末", "アドレス", "つながり", "ロール", ""].forEach(function (h) { hr.appendChild(el("th", null, h)); });
+    t.appendChild(hr);
+    (v.devices || []).forEach(function (d) {
+      var tr = el("tr", d.present ? null : "dim");
+      var name = document.createElement("input");
+      name.type = "text"; name.maxLength = 32; name.value = d.name || ""; name.placeholder = "名前を付ける";
+      name.className = "users-name";
+      var sel = document.createElement("select");
+      roles.forEach(function (r) {
+        var o = document.createElement("option");
+        o.value = r.id; o.textContent = r.name;
+        if (r.id === d.role) { o.selected = true; }
+        sel.appendChild(o);
+      });
+      [name, sel].forEach(function (inp) {
+        inp.addEventListener("focus", function () { users.editing = true; });
+        inp.addEventListener("input", function () { users.editing = true; });
+      });
+      var save = el("button", "primary", "保存");
+      save.type = "button";
+      save.addEventListener("click", function () { usersPost({ action: "set_user", id: d.id, name: name.value, role: sel.value }); });
+      var link = d.link === "wifi" ? "Wi-Fi" + (typeof d.signal_dbm === "number" ? " " + d.signal_dbm + " dBm" : "") : "有線など";
+      var tdName = el("td"); tdName.appendChild(name);
+      var tdSel = el("td"); tdSel.appendChild(sel);
+      var tdBtn = el("td"); tdBtn.appendChild(save);
+      if (d.registered) {
+        var forget = el("button", null, "登録を外す");
+        forget.type = "button";
+        forget.addEventListener("click", function () { usersPost({ action: "forget_user", id: d.id }); });
+        tdBtn.appendChild(forget);
+      }
+      add(tr, tdName, el("td", null, text(d.host) || "－"), el("td", null, text(d.address) || "いまは未接続"),
+        el("td", null, d.present ? link : "－"), tdSel, tdBtn);
+      t.appendChild(tr);
+    });
+    if (!(v.devices || []).length) {
+      box.appendChild(el("p", null, "いまつながっている端末はありません。"));
+    } else {
+      box.appendChild(scrollable(t));
+    }
+
+    var rt = el("table", "kv users-roles");
+    var rh = el("tr");
+    ["ロール", "下り（kbit/s）", "上り（kbit/s）", "既定", ""].forEach(function (h) { rh.appendChild(el("th", null, h)); });
+    rt.appendChild(rh);
+    roles.forEach(function (r) {
+      var tr = el("tr");
+      var nm = document.createElement("input"); nm.type = "text"; nm.maxLength = 32; nm.value = r.name; nm.className = "users-name";
+      var dn = document.createElement("input"); dn.type = "number"; dn.min = "0"; dn.step = "64"; dn.value = String(r.down_kbit);
+      var up = document.createElement("input"); up.type = "number"; up.min = "0"; up.step = "64"; up.value = String(r.up_kbit);
+      [nm, dn, up].forEach(function (inp) {
+        inp.addEventListener("focus", function () { users.editing = true; });
+        inp.addEventListener("input", function () { users.editing = true; });
+      });
+      var save = el("button", "primary", "保存");
+      save.type = "button";
+      save.addEventListener("click", function () {
+        usersPost({ action: "set_role", id: r.id, name: nm.value, down_kbit: parseInt(dn.value, 10) || 0, up_kbit: parseInt(up.value, 10) || 0 });
+      });
+      var def = el("td");
+      if (v.default_role === r.id) { def.textContent = "未登録の端末"; }
+      else {
+        var mk = el("button", null, "既定にする");
+        mk.type = "button";
+        mk.addEventListener("click", function () { usersPost({ action: "set_default_role", role: r.id }); });
+        def.appendChild(mk);
+      }
+      var c1 = el("td"); c1.appendChild(nm);
+      var c2 = el("td"); c2.appendChild(dn);
+      var c3 = el("td"); c3.appendChild(up);
+      var c4 = el("td"); c4.appendChild(save);
+      add(tr, c1, c2, c3, def, c4);
+      rt.appendChild(tr);
+    });
+    add(box, el("h4", null, "ロールごとの上限（0 は制限なし）"), scrollable(rt));
+    if (users.editing) {
+      var cancel = el("button", null, "編集をやめる");
+      cancel.type = "button";
+      cancel.addEventListener("click", function () { users.editing = false; users.message = null; usersRender(true); });
+      box.appendChild(cancel);
+    }
+    box.appendChild(el("p", "small", "帯域の上限は、運用者がここで決めた設定として装置がかけます。攻撃を理由に相手を絞ったり誘導したりするのは Edge だけです。"));
+  }
+
   function apJoinBlock() {
     var box = el("div", "ap-join");
     var v = join.data;
@@ -3096,6 +3233,7 @@
     add(ops, snap ? uplinkCard(snap) : pendingCard("上流（既定経路）", "noc"), throughputCard());
     panel.appendChild(ops);
     panel.appendChild(apCard());
+    panel.appendChild(usersCard());
     if (snap) {
       var roleWord = sec.role && sec.role.status !== "unknown" ? text(sec.role.status) : "役割不明";
       var box = el("article", "card wide tone-" + word(sec.status).tone);
