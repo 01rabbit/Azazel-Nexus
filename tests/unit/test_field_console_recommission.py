@@ -199,3 +199,54 @@ def test_approval_window_is_recorded_for_the_console_and_counted_down(paths):
     assert "node_digest" not in json.loads(rc.APPROVAL_FILE.read_text())
     out = rc.overview(clock=lambda: 1797120000.0 - 3600 * 25)  # 2026-12-11T23:00Z
     assert out["approval_expires_at"] == "2026-12-13T00:00:00Z" and out["approval_seconds_left"] == 3600 * 25
+
+
+def test_ap_light_reads_radio_and_clients_without_mac_or_passphrase(tmp_path):
+    import console_state
+    conf = tmp_path / "hostapd.conf"
+    conf.write_text("interface=wlan9\nssid=field-ap\nchannel=6\nwpa=2\nwpa_key_mgmt=WPA-PSK\n"
+                    "wpa_passphrase=do-not-show-me\n", encoding="utf-8")
+    leases = tmp_path / "leases"
+    leases.write_text("1797000000 02:00:00:00:00:01 172.16.0.50 phone-a *\n", encoding="utf-8")
+    info = ("Interface wlan9\n\tssid field-ap\n\ttype AP\n"
+            "\tchannel 6 (2437 MHz), width: 20 MHz (no HT), center1: 2437 MHz\n\ttxpower 22.00 dBm\n")
+    dump = ("Station 02:00:00:00:00:01 (on wlan9)\n\tinactive time:\t120 ms\n\trx bytes:\t1000\n"
+            "\ttx bytes:\t2000\n\tsignal:  \t-58 dBm\n\tconnected time:\t3700 seconds\n")
+
+    def run(argv, timeout):
+        return 0, dump if argv[-1] == "dump" else info
+
+    out = console_state.ap_light(run, conf_path=str(conf), leases_path=str(leases))
+    assert out["state"] == "read" and out["mode"] == "AP" and out["ssid"] == "field-ap"
+    assert out["channel"] == 6 and out["width_mhz"] == 20 and out["security"] == "WPA2"
+    assert out["stations"] == [{"address": "172.16.0.50", "name": "phone-a", "signal_dbm": -58,
+                                "connected_s": 3700, "inactive_ms": 120, "rx_bytes": 1000, "tx_bytes": 2000}]
+    flat = json.dumps(out)
+    assert "02:00:00" not in flat and "do-not-show-me" not in flat
+
+
+def test_advice_is_shown_in_japanese_and_unknown_sentences_stay_counted():
+    import console_state
+    table = {"Hostile activity": "敵対的な活動"}
+    record = {"hypotheses": [{"statement": "Hostile activity", "alternative": "hostile_activity"},
+                             {"statement": "Something the table lacks", "alternative": "x"}],
+              "evidence_gaps": ["Edge would notify (Edge's own decision; Nexus does not know whether it was carried out)"],
+              "recommendations": [], "text": "仮説:\n- [hostile_activity] Hostile activity"}
+    console_state._mio_ja = lambda: table
+    try:
+        out = console_state.translate_advice(record)
+    finally:
+        del console_state._mio_ja
+        import importlib
+        importlib.reload(console_state)
+    assert out["ja"]["hypotheses"] == ["敵対的な活動", "Something the table lacks"]
+    assert out["ja"]["evidence_gaps"][0].startswith("Edge の判断は「通知する」")
+    assert out["ja"]["text"] == "仮説:\n- 敵対的な活動"
+    assert out["ja"]["untranslated"] == 1
+    assert out["hypotheses"][0]["statement"] == "Hostile activity"
+
+
+def test_the_shipped_translation_table_is_valid_json_of_strings():
+    path = Path(__file__).resolve().parents[2] / "tools" / "field_console" / "mio_ja.json"
+    table = json.loads(path.read_text(encoding="utf-8"))
+    assert len(table) > 50 and all(isinstance(k, str) and isinstance(v, str) and v for k, v in table.items())

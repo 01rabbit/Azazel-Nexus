@@ -345,7 +345,11 @@ def validate(devices: list[Device], roles: dict[str, str], uplink: Uplink) -> tu
     by_name = {d.name: d for d in devices}
     for name, role in roles.items():
         if name not in by_name:
-            errors.append(f"{name} という機器は見つかりません。")
+            # A device unplugged since the roles were saved: harmless when it had
+            # no role, an error only when it was meant to carry traffic.
+            if role != UNUSED:
+                errors.append(f"{name} という機器は見つかりません（外したか、つながっていません）。")
+            continue
         if role not in ROLES:
             errors.append(f"{name} の役割「{role}」は使えません。")
     if errors:
@@ -739,7 +743,7 @@ def make_plan(env: Env, devices: list[Device], roles: dict[str, str], uplink: Up
 
     previous = current_roles(env)
     if previous != roles:
-        warnings.append("Edge の観測は役割の変更後に再コミッショニングが必要です（observation_identity_changed）。")
+        warnings.append("確定したあと、画面の上に出る「守りを組み直す」を押してください（約 20 分・再起動 2 回）。役割が変わると Edge の観測を記録し直す必要があります。")
     if not env.path(BRIDGE_NETDEV).exists():
         warnings.append(f"{BRIDGE} の定義（/{BRIDGE_NETDEV}）が見つかりません。既存のゲートウェイの設定を確認してください。")
 

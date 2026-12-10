@@ -148,7 +148,7 @@ def test_the_soc_panel_shows_the_route_badge_model_and_mio_output(tmp_path):
     (tmp_path / "a.json").write_text(json.dumps(V2))
     shown = "\n".join(_panel(console_state.latest_advice(str(tmp_path))))
     assert "chip|端末内モデル" in shown and "qwen3.5:2b" in shown
-    assert "[hostile_activity] The probe may reflect scanning." in shown
+    assert "The probe may reflect scanning." in shown and "[hostile_activity]" not in shown
     assert "probe schedule" in shown and "T1046" in shown and "ポート 18081" in shown
     assert "デモ入力" not in shown
 

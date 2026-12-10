@@ -864,3 +864,29 @@ button.lp-node:hover, button.lp-audit:hover { border-color: var(--accent); }
 }
 @media (forced-colors: active) { button.lp-node, button.lp-audit, .lp-future { border-color: CanvasText; } }
 article.field-next.is-routine > details.field-cmd > summary { min-height: 56px; }
+
+/* resource rings (sustainment, 2026-12-10): same ring as storage, coloured by level */
+.gauges { display: grid; grid-template-columns: repeat(auto-fill, minmax(7.5rem, 1fr)); gap: .75rem; margin: .25rem 0 .5rem; }
+.gauge { display: flex; flex-direction: column; align-items: center; gap: .35rem; text-align: center; }
+.gauge-name { font-weight: 700; font-size: .9rem; }
+.ring.r-ok { --data: var(--ok); } .ring.r-warn { --data: var(--warn); } .ring.r-bad { --data: var(--bad); }
+.ring.r-unknown { --data: var(--unknown); }
+.units-card .u-state { font-size: .8rem; }
+.ap-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: .4rem 1.25rem; margin: .1rem 0 .5rem; }
+.ap-big { font-size: 1.35rem; font-weight: 800; }
+.ap-ssid { font-family: var(--mono); font-weight: 700; }
+.ap-count { font-weight: 700; }
+.ap-table td { white-space: nowrap; }
+/* recovery: setup steps as a plain list (2026-12-10) */
+.step-list { list-style: none; margin: .25rem 0 .5rem; padding: 0; display: grid; gap: .35rem; }
+.step-row { display: grid; grid-template-columns: 1.6rem 1.8rem minmax(10rem, 16rem) 6rem minmax(0, 1fr); align-items: baseline; gap: .5rem;
+  padding: .45rem .6rem; border: 1px solid var(--line); border-left-width: 4px; border-radius: 6px; }
+.step-row.tone-ok { border-left-color: var(--ok); }
+.step-row.tone-warn { border-left-color: var(--warn); background: var(--warn-bg); }
+.step-row.tone-bad { border-left-color: var(--bad); background: var(--bad-bg); }
+.step-row.tone-info, .step-row.tone-unknown { border-left-color: var(--unknown); }
+.step-num { font-family: var(--mono); color: var(--muted); }
+.step-name { font-weight: 700; }
+.step-word { font-weight: 700; font-size: .9rem; }
+.step-what { font-size: .88rem; color: var(--muted); }
+@media (max-width: 760px) { .step-row { grid-template-columns: 1.6rem 1.8rem 1fr auto; } .step-what { grid-column: 3 / -1; } }

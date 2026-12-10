@@ -224,7 +224,7 @@ def test_plan_files_and_dropins(host):
     hostapd = files[netroles.HOSTAPD_CONF]
     assert "interface=wlp2s0" in hostapd.content and "lan-secret-123" not in hostapd.display
     assert any("SSH に使っている本体 Wi-Fi" in w for w in plan.warnings)
-    assert any("observation_identity_changed" in w for w in plan.warnings)
+    assert any("守りを組み直す" in w for w in plan.warnings)
 
 
 def test_no_internal_wifi_warns_and_keeps_ap_off(host):
@@ -376,3 +376,13 @@ def test_dropin_rewrites_interpreter_prefixed_helper_and_drops_old_uplink(tmp_pa
     assert "/usr/bin/python3 -I /usr/local/libexec/azazel-debian-gateway network bridge ethin0" in text
     assert "ethold0" not in text and "ethwan0" not in text
     assert warnings == []
+
+
+
+def test_an_unplugged_device_left_unused_does_not_block_the_plan(host):
+    env, _ = host
+    roles = netroles.default_roles(netroles.discover(env))
+    plan = _plan(env, {**roles, "wlx0000000000ff": netroles.UNUSED})
+    assert not any("wlx0000000000ff" in e for e in plan.errors)
+    plan = _plan(env, {**roles, "wlx0000000000ff": netroles.EXTERNAL})
+    assert any("wlx0000000000ff" in e and "見つかりません" in e for e in plan.errors)

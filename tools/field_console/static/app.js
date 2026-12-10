@@ -92,6 +92,8 @@ function select(tab) {
   const name = tab.id.replace(/^tab-/, "");
   if (name !== current) window.scrollTo(0, 0);
   current = name;
+  // The address follows the screen, so a reload stays where the user is.
+  if (location.hash !== `#${name}`) history.replaceState(null, "", `#${name}`);
   document.getElementById("conn").replaceChildren();
   if (name === "net") loadNet();
   else if (name === "mio") loadMio();
@@ -258,6 +260,30 @@ function nodeLines(node, state) {
   }
 }
 
+// The lure: AP side only, answers and records, never blocks. Self-tests from the
+// gateway's own address are counted apart, as on the SOC screen.
+function deceptionNode(d) {
+  const line = (text) => h("span", { class: "node-line" }, text);
+  const l = d.lure || {};
+  const unit = d.unit || {};
+  const sm = l.summary || {};
+  let tone = "unknown", word = "読めない";
+  const lines = [];
+  if (l.state === "not_installed") { word = "未導入"; lines.push(line("おとりは入っていません")); }
+  else if (l.state === "read") {
+    const active = unit.active === "active";
+    const others = Math.max(0, (sm.last_24h || 0) - (sm.last_24h_self || 0));
+    [tone, word] = !active ? ["bad", "停止"] : others > 0 ? ["warn", "接触あり"] : ["ok", "待受中"];
+    lines.push(line(active ? "AP 側 2323・8081 で待受" : "待受が止まっています"),
+      line(`24 時間の接触: ${others} 件${sm.last_24h_self ? `（自己試験 ${sm.last_24h_self} 件は除く）` : ""}`),
+      line("答えて記録するだけで、遮断はしません"));
+  }
+  return h("div", { class: `node tone-${tone}` },
+    h("span", { class: "kicker" }, "おとり"),
+    h("span", { class: "node-name" }, d.name || "Deception"),
+    badge(tone, word), lines);
+}
+
 function renderLoop(state) {
   const loop = document.getElementById("loop");
   const parts = [];
@@ -284,11 +310,7 @@ function renderLoop(state) {
       nodeLines(node, state)));
   });
   parts.push(h("div", { class: "link-gap", "aria-hidden": "true" }));
-  parts.push(h("div", { class: "node design" },
-    h("span", { class: "kicker" }, "設計段階"),
-    h("span", { class: "node-name" }, state.deception.name),
-    badge("unknown", state.deception.state),
-    h("span", { class: "node-line" }, "この試作は何も動かしません。")));
+  parts.push(deceptionNode(state.deception || {}));
   loop.replaceChildren(...parts);
   const legend = h("div", { class: "legend" },
     h("span", { class: "on" }, "両端とも動作中"), h("span", {}, "どちらかが動作中でない・不明"));
@@ -314,7 +336,7 @@ function renderAdvice(advice) {
     // A record from before M.I.O. became the only gateway (v1): shown as written.
     const meta = h("p", { class: "small" },
       `旧形式の記録 ・ モデル: ${show(advice.model)} ・ 生成: ${show(advice.generated_at)} ・ インシデント: ${show(advice.incident_id)}`);
-    box.replaceChildren(meta, ...notes, h("div", { class: "advice-text" }, advice.text || "（本文なし）"));
+    box.replaceChildren(meta, ...notes, h("div", { class: "advice-text" }, (advice.ja && advice.ja.text) || advice.text || "（本文なし）"));
     return;
   }
   const used = advice.route_used === "local" ? `${ROUTE_WORDS.local}（${show(advice.model)}）` : ROUTE_WORDS.none;
@@ -332,10 +354,12 @@ function renderAdvice(advice) {
     const words = advice.unverified.map((v) => `${v.kind === "port" ? "ポート" : "アドレス"} ${v.value}`).join("、");
     notes.push(h("p", { class: "small" }, `入力に無い値があります（そのまま信じないでください）: ${words}`));
   }
+  const ja = advice.ja || {};
   const parts = [
-    adviceList("仮説（M.I.O.・未検証）", (advice.hypotheses || []).map((x) => `[${x.alternative}] ${x.statement}`)),
-    adviceList("足りない証拠・不明な点", advice.evidence_gaps),
-    adviceList("M.I.O. が勧める確認", advice.recommendations),
+    adviceList("仮説（M.I.O.・未検証）", ja.hypotheses || (advice.hypotheses || []).map((x) => x.statement)),
+    adviceList("足りない証拠・不明な点", ja.evidence_gaps || advice.evidence_gaps),
+    adviceList("M.I.O. が勧める確認", ja.recommendations || advice.recommendations),
+    ja.untranslated ? h("p", { class: "small" }, `訳語の用意がない文 ${ja.untranslated} 件は英語のまま表示しています。`) : null,
   ].filter(Boolean);
   box.replaceChildren(meta, ...notes, ...parts,
     h("p", { class: "small" }, "M.I.O. の出力で、内容は確かめられていません。Edge の判断を変えるものではありません。"));
@@ -544,6 +568,9 @@ async function loadNet(keepRoles) {
   net.data = value;
   if (!keepRoles || !Object.keys(net.roles).length) {
     net.roles = { ...(value.current_roles || value.default_roles) };
+    // Saved roles can name a device that has since been unplugged: drop it.
+    const present = new Set(value.devices.map((d) => d.interface));
+    for (const name of Object.keys(net.roles)) if (!present.has(name)) delete net.roles[name];
     for (const dev of value.devices) if (!(dev.interface in net.roles)) net.roles[dev.interface] = value.default_roles[dev.interface];
   }
   renderDevices();

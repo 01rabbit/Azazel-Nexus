@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import subprocess
 import time
 import urllib.request
@@ -135,7 +136,67 @@ def latest_advice(directory: str = ADVICE_DIR) -> Optional[dict]:
     record = _newest_advice(Path(directory))
     if record is None:
         record = _newest_advice(Path(directory) / "demo")
-    return record
+    return translate_advice(record) if record else record
+
+
+#: M.I.O.'s fixed sentences in Japanese (owner, 2026-12-10: the advice must be
+#: readable on site). Display only: the record keeps M.I.O.'s English as written.
+MIO_JA_FILE = Path(__file__).resolve().parent / "mio_ja.json"
+_EDGE_WOULD = re.compile(r"^Edge would (\S+) \(Edge's own decision; Nexus does not know whether it was carried out\)$")
+_EDGE_VERBS = {"notify": "通知する", "block": "遮断する", "throttle": "絞る", "redirect": "おとりへ誘導する",
+               "observe": "観測を続ける", "allow": "通す", "isolate": "隔離する"}
+
+
+def _mio_ja() -> dict:
+    try:
+        value = json.loads(MIO_JA_FILE.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return value if isinstance(value, dict) else {}
+
+
+def ja_sentence(text: str, table: dict) -> tuple[str, bool]:
+    """(Japanese, True) when the sentence is known, else (the original, False)."""
+    if text in table:
+        return table[text], True
+    m = _EDGE_WOULD.match(text)
+    if m:
+        verb = _EDGE_VERBS.get(m.group(1), m.group(1))
+        return f"Edge の判断は「{verb}」です（Edge 自身の判断で、実行されたかは Nexus にはわかりません）", True
+    return text, False
+
+
+def translate_advice(record: dict) -> dict:
+    table = _mio_ja()
+    if not table or not isinstance(record, dict):
+        return record
+    untranslated = 0
+
+    def tr(value):
+        nonlocal untranslated
+        out, known = ja_sentence(value, table)
+        untranslated += 0 if known else 1
+        return out
+
+    ja = {}
+    if isinstance(record.get("hypotheses"), list):
+        ja["hypotheses"] = [tr(h.get("statement", "")) for h in record["hypotheses"] if isinstance(h, dict)]
+    for key in ("evidence_gaps", "recommendations"):
+        if isinstance(record.get(key), list):
+            ja[key] = [tr(v) for v in record[key] if isinstance(v, str)]
+    text = record.get("text")
+    if isinstance(text, str) and text:
+        lines = []
+        for line in text.splitlines():
+            # "- [slot_id] sentence": the slot id is for analysts; the reader gets the sentence.
+            m = re.match(r"^- (?:\[[^\]]+\] )?(.+)$", line)
+            if m:
+                lines.append("- " + tr(m.group(1)))
+            else:
+                lines.append(line)
+        ja["text"] = "\n".join(lines)
+    ja["untranslated"] = untranslated
+    return {**record, "ja": ja}
 
 
 def _str(record: dict, *keys: str) -> str:
@@ -298,7 +359,86 @@ def loop_light(run=_run, opener=None) -> dict:
     route = _default_route()
     return {"units": units(run), "default_route_interface": route,
             "default_route_known": route is not None, "ollama": ollama(opener),
-            "lure": lure_light()}
+            "lure": lure_light(), "ap": ap_light(run)}
+
+
+HOSTAPD_CONF = "/etc/hostapd/azazel-gateway.conf"
+DNSMASQ_LEASES = "/var/lib/misc/dnsmasq.leases"
+AP_UNIT = "azazel-debian-gateway-ap"
+_MAC = re.compile(r"(?:[0-9a-f]{2}:){5}[0-9a-f]{2}", re.I)
+
+
+def _hostapd(path: str) -> dict:
+    conf = {}
+    try:
+        for raw in open(path, encoding="utf-8", errors="replace"):
+            key, sep, value = raw.strip().partition("=")
+            if sep and key in ("interface", "ssid", "channel", "hw_mode", "wpa", "wpa_key_mgmt", "max_num_sta"):
+                conf[key] = value
+    except OSError:
+        return {}
+    return conf
+
+
+def _security(conf: dict) -> str:
+    mgmt = conf.get("wpa_key_mgmt", "")
+    if "SAE" in mgmt:
+        return "WPA3" + ("/WPA2" if "WPA-PSK" in mgmt else "")
+    if conf.get("wpa") in ("2", "3") or "WPA-PSK" in mgmt:
+        return "WPA2"
+    return "暗号化なし" if conf else "不明"
+
+
+def _leases(path: str) -> dict:
+    """MAC -> (address, host name). MACs stay inside this function's caller."""
+    out = {}
+    try:
+        for raw in open(path, encoding="utf-8", errors="replace"):
+            parts = raw.split()
+            if len(parts) >= 4:
+                out[parts[1].lower()] = (parts[2], None if parts[3] == "*" else parts[3][:40])
+    except OSError:
+        pass
+    return out
+
+
+def ap_light(run=_run, conf_path: str = HOSTAPD_CONF, leases_path: str = DNSMASQ_LEASES) -> dict:
+    """The Wi-Fi access point as the NOC sees it: the radio, the security and
+    who is connected (address, name, signal; never a MAC address, never the
+    passphrase)."""
+    conf = _hostapd(conf_path)
+    ap = conf.get("interface")
+    if not ap:
+        return {"state": "not_configured"}
+    rc, info = run(["iw", "dev", ap, "info"], 3)
+    if rc != 0:
+        return {"state": "unreadable", "interface": ap}
+    ssid = re.search(r"^\s*ssid (.+)$", info, re.M)
+    kind = re.search(r"^\s*type (\S+)", info, re.M)
+    chan = re.search(r"channel (\d+) \((\d+) MHz\)(?:, width: (\d+) MHz)?", info)
+    power = re.search(r"txpower ([\d.]+) dBm", info)
+    leases = _leases(leases_path)
+    rc, dump = run(["iw", "dev", ap, "station", "dump"], 3)
+    stations = []
+    if rc == 0:
+        for block in re.split(r"^Station ", dump, flags=re.M)[1:]:
+            mac = (_MAC.match(block) or [None])[0]
+            def num(pattern):
+                m = re.search(pattern, block)
+                return int(m.group(1)) if m else None
+            address, name = leases.get((mac or "").lower(), (None, None))
+            stations.append({"address": address, "name": name,
+                             "signal_dbm": num(r"signal:\s*(-?\d+)"),
+                             "connected_s": num(r"connected time:\s*(\d+)"),
+                             "inactive_ms": num(r"inactive time:\s*(\d+)"),
+                             "rx_bytes": num(r"rx bytes:\s*(\d+)"), "tx_bytes": num(r"tx bytes:\s*(\d+)")})
+    return {"state": "read", "interface": ap, "mode": kind.group(1) if kind else None,
+            "ssid": ssid.group(1) if ssid else conf.get("ssid"),
+            "channel": int(chan.group(1)) if chan else None, "freq_mhz": int(chan.group(2)) if chan else None,
+            "width_mhz": int(chan.group(3)) if chan and chan.group(3) else None,
+            "txpower_dbm": float(power.group(1)) if power else None,
+            "security": _security(conf), "max_clients": conf.get("max_num_sta"),
+            "stations": stations, "stations_readable": rc == 0, "leases": len(leases)}
 
 
 def lure_light(module_path: str = LURE_MODULE, events=None) -> dict:
@@ -336,7 +476,8 @@ def collect(run=_run, opener=None, *, advice_dir: str = ADVICE_DIR,
         "at": int(clock()),
         "nodes": nodes,
         "links": links,
-        "deception": {"name": "Deception", "state": "設計段階（ADR-0023 提案）・未実装", "active": False},
+        "deception": {"name": "Deception（lure）", "lure": lure_light(),
+                      "unit": unit_state.get("azazel-lure")},
         "status": status,
         "ollama": ollama(opener),
         "advice": latest_advice(advice_dir),
