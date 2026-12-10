@@ -117,7 +117,7 @@ def test_trial_runs_the_fixed_demo_once_and_refuses_while_running():
     assert result["trial"] == "running"
     assert calls[-1] == mioroute.TRIAL_ARGV
     assert "--uid=azknowledge" in mioroute.TRIAL_ARGV
-    assert "/opt/azazel-nexus/demo/demo-incident.json" in mioroute.TRIAL_ARGV
+    assert "/opt/azazel-nexus/demo/demo-upstream-incident.json" in mioroute.TRIAL_ARGV
 
     def busy(argv):
         return _Out("active\n")

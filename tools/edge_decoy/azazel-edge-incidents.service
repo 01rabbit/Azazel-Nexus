@@ -1,0 +1,17 @@
+[Unit]
+Description=Azazel prototype: upstream attacks as incidents for M.I.O. advice (reads Edge's and the decoy's records)
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 -I /opt/azazel-edge-decoy/edge_incidents.py
+RuntimeDirectory=azazel-edge-incidents
+RuntimeDirectoryMode=0755
+RuntimeDirectoryPreserve=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateNetwork=yes
+NoNewPrivileges=yes
+CapabilityBoundingSet=CAP_DAC_READ_SEARCH
+MemoryMax=64M
+Nice=10

@@ -280,6 +280,13 @@ def _advice_v2(record: dict) -> dict:
         "hypotheses": hypotheses[:4],
         "evidence_gaps": _strs(record.get("evidence_gaps"), 12, 160),
         "recommendations": _strs(record.get("recommendations"), 6),
+        "edge": {k: v for k, v in (record.get("edge") or {}).items()
+                 if k in ("kind", "result", "redirects_applied", "original_port", "decoy_port", "lease_s",
+                          "decoy_contacts", "decoy_login_attempts", "decoy_web_requests")
+                 and (isinstance(v, int) or (isinstance(v, str) and len(v) < 40))} or None
+        if isinstance(record.get("edge"), dict) else None,
+        "knowledge": [{k: str(x.get(k) or "")[:200] for k in ("technique_id", "name", "summary", "citation", "freshness")}
+                      for x in (record.get("knowledge") or [])[:8] if isinstance(x, dict)],
         "unverified": [{"kind": v["kind"], "value": v["value"][:64]} for v in values[:16]],
     }
 

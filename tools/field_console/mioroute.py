@@ -176,7 +176,7 @@ TRIAL_ARGV = (
     "--property=ProtectHome=yes", "--property=PrivateTmp=yes",
     "--property=RuntimeMaxSec=900",
     "/opt/azazel-nexus/venv/bin/python", "-I", "/opt/azazel-nexus/mio_advise.py",
-    "--incident-file", "/opt/azazel-nexus/demo/demo-incident.json", "--write-dir",
+    "--incident-file", "/opt/azazel-nexus/demo/demo-upstream-incident.json", "--write-dir",
 )
 
 

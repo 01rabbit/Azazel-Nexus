@@ -920,3 +920,4 @@ article.field-next.is-routine > details.field-cmd > summary { min-height: 56px; 
 .svc-bar.warn .svc-fill { background: var(--warn, #b26a00); }
 .svc-bar.bad .svc-fill { background: var(--bad, #b3261e); }
 .users-now span { display: block; white-space: nowrap; }
+.g-situation { font-weight: 600; margin: .4rem 0; }

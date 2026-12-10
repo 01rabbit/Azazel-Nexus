@@ -1,0 +1,71 @@
+# ADR-0022 試作（Proposed）: M.I.O. 助言の監視ループ。
+#
+# 製品のユニットではありません。packaging/systemd にも hardening.py にもなく、
+# install.sh は入れません。ADR-0022 の Decision 6 に従い、マスターが試験ごとに
+# 例外として認めた場合だけ、手で置いて動かします。first light と HG-05 の計測中は
+# 置かず、動かしません（Decision 7）。
+#
+# 前提（手で用意するもの）:
+# - 専用のアカウント azmioadvice（ログイン不可、ホームなし）と、そのアカウントが
+#   読めるチェックアウト /opt/azazel-nexus-mio-proto。例:
+#     useradd --system --no-create-home --shell /usr/sbin/nologin --user-group azmioadvice
+# - recent.json（/var/lib/azazel/run/incident-explain-status、azexplain:azazel-operator 2750）
+#   を読むため azazel-operator を補助グループに持たせます。これで他の運用者用
+#   ソケットにも届くようになる点は、マスターの判断事項です。
+# - Knowledge Lite の照合には /var/lib/azazel/lite-trust（azcommission:azknowledge 2750）
+#   の読み取りが要ります。azknowledge グループを足すかどうかは決めていません。足さない
+#   場合、助言は knowledge_state: trust_unreadable のまま、Lite の事実なしで出ます。
+# - Ollama は 127.0.0.1:11434 だけで待ち受け、許可したモデルを事前に入れておきます。
+# - モデルには M.I.O. だけを通して届きます。azazel_mio（固定版）が入った Python が要るため、
+#   Nexus の venv の python で動かします。
+# - 経路は root が所有する /etc/azazel/field-console/mio-route.json で選びます。
+#   無ければ local（端末内モデル）です。external は無効で、何も送りません。
+#
+# 通信は 127.0.0.1 の Ollama だけです。IPAddressDeny=any と IPAddressAllow=localhost で
+# 他の宛先を止めます（AF_INET は loopback のためだけに許します）。
+
+[Unit]
+Description=Azazel-Nexus M.I.O. advice watch (ADR-0022 prototype, advice only)
+Documentation=https://github.com/01rabbit/Azazel-Nexus/blob/main/docs/adr/0022-mio-ondevice-advice-prototype.md
+After=network.target
+
+[Service]
+Type=simple
+User=azmioadvice
+Group=azmioadvice
+SupplementaryGroups=azazel-operator
+ExecStart=/opt/azazel-nexus/venv/bin/python /opt/azazel-nexus-mio-proto/tools/mio_advise.py --watch --interval 15 --write-dir /var/lib/azazel/field-console/advice --state-file /var/lib/azazel/field-console/mio-advise-state/seen.json
+StateDirectory=azazel/field-console/advice azazel/field-console/mio-advise-state
+StateDirectoryMode=0755
+UMask=0022
+Restart=on-failure
+RestartSec=30
+
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+AmbientCapabilities=
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+IPAddressDeny=any
+IPAddressAllow=localhost
+ReadOnlyPaths=/var/lib/azazel/run/incident-explain-status /var/lib/azazel/knowledge /var/lib/azazel/lite-trust
+MemoryMax=256M
+
+[Install]
+WantedBy=multi-user.target

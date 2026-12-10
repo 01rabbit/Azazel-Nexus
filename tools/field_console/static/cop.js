@@ -1113,7 +1113,8 @@
     var audit = (section("health") || []).filter(function (h) { return h.subject === "audit"; })[0];
     var auditStatus = audit ? statusWithAccess(audit.status, audit.reason_code, "audit_status") : { status: null };
     var strip = el("ul", "constraints");
-    [["実行モード", "観測のみ", "Edge の判断は未実行（観測のみ）。Nexus は執行しない", "info"],
+    [["実行モード", upstreamEdge().day ? "LAN 側は観測のみ・上流側は Edge（試作）が誘導" : "観測のみ",
+      "LAN 側の Edge の判断は未実行（観測のみ）。上流側の誘導は Edge（試作）が実行。Nexus は執行しない", "info"],
       ["機能の段階（権限ではない）", cap.state || null, cap.state ? "fixed component set" : "未取得", cap.state ? "info" : "unknown"],
       ["監査", audit ? word(auditStatus.status).ja : null, "health：audit", audit ? word(auditStatus.status).tone : "unknown"],
       ["到達性", null, "能動確認なし（受動観測のみ）", "unknown"],
@@ -1196,7 +1197,7 @@
       return {
         facts: ["通信：" + word((s.communication || {}).status).ja, "出来事：" + word((s.events || {}).status).ja,
           "自動対処：" + word((s.response || {}).status).ja],
-        limits: ["Edge の判断は未実行（観測のみ）。Nexus は執行しない", "到達性と任務サービスの健全性は測っていない",
+        limits: ["LAN 側の Edge の判断は未実行（観測のみ）。上流側の誘導は Edge（試作）だけが実行。Nexus は執行しない", "到達性と任務サービスの健全性は測っていない",
           resourceCounts() ? "資源（電力・温度・負荷）は読取時点の値。色は残りが 3 割未満で赤、6 割未満で黄" : "資源（電力・温度・負荷）はこの読取 API に無い"]
       };
     },
@@ -1209,7 +1210,7 @@
         facts: [total && total.count !== null ? "未解決（受信の総数）" + total.count + " 件" : "未解決の総数は確認できない",
           listed && !listed.reason_code ? "保持一覧の未解決 " + listed.count + " 行" : "保持一覧は使えない",
           ai ? "AI の説明付き " + ai.count + " 件（推測。事実と分けて表示）" : null],
-        limits: ["Edge の判断は未実行（観測のみ）。実行結果は常に「なし」", "Knowledge は参照であり判断の根拠ではない（Knowledge Lite：" + word(kl.status).ja + "）"]
+        limits: ["LAN 側の Edge の判断は未実行（観測のみ）。上流側の誘導は Deception の画面に Edge の記録として表示", "Knowledge は参照であり判断の根拠ではない（Knowledge Lite：" + word(kl.status).ja + "）"]
       };
     },
     noc: function () {
@@ -1277,6 +1278,22 @@
     return box;
   }
 
+  var EDGE_KIND_JA = { ssh_brute_force: "上流の 1 台から SSH の総当たり", scan_then_ssh: "上流の 1 台がポートを走査したあと SSH へ接続",
+    scan_then_web: "上流の 1 台がポートを走査したあと Web へ接続", port_scan: "上流の 1 台がポートを走査" };
+
+  /* One fixed line from Edge's own record and the decoy's counts (no address). */
+  function edgeSituation(e) {
+    var t = "状況：" + (EDGE_KIND_JA[e.kind] || "上流からの攻撃") + "。";
+    if (e.result === "applied") {
+      t += "Edge がその相手の " + (PORT_WORD[e.original_port] || e.original_port) + " への新しい接続をおとり（" + e.decoy_port + "）へ誘導しました" +
+        (e.lease_s ? "（" + e.lease_s + " 秒で Edge が自分で解除）" : "") + "。";
+    } else if (e.result === "refused_protected") {
+      t += "守る通信の相手なので、Edge は誘導しませんでした。";
+    } else { t += "Edge は誘導していません。"; }
+    t += "おとりへの接触 " + (e.decoy_contacts || 0) + " 件・SSH ログイン試行 " + (e.decoy_login_attempts || 0) + " 回（すべて拒否）・Web " + (e.decoy_web_requests || 0) + " 件。";
+    return t;
+  }
+
   var ROUTE_BADGE = { local: "端末内モデル", external: "外部（無効）", none: "モデルなし" };
 
   /* The newest advice record of the M.I.O. prototype (ADR-0022), as the
@@ -1305,6 +1322,7 @@
       used === "local" ? null : ["モデルを使わなかった理由", a.fallback_reason || a.route_refusal || "記録なし"],
       ["インシデント", a.incident_id], ["記録時刻", a.generated_at]]));
     if (a.demo) { part.appendChild(el("p", "small", "デモ入力への助言です。実際のインシデントではありません。")); }
+    if (a.edge) { part.appendChild(el("p", "g-situation", edgeSituation(a.edge))); }
     if (a.unverified && a.unverified.length) {
       part.appendChild(el("p", "note warn", "▲ 入力に無い値があります（そのまま信じないでください）：" + a.unverified.map(function (v) {
         return (v.kind === "port" ? "ポート " : "アドレス ") + v.value; }).join("、")));
@@ -1315,8 +1333,12 @@
         return h.statement; }), "なし"),
       guidanceList("足りない証拠・不明な点", (a.ja && a.ja.evidence_gaps) || a.evidence_gaps || [], "なし"),
       guidanceList("M.I.O. が勧める確認", (a.ja && a.ja.recommendations) || a.recommendations || [], "なし"),
-      guidanceList("M.I.O. に渡した Knowledge の技法", a.grounded_techniques || [], "なし"));
+      guidanceList("Knowledge の参照情報（未検証）", (a.knowledge && a.knowledge.length) ? a.knowledge.map(function (k) {
+        return k.technique_id + " " + k.name + (k.summary ? "：" + k.summary : "") +
+          "（出典：" + (k.citation || "記録なし") + (k.freshness ? "・鮮度 " + k.freshness : "") + "）"; }) :
+        (a.grounded_techniques || []), "なし"));
     part.appendChild(cols);
+    part.appendChild(el("p", "small", "M.I.O.（Mission Intelligence Operator）は助言だけを出します。誘導や遮断を決めて実行するのは Edge です。"));
     if (a.ja && a.ja.untranslated) { part.appendChild(el("p", "small", "訳語の用意がない文 " + a.ja.untranslated + " 件は英語のまま表示しています。")); }
     if (a.ja) { part.appendChild(el("p", "small analyst-only", "M.I.O. の定型文を固定の訳語表で日本語にしています。記録は英語の原文のままです。")); }
     return part;
@@ -1824,9 +1846,12 @@
     var n5 = loopNode("n5", "5", "確認", "運用者", "info", ["助言は未検証。採るかは人が決める"], "soc");
 
     var auth = state.model.authority || {};
-    var n6 = loopNode("n6", "6", "判断・遮断", "Edge", "info", [
-      auth.edge_decisions === "would_not_executed" ? "今は観測のみ（遮断しない）" : "判断の記録：" + text(auth.edge_decisions),
-      "判断と遮断は Edge だけ"], "soc");
+    var up = upstreamEdge();
+    var n6 = loopNode("n6", "6", "判断・遮断", "Edge", up.active ? "warn" : "info", [
+      up.active ? "上流側の Edge（試作）が誘導を実行中 " + up.active + " 件" :
+        up.day ? "上流側の Edge（試作）：24 時間で誘導 " + up.day + " 件" :
+        auth.edge_decisions === "would_not_executed" ? "LAN 側は観測のみ（遮断しない）" : "判断の記録：" + text(auth.edge_decisions),
+      "判断と遮断は Edge だけ"], "loop");
 
     function on(a, b) { return a.className.indexOf("tone-ok") !== -1 && b.className.indexOf("tone-ok") !== -1; }
     var ring = el("div", "lp-ring");
@@ -1885,6 +1910,12 @@
     var tone = down.length || !evidenceOk ? "bad" : redirects.length ? "warn" : (edge.redirects_24h || contacts) ? "warn" : "ok";
     var word = down.length || !evidenceOk ? "使えない" : redirects.length ? "誘導中" : tone === "warn" ? "誘導あり" : "待受中";
     return { tone: tone, word: word, facts: facts, d: d, s: l };
+  }
+
+  /* The upstream prototype Edge: redirects in force now and in the last day. */
+  function upstreamEdge() {
+    var d = state.loop && state.loop.light && state.loop.light.deception;
+    return { active: d && d.redirects ? d.redirects.length : 0, day: d && d.edge ? d.edge.redirects_24h || 0 : 0 };
   }
 
   function shortTime(iso) {
