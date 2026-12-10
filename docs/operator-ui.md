@@ -101,7 +101,7 @@ copies with the same strict readers and the same freshness:
 | `incident-explain-status/v1`, recent incidents | `az-incident-explaind` | `run/ui-read/incident-explain` |
 | `knowledge-status/v1` | `az-knowledge-lited` | `run/ui-read/knowledge` |
 | `mio-status/v2` | `az-mio-entryd` | `run/ui-read/mio` |
-| `units-status/v1` | `az-units-observe` | `run/ui-read/units` |
+| `units-status/v2` (old `v1` still read) | `az-units-observe` | `run/ui-read/units` |
 | `noc-status/v1` | `az-noc-observe` | `run/ui-read/noc` |
 
 The recent incident card renders a complete slow M.I.O. result in its own
