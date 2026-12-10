@@ -2952,7 +2952,74 @@
     } else if (ap.stations_readable) {
       box.appendChild(el("p", "small", "いまつながっている端末はありません。"));
     }
-    box.appendChild(el("p", "small", "端末の MAC アドレスと Wi-Fi の合言葉は表示しません。"));
+    box.appendChild(apJoinBlock());
+    box.appendChild(el("p", "small", "端末の MAC アドレスは表示しません。パスワードはボタンを押したときだけ、この画面に 30 秒出します。"));
+    return box;
+  }
+
+  /* Joining a phone (owner, 2026-12-10): the passphrase and a QR code, shown on
+     request for 30 seconds. Kept outside the redrawn card state so the 5-second
+     refresh does not hide it early; dropped from memory when it expires. */
+  var JOIN_SECONDS = 30;
+  var join = { data: null, until: 0, timer: null, error: null };
+
+  function hideJoin() {
+    join.data = null; join.until = 0; join.error = null;
+    clearInterval(join.timer); join.timer = null;
+    var b = document.querySelector(".ap-join");
+    if (b) { b.replaceWith(apJoinBlock()); }
+  }
+
+  function requestJoin() {
+    var token = document.querySelector('meta[name="field-console-token"]').content;
+    fetch("/api/ap/join", { method: "POST", cache: "no-store", credentials: "same-origin",
+      headers: { "Content-Type": "application/json", "X-Field-Console-Token": token }, body: "{}" })
+      .then(function (r) { return r.json(); })
+      .then(function (v) {
+        join.data = v; join.error = null; join.until = Date.now() + JOIN_SECONDS * 1000;
+        clearInterval(join.timer);
+        join.timer = setInterval(function () {
+          if (Date.now() >= join.until) { hideJoin(); return; }
+          var c = document.querySelector(".ap-join .join-left");
+          if (c) { c.textContent = "あと " + Math.ceil((join.until - Date.now()) / 1000) + " 秒で隠します"; }
+        }, 1000);
+        var b = document.querySelector(".ap-join");
+        if (b) { b.replaceWith(apJoinBlock()); }
+      })
+      .catch(function () { join.error = "読み込めませんでした。"; var b = document.querySelector(".ap-join"); if (b) { b.replaceWith(apJoinBlock()); } });
+  }
+
+  function apJoinBlock() {
+    var box = el("div", "ap-join");
+    var v = join.data;
+    if (!v || Date.now() >= join.until) {
+      var btn = el("button", "primary join-btn", "接続用のパスワードを表示");
+      btn.type = "button";
+      btn.addEventListener("click", requestJoin);
+      box.appendChild(btn);
+      if (join.error) { box.appendChild(el("p", "small", join.error)); }
+      return box;
+    }
+    if (v.state !== "read") {
+      var why = { key_only: "この AP は鍵の形でしか保存されておらず、パスワードの文字列がありません。",
+        no_passphrase: "パスワードが設定されていません。", not_configured: "アクセスポイントが設定されていません。",
+        unreadable: "パスワードの記録を読めませんでした。" }[v.state] || "表示できません。";
+      add(box, el("p", null, why), el("p", "small join-left", ""));
+      return box;
+    }
+    var img = el("img", "join-qr");
+    img.src = v.qr;
+    img.alt = "SSID " + v.ssid + " に接続する QR コード";
+    var facts = el("div", "join-facts");
+    add(facts, el("span", "small", "SSID"), el("span", "join-value", v.ssid),
+      el("span", "small", "パスワード"), el("span", "join-value", v.passphrase),
+      el("p", "small", "スマートフォンのカメラで QR コードを読み取ると、そのまま接続できます。"),
+      el("p", "small join-left", "あと " + Math.ceil((join.until - Date.now()) / 1000) + " 秒で隠します"));
+    var hide = el("button", "join-hide", "いますぐ隠す");
+    hide.type = "button";
+    hide.addEventListener("click", hideJoin);
+    facts.appendChild(hide);
+    add(box, img, facts);
     return box;
   }
 

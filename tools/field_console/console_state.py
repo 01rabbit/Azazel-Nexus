@@ -371,7 +371,7 @@ _MAC = re.compile(r"(?:[0-9a-f]{2}:){5}[0-9a-f]{2}", re.I)
 def _hostapd(path: str) -> dict:
     conf = {}
     try:
-        for raw in open(path, encoding="utf-8", errors="replace"):
+        for raw in Path(path).read_text(encoding="utf-8", errors="replace").splitlines():
             key, sep, value = raw.strip().partition("=")
             if sep and key in ("interface", "ssid", "channel", "hw_mode", "wpa", "wpa_key_mgmt", "max_num_sta"):
                 conf[key] = value
@@ -393,7 +393,7 @@ def _leases(path: str) -> dict:
     """MAC -> (address, host name). MACs stay inside this function's caller."""
     out = {}
     try:
-        for raw in open(path, encoding="utf-8", errors="replace"):
+        for raw in Path(path).read_text(encoding="utf-8", errors="replace").splitlines():
             parts = raw.split()
             if len(parts) >= 4:
                 out[parts[1].lower()] = (parts[2], None if parts[3] == "*" else parts[3][:40])
@@ -439,6 +439,43 @@ def ap_light(run=_run, conf_path: str = HOSTAPD_CONF, leases_path: str = DNSMASQ
             "txpower_dbm": float(power.group(1)) if power else None,
             "security": _security(conf), "max_clients": conf.get("max_num_sta"),
             "stations": stations, "stations_readable": rc == 0, "leases": len(leases)}
+
+
+def ap_join(conf_path: str = HOSTAPD_CONF) -> dict:
+    """What a phone needs to join the access point: the SSID, the passphrase
+    and a QR code of both. Only on an explicit request from the console (a POST
+    with the console token); never part of a poll, never logged. A PSK file that
+    holds only the derived 64-hex key has no passphrase to show."""
+    import base64
+    import qr
+    conf = {}
+    try:
+        for raw in Path(conf_path).read_text(encoding="utf-8", errors="replace").splitlines():
+            key, sep, value = raw.strip().partition("=")
+            if sep:
+                conf[key] = value
+    except OSError:
+        return {"state": "not_configured"}
+    ssid = conf.get("ssid")
+    passphrase = conf.get("wpa_passphrase")
+    if passphrase is None and conf.get("wpa_psk_file"):
+        try:
+            for raw in Path(conf["wpa_psk_file"]).read_text(encoding="utf-8", errors="replace").splitlines():
+                parts = raw.strip().split(None, 1)
+                if len(parts) == 2 and parts[0] == "00:00:00:00:00:00":
+                    passphrase = parts[1]
+                    break
+        except OSError:
+            return {"state": "unreadable", "ssid": ssid}
+    if not ssid:
+        return {"state": "not_configured"}
+    if passphrase is None:
+        return {"state": "no_passphrase", "ssid": ssid}
+    if re.fullmatch(r"[0-9a-fA-F]{64}", passphrase):
+        return {"state": "key_only", "ssid": ssid}
+    svg = qr.svg(qr.wifi_payload(ssid, passphrase))
+    return {"state": "read", "ssid": ssid, "passphrase": passphrase,
+            "qr": "data:image/svg+xml;base64," + base64.b64encode(svg.encode("utf-8")).decode("ascii")}
 
 
 def lure_light(module_path: str = LURE_MODULE, events=None) -> dict:
