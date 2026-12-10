@@ -116,6 +116,8 @@ REASON_CODES = frozenset({
     "nexus_70_review_pending", "age_out_of_range", "audit_capacity_warning",
     # The operator snapshots (U2): their own words, beside Knowledge Lite's.
     "capability_record_uncertain", "unit_failed", "unit_state_unread",
+    # A unit this boot's pass granted that is not running (ADR-0025).
+    "granted_not_started",
     "no_location_measured", "status_unrecognised",
     # The resources section (ADR-0020).
     "no_resource_measured",
@@ -1048,16 +1050,28 @@ def _services(now, reader: str = "operator") -> dict:
 
     def extra(value, snapshot):
         snapshot["units"] = [_pick(unit, UNIT_FIELDS) for unit in value["units"]]
+        # v1 says nothing about grants: `None`, never an empty grant.
+        snapshot["granted"] = list(value["granted"]) if "granted" in value else None
 
     section = _snapshot_section(
         units_status_path(reader=reader), snap.read_units_status, snap.UNITS_BYTES, now,
-        snap.UNITS_STALE_S, (), schema=snap.UNITS_SCHEMA, writer="az-units-observe",
+        snap.UNITS_STALE_S, (), schema=snap.UNITS_SCHEMAS, writer="az-units-observe",
         extra=extra, leaf=reader)
     section["source"]["reader"] = "systemd_bus.UnitStatesReader (read-only)"
+    # Granted by this boot's pass, read, and inactive: the boot queued no
+    # start job, or the unit stopped. An observation only; nothing starts it.
+    section["granted_not_started"] = None
+    if _fresh(section) and section["snapshot"]["granted"] is not None:
+        granted = set(section["snapshot"]["granted"])
+        section["granted_not_started"] = [
+            u["unit"] for u in section["snapshot"]["units"]
+            if u["unit"] in granted and u["status"] == "read" and u["active_state"] == "inactive"]
     if _fresh(section):
         units = section["snapshot"]["units"]
         if any(u["active_state"] == "failed" for u in units):
             section["status"], section["reason_code"] = "degraded", "unit_failed"
+        elif section["granted_not_started"]:
+            section["status"], section["reason_code"] = "degraded", "granted_not_started"
         elif any(u["status"] != "read" for u in units):
             section["status"], section["reason_code"] = "unknown", "unit_state_unread"
         else:
@@ -1512,6 +1526,11 @@ def _text_operator_snapshots(sections, out) -> None:
                 else f"written {age} s before as-of" if type(age) is int else "written at an unreadable time")
         print(f"    {label}: {section.get('status', 'unavailable')}"
               + (f" ({reason})" if reason else "") + f"; {when}", file=out)
+        idle = section.get("granted_not_started") if name == "services" else None
+        if idle:
+            print("        granted, not started: " + ", ".join(idle)
+                  + " (this boot's grant marker is present and the unit is inactive;"
+                  " Nexus starts nothing, see docs/operations.md)", file=out)
     storage = sections.get("storage") or {}
     print(f"    storage: {storage.get('status', 'unavailable')}"
           + (f" ({storage['reason_code']})" if storage.get("reason_code") else ""), file=out)

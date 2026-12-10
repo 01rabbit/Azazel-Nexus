@@ -891,3 +891,139 @@ def test_status_reads_every_new_section_through_json(root, monkeypatch, capsys):
     assert all(s["status"] in ("available", "recorded", "read", "measured")
                for name, s in sections.items()
                if name in ("knowledge_status", "mio_status", "services", "storage"))
+
+
+# -- grants beside the unit states (ADR-0025) ---------------------------------
+
+
+def test_the_observed_grantable_units_are_the_controllers():
+    from azazel_nexus_runtime.activation_markers import GRANTABLE_UNITS
+
+    assert set(snap.GRANTABLE_OBSERVED_UNITS) == GRANTABLE_UNITS
+    assert snap.GRANTABLE_OBSERVED_UNITS == tuple(
+        u for u in snap.OBSERVED_UNITS if u in GRANTABLE_UNITS)
+
+
+def test_a_v2_snapshot_carries_only_grantable_units_in_order():
+    value = snap.units_snapshot({}, NOW, ["sshd.service", "azazel-mio-entryd.service",
+                                          "azazel-edge-core.service", "azazel-auditd.service"])
+    assert value["schema"] == snap.UNITS_SCHEMA == "azazel-nexus/units-status/v2"
+    assert value["granted"] == ["azazel-edge-core.service", "azazel-mio-entryd.service"]
+    assert snap.read_units_status(_raw(value)) == value
+
+
+@pytest.mark.parametrize("granted", [
+    ["azazel-auditd.service"],
+    ["azazel-mio-entryd.service", "azazel-edge-core.service"],
+    ["azazel-edge-core.service", "azazel-edge-core.service"],
+    "azazel-edge-core.service",
+    None,
+])
+def test_a_v2_snapshot_with_another_grant_list_is_refused(granted):
+    assert snap.read_units_status(_raw(_units(granted=granted))) is None
+
+
+def test_a_v1_snapshot_is_still_read_and_says_nothing_of_grants():
+    value = _units()
+    del value["granted"]
+    value["schema"] = snap.UNITS_SCHEMA_V1
+    assert snap.read_units_status(_raw(value)) == value
+    value["granted"] = []
+    assert snap.read_units_status(_raw(value)) is None
+
+
+def _with_states(granted, **states):
+    value = _units(granted=granted)
+    for row in value["units"]:
+        if row["unit"] in states:
+            row["active_state"], row["sub_state"] = states[row["unit"]]
+    return value
+
+
+def test_a_granted_inactive_unit_is_granted_not_started(root):
+    _place(paths.units_status_path(), _raw(_with_states(
+        ["azazel-edge-core.service", "azazel-mio-entryd.service"],
+        **{"azazel-mio-entryd.service": ("inactive", "dead"),
+           "azazel-knowledge-lited.service": ("inactive", "dead")})))
+    value = status_view._services(NOW + 1)
+    assert (value["status"], value["reason_code"]) == ("degraded", "granted_not_started")
+    # knowledge-lited is inactive and not granted: withheld, not reported.
+    assert value["granted_not_started"] == ["azazel-mio-entryd.service"]
+    assert value["snapshot"]["granted"] == ["azazel-edge-core.service",
+                                            "azazel-mio-entryd.service"]
+
+
+def test_a_failed_unit_outranks_granted_not_started(root):
+    _place(paths.units_status_path(), _raw(_with_states(
+        ["azazel-mio-entryd.service"],
+        **{"azazel-mio-entryd.service": ("inactive", "dead"),
+           "azazel-auditd.service": ("failed", "failed")})))
+    value = status_view._services(NOW + 1)
+    assert (value["status"], value["reason_code"]) == ("degraded", "unit_failed")
+    assert value["granted_not_started"] == ["azazel-mio-entryd.service"]
+
+
+def test_granted_and_running_units_read_as_read(root):
+    _place(paths.units_status_path(), _raw(_units(granted=list(snap.GRANTABLE_OBSERVED_UNITS))))
+    value = status_view._services(NOW + 1)
+    assert (value["status"], value["granted_not_started"]) == ("read", [])
+
+
+def test_a_v1_or_stale_snapshot_claims_nothing_about_grants(root):
+    old = _with_states([], **{"azazel-mio-entryd.service": ("inactive", "dead")})
+    del old["granted"]
+    old["schema"] = snap.UNITS_SCHEMA_V1
+    _place(paths.units_status_path(), _raw(old))
+    value = status_view._services(NOW + 1)
+    assert (value["status"], value["granted_not_started"]) == ("read", None)
+    assert value["snapshot"]["granted"] is None
+    _place(paths.units_status_path(), _raw(_with_states(
+        ["azazel-mio-entryd.service"], **{"azazel-mio-entryd.service": ("inactive", "dead")})))
+    value = status_view._services(NOW + 10_000)
+    assert value["status"] == "stale" and value["granted_not_started"] is None
+
+
+def test_the_text_screen_names_the_granted_units_that_are_not_started(root):
+    import io
+
+    _place(paths.units_status_path(), _raw(_with_states(
+        ["azazel-mio-entryd.service"], **{"azazel-mio-entryd.service": ("inactive", "dead")})))
+    out = io.StringIO()
+    status_view._text_operator_snapshots({"services": status_view._services(NOW + 1)}, out)
+    text = out.getvalue()
+    assert "unit states (units-observe): degraded (granted_not_started)" in text
+    assert "granted, not started: azazel-mio-entryd.service" in text
+    assert "Nexus starts nothing" in text
+
+
+def test_the_observer_reads_the_markers_a_pass_writes(tmp_path, monkeypatch):
+    from azazel_nexus_runtime import activation_markers, units_observe
+
+    monkeypatch.setattr(activation_markers, "_OWNER", os.getuid())
+    run = tmp_path / "run" / "azazel-activation"
+    run.mkdir(parents=True)
+    for directory in (tmp_path, tmp_path / "run", run):
+        directory.chmod(0o755)
+    activation_markers.write_grant_markers(["azazel-mio-entryd.service"], tmp_path)
+    assert units_observe.granted_units(tmp_path, owner_uid=os.getuid()) == [
+        "azazel-mio-entryd.service"]
+    # Another owner's markers are no grant.
+    assert units_observe.granted_units(tmp_path, owner_uid=os.getuid() + 1) == []
+    assert units_observe.granted_units(tmp_path / "absent", owner_uid=os.getuid()) == []
+
+
+def test_the_observer_reads_the_markers_before_the_states():
+    from azazel_nexus_runtime import units_observe
+
+    order = []
+
+    class Reader:
+        def read_all(self):
+            order.append("states")
+            return {}
+
+    value = units_observe.observe(Reader(), clock=lambda: NOW,
+                                  granted=lambda: order.append("markers") or [
+                                      "azazel-edge-core.service"])
+    assert order == ["markers", "states"]
+    assert value["granted"] == ["azazel-edge-core.service"]

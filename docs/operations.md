@@ -106,7 +106,7 @@ so that an account that is not root reads what root would:
 | --- | --- | --- | --- |
 | `knowledge_status` | `az-knowledge-lited` writes `knowledge.status` as codes (`knowledge-status/v1`) after READY and every 30 s; its `freshness` is as of the write (`content_freshness_evaluated_at`) | `run/knowledge-status`, `2750 azknowledge:azazel-operator` | 150 s |
 | `mio_status` | `az-mio-entryd` writes the last **recorded** capability reading (`mio-status/v2`; an older build's `v1` is read until the first rewrite) at start, on each recorded change and every 60 s; the route ledger stays `0700` | `run/mio-status`, `2750 azmioentry:azazel-operator` | 300 s |
-| `services` | `azazel-units-observe.timer` runs `az-units-observe` (as `azprobe`, `AF_UNIX` only) every 30 s; it reads `LoadState`/`ActiveState`/`SubState` of the packaged services through a read-only reader (`units-status/v1`) | `run/units-status`, `2750 azprobe:azazel-operator` | 120 s |
+| `services` | `azazel-units-observe.timer` runs `az-units-observe` (as `azprobe`, `AF_UNIX` only) every 30 s; it reads `LoadState`/`ActiveState`/`SubState` of the packaged services through a read-only reader, and which grant markers this boot's pass wrote (`units-status/v2`) | `run/units-status`, `2750 azprobe:azazel-operator` | 120 s |
 | `noc` | `azazel-noc-observe.timer` runs `az-noc-observe` (as `aznoc`, `AF_NETLINK AF_UNIX`, `IPAddressDeny=any`) every 60 s: the passive collection of `az-nexus-noc`, projected to counts and codes by ifindex (`noc-status/v1`, [NOC observation](noc-observation.md) §7a) | `run/noc-status`, `2750 aznoc:azazel-operator` | 300 s |
 | `storage` | `statvfs` at read time under fixed labels (`state_root`, `audit`, `edge_incidents`, `models`, `mission_data`); no path is reported | none | measured now |
 | `resources` | read at read time from world-readable host files: PSI (`/proc/pressure/{cpu,memory,io}`), `/proc/meminfo`, `/proc/loadavg`, AC and battery attributes, the `x86_pkg_temp` zone and the CPU throttle counters ([ADR-0020](adr/0020-resource-telemetry-at-read.md)); supplies by kind and index, no identity file, no ACPI zone, no RAPL; each group `measured` or `unknown` with `absent`, `permission_denied`, `unparsable` or `not_reported` | none | measured now |
@@ -347,7 +347,9 @@ then, and the checks below do not apply.
    `load_state: not-loaded` even when it is masked on disk, so `masked` is
    not guaranteed there. On a fresh snapshot the section is `degraded` /
    `unit_failed` when an observed unit is `failed` (this wins), otherwise
-   `unknown` / `unit_state_unread` when a unit could not be read. An old
+   `degraded` / `granted_not_started` when a unit this boot's pass granted
+   reads `inactive`, otherwise `unknown` / `unit_state_unread` when a unit
+   could not be read. An old
    snapshot is `stale` and keeps its last values; one that was never written
    is `unavailable`.
 
@@ -740,6 +742,19 @@ launchable.
   unit enabled by an earlier pass starts only if this boot's pass granted it
   again; otherwise systemd skips it (`unmet condition check`). Markers vanish
   at reboot and are recreated by every pass.
+- **Granted, not started.** `az-units-observe` also records which grant
+  markers it found (`units-status/v2`, `granted`). A unit that is granted
+  this boot and reads `inactive` is listed by `azazel-nexus status` under the
+  unit-states line as `granted, not started`, and the `services` section is
+  `degraded` / `granted_not_started`
+  ([ADR-0025](adr/0025-granted-units-start-after-withholding-boot.md)). The
+  boot queued no start job for it (it was not enabled, or a persistent mask
+  from an older build is still on it), or it was started and then stopped.
+  Check `systemctl is-enabled <unit>` and `ls -l /etc/systemd/system/<unit>`;
+  a granted unit starts at the next boot once it is enabled and carries no
+  persistent mask. Nexus starts nothing. Just after the pass, while the
+  boot's start job is still queued, one snapshot can show this; the next one
+  (30 s later) shows the unit running.
 - Read the result with `journalctl -b -u azazel-activated.service -o cat`
   (`granted=N`) and the last `activation.inputs_incomplete` entry of
   `/var/lib/azazel/state/activation.jsonl`: `missing_producers` lists only the

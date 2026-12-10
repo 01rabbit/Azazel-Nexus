@@ -570,7 +570,8 @@ for _name, _fields in (
                         "reasons.health", "reasons.health.{code}", "observed_at",
                         "record_uncertain")),
         ("services", ("units", "units[]", *(f"units[].{f}" for f in (
-            "unit", "status", "load_state", "active_state", "sub_state", "reason_code"))))):
+            "unit", "status", "load_state", "active_state", "sub_state", "reason_code")),
+            "granted", "granted[]"))):
     ALLOWED |= {f"sections.{_name}", f"sections.{_name}.status", f"sections.{_name}.freshness",
                 f"sections.{_name}.conditions", f"sections.{_name}.conditions[]",
                 f"sections.{_name}.source.age_reason",
@@ -583,6 +584,8 @@ ALLOWED |= {"sections.knowledge_status.content_freshness_evaluated_at",
             "sections.knowledge_status.cryptographic_implementation.status",
             "sections.knowledge_status.cryptographic_implementation.reason_code",
             "sections.mio_status.notice", "sections.services.source.reader",
+            # ADR-0025: granted this boot, read inactive.
+            "sections.services.granted_not_started", "sections.services.granted_not_started[]",
             "sections.storage", *(f"sections.storage.{k}" for k in (
                 "status", "reason_code", "locations", "locations[]",
                 *(f"locations[].{f}" for f in (
