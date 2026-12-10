@@ -912,3 +912,10 @@ article.field-next.is-routine > details.field-cmd > summary { min-height: 56px; 
 .users-card td { white-space: nowrap; vertical-align: middle; }
 .users-card tr.dim td { opacity: .6; }
 .users-msg { font-weight: 700; }
+.svc-card td { white-space: nowrap; vertical-align: middle; }
+.svc-card button { min-height: 40px; padding: 0 .8rem; white-space: nowrap; }
+.svc-card tr.svc-off td { color: var(--bad, #b3261e); }
+.svc-bar { display: block; width: 8rem; height: .45rem; border-radius: 4px; background: var(--line, #d8dee6); margin-top: .2rem; overflow: hidden; }
+.svc-fill { display: block; height: 100%; background: var(--ok, #2e7d4f); }
+.svc-bar.warn .svc-fill { background: var(--warn, #b26a00); }
+.svc-bar.bad .svc-fill { background: var(--bad, #b3261e); }

@@ -23,11 +23,12 @@ UNITS = (
     "azazel-debian-gateway-ap", "azazel-debian-gateway-dns",
     "azazel-gateway-observation-watch", "azazel-edge-gateway", "ollama",
     "azazel-mio-advise-watch", "azazel-lure",
-    "azazel-wan-suricata", "azazel-edge-enforce", "azazel-lure-decoy", "azazel-decoy-relay",
+    "azazel-wan-suricata", "azazel-edge-enforce", "azazel-lure-decoy", "azazel-field-console",
+    "azazel-edge-gateway-source",
 )
 #: The prototype deception loop (tools/edge_decoy): upstream Suricata -> Edge
 #: (enforcing, redirects with expiring leases) -> relay -> decoy namespace.
-DECEPTION_UNITS = ("azazel-wan-suricata", "azazel-edge-enforce", "azazel-decoy-relay", "azazel-lure-decoy")
+DECEPTION_UNITS = ("azazel-wan-suricata", "azazel-edge-enforce", "azazel-lure-decoy")
 EDGE_ENFORCE_EVENTS = "/var/lib/azazel-edge-enforce/events.jsonl"
 DECOY_EVIDENCE = "/run/azazel-edge/decoy-separation.json"
 #: The lure (tools/lure): its own summary function, loaded from where it is installed.
@@ -79,10 +80,35 @@ def dig(value: Any, *path, default=UNKNOWN):
     return value
 
 
+def _bytes(value: Optional[str]) -> Optional[int]:
+    """systemd's numbers; "[not set]", "infinity" and the like are None."""
+    return int(value) if value and value.isdigit() and int(value) < 2**63 else None
+
+
+#: Services the console may restart for the operator: the ones this prototype
+#: adds, and the model host. The product's governed units are never started or
+#: restarted from here (activation alone admits them; use 守りを組み直す).
+RESTARTABLE = ("ollama", "azazel-wan-suricata", "azazel-edge-enforce", "azazel-lure-decoy",
+               "azazel-mio-advise-watch", "azazel-field-console")
+
+
+def restart_service(unit: str, run=_run) -> dict:
+    if unit not in RESTARTABLE:
+        return {"ok": False, "error": "この画面から再起動できるサービスではありません。"}
+    if unit == "azazel-field-console":
+        # Answer first; the restart lands a moment later.
+        rc, _ = run(["systemd-run", "--on-active=2", "--unit=azazel-field-console-restart",
+                     "/bin/systemctl", "restart", "azazel-field-console.service"], 10.0)
+    else:
+        rc, _ = run(["systemctl", "restart", "--no-block", unit + ".service"], 10.0)
+    return {"ok": rc == 0, "unit": unit} if rc == 0 else {"ok": False, "error": "再起動を頼めませんでした。"}
+
+
 def units(run=_run) -> dict[str, dict]:
     """ActiveState/SubState for each unit, from one `systemctl show`."""
     names = [u if "." in u else u + ".service" for u in UNITS]
-    rc, out = run(["systemctl", "show", "-p", "Id,ActiveState,SubState,LoadState", *names], 10.0)
+    rc, out = run(["systemctl", "show", "-p", "Id,ActiveState,SubState,LoadState,MemoryCurrent,MemoryMax,NRestarts",
+                   *names], 10.0)
     found: dict[str, dict] = {u: {"active": UNKNOWN, "sub": UNKNOWN, "load": UNKNOWN} for u in UNITS}
     if rc != 0:
         return found
@@ -90,7 +116,10 @@ def units(run=_run) -> dict[str, dict]:
         fields = dict(line.split("=", 1) for line in block.strip().splitlines() if "=" in line)
         found[unit] = {"active": fields.get("ActiveState") or UNKNOWN,
                        "sub": fields.get("SubState") or UNKNOWN,
-                       "load": fields.get("LoadState") or UNKNOWN}
+                       "load": fields.get("LoadState") or UNKNOWN,
+                       "memory": _bytes(fields.get("MemoryCurrent")),
+                       "memory_max": _bytes(fields.get("MemoryMax")),
+                       "restarts": _bytes(fields.get("NRestarts"))}
     return found
 
 

@@ -70,3 +70,16 @@ def test_plan_classes_filters_and_marks(tmp_path):
     wan = [" ".join(c) for c in p["wan_tc"]]
     assert any("classid 1:44 htb rate 64kbit" in c for c in wan) and any("handle 0x105 fw flowid 1:44" in c for c in wan)
     assert usershape.plan(config, LEASES, None)["wan_tc"] == []
+
+
+def test_restart_is_limited_to_the_prototype_services_and_the_model_host():
+    import console_state
+    calls = []
+    run = lambda argv, t: (calls.append(argv) or (0, ""))
+    assert console_state.restart_service("azazel-edge-gateway", run)["ok"] is False
+    assert console_state.restart_service("ssh", run)["ok"] is False
+    assert calls == []
+    assert console_state.restart_service("ollama", run) == {"ok": True, "unit": "ollama"}
+    assert calls[-1] == ["systemctl", "restart", "--no-block", "ollama.service"]
+    assert console_state._bytes("[not set]") is None and console_state._bytes("infinity") is None
+    assert console_state._bytes("1048576") == 1048576

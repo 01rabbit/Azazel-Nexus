@@ -890,6 +890,80 @@
     return box;
   }
 
+  /* Service management (owner, 2026-12-10): memory against each ceiling, how
+     often systemd restarted it, and a restart for the services this node adds
+     and the model host. The product's governed units are shown, never
+     restarted from here: activation alone admits them. */
+  var SERVICES = [
+    ["azazel-edge-enforce", "Edge（誘導の実行）", true],
+    ["azazel-edge-gateway", "Edge（観測）", false],
+    ["azazel-edge-gateway-source", "Edge（取り込み）", false],
+    ["azazel-wan-suricata", "上流の見張り（Suricata）", true],
+    ["azazel-lure-decoy", "おとり", true],
+    ["azazel-edge-intaked", "Nexus 受付", false],
+    ["azazel-incident-explaind", "Nexus 説明", false],
+    ["azazel-knowledge-lited", "Knowledge Lite", false],
+    ["azazel-mio-entryd", "M.I.O. 受付", false],
+    ["azazel-mio-advise-watch", "M.I.O. 助言", true],
+    ["ollama", "モデル（Ollama）", true],
+    ["azazel-auditd-loop", "監査", false],
+    ["azazel-field-console", "この画面", true],
+  ];
+  var svcMsg = {};
+
+  function mib(b) { return typeof b === "number" ? (b >= 1073741824 ? (b / 1073741824).toFixed(1) + " GiB" : Math.round(b / 1048576) + " MiB") : "－"; }
+
+  function restartService(unit) {
+    var token = document.querySelector('meta[name="field-console-token"]').content;
+    svcMsg[unit] = "再起動を頼みました…";
+    fetch("/api/service/restart", { method: "POST", cache: "no-store", credentials: "same-origin",
+      headers: { "Content-Type": "application/json", "X-Field-Console-Token": token }, body: JSON.stringify({ unit: unit }) })
+      .then(function (r) { return r.json(); })
+      .then(function (v) { svcMsg[unit] = v.ok ? "再起動しました" : (v.error || "できませんでした"); })
+      .catch(function () { svcMsg[unit] = unit === "azazel-field-console" ? "画面を再起動しています" : "送れませんでした"; });
+  }
+
+  function servicesCard() {
+    var light = state.loop && state.loop.light;
+    var units = (light && light.units) || {};
+    var box = el("article", "card wide svc-card");
+    add(box, el("h3", null, "サービスの管理"),
+      el("p", "small", "メモリは上限に対する使用量です。メモリが足りなくなったときは、モデル、おとり、この画面の順に止まり、Edge は最後まで残るよう設定しています。"));
+    var t = el("table", "kv svc-table");
+    var hr = el("tr");
+    ["サービス", "状態", "メモリ", "自動再起動", ""].forEach(function (h) { hr.appendChild(el("th", null, h)); });
+    t.appendChild(hr);
+    SERVICES.forEach(function (s) {
+      var u = units[s[0]];
+      if (!u) { return; }
+      var on = u.active === "active";
+      var tr = el("tr", on ? null : "svc-off");
+      var memCell = el("td");
+      var used = u.memory, cap = u.memory_max;
+      memCell.appendChild(el("span", null, mib(used) + (cap ? " / " + mib(cap) : "")));
+      if (typeof used === "number" && cap) {
+        var pct = Math.min(100, Math.round(used / cap * 100));
+        var bar = el("span", "svc-bar" + (pct >= 85 ? " bad" : pct >= 70 ? " warn" : ""));
+        var fill = el("span", "svc-fill"); fill.style.width = pct + "%";
+        bar.appendChild(fill); memCell.appendChild(bar);
+      }
+      var act = el("td");
+      if (s[2]) {
+        var b = el("button", null, "再起動"); b.type = "button";
+        b.addEventListener("click", function () { restartService(s[0]); b.disabled = true; b.textContent = "頼みました"; });
+        act.appendChild(b);
+      } else {
+        act.appendChild(el("span", "small", "組み直しで復旧"));
+      }
+      if (svcMsg[s[0]]) { act.appendChild(el("span", "small", " " + svcMsg[s[0]])); }
+      add(tr, el("td", null, s[1]), el("td", null, on ? "動作中" : u.active === "failed" ? "失敗" : "停止"), memCell,
+        el("td", null, typeof u.restarts === "number" ? u.restarts + " 回" : "－"), act);
+      t.appendChild(tr);
+    });
+    box.appendChild(scrollable(t));
+    return box;
+  }
+
   /* Setup steps in plain Japanese (owner, 2026-12-10: the recovery screen was
      hard to read). [name, what it means for the field]. The step id, its English
      detail and its command stay in the detail view. */
@@ -1788,7 +1862,7 @@
      decoy's own network namespace over a slowed link; the decoy answers like
      SSH and a router login page and records. Nexus only shows these. */
   var DECEPTION_UNITS = [["azazel-wan-suricata", "上流の見張り"], ["azazel-edge-enforce", "Edge の誘導"],
-    ["azazel-decoy-relay", "中継"], ["azazel-lure-decoy", "おとり"]];
+    ["azazel-lure-decoy", "おとり"]];
 
   function lureLook() {
     var light = state.loop && state.loop.light;
@@ -1832,7 +1906,7 @@
     var steps = [
       ["上流の見張り", "Suricata", (edge.alerts_24h || 0) + " 件検知", "azazel-wan-suricata"],
       ["判断と誘導", "Edge", (edge.redirects_24h || 0) + " 件誘導・期限つき", "azazel-edge-enforce"],
-      ["隔離区画へ", "中継・帯域制限", "64 kbit/s・遅延 250 ms", "azazel-decoy-relay"],
+      ["隔離区画へ", "帯域制限", "返事を 64 kbit/s・遅延 250 ms", "azazel-lure-decoy"],
       ["おとり", "SSH・管理画面", (look.s ? look.s.redirected_24h || 0 : 0) + " 件記録", "azazel-lure-decoy"],
     ];
     var row = el("div", "dc-flow");
@@ -2238,6 +2312,7 @@
     panel.appendChild(sustainVerdict());
     panel.appendChild(gaugesCard());
     panel.appendChild(unitMap(false));
+    panel.appendChild(servicesCard());
     panel.appendChild(capabilityCard());
     panel.appendChild(continuityMatrix());
     var deep = el("div", "analyst-only");

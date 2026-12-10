@@ -266,7 +266,7 @@ function deceptionNode(d) {
   const line = (text) => h("span", { class: "node-line" }, text);
   const units = d.units || {};
   const names = [["azazel-wan-suricata", "上流の見張り"], ["azazel-edge-enforce", "Edge の誘導"],
-    ["azazel-decoy-relay", "中継"], ["azazel-lure-decoy", "おとり"]];
+    ["azazel-lure-decoy", "おとり"]];
   const down = names.filter(([u]) => !units[u] || units[u].active !== "active").map(([, w]) => w);
   const edge = d.edge || {};
   const redirects = d.redirects || [];

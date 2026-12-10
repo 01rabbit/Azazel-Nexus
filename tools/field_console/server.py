@@ -159,7 +159,7 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         path = self.path.split("?", 1)[0]
         if path not in ("/api/net/plan", "/api/net/apply", "/api/net/confirm", "/api/net/rollback",
-                        "/api/mio-route", "/api/mio-trial", "/api/recommission/start", "/api/ap/join", "/api/users"):
+                        "/api/mio-route", "/api/mio-trial", "/api/recommission/start", "/api/ap/join", "/api/users", "/api/service/restart"):
             if self._host_ok():
                 self._json(HTTPStatus.NOT_FOUND, {"error": "見つかりません。"})
             return
@@ -174,6 +174,8 @@ class Handler(BaseHTTPRequestHandler):
                 self._json(HTTPStatus.OK, mioroute.write(body))
             elif path == "/api/mio-trial":
                 self._json(HTTPStatus.OK, mioroute.trial_start())
+            elif path == "/api/service/restart":
+                self._json(HTTPStatus.OK, console_state.restart_service(str(body.get("unit", ""))))
             elif path == "/api/users":
                 import usershape
                 try:
