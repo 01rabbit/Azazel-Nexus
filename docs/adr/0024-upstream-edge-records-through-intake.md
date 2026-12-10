@@ -1,15 +1,15 @@
 # ADR-0024 · Upstream Edge records reach Nexus through the intake
 
-Status: **Proposed (2026-12-11).** Design only. Nothing here is implemented
-on `main`. A prototype on `proto/field-console-netroles`
+Status: **accepted (2026-12-11), owner decision.** Nothing here is
+implemented on `main`; implementation is a separate PR and starts only after
+first light ([#478](https://github.com/01rabbit/Azazel-Nexus/issues/478)), as
+the owner's answers below set it. A prototype on `proto/field-console-netroles`
 ([#540](https://github.com/01rabbit/Azazel-Nexus/pull/540)) ran on the pilot
-machine and showed the gap this ADR closes. Its workaround is described below
-and rejected for `main`. This is a parallel design proposal under
-[#190](https://github.com/01rabbit/Azazel-Nexus/issues/190). The prerequisites
-in the [handoff](../temporal-advantage-handoff.md) (first light #478, then
-First Defense #513) stand, with the order between this ADR and First
-Defense set by the owner's answers below. The owner answered the open
-questions on 2026-12-11; the ADR itself is not yet accepted.
+machine and showed the gap this ADR closes; its workaround is described below
+and rejected for `main`. This is a design ADR under
+[#190](https://github.com/01rabbit/Azazel-Nexus/issues/190) as
+[ADR-0015](0015-after-first-light-linked-loop.md) requires. Accepting it opens
+no exception to the removal rules in AGENTS.md.
 
 ## Context
 
@@ -42,7 +42,7 @@ decision to a Unix socket without blocking detection, and a spool of what the
 intake did not take (`undelivered`). It also writes an enforcement evidence
 spool of what enforcement applied or refused.
 
-## Decision (proposed)
+## Decision
 
 1. **Upstream observation is a third Edge source, under its own account.**
    It is modelled on the gateway source in ADR-0018, with a new account
