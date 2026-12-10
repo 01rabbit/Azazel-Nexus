@@ -60,7 +60,7 @@ def _copy_installer_tree(tmp_path: Path) -> Path:
     (root / "tools").mkdir()
     for name in ("install_profile_fields.py", "stage_runtime_entrypoints.py",
                  "provision_mission_read.py", "purge_mio_profile_copies.py",
-                 "retired_residue_live.py"):
+                 "retired_residue_live.py", "commissioning_mount_timeout.py"):
         shutil.copy2(REPO_ROOT / "tools" / name, root / "tools" / name)
     pin_reviewed_install_profile(root / "tools", tmp_path)
     shutil.copytree(REPO_ROOT / "src", root / "src")
