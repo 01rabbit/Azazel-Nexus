@@ -7,7 +7,9 @@ machine and showed the gap this ADR closes. Its workaround is described below
 and rejected for `main`. This is a parallel design proposal under
 [#190](https://github.com/01rabbit/Azazel-Nexus/issues/190). The prerequisites
 in the [handoff](../temporal-advantage-handoff.md) (first light #478, then
-First Defense #513) stand.
+First Defense #513) stand, with the order between this ADR and First
+Defense set by the owner's answers below. The owner answered the open
+questions on 2026-12-11; the ADR itself is not yet accepted.
 
 ## Context
 
@@ -43,8 +45,8 @@ spool of what enforcement applied or refused.
 ## Decision (proposed)
 
 1. **Upstream observation is a third Edge source, under its own account.**
-   It is modelled on the gateway source in ADR-0018, with a proposed new
-   account `azedgeupstream`. It captures on the signed WAN selector, which
+   It is modelled on the gateway source in ADR-0018, with a new account
+   `azedgeupstream`; `azedgegateway` is not widened to the WAN. It captures on the signed WAN selector, which
    ADR-0018 already signs, with `CAP_NET_RAW` and an `AF_PACKET` socket for
    that interface only. It has no `CAP_NET_ADMIN` and no internet address
    family. It never runs as root.
@@ -53,13 +55,18 @@ spool of what enforcement applied or refused.
    kernel peer identity alone. A record's own fields cannot claim a scope,
    and a record that names `upstream` from another peer is refused. The
    undelivered spool on the Edge side covers intake outages.
-3. **Observe-only first.** Records keep the closed observe-only shape.
+3. **Observe-only, and before First Defense.** After first light, the
+   observe-only upstream intake may be implemented without waiting for
+   First Defense (#513); it enforces nothing, so it is outside what #513
+   accepts, and #513's own trials can then use upstream records.
+   Records keep the closed observe-only shape.
    An Edge decision to redirect or block is shown as "Edge would …", as
    AGENTS.md requires. Enforcement outcomes (`applied`, refused as a protected
    flow, cooldown of the release ledger, `planned_not_applied`) enter only
    after First Defense (#513) accepts Edge enforcement, and only through a
-   versioned intake shape. Nexus then shows them as Edge's statements,
-   unchanged, and derives no state of its own from them.
+   versioned intake shape that #513's own design defines; this ADR does not
+   define it. Nexus then shows them as Edge's statements, unchanged, and
+   derives no state of its own from them.
 4. **Into advice by the ordinary path.** Upstream incidents follow intake →
    explanation → `recent.json` → M.I.O. advice. The advice watch gets no extra
    input and the frame's provenance vocabulary is unchanged. The prototype's
@@ -67,6 +74,18 @@ spool of what enforcement applied or refused.
 5. **Governed by activation.** The new units are grantable units under the
    signed lease. Losing or replacing the WAN device withdraws the upstream
    scope for that boot, as ADR-0018 does for the gateway scope.
+   WAN capture gets its own hardware gate identifier (the next free one,
+   HG-09 at the time of writing, assigned in the implementation PR), kept
+   apart from the gateway path's acceptance, because it parses traffic an
+   attacker chooses.
+7. **Budget and aggregation are measured, not assumed.** The upstream intake
+   budget and the gap that groups records into one incident are set from a
+   measurement of background WAN traffic on the pilot. The prototype's
+   10-minute gap is recorded as a provisional value only.
+8. **Addresses are handled as the intake handles them today.** `src_ip` is
+   kept in the ledger and shown as for the gateway's records, with the copy
+   that a source address is an assertion, not an attribution. The
+   prototype's address-free rows are not carried over.
 6. **Decoy records are not part of this.** What a decoy observed is its own
    record class under ADR-0023 (proposed in
    [#539](https://github.com/01rabbit/Azazel-Nexus/pull/539)) or its successor, kept apart from Edge's.
@@ -88,27 +107,28 @@ scope as absent, which must not read as "no attacks".
   drills into one incident; a 10-minute gap was used.
 - **A hostile parse surface.** Suricata on the WAN parses attacker-chosen
   traffic, so the capture account is confined as described above.
-- **External addresses.** Records name internet hosts. The intake keeps
-  `src_ip` as Edge sends it, normalised (`edge_intake.py`); the prototype's
-  rows carried no address, only a hashed id. A source address is an
-  assertion, not an attribution.
+- **External addresses.** Records name internet hosts, kept as the intake
+  keeps `src_ip` today, normalised (`edge_intake.py`). A spoofed source
+  can put an innocent address in the ledger, hence the assertion copy.
 - **Scope pressure** on first light and First Defense, bounded by the
   prerequisites above.
 
-## Open questions for the owner
+## Owner answers (2026-12-11)
 
-1. Should there be a new account, or should `azedgegateway` be widened to
-   the WAN? This proposal prefers a new account so each scope can be
-   withdrawn on its own.
-2. May observe-only upstream intake come before First Defense? It is a new
-   runtime, so by the handoff it waits for first light either way.
-3. Does WAN capture need a new hardware gate identifier?
-4. Which intake budget and aggregation gap should upstream use, and are they
-   set by measurement on the pilot?
-5. Is the enforcement-outcome shape (point 3) decided here, or in #513's own
-   design?
-6. Are upstream addresses kept and shown as the intake keeps them today, or
-   reduced as the prototype did?
+1. Account: **a new account**, `azedgeupstream`.
+2. Observe-only upstream intake **may come before First Defense**, after
+   first light.
+3. WAN capture **gets a new hardware gate identifier**.
+4. Intake budget and aggregation gap: **measured on the pilot**.
+5. The enforcement-outcome shape: **decided in #513's own design**.
+6. Addresses: **kept and shown as the intake handles them today**.
+
+## Deferred to the implementation PR
+
+1. The measurement of background WAN traffic (duration, what is counted)
+   and the resulting budget and gap.
+2. The hardware gate's number, its procedure and its acceptance table.
+3. The intake framing and the refusal labels for upstream records.
 
 ## Acceptance
 
@@ -119,6 +139,8 @@ then in the explanation, `recent.json` and M.I.O. advice. Negative cases:
 - a root process or another account sending upstream records is refused;
 - an intake outage leaves the records in Edge's spool, and they are
   delivered afterwards;
-- removing the WAN device withdraws the scope and status says so.
+- removing the WAN device withdraws the scope and status says so;
+- under the measured background traffic, a drill still appears as its own
+  incident and the intake stays within its budget.
 
 Record the ledger lines and the advice record for each case.
