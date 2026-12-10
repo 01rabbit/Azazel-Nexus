@@ -273,13 +273,23 @@ def apply(p: dict, run: Callable = None) -> list[str]:
     return errors
 
 
+def _in_place(p: dict) -> bool:
+    """The classes are still there (another setup may have replaced a root)."""
+    def classes(dev):
+        return subprocess.run(["tc", "class", "show", "dev", dev], capture_output=True, text=True,
+                              timeout=5).stdout
+    if "1:10 parent 1:1" not in classes(LAN):
+        return False
+    return not p["wan"] or "class htb 1:40 " in classes(p["wan"])
+
+
 def reconcile(force: bool = False, config_path: Path = CONFIG) -> int:
     config = load(config_path)
     lease_map = leases()
     p = plan(config, lease_map, wan_interface())
     digest = _digest(p)
     try:
-        if not force and LAST_PLAN.read_text().strip() == digest:
+        if not force and LAST_PLAN.read_text().strip() == digest and _in_place(p):
             return 0
     except OSError:
         pass
