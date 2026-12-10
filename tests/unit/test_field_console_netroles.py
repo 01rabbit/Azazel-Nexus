@@ -198,7 +198,7 @@ def test_nft_names_the_chosen_wan(host):
     plan = _plan(env, roles)
     assert not plan.errors
     nft = next(f for f in plan.files if f.path == netroles.NFT_FILE).content
-    assert 'iifname "enx0200000000a1" tcp dport 22 accept' in nft
+    assert 'iifname "enx0200000000a1" tcp dport { 22, 80, 8080 } accept' in nft
     assert 'oifname "enx0200000000a1" ip saddr 172.16.0.0/24 masquerade' in nft
     assert 'iifname "br0" oifname "enx0200000000a1" ct state new,established,related accept' in nft
     assert "policy drop" in nft and "wlx0200000000b2" not in nft

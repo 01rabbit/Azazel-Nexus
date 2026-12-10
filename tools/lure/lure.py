@@ -24,6 +24,7 @@ import signal
 import socket
 import struct
 import sys
+import threading
 import time
 from datetime import datetime, timezone
 from pathlib import Path
@@ -269,6 +270,7 @@ class Lure:
         if original and original[1] != event["dst_port"]:
             # Edge redirected this flow here: say where the attacker was going.
             event["redirected_from_port"] = original[1]
+            event["via"] = "edge_redirect"
         conn = _Conn(reader, started + self.connection_seconds, self.read_limit)
         if self.proxy_protocol:
             # Behind the relay: the first line names the attacker and the port
@@ -400,6 +402,112 @@ class Lure:
         await writer.drain()
 
 
+class SshDecoy:
+    """A real SSH handshake with password prompts that always fail (paramiko).
+
+    Like OpenCanary's ssh module: the attacker gets the host's banner, a host
+    key and "Permission denied" for every password; the decoy records the
+    usernames tried and each password's length (never the password). Runs on
+    its own threads beside the asyncio listeners, on the socket systemd
+    passed for "ssh"."""
+
+    MAX_TRIES = 6
+
+    def __init__(self, lure: "Lure", banner: str):
+        import paramiko  # optional: only the upstream decoy needs it
+        self.paramiko = paramiko
+        self.lure = lure
+        self.banner = banner
+        self.key = paramiko.ECDSAKey.generate()
+        self.lock = threading.Lock()
+
+    def serve_forever(self, sock: socket.socket) -> None:
+        sock.setblocking(True)
+        while True:
+            try:
+                conn, peer = sock.accept()
+            except OSError:
+                return
+            threading.Thread(target=self._one, args=(conn, peer), daemon=True).start()
+
+    def _one(self, conn: socket.socket, peer) -> None:
+        paramiko = self.paramiko
+        lure = self.lure
+        local = conn.getsockname()
+        event = {
+            "schema": EVENT_SCHEMA, "at": utc(lure.clock()), "service": "ssh",
+            "src": str(peer[0]), "sport": int(peer[1]), "dst_port": int(local[1]),
+            "bytes_in": 0, "duration_ms": 0, "outcome": "closed",
+            "username": None, "password_len": None, "http": None,
+        }
+        started = time.monotonic()
+        if event["src"].startswith("127.") or event["src"] == str(local[0]):
+            try:
+                conn.sendall((self.banner + "\r\n").encode())
+            except OSError:
+                pass
+            conn.close()
+            return
+        original = _original_dst(conn)
+        if original and original[1] != event["dst_port"]:
+            event["redirected_from_port"] = original[1]
+            event["via"] = "edge_redirect"
+        with self.lock:
+            allowed = lure.active < lure.max_concurrent and lure.rate.allow(event["src"])
+            if allowed:
+                lure.active += 1
+        if not allowed:
+            event["outcome"] = "rate_limited"
+            conn.close()
+            lure.recorder.write(event)
+            return
+        tries: list = []
+        decoy = self
+
+        class Server(paramiko.ServerInterface):
+            def get_allowed_auths(self, username):
+                return "password"
+
+            def check_auth_none(self, username):
+                return paramiko.AUTH_FAILED
+
+            def check_auth_publickey(self, username, key):
+                return paramiko.AUTH_FAILED
+
+            def check_auth_password(self, username, password):
+                tries.append((escape(username.encode("utf-8", "replace"), FIELD_MAX), len(password)))
+                return paramiko.AUTH_FAILED
+
+        transport = None
+        try:
+            conn.settimeout(lure.connection_seconds)
+            transport = paramiko.Transport(conn)
+            transport.local_version = decoy.banner
+            transport.add_server_key(decoy.key)
+            transport.start_server(server=Server())
+            deadline = started + lure.connection_seconds
+            while transport.is_active() and time.monotonic() < deadline and len(tries) < self.MAX_TRIES:
+                time.sleep(0.2)
+            event["outcome"] = "login_refused" if tries else "closed"
+            event["ssh"] = {"client": escape((transport.remote_version or "").encode(), FIELD_MAX),
+                            "attempts": len(tries),
+                            "usernames": sorted({u for u, _ in tries})[:5]}
+            if tries:
+                event["username"] = tries[-1][0]
+                event["password_len"] = tries[-1][1]
+        except Exception as exc:  # a scanner hanging up mid-handshake is normal
+            event["outcome"] = "handshake_failed"
+            event["ssh"] = {"error": type(exc).__name__}
+        finally:
+            if transport is not None:
+                transport.close()
+            conn.close()
+            event["duration_ms"] = int((time.monotonic() - started) * 1000)
+            with self.lock:
+                lure.active -= 1
+            lure.recorder.write(event)
+
+
 def inherited_sockets(environ=os.environ) -> list[tuple[socket.socket, str]]:
     """Listening sockets passed by systemd (LISTEN_FDS, LISTEN_FDNAMES = service).
 
@@ -518,6 +626,12 @@ async def _run(args) -> int:
     lure.defaults = not args.decoys_only
     lure.inherited = inherited_sockets()
     lure.socket_activated = bool(lure.inherited)
+    lure.rate = RateLimit(args.per_minute)
+    if args.ssh_auth:
+        decoy = SshDecoy(lure, args.ssh_banner)
+        for sock, service in [x for x in lure.inherited if x[1] == "ssh"]:
+            lure.inherited.remove((sock, service))
+            threading.Thread(target=decoy.serve_forever, args=(sock,), daemon=True).start()
     await lure.start(tuple(args.decoy))
     print("lure: listening on " + ", ".join(
         f"{s.sockets[0].getsockname()[0]}:{s.sockets[0].getsockname()[1]}" for s in lure.servers), file=sys.stderr)
@@ -549,6 +663,12 @@ def main(argv=None) -> int:
     parser.add_argument("--proxy-protocol", action="store_true",
                         help="each connection starts with a PROXY v1 line from the relay")
     parser.add_argument("--connection-seconds", type=float, default=CONNECTION_SECONDS)
+    parser.add_argument("--per-minute", type=int, default=PER_SOURCE_PER_MINUTE,
+                        help="connections recorded per source per minute")
+    parser.add_argument("--ssh-auth", action="store_true",
+                        help="inherited ssh socket: full handshake and failing password prompts (paramiko)")
+    parser.add_argument("--ssh-banner", default=SSH_BANNER.decode().strip(),
+                        help="the identification line the ssh decoy sends")
     parser.add_argument("--summary", action="store_true", help="print a JSON summary of the events and exit")
     args = parser.parse_args(argv)
     if args.summary:

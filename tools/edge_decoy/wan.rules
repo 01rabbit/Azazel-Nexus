@@ -3,11 +3,14 @@
 # to the decoy; Edge alone decides and applies it (and lets it expire).
 
 # A source that sends SYNs to many ports of the gateway is scanning it.
-# Marks the source for two minutes; no alert of its own.
-alert tcp $EXTERNAL_NET any -> $HOME_NET any (msg:"AZAZEL WAN port scan (mark)"; flow:stateless; flags:S,12; detection_filter:track by_src, count 15, seconds 10; xbits:set,az_scanner,track ip_src,expire 120; noalert; sid:9100010; rev:1;)
+# Marks the source for fifteen minutes; no alert of its own.
+alert tcp $EXTERNAL_NET any -> $HOME_NET any (msg:"AZAZEL WAN port scan (mark)"; flow:stateless; flags:S,12; detection_filter:track by_src, count 15, seconds 10; xbits:set,az_scanner,track ip_src,expire 900; noalert; sid:9100010; rev:1;)
 
 # The scanner touches a service port: redirect that port to the decoy.
-alert tcp $EXTERNAL_NET any -> $HOME_NET [22,80,8080] (msg:"AZAZEL WAN scanner reached a service port"; flow:stateless; flags:S,12; xbits:isset,az_scanner,track ip_src; threshold:type limit, track by_src, count 1, seconds 20; classtype:attempted-recon; priority:2; metadata:mitre_technique_id T1046; sid:9100002; rev:1;)
+# One rule per service so that ssh and web are each redirected (a shared
+# threshold would let only the first port through).
+alert tcp $EXTERNAL_NET any -> $HOME_NET 22 (msg:"AZAZEL WAN scanner reached ssh"; flow:stateless; flags:S,12; xbits:isset,az_scanner,track ip_src; threshold:type limit, track by_src, count 1, seconds 20; classtype:attempted-recon; priority:2; metadata:mitre_technique_id T1046; sid:9100002; rev:2;)
+alert tcp $EXTERNAL_NET any -> $HOME_NET [80,8080] (msg:"AZAZEL WAN scanner reached the web port"; flow:stateless; flags:S,12; xbits:isset,az_scanner,track ip_src; threshold:type limit, track by_src, count 1, seconds 20; classtype:attempted-recon; priority:2; metadata:mitre_technique_id T1046; sid:9100003; rev:1;)
 
 # Repeated new SSH connections from one source: brute force.
 alert tcp $EXTERNAL_NET any -> $HOME_NET 22 (msg:"AZAZEL WAN SSH brute force"; flow:stateless; flags:S,12; threshold:type both, track by_src, count 6, seconds 60; classtype:attempted-admin; priority:2; metadata:mitre_technique_id T1110; sid:9100001; rev:1;)

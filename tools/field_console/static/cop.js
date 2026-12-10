@@ -1858,9 +1858,11 @@
 
   /* Deception (prototype, tools/edge_decoy): Suricata watches the upstream
      side; Edge alone decides to redirect a scanning or brute-forcing source to
-     the decoy, applies it and lets it expire; a relay hands the flow into the
-     decoy's own network namespace over a slowed link; the decoy answers like
-     SSH and a router login page and records. Nexus only shows these. */
+     the decoy, applies it and lets it expire; the redirected flow lands on a
+     socket systemd hands to the decoy (which has no network of its own), its
+     replies are slowed by a standing tc class; the decoy answers like SSH
+     (password prompts that always fail) and a router login page, and
+     records. Nexus only shows these. */
   var DECEPTION_UNITS = [["azazel-wan-suricata", "上流の見張り"], ["azazel-edge-enforce", "Edge の誘導"],
     ["azazel-lure-decoy", "おとり"]];
 
@@ -1898,6 +1900,12 @@
   }
 
   var PORT_WORD = { 22: "SSH（22）", 80: "Web（80）", 8080: "Web（8080）" };
+  var SID_WORD = { 9100001: "SSH の総当たり", 9100002: "走査のあと SSH へ", 9100003: "走査のあと Web へ", 9100004: "ポートの走査" };
+
+  function slowWord(s) {
+    if (!s || typeof s.rate_kbit !== "number") { return "未設定（遅らせていません）"; }
+    return s.rate_kbit + " kbit/s" + (typeof s.delay_ms === "number" ? "・遅延 " + s.delay_ms + "±" + (s.jitter_ms || 0) + " ms" : "");
+  }
 
   function deceptionFlow(look) {
     var d = look.d || {};
@@ -1906,7 +1914,7 @@
     var steps = [
       ["上流の見張り", "Suricata", (edge.alerts_24h || 0) + " 件検知", "azazel-wan-suricata"],
       ["判断と誘導", "Edge", (edge.redirects_24h || 0) + " 件誘導・期限つき", "azazel-edge-enforce"],
-      ["隔離区画へ", "帯域制限", "返事を 64 kbit/s・遅延 250 ms", "azazel-lure-decoy"],
+      ["隔離区画へ", "返事を遅らせる", slowWord(d.slowing), "azazel-lure-decoy"],
       ["おとり", "SSH・管理画面", (look.s ? look.s.redirected_24h || 0 : 0) + " 件記録", "azazel-lure-decoy"],
     ];
     var row = el("div", "dc-flow");
@@ -1951,7 +1959,7 @@
         var act = { redirect: "おとりへ誘導", throttle: "通信量の制限", notify: "通知のみ", observe: "観測のみ" }[r.action] || text(r.action);
         var res = r.result === "applied" ? "実行した" : /protected/.test(String(r.reason) + String(r.result)) ? "守る通信なので見送り" :
           r.result === "planned_not_applied" ? "計画のみ" : text(r.result);
-        [shortTime(new Date(r.at * 1000).toISOString()), text(r.src), (PORT_WORD[r.port] || text(r.port)) + " " + text(r.signature),
+        [shortTime(new Date(r.at * 1000).toISOString()), text(r.src), SID_WORD[r.sid] || ((PORT_WORD[r.port] || text(r.port)) + " " + text(r.signature)),
           act, res].forEach(function (v) { tr.appendChild(el("td", null, v)); });
         t2.appendChild(tr);
       });
@@ -1966,7 +1974,9 @@
       table.appendChild(head);
       rows.forEach(function (r) {
         var tr = el("tr");
-        var shown = r.service === "ssh" ? "SSH の入口" + (r.ssh && r.ssh.client ? "（相手：" + text(r.ssh.client) + "）" : "") :
+        var ssh = r.ssh || {};
+        var shown = r.service === "ssh" ? (typeof ssh.attempts === "number" ? "SSH のログイン画面（" + ssh.attempts + " 回とも拒否）" :
+          r.outcome === "handshake_failed" ? "SSH の入口（接続だけで切断）" : "SSH の入口") :
           "ルーター管理画面 " + text((r.http || {}).method) + " " + text((r.http || {}).path);
         [shortTime(r.at), text(r.src), PORT_WORD[r.redirected_from_port] || text(r.redirected_from_port), shown,
           r.username === null || r.username === undefined ? "－" : text(r.username),
@@ -3225,7 +3235,7 @@
 
     var rt = el("table", "kv users-roles");
     var rh = el("tr");
-    ["ロール", "下り（kbit/s）", "上り（kbit/s）", "既定", ""].forEach(function (h) { rh.appendChild(el("th", null, h)); });
+    ["ロール", "下り（kbit/s）", "上り（kbit/s）", "いまの通信量", "既定", ""].forEach(function (h) { rh.appendChild(el("th", null, h)); });
     rt.appendChild(rh);
     roles.forEach(function (r) {
       var tr = el("tr");
@@ -3253,10 +3263,17 @@
       var c2 = el("td"); c2.appendChild(dn);
       var c3 = el("td"); c3.appendChild(up);
       var c4 = el("td"); c4.appendChild(save);
-      add(tr, c1, c2, c3, def, c4);
+      var m = (v.measured || {})[r.id] || {};
+      var now = el("td", "users-now");
+      var kb = function (x) { return typeof x === "number" ? (x >= 1000 ? (x / 1000).toFixed(1) + " Mbit/s" : Math.round(x) + " kbit/s") : "測定中"; };
+      add(now, el("span", null, "↓ " + kb(m.down_kbps)), el("span", null, "↑ " + kb(m.up_kbps)));
+      if ((m.down_drops || 0) + (m.up_drops || 0) > 0) { now.appendChild(el("span", "small", "上限で捨てた数 " + ((m.down_drops || 0) + (m.up_drops || 0)))); }
+      add(tr, c1, c2, c3, now, def, c4);
       rt.appendChild(tr);
     });
-    add(box, el("h4", null, "ロールごとの上限（0 は制限なし）"), scrollable(rt));
+    add(box, el("h4", null, "ロールごとの上限（0 は制限なし）"), scrollable(rt),
+      el("p", "small", "上限は同じロールの端末全体で分け合います。いまの通信量は約 10 秒ごとに装置の帯域制御から読んだ値です" +
+        (v.upstream ? "（上り：" + v.upstream + "）" : "（上流が決まっていないため、上りはかかっていません）") + "。"));
     if (users.editing) {
       var cancel = el("button", null, "編集をやめる");
       cancel.type = "button";

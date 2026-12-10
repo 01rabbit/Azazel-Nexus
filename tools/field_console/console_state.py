@@ -491,7 +491,12 @@ def users_light(run=_run, conf_path: str = HOSTAPD_CONF) -> dict:
                 sig = re.search(r"signal:\s*(-?\d+)", block)
                 if mac:
                     stations[mac.lower()] = {"signal_dbm": int(sig.group(1)) if sig else None}
-    return usershape.view(usershape.load(), usershape.leases(), stations)
+    config = usershape.load()
+    view = usershape.view(config, usershape.leases(), stations)
+    wan = usershape.wan_interface()
+    view["measured"] = usershape.measure(config, wan)
+    view["upstream"] = wan
+    return view
 
 
 def ap_join(conf_path: str = HOSTAPD_CONF) -> dict:
@@ -600,11 +605,43 @@ def active_redirects(run=_run, decisions=None, now: Optional[float] = None) -> l
                     src = m.get("right")
                 elif field == "dport":
                     port = m.get("right")
-            if "redir" in ex:
-                decoy = (ex.get("redir") or {}).get("port")
+            if "redirect" in ex:
+                decoy = (ex.get("redirect") or {}).get("port")
         until = due.get(rule.get("comment"))
         found.append({"src": src, "port": port, "decoy_port": decoy,
                       "seconds_left": int(until - now) if isinstance(until, (int, float)) else None})
+    return found
+
+
+def decoy_slowing(run=_run) -> dict:
+    """How the decoy's replies are slowed now, read from tc (class 1:20 and
+    its netem on the upstream egress). A standing setting of the prototype,
+    not an Edge decision. Empty when it is not in place."""
+    rc, out = run(["ip", "-j", "route", "show", "default"], 5.0)
+    try:
+        dev = json.loads(out)[0]["dev"] if rc == 0 else None
+    except (ValueError, IndexError, KeyError, TypeError):
+        dev = None
+    if not dev:
+        return {}
+    found: dict = {}
+    rc, out = run(["tc", "-s", "-j", "class", "show", "dev", dev], 5.0)
+    try:
+        for c in json.loads(out) if rc == 0 else []:
+            if c.get("handle") == "1:20":
+                found["rate_kbit"] = int(c.get("rate", 0)) * 8 // 1000
+                found["bytes"] = int((c.get("stats") or {}).get("bytes", 0))
+    except (ValueError, TypeError):
+        pass
+    rc, out = run(["tc", "-j", "qdisc", "show", "dev", dev], 5.0)
+    try:
+        for q in json.loads(out) if rc == 0 else []:
+            if q.get("kind") == "netem" and q.get("parent") == "1:20":
+                delay = (q.get("options") or {}).get("delay") or {}
+                found["delay_ms"] = round(float(delay.get("delay", 0)) * 1000)
+                found["jitter_ms"] = round(float(delay.get("jitter", 0)) * 1000)
+    except (ValueError, TypeError):
+        pass
     return found
 
 
@@ -618,6 +655,7 @@ def deception_light(run=_run, unit_state=None, now: Optional[float] = None) -> d
         evidence_age = None
     decisions = edge_decisions(now=now)
     return {
+        "slowing": decoy_slowing(run),
         "units": {u: unit_state.get(u) for u in DECEPTION_UNITS},
         "evidence_age_s": evidence_age,
         "edge": decisions,

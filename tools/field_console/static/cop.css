@@ -919,3 +919,4 @@ article.field-next.is-routine > details.field-cmd > summary { min-height: 56px; 
 .svc-fill { display: block; height: 100%; background: var(--ok, #2e7d4f); }
 .svc-bar.warn .svc-fill { background: var(--warn, #b26a00); }
 .svc-bar.bad .svc-fill { background: var(--bad, #b3261e); }
+.users-now span { display: block; white-space: nowrap; }

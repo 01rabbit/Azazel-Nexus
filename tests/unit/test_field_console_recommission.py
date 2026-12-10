@@ -269,7 +269,7 @@ def test_edge_decisions_and_active_redirects_read_edges_own_record(tmp_path):
     chain = {"nftables": [{"rule": {"comment": "azazel-edge:release-1", "expr": [
         {"match": {"left": {"payload": {"field": "saddr"}}, "right": "198.51.100.7"}},
         {"match": {"left": {"payload": {"field": "dport"}}, "right": 22}},
-        {"redir": {"port": 12222}}]}}, {"rule": {"comment": "other", "expr": []}}]}
+        {"redirect": {"port": 12222}}]}}, {"rule": {"comment": "other", "expr": []}}]}
     redirects = console_state.active_redirects(lambda argv, t: (0, _json.dumps(chain)), got["recent"], now=now)
     assert redirects == [{"src": "198.51.100.7", "port": 22, "decoy_port": 12222, "seconds_left": 50}]
 

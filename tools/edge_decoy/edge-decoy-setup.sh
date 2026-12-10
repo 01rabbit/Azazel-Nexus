@@ -17,8 +17,8 @@
 #   - the upstream Suricata configuration for the commissioned WAN
 set -eu
 RATE=${AZAZEL_DECOY_RATE:-64kbit}
-DELAY=${AZAZEL_DECOY_DELAY:-250ms}
-JITTER=${AZAZEL_DECOY_JITTER:-80ms}
+DELAY=${AZAZEL_DECOY_DELAY:-650ms}
+JITTER=${AZAZEL_DECOY_JITTER:-120ms}
 CONF=/etc/azazel-edge-decoy
 
 wan_if=$(ip -4 route show default | awk '{for(i=1;i<=NF;i++) if($i=="dev"){print $(i+1); exit}}')
@@ -57,9 +57,9 @@ fi
 tc class replace dev "$wan_if" parent 1: classid 1:10 htb rate 1gbit
 tc class replace dev "$wan_if" parent 1: classid 1:20 htb rate "$RATE" ceil "$RATE"
 if tc qdisc show dev "$wan_if" | grep -q "netem 20:"; then
-  tc qdisc change dev "$wan_if" parent 1:20 handle 20: netem delay "$DELAY" "$JITTER"
+  tc qdisc change dev "$wan_if" parent 1:20 handle 20: netem delay "$DELAY" "$JITTER" distribution normal
 else
-  tc qdisc add dev "$wan_if" parent 1:20 handle 20: netem delay "$DELAY" "$JITTER"
+  tc qdisc add dev "$wan_if" parent 1:20 handle 20: netem delay "$DELAY" "$JITTER" distribution normal
 fi
 tc filter replace dev "$wan_if" parent 1: protocol ip prio 1 handle 0x2e fw flowid 1:20
 

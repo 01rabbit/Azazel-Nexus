@@ -46,7 +46,7 @@ DEFAULT_ROLES = [
     {"id": "operator", "name": "運用者", "down_kbit": 20000, "up_kbit": 10000},
     {"id": "user", "name": "利用者", "down_kbit": 5000, "up_kbit": 2000},
     {"id": "guest", "name": "ゲスト", "down_kbit": 1000, "up_kbit": 512},
-    {"id": "restricted", "name": "制限", "down_kbit": 128, "up_kbit": 64},
+    {"id": "restricted", "name": "制限", "down_kbit": 1000, "up_kbit": 512},
 ]
 #: Where a device nobody has registered lands.
 DEFAULT_ROLE = "user"
@@ -184,7 +184,21 @@ def _kbit(value: int) -> str:
     return f"{value or LINE_RATE_KBIT}kbit"
 
 
-def wan_interface(run: Callable = None) -> Optional[str]:
+LAST_ERRORS: list = []
+ROLES_FILE = Path("/etc/azazel/field-console/network-roles.json")
+LOCK = Path("/run/azazel-field-console/usershape.lock")
+
+
+def wan_interface(run: Callable = None, roles_file: Path = ROLES_FILE) -> Optional[str]:
+    """The upstream the operator committed in the network roles; the default
+    route only when no roles were committed."""
+    try:
+        devices = json.loads(roles_file.read_text(encoding="utf-8")).get("devices") or []
+        external = [d.get("interface") for d in devices if d.get("role") == "external" and d.get("interface")]
+        if external:
+            return external[0]
+    except (OSError, ValueError, AttributeError):
+        pass
     out = subprocess.run(["ip", "-4", "route", "show", "default"], capture_output=True, text=True,
                          timeout=5).stdout if run is None else run(["ip", "-4", "route", "show", "default"])
     m = re.search(r"\bdev (\S+)", out or "")
@@ -221,7 +235,8 @@ def plan(config: dict, lease_map: dict, wan: Optional[str]) -> dict:
     nft += ["\tchain forward {", "\t\ttype filter hook forward priority mangle; policy accept;"]
     if wan:
         for role in config["roles"]:
-            nft.append(f'\t\tiifname "{LAN}" oifname "{wan}" ip saddr @r_{role["id"]} '
+            # meta mark 0: never overwrite a mark another component set.
+            nft.append(f'\t\tiifname "{LAN}" oifname "{wan}" ip saddr @r_{role["id"]} meta mark 0 '
                        f'meta mark set {MARK_BASE + 1 + index[role["id"]]:#x}')
         nft.append(f'\t\tiifname "{LAN}" oifname "{wan}" meta mark 0 '
                    f'meta mark set {MARK_BASE + 1 + index[config["default_role"]]:#x}')
@@ -274,16 +289,35 @@ def apply(p: dict, run: Callable = None) -> list[str]:
 
 
 def _in_place(p: dict) -> bool:
-    """The classes are still there (another setup may have replaced a root)."""
-    def classes(dev):
-        return subprocess.run(["tc", "class", "show", "dev", dev], capture_output=True, text=True,
-                              timeout=5).stdout
-    if "1:10 parent 1:1" not in classes(LAN):
+    """The classes, filters and marks are still there (another setup may have
+    replaced a root qdisc or reloaded nftables)."""
+    def out(argv):
+        return subprocess.run(argv, capture_output=True, text=True, timeout=5).stdout
+    if "1:10 parent 1:1" not in out(["tc", "class", "show", "dev", LAN]):
         return False
-    return not p["wan"] or "class htb 1:40 " in classes(p["wan"])
+    if subprocess.run(["nft", "list", "table", "inet", "azazel_users"], capture_output=True,
+                      timeout=5).returncode != 0:
+        return False
+    if any(a[:3] == ["tc", "filter", "add"] for a in p["tc"]) and "u32" not in out(
+            ["tc", "filter", "show", "dev", LAN, "parent", "1:"]):
+        return False
+    if not p["wan"]:
+        return True
+    return ("class htb 1:40 " in out(["tc", "class", "show", "dev", p["wan"]])
+            and "fw" in out(["tc", "filter", "show", "dev", p["wan"], "parent", "1:"]))
 
 
 def reconcile(force: bool = False, config_path: Path = CONFIG) -> int:
+    """Apply under a lock, so the console's save and the timer never
+    interleave (and the timer does not re-apply what the console just did)."""
+    import fcntl
+    LOCK.parent.mkdir(parents=True, exist_ok=True)
+    with open(LOCK, "w") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        return _reconcile(force, config_path)
+
+
+def _reconcile(force: bool, config_path: Path) -> int:
     config = load(config_path)
     lease_map = leases()
     p = plan(config, lease_map, wan_interface())
@@ -294,6 +328,7 @@ def reconcile(force: bool = False, config_path: Path = CONFIG) -> int:
     except OSError:
         pass
     errors = apply(p)
+    LAST_ERRORS[:] = errors
     if errors:
         for e in errors:
             print("usershape: " + e, file=sys.stderr)
@@ -301,6 +336,43 @@ def reconcile(force: bool = False, config_path: Path = CONFIG) -> int:
     LAST_PLAN.parent.mkdir(parents=True, exist_ok=True)
     LAST_PLAN.write_text(digest)
     return 0
+
+
+_SAMPLES: dict = {}
+
+
+def measure(config: dict, wan: Optional[str], run: Callable = None, now: Optional[float] = None) -> dict:
+    """What each role's classes carry now: kbit/s since the previous call and
+    packets dropped (read from tc; changes nothing). {role id: {...}}."""
+    import time
+    now = time.monotonic() if now is None else now
+
+    def stats(dev):
+        argv = ["tc", "-s", "-j", "class", "show", "dev", dev]
+        try:
+            text = run(argv) if run else subprocess.run(argv, capture_output=True, text=True, timeout=5).stdout
+            return {c.get("handle"): c.get("stats") or {} for c in json.loads(text or "[]")}
+        except (OSError, ValueError, subprocess.SubprocessError):
+            return {}
+    lan, up = stats(LAN), (stats(wan) if wan else {})
+    found = {}
+    for i, role in enumerate(config["roles"]):
+        entry = {}
+        for key, table, handle in (("down", lan, f"1:{10 + i}"), ("up", up, f"1:{40 + i}")):
+            st = table.get(handle)
+            if st is None:
+                entry[key + "_kbps"] = None
+                continue
+            total = int(st.get("bytes") or 0)
+            prev = _SAMPLES.get((key, role["id"]))
+            _SAMPLES[(key, role["id"])] = (now, total)
+            if prev and now > prev[0] and total >= prev[1]:
+                entry[key + "_kbps"] = round((total - prev[1]) * 8 / 1000 / (now - prev[0]), 1)
+            else:
+                entry[key + "_kbps"] = None
+            entry[key + "_drops"] = int(st.get("drops") or 0)
+        found[role["id"]] = entry
+    return found
 
 
 def main(argv=None) -> int:

@@ -551,7 +551,7 @@ def render_nft(wan: str, old_tables: list[tuple[str, str]] = ()) -> str:
         "\t\ttype filter hook input priority filter; policy drop;",
         '\t\tiifname "lo" accept',
         f"\t\tiifname {w} ct state established,related accept",
-        f"\t\tiifname {w} tcp dport 22 accept",
+        f"\t\tiifname {w} tcp dport {{ 22, 80, 8080 }} accept",
         f"\t\tiifname {b} ip daddr {LAN_ADDRESS} tcp dport {{ 22, 53 }} accept",
         f"\t\tiifname {b} ip daddr {LAN_ADDRESS} udp dport 53 accept",
         f"\t\tiifname {b} udp sport 68 udp dport 67 accept",

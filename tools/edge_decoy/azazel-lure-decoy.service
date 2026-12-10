@@ -10,7 +10,7 @@ Sockets=azazel-lure-decoy-ssh.socket azazel-lure-decoy-http.socket
 # Its own network namespace with loopback only: it answers the sockets
 # systemd passes in and can open no connection of its own.
 PrivateNetwork=yes
-ExecStart=/usr/bin/python3 -I /opt/azazel-lure/lure.py --decoys-only --connection-seconds 30
+ExecStart=/usr/bin/python3 -I /opt/azazel-lure/lure.py --decoys-only --connection-seconds 30 --per-minute 120 --ssh-auth --ssh-banner "SSH-2.0-OpenSSH_10.0p2 Debian-7+deb13u4"
 Restart=on-failure
 RestartSec=5
 DynamicUser=yes
@@ -38,8 +38,8 @@ SystemCallArchitectures=native
 SystemCallFilter=@system-service
 SystemCallFilter=~@privileged @resources
 RestrictAddressFamilies=AF_INET AF_UNIX
-MemoryMax=64M
-TasksMax=16
+MemoryMax=96M
+TasksMax=64
 
 [Install]
 WantedBy=multi-user.target

@@ -184,7 +184,8 @@ class Handler(BaseHTTPRequestHandler):
                     self._json(HTTPStatus.BAD_REQUEST, {"error": str(exc)})
                     return
                 usershape.save(config)
-                errors = usershape.apply(usershape.plan(config, usershape.leases(), usershape.wan_interface()))
+                usershape.reconcile(force=True)
+                errors = list(usershape.LAST_ERRORS)
                 view = console_state.users_light()
                 view["applied"] = not errors
                 if errors:
