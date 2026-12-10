@@ -755,6 +755,16 @@ launchable.
   persistent mask. Nexus starts nothing. Just after the pass, while the
   boot's start job is still queued, one snapshot can show this; the next one
   (30 s later) shows the unit running.
+- **Commissioning mount timeout.** The pass is unhealthy
+  (`commissioning_mount_timeout`) and grants nothing while the
+  `x-systemd.device-timeout=` of the `/etc/azazel/commissioning` fstab line is
+  below the measured TPM unlock time times two (300 s before three boots are
+  measured), and `install.sh` refuses for the same reason. A too-short
+  timeout fails the mount before the TPM unlocks and the pass withholds
+  everything anyway; the check names the cause instead. See
+  `sudo python3 -IS tools/commissioning_mount_timeout.py check /` and
+  [commissioning storage at boot](commissioning-storage-at-boot.md#device-timeout-and-the-measured-unlock)
+  for the measurement.
 - Read the result with `journalctl -b -u azazel-activated.service -o cat`
   (`granted=N`) and the last `activation.inputs_incomplete` entry of
   `/var/lib/azazel/state/activation.jsonl`: `missing_producers` lists only the

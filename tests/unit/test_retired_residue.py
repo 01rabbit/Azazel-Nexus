@@ -491,6 +491,7 @@ def _copied_installer(tmp_path):
         encoding="utf-8",
     )
     shutil.copy(REPO / "tools/retired_residue_live.py", tools)
+    shutil.copy(REPO / "tools/commissioning_mount_timeout.py", tools)
     shutil.copytree(REPO / "runtime", root / "runtime",
                     ignore=shutil.ignore_patterns("__pycache__", "*.egg-info", "build"))
     return root

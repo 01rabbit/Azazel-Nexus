@@ -221,6 +221,18 @@ if ! RETIRED=$(python_fixed -IS "$REPO_ROOT/tools/retired_residue_live.py" $RETI
     exit 1
 fi
 
+# The commissioning mount must wait for the TPM unlock (ADR-0025): its
+# x-systemd.device-timeout may not be below the longest unlock measured on
+# this machine times two, or 300 s until three boots have been measured. A
+# host with no fstab line for /etc/azazel/commissioning has nothing to check.
+if ! MOUNT_TIMEOUT=$(python_fixed -IS "$REPO_ROOT/tools/commissioning_mount_timeout.py" check "$RETIRED_ROOT"); then
+    echo "refusing to install: $MOUNT_TIMEOUT" >&2
+    echo "Raise x-systemd.device-timeout= on the /etc/azazel/commissioning line of" >&2
+    echo "/etc/fstab (and the crypttab timeout with it), see" >&2
+    echo "docs/commissioning-storage-at-boot.md. Nothing was changed." >&2
+    exit 1
+fi
+
 UNIT_DIR="${DESTDIR:-}$UNIT_DIR"
 PRESET_DIR="${DESTDIR:-}$PRESET_DIR"
 LIBEXEC="${DESTDIR:-}$LIBEXEC"
