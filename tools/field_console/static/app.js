@@ -585,7 +585,8 @@ document.getElementById("btn-apply").addEventListener("click", async () => {
 });
 
 // -- M.I.O. route (writes the route file the advice prototype reads) -------------
-const mio = { data: null, route: null, models: [] };
+const mio = { data: null, route: null, models: [], saved: "", timer: null };
+const mioKey = () => JSON.stringify(mio.route === "local" ? [mio.route, mio.models] : [mio.route]);
 const MIO_SOURCE = { file: "設定ファイル", default: "既定（ファイルなし）", refused: "設定ファイルを読めません（モデルを使いません）" };
 
 function mioInstalledWord(m) {
@@ -614,6 +615,13 @@ function renderMioNow(advice) {
 }
 
 function renderMioForm() {
+  const dirty = mioKey() !== mio.saved;
+  document.getElementById("mio-dirty").hidden = !dirty;
+  document.getElementById("mio-save").disabled = !dirty;
+  const running = mio.data && mio.data.trial === "running";
+  const trial = document.getElementById("mio-trial");
+  trial.disabled = dirty || running;
+  trial.textContent = running ? "試行中（終わると最新の助言が変わります）" : dirty ? "先に「反映」してください" : "反映した設定で試す";
   for (const r of document.querySelectorAll('input[name="mio-route"]')) r.checked = r.value === mio.route;
   document.getElementById("mio-models").disabled = mio.route !== "local";
   const order = [...mio.models, ...mio.data.allowed_models.map((m) => m.name).filter((n) => !mio.models.includes(n))];
@@ -642,6 +650,9 @@ async function loadMio() {
   mio.data = value;
   mio.route = value.current.route === "local" ? "local" : "none";
   mio.models = value.current.route === "local" ? [...value.current.models] : value.allowed_models.map((m) => m.name);
+  mio.saved = mioKey();
+  clearTimeout(mio.timer);
+  if (value.trial === "running" && current === "mio") mio.timer = setTimeout(loadMio, 15000);
   renderMioNow(adv.ok ? adv.value.advice : null);
   renderMioForm();
 }
@@ -649,6 +660,14 @@ async function loadMio() {
 for (const r of document.querySelectorAll('input[name="mio-route"]')) {
   r.addEventListener("change", () => { mio.route = r.value; renderMioForm(); });
 }
+document.getElementById("mio-trial").addEventListener("click", async () => {
+  const out = document.getElementById("mio-result");
+  const { ok, value } = await api("/api/mio-trial", {});
+  out.replaceChildren(h("div", { class: ok ? "card" : "card tone-bad" }, h("p", {}, ok
+    ? "試行を始めました。終わると「最新の助言」が新しくなります。この画面は 15 秒ごとに読み直します。"
+    : value.error || "試行を始められませんでした。")));
+  await loadMio();
+});
 document.getElementById("mio-reset").addEventListener("click", () => {
   document.getElementById("mio-result").replaceChildren();
   loadMio();

@@ -112,3 +112,24 @@ button.danger { border: 2px solid var(--bad); }
    was 1 px wider than its card; a little less space keeps the chip inside the edge. */
 .pointer-coarse .aw-head { gap: .3rem; }
 .pointer-coarse .aw-head .tchip { padding-inline: .45rem; }
+
+/* -- recovery: what to fix, worst first (owner, 2026-12-10) -------------------- */
+.recovery-top { display: flex; flex-direction: column; gap: .6rem; margin-bottom: 1rem; }
+.fix-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: .5rem; }
+.fix { display: grid; grid-template-columns: 1.6rem minmax(0, 1fr); grid-template-areas: "mark what" ". why" ". cmd";
+  gap: .1rem .4rem; padding: .6rem .8rem; border: 2px solid var(--line-strong); border-left-width: 8px; border-radius: var(--radius); background: var(--card); }
+.fix.tone-bad { border-color: var(--bad); background: var(--bad-bg); }
+.fix.tone-warn { border-color: var(--warn); background: var(--warn-bg); }
+.fix-mark { grid-area: mark; font-weight: 700; }
+.fix.tone-bad .fix-mark { color: var(--bad); } .fix.tone-warn .fix-mark { color: var(--warn); }
+.fix-what { grid-area: what; font-weight: 700; }
+.fix-why { grid-area: why; color: var(--fg); }
+.fix .cmd { grid-area: cmd; justify-self: start; }
+.chip-subject { font-weight: 400; color: var(--fg); margin-left: .25rem; }
+.fine-chips { display: flex; flex-wrap: wrap; gap: .4rem; }
+/* sustainment: the one word sits where the dashboard's verdict does */
+.sustain-verdict { margin-bottom: 1rem; }
+/* M.I.O.: an unsaved order is said in words, and the trial waits for a save. */
+.mio-dirty { margin: .5rem 0 0; padding: .5rem .75rem; border: 2px solid var(--warn); border-left-width: 8px; background: var(--warn-bg); border-radius: var(--radius); }
+.mio-trial { margin-top: 1rem; padding-top: .75rem; border-top: 1px solid var(--line); }
+.lure-table td { white-space: nowrap; }

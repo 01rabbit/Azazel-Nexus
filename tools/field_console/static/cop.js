@@ -1698,16 +1698,73 @@
     add(aud, el("span", "lp-role", "記録"), el("span", "lp-name", "監査"),
       el("span", "lp-state tone-" + audTone, LOOP_MARK[audTone] + " " + LOOP_WORD[audTone]),
       el("span", "lp-fact", "1〜6 のすべてを記録"));
-    var dec = el("div", "lp-future");
-    add(dec, el("span", "lp-name", "Deception"), el("span", "lp-fact", "設計段階・未実装"));
+    var lure = lureLook();
+    var dec = goButton("lp-audit lp-lure tone-" + lure.tone, "soc");
+    add(dec, el("span", "lp-role", "おとり"), el("span", "lp-name", "Deception（lure）"),
+      el("span", "lp-state tone-" + lure.tone, LOOP_MARK[lure.tone] + " " + lure.word));
+    lure.facts.forEach(function (f) { dec.appendChild(el("span", "lp-fact", f)); });
     add(band, aud, dec);
 
     var box = el("article", "card lp-card");
     // The headline reads these too, so the loop and the sentence above it never disagree.
-    box.loopAreas = [[n1, "Edge ゲートウェイ"], [n2, "Nexus 受付・説明"], [n3, "Knowledge Lite"], [n4, "M.I.O."], [aud, "監査"]]
+    box.loopAreas = [[n1, "Edge ゲートウェイ"], [n2, "Nexus 受付・説明"], [n3, "Knowledge Lite"], [n4, "M.I.O."], [aud, "監査"], [dec, "Deception"]]
       .map(function (p) { return { ja: p[1], tone: (p[0].className.match(/tone-(\w+)/) || [])[1] || "unknown" }; });
     add(box, el("h3", null, "連携ループ"), ring, band,
       el("p", "small", "矢印は製品の決まった順番で、通信を観測した線ではありません。押すと関係する画面を開きます。"));
+    return box;
+  }
+
+  /* The lure (tools/lure): a listener on the AP side that answers like a
+     router's telnet and admin page and records each contact. Nobody has a
+     reason to touch it, so any contact is a sign worth a look; it blocks
+     nothing, and Edge alone decides. */
+  function lureLook() {
+    var light = state.loop && state.loop.light;
+    var l = light && light.lure;
+    var unit = light && light.units ? light.units["azazel-lure"] : null;
+    if (!l || l.state === "not_installed") { return { tone: "unknown", word: "未導入", facts: ["おとりは入っていません"], s: null }; }
+    if (l.state !== "read") { return { tone: "unknown", word: "読めない", facts: ["記録を読めません"], s: null }; }
+    var sm = l.summary || {};
+    var active = unit && unit.active === "active";
+    var last = (sm.latest || [])[0];
+    var facts = [active ? "AP 側 2323・8081 で待受" : "待受が止まっています", "24 時間の接触 " + (sm.last_24h || 0) + " 件"];
+    if (last) { facts.push("最新 " + shortTime(last.at) + " " + text(last.src) + " → " + (last.service === "http" ? "管理画面" : "telnet")); }
+    var tone = !active ? "bad" : (sm.last_24h || 0) > 0 ? "warn" : "ok";
+    return { tone: tone, word: !active ? "停止" : tone === "warn" ? "接触あり" : "待受中", facts: facts, s: sm };
+  }
+
+  function shortTime(iso) {
+    var t = toEpoch(iso);
+    if (t === null) { return "時刻不明"; }
+    var d = new Date(t);
+    return ("0" + d.getHours()).slice(-2) + ":" + ("0" + d.getMinutes()).slice(-2);
+  }
+
+  function lureCard() {
+    var look = lureLook();
+    var box = el("article", "card wide tone-" + look.tone);
+    add(box, el("h3", null, "Deception（lure）への接触"), el("p", null, look.facts.join("・")));
+    var rows = look.s ? look.s.latest || [] : [];
+    if (rows.length) {
+      var table = el("table", "kv lure-table");
+      var head = el("tr");
+      ["時刻", "送信元", "相手にした所", "入力された名前", "パスワード", "結果"].forEach(function (h) { head.appendChild(el("th", null, h)); });
+      table.appendChild(head);
+      rows.forEach(function (r) {
+        var tr = el("tr");
+        [shortTime(r.at), text(r.src), r.service === "http" ? "管理画面 " + text((r.http || {}).method) + " " + text((r.http || {}).path) : "telnet",
+          r.username === null || r.username === undefined ? "－" : text(r.username),
+          typeof r.password_len === "number" ? r.password_len + " 文字（中身は記録しない）" : "－", text(r.outcome)]
+          .forEach(function (v) { tr.appendChild(el("td", null, v)); });
+        table.appendChild(tr);
+      });
+      box.appendChild(scrollable(table));
+      var top = (look.s.top_sources || []).map(function (t) { return text(t.src) + " " + t.count + " 件"; });
+      if (top.length) { box.appendChild(el("p", "small", "多い送信元：" + top.join("・"))); }
+    } else if (look.s) {
+      box.appendChild(el("p", "small", "まだ誰も触れていません。AP につながった端末からこの装置の 2323 番や 8081 番に触れると、ここに出ます。"));
+    }
+    box.appendChild(el("p", "small", "おとりは答えて記録するだけで、遮断はしません。判断と遮断は Edge が行います。"));
     return box;
   }
 
@@ -1724,15 +1781,15 @@
     more.type = "button";
     more.textContent = "詳細表示（分析者向け）に切り替える";
     more.addEventListener("click", function () { setView("analyst"); });
-    // Read order for a glance on a 563 px high screen: what is happening, what
-    // to do, then the four areas; what it touches and what is not known follow.
-    // The question first, the loop second; an urgent step goes between them,
-    // a routine one (setup, keep watching) after the details.
+    // Read order for a glance on a 563 px high screen (owner, 2026-12-10): the
+    // verdict, then the four areas (is my network working right now), then the
+    // loop that explains how the parts hand over. An urgent step goes right
+    // under the verdict, a routine one (setup, keep watching) after the details.
     var first = ((state.model.summary || {}).next || {}).items;
     var routine = !first || !first.length || ROUTINE_NEXT[first[0].code] === true;
     var loop = loopPicture();
     add(field, el("h3", "sr-only", "現場向けの状況"), fieldHeadline(areas, loop.loopAreas), routine ? null : fieldNext(false),
-      loop, row, grid, routine ? fieldNext(true) : null, more);
+      row, loop, grid, routine ? fieldNext(true) : null, more);
     panel.appendChild(field);
   }
 
@@ -2008,21 +2065,55 @@
     return box;
   }
 
+  /* One word for "can the operation go on": the worst of the machine's own
+     signs (resources, temperature, failed units). Only what was read counts;
+     nothing read at all says 判断できない. It is a reading, not a forecast. */
+  var SUSTAIN_WORDS = { ok: "継続できます", warn: "兆候があります", bad: "問題があります", unknown: "判断できません" };
+  var SUSTAIN_SUB = { ok: "読めた範囲に、継続を妨げる兆候はありません", warn: "今すぐ止まる状態ではありませんが、先に手当てが要ります",
+    bad: "このままでは継続できない恐れがあります", unknown: "装置の状態を読めていません" };
+
+  function sustainVerdict() {
+    var levels = resourceLevels();
+    var failed = unitsOf().filter(function (u) { return u.active_state === "failed"; });
+    var signs = levels.filter(function (l) { return l.tone === "warn" || l.tone === "bad"; })
+      .map(function (l) { return { tone: l.tone, ja: l.name + " " + l.text }; });
+    failed.forEach(function (u) { signs.push({ tone: "bad", ja: "停止：" + plainUnit(u.unit) }); });
+    var read = levels.filter(function (l) { return l.tone !== "unknown"; });
+    var tone = signs.length ? worstTone(signs.map(function (x) { return x.tone; })) : read.length ? "ok" : "unknown";
+    var box = el("div", "headline sustain-verdict tone-" + tone);
+    var mark = el("span", "headline-mark");
+    add(mark, icon(TONE_ICON[tone] || "circle-help", "ic-lg"));
+    var body = el("div", "headline-body");
+    add(body, el("p", "headline-text", SUSTAIN_WORDS[tone]),
+      el("p", "headline-where", signs.length ? signs.map(function (x) { return x.ja; }).join("・") : SUSTAIN_SUB[tone]));
+    var unread = levels.filter(function (l) { return l.tone === "unknown"; }).map(function (l) { return l.name; });
+    add(box, mark, body, unread.length ? el("span", "unk-chip", "未取得 " + unread.length) : null);
+    return box;
+  }
+
   function sustainment(panel) {
-    add(panel, guidance("sustainment"), continuityMatrix());
+    // Owner, 2026-12-10: the word first (can it go on, is there a sign), then
+    // the machine as it is now, then what bears on running the operation.
+    panel.appendChild(sustainVerdict());
     var top = el("div", "ops ops-2");
-    add(top, storageRing(), unitMap(true));
+    add(top, resourcesCard(), storageRing());
     panel.appendChild(top);
+    var mid = el("div", "ops ops-2");
+    add(mid, unitMap(true), capabilityCard());
+    panel.appendChild(mid);
+    panel.appendChild(continuityMatrix());
     var grid = el("div", "grid");
     add(grid, card("任務サービスの継続", "unknown", { wide: true, time: evaluatedAt(), children: [
       el("p", null, "任務に必須のサービスを独立に観測する仕組みはまだありません。Nexus やリンクが動いていることは、任務が続いている証拠になりません。"),
-      el("p", "small", "装置の稼働・通信経路・資源は下と NOC 画面に分けて示します。")] }),
-      resourcesCard(), capabilityCard());
+      el("p", "small", "装置の稼働・通信経路・資源は上と NOC 画面に分けて示します。")] }));
     effectCards().forEach(function (c) { grid.appendChild(c); });
     panel.appendChild(grid);
     var c = detailCards();
     detailView(panel, "sustainment", "詳細ビュー：保存容量・サービス・M.I.O. の上限", [c.storage, c.services,
       section("services") ? unitsCard("稼働サービス（ユニットごと）", section("services")) : null, c.operator_view]);
+    var g = el("div", "analyst-only");
+    g.appendChild(guidance("sustainment"));
+    panel.appendChild(g);
   }
 
   /* The operator_view section (S-04): the profile, the provider (none in this
@@ -2615,8 +2706,8 @@
       if (!rows.length) { list2.appendChild(el("p", null, "表示できるインシデントはありません（一覧が無いか、読めないか、空です）。")); }
       add(panel, el("h3", "section-title", "インシデント一覧（カード）"), list2);
     }
-    // The incidents come first on SOC; the guidance follows them.
-    add(panel, guidance("soc"), el("h3", "section-title", "SOC の情報源"));
+    // The incidents come first on SOC, then who touched the lure; the guidance follows.
+    add(panel, el("h3", "section-title", "おとりへの接触"), lureCard(), guidance("soc"), el("h3", "section-title", "SOC の情報源"));
     var grid = el("div", "grid");
     var intake = loop.intake || {};
     var isrc = intake.source || {};
@@ -2738,7 +2829,7 @@
 
   function noc(panel) {
     var sec = section("noc");
-    add(panel, nocDigest(true), guidance("noc"));
+    panel.appendChild(nocDigest(true));
     var ops = el("div", "ops");
     var snap = sec && sec.snapshot;
     add(ops, snap ? uplinkCard(snap) : pendingCard("上流（既定経路）", "noc"), throughputCard());
@@ -2757,6 +2848,11 @@
     var c = detailCards();
     detailView(panel, "noc-observation", "詳細ビュー：観測の許可・ゲートウェイ観測", [c.observation, c.gateway_observation, c.gateway_source, c.gateway_send]);
     detailView(panel, "noc-raw", "詳細ビュー：NOC 受動観測の全項目", [c.noc]);
+    // The deterministic guidance is about the whole node, not the network desk's
+    // question; it stays for the analyst, below the network facts.
+    var g = el("div", "analyst-only");
+    g.appendChild(guidance("noc"));
+    panel.appendChild(g);
   }
 
   /* The verified bundle's display facts (#362). `null` is "none", and a fact
@@ -2813,12 +2909,75 @@
     return items;
   }
 
+  /* What is broken, worst first, from what the read model already says: a health
+     check that is not fine, a failed unit, auditd's own warning, a broken
+     explainer chain. Each row names the part, why, and the command the product
+     itself gives (shown only). Nothing is ranked beyond bad before warn. */
+  function recoveryItems() {
+    var items = [];
+    (section("health") || []).forEach(function (h) {
+      var t = toneOf(h.status);
+      if (t !== "bad" && t !== "warn") { return; }
+      items.push({ tone: t, what: "健全性：" + text(h.subject), why: reasonText(h.reason_code) || word(h.status).ja, cmd: null });
+    });
+    unitsOf().filter(function (u) { return u.active_state === "failed"; }).forEach(function (u) {
+      items.push({ tone: "bad", what: "サービスの停止：" + plainUnit(u.unit), why: "起動に失敗しています", cmd: "sudo journalctl -u " + text(u.unit) + " -n 50" });
+    });
+    var audit = (section("health") || []).filter(function (h) { return h.subject === "audit"; })[0];
+    if (audit && audit.capacity && audit.capacity.warning) {
+      items.push({ tone: "warn", what: "監査チェーンの容量", why: (audit.capacity.warning_reasons || []).map(function (r) {
+        return r === "chain_size" ? "チェーンが警告水準を超えた" : r === "filesystem_free" ? "空きが警告水準を下回った" : r; }).join("、"), cmd: null });
+    }
+    var loop = section("edge_loop") || {};
+    var ex = loop.explainer && loop.explainer.snapshot;
+    if (ex && ex.chain_broken) { items.push({ tone: "bad", what: "インシデントの説明チェーン", why: "説明器のチェーンが壊れています", cmd: ex.recovery_hint || null }); }
+    return items.sort(function (a, b) { return (TONE_RANK[b.tone] || 0) - (TONE_RANK[a.tone] || 0); });
+  }
+
+  /* The setup track is not "broken", but a blocked step is worth one clause. */
+  function setupNote() {
+    var steps = state.model.setup && Array.isArray(state.model.setup.steps) ? state.model.setup.steps : [];
+    var blocked = steps.filter(function (st) { return toneOf(st.status) === "bad"; }).map(function (st) { return text(st.name); });
+    var todo = steps.filter(function (st) { return toneOf(st.status) === "warn"; }).length;
+    if (!blocked.length && !todo) { return ""; }
+    return "。セットアップは" + (todo ? "要対応 " + todo : "") + (todo && blocked.length ? "・" : "") +
+      (blocked.length ? "止まっている手順 " + blocked.length + "（" + blocked.join("・") + "）" : "") + "。下の進行を見てください";
+  }
+
+  function recoveryTriage() {
+    var items = recoveryItems();
+    var health = section("health");
+    var tone = items.length ? items[0].tone : Array.isArray(health) && health.length ? "ok" : "unknown";
+    var head = el("div", "headline tone-" + tone);
+    var mark = el("span", "headline-mark");
+    add(mark, icon(TONE_ICON[tone] || "circle-help", "ic-lg"));
+    var body = el("div", "headline-body");
+    add(body, el("p", "headline-text", tone === "bad" ? "直すものがあります" : tone === "warn" ? "確かめることがあります"
+        : tone === "ok" ? "直すものはありません" : "健全性を読めていません"),
+      el("p", "headline-where", (items.length ? items.length + " 件。上から順に見てください" : tone === "ok" ? "健全性の検査・サービス・監査チェーンに不具合はありません" : "健全性の記録がありません") + setupNote()));
+    add(head, mark, body);
+    var out = el("div", "recovery-top");
+    out.appendChild(head);
+    if (items.length) {
+      var ol = el("ol", "fix-list");
+      items.forEach(function (it) {
+        var li = el("li", "fix tone-" + it.tone);
+        add(li, el("span", "fix-mark", it.tone === "bad" ? "■" : "▲"), el("span", "fix-what", it.what), el("span", "fix-why", it.why),
+          it.cmd ? el("code", "cmd", it.cmd) : null);
+        ol.appendChild(li);
+      });
+      add(out, ol, el("p", "small", "コマンドは表示するだけです。この画面は何も実行しません。端末で内容を確認してから実行してください。"));
+    }
+    return out;
+  }
+
   function recovery(panel) {
     if (state.model.lab_host) {
       panel.appendChild(el("p", "banner", "ラボ用ホスト：このホストはラボ用です。コミッションなどの本番手順はここでは利用できません。"));
     }
-    add(panel, el("p", "banner", "コマンドは表示するだけです。この画面は何も実行しません。端末で内容を確認してから実行してください。"),
-      guidance("recovery"));
+    // Owner, 2026-12-10: what is broken and in what order first; the setup
+    // track, the health breakdown and the evidence handoff follow.
+    panel.appendChild(recoveryTriage());
     if (state.model.setup && Array.isArray(state.model.setup.steps)) { panel.appendChild(stageTrack(true)); }
     var grid = el("div", "grid");
     var guide = state.model.setup || {};
@@ -2841,15 +3000,22 @@
         children: [el("p", null, "説明器のチェーンが壊れています。復旧の手掛かり："), el("code", "cmd", explainer.recovery_hint || "")] }));
     }
     grid.appendChild(auditCard());
+    // Fine checks are one quiet chip each; only one that is not fine gets a card.
+    var fine = el("article", "card");
+    var fineRow = el("div", "fine-chips");
+    fine.appendChild(el("h3", null, "異常のない健全性の検査"));
+    fine.appendChild(fineRow);
     (section("health") || []).forEach(function (h) {
       if (h.subject === "audit") { return; }  // the audit chain card above
       var accessName = null;
       var s = statusWithAccess(h.status, h.reason_code, accessName);
+      if (toneOf(s.status) === "ok") { var chip = toneChip(h.status); chip.appendChild(el("span", "chip-subject", text(h.subject))); fineRow.appendChild(chip); return; }
       grid.appendChild(card("健全性：" + text(h.subject), s.status === "ok" ? "ok" : s.status, {
         reason: s.reason, time: h.source && h.source.written_at !== undefined
           ? when("観測時刻", h.source.written_at, h.source.reason_code) : evaluatedAt(),
         children: [prose(h.detail)] }));
     });
+    if (fineRow.childNodes.length) { grid.appendChild(fine); }
     grid.appendChild(unitMap(true));
     var handoff = el("article", "card tone-info");
     add(handoff, el("h3", null, "証拠の引継ぎ"),
@@ -2884,6 +3050,9 @@
     panel.appendChild(grid);
     var c = detailCards();
     detailView(panel, "recovery-integration", "詳細ビュー：Fabric・継続するもの", [c.fabric, c.continues]);
+    var g = el("div", "analyst-only");
+    g.appendChild(guidance("recovery"));
+    panel.appendChild(g);
   }
 
   var SCREENS = { integrated: integrated, soc: soc, noc: noc, sustainment: sustainment, recovery: recovery };

@@ -162,3 +162,39 @@ def write(body: dict, *, path: Path = ROUTE_FILE, history: Path = HISTORY_FILE,
         os.fsync(handle.fileno())
     after = read_current(path) if chown else read_current(path, owner_ok=lambda _i: True)
     return {"current": after, "history": entry}
+
+
+#: A one-off advice run on the demo incident with the route as saved, so an
+#: operator sees a change take effect without waiting for a real incident.
+#: Fixed argv, no operator input; the same account as the advice watch.
+TRIAL_UNIT = "azazel-mio-trial"
+TRIAL_ARGV = (
+    "/usr/bin/systemd-run", f"--unit={TRIAL_UNIT}", "--collect", "--quiet",
+    "--uid=azknowledge", "--gid=azknowledge",
+    "--property=NoNewPrivileges=yes", "--property=ProtectSystem=strict",
+    "--property=ReadWritePaths=/var/lib/azazel/field-console/advice",
+    "--property=ProtectHome=yes", "--property=PrivateTmp=yes",
+    "--property=RuntimeMaxSec=900",
+    "/opt/azazel-nexus/venv/bin/python", "-I", "/opt/azazel-nexus/mio_advise.py",
+    "--incident-file", "/opt/azazel-nexus/demo/demo-incident.json", "--write-dir",
+)
+
+
+def _run(argv):
+    import subprocess
+    return subprocess.run(argv, capture_output=True, text=True, timeout=30, check=False)
+
+
+def trial_state(run=_run) -> str:
+    """`running` while the trial unit is active, otherwise `idle`."""
+    out = run(("/usr/bin/systemctl", "is-active", f"{TRIAL_UNIT}.service"))
+    return "running" if out.stdout.strip() in ("active", "activating") else "idle"
+
+
+def trial_start(run=_run) -> dict:
+    if trial_state(run) == "running":
+        raise RouteError("前の試行がまだ終わっていません。終わってから試してください。")
+    out = run(TRIAL_ARGV)
+    if out.returncode != 0:
+        raise RouteError("試行を始められませんでした。")
+    return {"trial": "running", "route": read_current()}

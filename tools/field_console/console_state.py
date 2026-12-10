@@ -9,6 +9,7 @@ prototype's advice files. A missing or unreadable source becomes 「不明」
 from __future__ import annotations
 
 import json
+import os
 import subprocess
 import time
 import urllib.request
@@ -20,8 +21,10 @@ UNITS = (
     "azazel-knowledge-lited", "azazel-mio-entryd", "azazel-debian-gateway",
     "azazel-debian-gateway-ap", "azazel-debian-gateway-dns",
     "azazel-gateway-observation-watch", "azazel-edge-gateway", "ollama",
-    "azazel-mio-advise-watch",
+    "azazel-mio-advise-watch", "azazel-lure",
 )
+#: The lure (tools/lure): its own summary function, loaded from where it is installed.
+LURE_MODULE = "/opt/azazel-lure/lure.py"
 NEXUS_CLI = "/opt/azazel-nexus/venv/bin/azazel-nexus"
 OLLAMA = "http://127.0.0.1:11434"
 ADVICE_DIR = "/var/lib/azazel/field-console/advice"
@@ -294,7 +297,22 @@ def loop_light(run=_run, opener=None) -> dict:
     enough for the dashboard's 5-second poll; never runs `status --json`."""
     route = _default_route()
     return {"units": units(run), "default_route_interface": route,
-            "default_route_known": route is not None, "ollama": ollama(opener)}
+            "default_route_known": route is not None, "ollama": ollama(opener),
+            "lure": lure_light()}
+
+
+def lure_light(module_path: str = LURE_MODULE, events=None) -> dict:
+    """The lure's contacts as its own `summary()` counts them, or why not."""
+    import importlib.util
+    if not os.path.isfile(module_path):
+        return {"state": "not_installed"}
+    try:
+        spec = importlib.util.spec_from_file_location("azazel_lure", module_path)
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        return {"state": "read", "summary": mod.summary(events) if events else mod.summary()}
+    except Exception as exc:  # noqa: BLE001 - shown as unreadable, the type only
+        return {"state": "unreadable", "reason": type(exc).__name__}
 
 
 def collect(run=_run, opener=None, *, advice_dir: str = ADVICE_DIR,

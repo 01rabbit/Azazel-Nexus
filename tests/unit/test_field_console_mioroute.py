@@ -99,3 +99,29 @@ def test_overview_marks_installed_models(tmp_path):
     silent = mioroute.overview(path=tmp_path / "none.json", installed=lambda: None, owner_ok=lambda _i: True)
     assert silent["ollama_answers"] is False
     assert all(m["installed"] is None for m in silent["allowed_models"])
+
+
+class _Out:
+    def __init__(self, stdout="", returncode=0):
+        self.stdout, self.returncode = stdout, returncode
+
+
+def test_trial_runs_the_fixed_demo_once_and_refuses_while_running():
+    calls = []
+
+    def idle(argv):
+        calls.append(tuple(argv))
+        return _Out("inactive\n" if "is-active" in argv else "")
+
+    result = mioroute.trial_start(run=idle)
+    assert result["trial"] == "running"
+    assert calls[-1] == mioroute.TRIAL_ARGV
+    assert "--uid=azknowledge" in mioroute.TRIAL_ARGV
+    assert "/opt/azazel-nexus/demo/demo-incident.json" in mioroute.TRIAL_ARGV
+
+    def busy(argv):
+        return _Out("active\n")
+
+    with pytest.raises(mioroute.RouteError):
+        mioroute.trial_start(run=busy)
+    assert mioroute.trial_state(run=busy) == "running"

@@ -112,7 +112,9 @@ class Handler(BaseHTTPRequestHandler):
         elif path == "/api/net":
             self._json(HTTPStatus.OK, netroles.overview(self.env))
         elif path == "/api/mio-route":
-            self._json(HTTPStatus.OK, mioroute.overview())
+            body = mioroute.overview()
+            body["trial"] = mioroute.trial_state()
+            self._json(HTTPStatus.OK, body)
         else:
             self._json(HTTPStatus.NOT_FOUND, {"error": "見つかりません。"})
 
@@ -152,7 +154,7 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         path = self.path.split("?", 1)[0]
         if path not in ("/api/net/plan", "/api/net/apply", "/api/net/confirm", "/api/net/rollback",
-                        "/api/mio-route"):
+                        "/api/mio-route", "/api/mio-trial"):
             if self._host_ok():
                 self._json(HTTPStatus.NOT_FOUND, {"error": "見つかりません。"})
             return
@@ -165,6 +167,8 @@ class Handler(BaseHTTPRequestHandler):
         try:
             if path == "/api/mio-route":
                 self._json(HTTPStatus.OK, mioroute.write(body))
+            elif path == "/api/mio-trial":
+                self._json(HTTPStatus.OK, mioroute.trial_start())
             elif path == "/api/net/plan":
                 plan = netroles.plan_from_request(self.env, body)
                 self._json(HTTPStatus.OK, plan.public(self.env))

@@ -50,6 +50,8 @@ UPLINK_WIRED, UPLINK_WIFI_NEW, UPLINK_WIFI_KEEP = "wired", "wifi-new", "wifi-kee
 
 BRIDGE = "br0"
 LAN_ADDRESS = "172.16.0.254"
+#: The lure's ports (tools/lure/lure.py): telnet-like 2323, fake admin page 8081.
+LURE_PORTS = "2323, 8081"
 LAN_PREFIX = 24
 LAN_NETWORK = "172.16.0.0/24"
 
@@ -549,6 +551,9 @@ def render_nft(wan: str, old_tables: list[tuple[str, str]] = ()) -> str:
         f"\t\tiifname {b} ip daddr {LAN_ADDRESS} udp dport 53 accept",
         f"\t\tiifname {b} udp sport 68 udp dport 67 accept",
         f"\t\tiifname {b} ip daddr {LAN_ADDRESS} icmp type echo-request accept",
+        # The lure (tools/lure, owner 2026-12-10): reachable from the protected
+        # LAN only, never from the uplink. It records and answers; it blocks nothing.
+        f'\t\tiifname {b} ip daddr {LAN_ADDRESS} tcp dport {{ {LURE_PORTS} }} accept comment "lure: records only"',
         "\t}",
         "\tchain forward {",
         "\t\ttype filter hook forward priority filter; policy drop;",

@@ -1,0 +1,412 @@
+#!/usr/bin/env python3
+"""Azazel lure: a small low-interaction listener on the gateway's AP side.
+
+It offers a telnet-like login and a fake router admin page, and records one
+JSON line per connection. It never runs a command, never proxies, never touches
+the firewall and never blocks anyone: Edge alone decides and enforces. A
+password is never stored, only its length.
+
+Usage:
+    lure.py --listen 172.16.0.254 [--telnet-port 2323] [--http-port 8081]
+            [--events /var/lib/azazel/lure/events.jsonl]
+    lure.py --summary [--events PATH]
+"""
+
+from __future__ import annotations
+
+import argparse
+import asyncio
+import base64
+import collections
+import json
+import os
+import signal
+import sys
+import time
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Callable, Optional
+from urllib.parse import parse_qs
+
+EVENT_SCHEMA = "azazel-lure/event/v1"
+SUMMARY_SCHEMA = "azazel-lure/summary/v1"
+DEFAULT_LISTEN = "172.16.0.254"
+DEFAULT_TELNET_PORT = 2323
+DEFAULT_HTTP_PORT = 8081
+DEFAULT_EVENTS = Path("/var/lib/azazel/lure/events.jsonl")
+
+CONNECTION_SECONDS = 10.0
+READ_LIMIT = 4096
+MAX_CONCURRENT = 32
+PER_SOURCE_PER_MINUTE = 20
+ROTATE_BYTES = 5 * 1024 * 1024
+USERNAME_MAX = 64
+FIELD_MAX = 200
+
+TELNET_BANNER = b"\r\nlogin: "
+TELNET_PASSWORD = b"Password: "
+TELNET_REFUSAL = b"Login incorrect\r\n"
+
+LOGIN_PAGE = (
+    b"<!DOCTYPE html><html><head><meta charset=\"utf-8\"><title>Router Admin</title></head>"
+    b"<body><h1>Router Admin</h1><form method=\"post\" action=\"/login\">"
+    b"<label>User <input name=\"username\"></label> "
+    b"<label>Password <input name=\"password\" type=\"password\"></label> "
+    b"<button>Log in</button></form></body></html>\n"
+)
+UNAUTHORIZED_PAGE = b"<!DOCTYPE html><html><body><p>Login failed.</p></body></html>\n"
+
+
+class Oversize(Exception):
+    """The peer sent more than READ_LIMIT bytes."""
+
+
+def escape(raw, limit: int) -> str:
+    """Printable ASCII kept, everything else as \\xNN; at most `limit` characters."""
+    if isinstance(raw, str):
+        raw = raw.encode("utf-8", "surrogateescape")
+    out = []
+    size = 0
+    for byte in raw:
+        piece = chr(byte) if 0x20 <= byte < 0x7F and byte != 0x5C else (
+            "\\\\" if byte == 0x5C else f"\\x{byte:02x}")
+        if size + len(piece) > limit:
+            break
+        out.append(piece)
+        size += len(piece)
+    return "".join(out)
+
+
+def strip_telnet(raw: bytes) -> bytes:
+    """Drop telnet IAC negotiation (IAC cmd opt, and IAC SB ... IAC SE)."""
+    out = bytearray()
+    i = 0
+    while i < len(raw):
+        b = raw[i]
+        if b != 0xFF:
+            out.append(b)
+            i += 1
+            continue
+        if i + 1 < len(raw) and raw[i + 1] == 0xFF:
+            out.append(0xFF)
+            i += 2
+            continue
+        if i + 1 < len(raw) and raw[i + 1] == 0xFA:
+            end = raw.find(b"\xff\xf0", i + 2)
+            i = len(raw) if end < 0 else end + 2
+            continue
+        i += 3 if i + 1 < len(raw) and 0xFB <= raw[i + 1] <= 0xFE else 2
+    return bytes(out)
+
+
+def utc(ts: float) -> str:
+    return datetime.fromtimestamp(ts, timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%fZ")
+
+
+class Recorder:
+    """Appends one JSON line per event, fsynced, 0640; keeps one rotated file."""
+
+    def __init__(self, path: Path, rotate_bytes: int = ROTATE_BYTES):
+        self.path = Path(path)
+        self.rotate_bytes = rotate_bytes
+
+    def write(self, event: dict) -> None:
+        line = (json.dumps(event, ensure_ascii=True, sort_keys=True) + "\n").encode("ascii")
+        try:
+            if self.path.stat().st_size + len(line) > self.rotate_bytes:
+                os.replace(self.path, self.path.with_name(self.path.name + ".1"))
+        except FileNotFoundError:
+            pass
+        fd = os.open(self.path, os.O_WRONLY | os.O_APPEND | os.O_CREAT | os.O_CLOEXEC, 0o640)
+        try:
+            os.write(fd, line)
+            os.fsync(fd)
+        finally:
+            os.close(fd)
+
+
+class RateLimit:
+    """At most `per_minute` connections per source in any 60 s window."""
+
+    def __init__(self, per_minute: int = PER_SOURCE_PER_MINUTE, clock: Callable[[], float] = time.monotonic):
+        self.per_minute = per_minute
+        self.clock = clock
+        self.seen: dict[str, collections.deque] = {}
+
+    def allow(self, src: str) -> bool:
+        now = self.clock()
+        q = self.seen.setdefault(src, collections.deque())
+        while q and now - q[0] >= 60.0:
+            q.popleft()
+        if len(self.seen) > 4096:
+            for key in [k for k, v in self.seen.items() if not v and k != src]:
+                del self.seen[key]
+        if len(q) >= self.per_minute:
+            return False
+        q.append(now)
+        return True
+
+
+class _Conn:
+    """One connection's reading budget and bookkeeping."""
+
+    def __init__(self, reader: asyncio.StreamReader, deadline: float, limit: int):
+        self.reader = reader
+        self.deadline = deadline
+        self.limit = limit
+        self.bytes_in = 0
+        self.buffer = b""
+
+    async def _more(self) -> bytes:
+        left = self.deadline - time.monotonic()
+        if left <= 0:
+            raise asyncio.TimeoutError
+        chunk = await asyncio.wait_for(self.reader.read(1024), timeout=left)
+        self.bytes_in += len(chunk)
+        if self.bytes_in > self.limit:
+            raise Oversize
+        return chunk
+
+    async def until(self, marker: bytes) -> Optional[bytes]:
+        """Bytes up to and including `marker`; None on EOF."""
+        while marker not in self.buffer:
+            chunk = await self._more()
+            if not chunk:
+                return None
+            self.buffer += chunk
+        head, _, rest = self.buffer.partition(marker)
+        self.buffer = rest
+        return head + marker
+
+    async def exactly(self, n: int) -> bytes:
+        while len(self.buffer) < n:
+            chunk = await self._more()
+            if not chunk:
+                break
+            self.buffer += chunk
+        data, self.buffer = self.buffer[:n], self.buffer[n:]
+        return data
+
+
+class Lure:
+    """The two listeners. `start()` binds, `close()` stops."""
+
+    def __init__(self, listen: str = DEFAULT_LISTEN, telnet_port: int = DEFAULT_TELNET_PORT,
+                 http_port: int = DEFAULT_HTTP_PORT, events: Path = DEFAULT_EVENTS, *,
+                 connection_seconds: float = CONNECTION_SECONDS, read_limit: int = READ_LIMIT,
+                 max_concurrent: int = MAX_CONCURRENT, per_minute: int = PER_SOURCE_PER_MINUTE,
+                 rotate_bytes: int = ROTATE_BYTES, clock: Callable[[], float] = time.time):
+        self.listen = listen
+        self.telnet_port = telnet_port
+        self.http_port = http_port
+        self.recorder = Recorder(events, rotate_bytes)
+        self.connection_seconds = connection_seconds
+        self.read_limit = read_limit
+        self.max_concurrent = max_concurrent
+        self.active = 0
+        self.rate = RateLimit(per_minute)
+        self.clock = clock
+        self.servers: list[asyncio.AbstractServer] = []
+
+    async def start(self) -> tuple[int, int]:
+        """Bind both listeners; return the bound (telnet, http) ports."""
+        telnet = await asyncio.start_server(lambda r, w: self._serve(r, w, "telnet"),
+                                            self.listen, self.telnet_port)
+        http = await asyncio.start_server(lambda r, w: self._serve(r, w, "http"),
+                                          self.listen, self.http_port)
+        self.servers = [telnet, http]
+        return telnet.sockets[0].getsockname()[1], http.sockets[0].getsockname()[1]
+
+    async def close(self) -> None:
+        for server in self.servers:
+            server.close()
+        for server in self.servers:
+            await server.wait_closed()
+
+    async def _serve(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter, service: str) -> None:
+        peer = writer.get_extra_info("peername") or ("?", 0)
+        local = writer.get_extra_info("sockname") or ("?", 0)
+        started = time.monotonic()
+        event = {
+            "schema": EVENT_SCHEMA, "at": utc(self.clock()), "service": service,
+            "src": str(peer[0]), "sport": int(peer[1]), "dst_port": int(local[1]),
+            "bytes_in": 0, "duration_ms": 0, "outcome": "closed",
+            "username": None, "password_len": None, "http": None,
+        }
+        conn = _Conn(reader, started + self.connection_seconds, self.read_limit)
+        counted = False
+        try:
+            if self.active >= self.max_concurrent or not self.rate.allow(event["src"]):
+                event["outcome"] = "rate_limited"
+                return
+            self.active += 1
+            counted = True
+            if service == "telnet":
+                await self._telnet(conn, writer, event)
+            else:
+                await self._http(conn, writer, event)
+        except asyncio.TimeoutError:
+            event["outcome"] = "timeout"
+        except Oversize:
+            event["outcome"] = "oversize"
+        except (ConnectionError, OSError):
+            event["outcome"] = "closed"
+        finally:
+            if counted:
+                self.active -= 1
+            event["bytes_in"] = conn.bytes_in
+            event["duration_ms"] = int((time.monotonic() - started) * 1000)
+            try:
+                writer.close()
+            except Exception:
+                pass
+            try:
+                self.recorder.write(event)
+            except OSError as error:
+                print(f"lure: cannot record: {error.strerror}", file=sys.stderr)
+
+    async def _telnet(self, conn: _Conn, writer: asyncio.StreamWriter, event: dict) -> None:
+        writer.write(TELNET_BANNER)
+        await writer.drain()
+        line = await conn.until(b"\n")
+        if line is None:
+            return
+        event["username"] = escape(strip_telnet(line).rstrip(b"\r\n\x00"), USERNAME_MAX)
+        writer.write(TELNET_PASSWORD)
+        await writer.drain()
+        line = await conn.until(b"\n")
+        if line is None:
+            return
+        event["password_len"] = len(strip_telnet(line).rstrip(b"\r\n\x00"))
+        writer.write(TELNET_REFUSAL)
+        await writer.drain()
+
+    async def _http(self, conn: _Conn, writer: asyncio.StreamWriter, event: dict) -> None:
+        head = await conn.until(b"\r\n\r\n")
+        if head is None:
+            return
+        lines = head[:-4].split(b"\r\n")
+        parts = lines[0].split(b" ")
+        method = parts[0] if parts else b""
+        path = parts[1] if len(parts) > 1 else b""
+        headers = {}
+        for raw in lines[1:]:
+            name, sep, value = raw.partition(b":")
+            if sep:
+                headers[name.strip().lower()] = value.strip()
+        event["http"] = {"method": escape(method, 16), "path": escape(path, FIELD_MAX),
+                         "user_agent": escape(headers.get(b"user-agent", b""), FIELD_MAX)}
+        user, password = _basic(headers.get(b"authorization", b""))
+        if method.upper() == b"POST":
+            try:
+                length = int(headers.get(b"content-length", b"0") or 0)
+            except ValueError:
+                length = 0
+            if length > conn.limit:
+                raise Oversize
+            body = await conn.exactly(max(0, length))
+            form = parse_qs(body.decode("latin-1"), keep_blank_values=True)
+            for key in ("username", "user"):
+                if key in form:
+                    user = form[key][0].encode("latin-1")
+                    break
+            for key in ("password", "pass"):
+                if key in form:
+                    password = form[key][0].encode("latin-1")
+                    break
+            status, page = b"401 Unauthorized", UNAUTHORIZED_PAGE
+        else:
+            status, page = b"200 OK", LOGIN_PAGE
+        if user is not None:
+            event["username"] = escape(user, USERNAME_MAX)
+        if password is not None:
+            event["password_len"] = len(password)
+        writer.write(b"HTTP/1.1 " + status + b"\r\nContent-Type: text/html; charset=utf-8\r\n"
+                     b"Content-Length: " + str(len(page)).encode() + b"\r\nConnection: close\r\n\r\n" + page)
+        await writer.drain()
+
+
+def _basic(value: bytes) -> tuple[Optional[bytes], Optional[bytes]]:
+    scheme, _, token = value.partition(b" ")
+    if scheme.lower() != b"basic":
+        return None, None
+    try:
+        user, _, password = base64.b64decode(token.strip(), validate=True).partition(b":")
+    except (ValueError, base64.binascii.Error):
+        return None, None
+    return user, password
+
+
+def read_events(path: Path) -> list[dict]:
+    """Events from the rotated file then the current one; unreadable lines skipped."""
+    path = Path(path)
+    events = []
+    for candidate in (path.with_name(path.name + ".1"), path):
+        try:
+            with open(candidate, "rb") as stream:
+                for line in stream:
+                    try:
+                        row = json.loads(line)
+                    except ValueError:
+                        continue
+                    if isinstance(row, dict) and row.get("schema") == EVENT_SCHEMA:
+                        events.append(row)
+        except FileNotFoundError:
+            continue
+    return events
+
+
+def _when(row: dict) -> Optional[float]:
+    try:
+        return datetime.strptime(row["at"], "%Y-%m-%dT%H:%M:%S.%fZ").replace(tzinfo=timezone.utc).timestamp()
+    except (KeyError, TypeError, ValueError):
+        return None
+
+
+def summary(path: Path = DEFAULT_EVENTS, now: Optional[float] = None) -> dict:
+    """Counts and the latest events, for the console. Reads only."""
+    now = time.time() if now is None else now
+    events = read_events(path)
+    times = [_when(e) for e in events]
+    by_service = collections.Counter(e.get("service") for e in events)
+    sources = collections.Counter(e.get("src") for e in events)
+    return {
+        "schema": SUMMARY_SCHEMA,
+        "total": len(events),
+        "last_24h": sum(1 for t in times if t is not None and now - t < 86400),
+        "last_hour": sum(1 for t in times if t is not None and now - t < 3600),
+        "by_service": {k: v for k, v in sorted(by_service.items()) if k},
+        "top_sources": [{"src": s, "count": c} for s, c in sources.most_common(5)],
+        "latest": events[-10:][::-1],
+    }
+
+
+async def _run(args) -> int:
+    lure = Lure(args.listen, args.telnet_port, args.http_port, args.events)
+    ports = await lure.start()
+    print(f"lure: listening on {args.listen} telnet={ports[0]} http={ports[1]}", file=sys.stderr)
+    stop = asyncio.Event()
+    loop = asyncio.get_running_loop()
+    for sig in (signal.SIGTERM, signal.SIGINT):
+        loop.add_signal_handler(sig, stop.set)
+    await stop.wait()
+    await lure.close()
+    return 0
+
+
+def main(argv=None) -> int:
+    parser = argparse.ArgumentParser(description="Azazel lure (records only; never blocks)")
+    parser.add_argument("--listen", default=DEFAULT_LISTEN)
+    parser.add_argument("--telnet-port", type=int, default=DEFAULT_TELNET_PORT)
+    parser.add_argument("--http-port", type=int, default=DEFAULT_HTTP_PORT)
+    parser.add_argument("--events", type=Path, default=DEFAULT_EVENTS)
+    parser.add_argument("--summary", action="store_true", help="print a JSON summary of the events and exit")
+    args = parser.parse_args(argv)
+    if args.summary:
+        print(json.dumps(summary(args.events), ensure_ascii=False, sort_keys=True))
+        return 0
+    return asyncio.run(_run(args))
+
+
+if __name__ == "__main__":
+    sys.exit(main())

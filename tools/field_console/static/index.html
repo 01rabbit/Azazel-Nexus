@@ -234,6 +234,11 @@ SOFTWARE.
           <button type="button" id="mio-reset">今の設定に戻す</button>
           <button type="submit" id="mio-save" class="primary">反映</button>
         </div>
+        <p id="mio-dirty" class="mio-dirty" hidden>▲ 変更はまだ反映していません。「反映」を押すと、次の助言からこの順で試します。</p>
+        <div class="mio-trial">
+          <button type="button" id="mio-trial">反映した設定で試す</button>
+          <p class="small">デモ用のインシデントで助言を 1 回作ります。端末内モデルでは数分かかります（qwen3:1.7b で約 7 分）。結果は上の「最新の助言」とダッシュボードに出ます。</p>
+        </div>
       </form>
       <div id="mio-result" aria-live="polite"></div>
     </section>
