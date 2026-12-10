@@ -180,6 +180,11 @@ def _inputs(root: Path) -> list[tuple[Path, str]]:
             root / "tools" / "retired_residue_live.py",
             "tools/retired_residue_live.py",
         ),
+        # install.sh's commissioning mount timeout check (ADR-0025).
+        (
+            root / "tools" / "commissioning_mount_timeout.py",
+            "tools/commissioning_mount_timeout.py",
+        ),
         # The offline bundle verifier/installer, so an extracted tree can show
         # what it was checked with. Run the reviewed checkout's copy, not this.
         (root / "tools" / "offline_bundle.py", "tools/offline_bundle.py"),

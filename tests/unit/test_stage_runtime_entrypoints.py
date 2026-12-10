@@ -375,6 +375,7 @@ def test_copied_installer_clears_python_environment_and_retains_destdir_for_stag
     shutil.copy(ROOT / "tools/provision_mission_read.py", tools)
     shutil.copy(ROOT / "tools/purge_mio_profile_copies.py", tools)
     shutil.copy(ROOT / "tools/retired_residue_live.py", tools)
+    shutil.copy(ROOT / "tools/commissioning_mount_timeout.py", tools)
     shutil.copytree(ROOT / "runtime", root / "runtime",
                     ignore=shutil.ignore_patterns("__pycache__", "*.egg-info", "build"))
     shutil.copytree(ROOT / "src", root / "src")

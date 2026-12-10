@@ -53,6 +53,7 @@ def _probes(**changes):
         "retired_knowledge_context": lambda: None,
         "retired_remote_inference": lambda: None,
         "retired_model_path": lambda: None,
+        "commissioning_mount_timeout": lambda: None,
     }
     fields.update(changes)
     return NodeHealthProbes(**fields), seen
@@ -142,6 +143,7 @@ def _raise(*args):
     ("retired_knowledge_context", {"retired_knowledge_context": _raise}),
     ("retired_remote_inference", {"retired_remote_inference": _raise}),
     ("retired_model_path", {"retired_model_path": _raise}),
+    ("commissioning_mount_timeout", {"commissioning_mount_timeout": _raise}),
 ])
 def test_each_failing_check_makes_the_node_unhealthy(ledger, check, changes):
     before = _snapshot(ledger.path)
@@ -263,6 +265,10 @@ def test_production_probes_reuse_the_bootstrap_checks():
     assert PRODUCTION_PROBES.retired_knowledge_context is require_no_knowledge_context
     assert PRODUCTION_PROBES.retired_remote_inference is require_no_remote_inference
     assert PRODUCTION_PROBES.retired_model_path is require_no_model_path
+    from azazel_nexus_runtime.commissioning_mount_timeout import (
+        require_commissioning_mount_timeout,
+    )
+    assert PRODUCTION_PROBES.commissioning_mount_timeout is require_commissioning_mount_timeout
     assert PRODUCTION_PROBES.lab_host.__module__ == "azazel_nexus.lab_host"
     assert PRODUCTION_PROBES.operator_trust.__module__ == "azazel_nexus.operator_store"
 
@@ -283,6 +289,7 @@ def test_collector_consults_no_service_self_report_and_never_writes():
         "azazel_nexus.lab_host", "azazel_nexus.operator_store",
         "azazel_nexus.operator_trust",
         ".bootstrap_resources", ".bootstrap_state_capacity", ".retired_residue",
+        ".commissioning_mount_timeout",
     }
     code = source.split('"""', 2)[2]
     for word in ("socket", "status", "protocol", "systemd", "edge_loop", "probe_result",

@@ -31,6 +31,11 @@ policy, in this order:
 10. ``retired_model_path``: nothing the removed local model path (the
     fetcher and locald) left behind is present (`retired_residue.MODEL_PATH`,
     ADR-0016), for the same reason.
+11. ``commissioning_mount_timeout``: the commissioning mount's
+    ``x-systemd.device-timeout`` is not below the measured TPM unlock time
+    times two, or 300 s before three boots were measured
+    (`commissioning_mount_timeout`, ADR-0025). Checked on every pass: an
+    unlock can slow later.
 
 It never asks a service how it is: no socket, status file or self-report is
 consulted, so a daemon cannot vouch for itself. Any exception, absence or
@@ -58,6 +63,7 @@ from azazel_nexus.operator_trust import OperatorTrust
 
 from .bootstrap_resources import BootstrapResourceThresholds, require_bootstrap_resources
 from .bootstrap_state_capacity import BootstrapStateFloors, require_bootstrap_state_capacity
+from .commissioning_mount_timeout import require_commissioning_mount_timeout
 from .retired_residue import (
     require_no_deception,
     require_no_knowledge_context,
@@ -77,6 +83,7 @@ HEALTH_CHECKS = (
     "state_capacity", "resources", "activation_ledger",
     "operator_trust", "lab_marker", "watchdog_fences", "retired_deception",
     "retired_knowledge_context", "retired_remote_inference", "retired_model_path",
+    "commissioning_mount_timeout",
 )
 _FENCE_LIMIT = 65536
 _FENCES = "fences.json"
@@ -158,6 +165,9 @@ class NodeHealthProbes:
     retired_remote_inference: Callable[[], None]
     #: Raises when retired local model path residue is present (ADR-0016).
     retired_model_path: Callable[[], None]
+    #: Raises when the commissioning mount's device timeout is below the
+    #: measured minimum or cannot be read (ADR-0025).
+    commissioning_mount_timeout: Callable[[], None]
 
 
 PRODUCTION_PROBES = NodeHealthProbes(
@@ -170,6 +180,7 @@ PRODUCTION_PROBES = NodeHealthProbes(
     retired_knowledge_context=require_no_knowledge_context,
     retired_remote_inference=require_no_remote_inference,
     retired_model_path=require_no_model_path,
+    commissioning_mount_timeout=require_commissioning_mount_timeout,
 )
 
 
@@ -253,6 +264,7 @@ def collect_node_health(
         "retired_knowledge_context": lambda: probes.retired_knowledge_context(),
         "retired_remote_inference": lambda: probes.retired_remote_inference(),
         "retired_model_path": lambda: probes.retired_model_path(),
+        "commissioning_mount_timeout": lambda: probes.commissioning_mount_timeout(),
     }
     findings = []
     for name in HEALTH_CHECKS:
