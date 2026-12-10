@@ -50,7 +50,7 @@ UPLINK_WIRED, UPLINK_WIFI_NEW, UPLINK_WIFI_KEEP = "wired", "wifi-new", "wifi-kee
 
 BRIDGE = "br0"
 LAN_ADDRESS = "172.16.0.254"
-#: The decoy relay ports (tools/edge_decoy): Edge redirects 22 to 12222, 80/8080 to 18080.
+#: The decoy ports (tools/edge_decoy): Edge redirects 22 to 12222, 80/8080 to 18080.
 DECOY_RELAY_PORTS = "12222, 18080"
 LAN_PREFIX = 24
 LAN_NETWORK = "172.16.0.0/24"
@@ -556,13 +556,10 @@ def render_nft(wan: str, old_tables: list[tuple[str, str]] = ()) -> str:
         f"\t\tiifname {b} ip daddr {LAN_ADDRESS} udp dport 53 accept",
         f"\t\tiifname {b} udp sport 68 udp dport 67 accept",
         f"\t\tiifname {b} ip daddr {LAN_ADDRESS} icmp type echo-request accept",
-        # The decoy relay (tools/edge_decoy, owner 2026-12-10): reached only by
+        # The decoy (tools/edge_decoy, owner 2026-12-10): reached only by
         # an upstream flow that Azazel-Edge redirected (conntrack says it was
         # NATed); a direct connection to these ports is dropped.
         f'\t\tiifname {w} ct status dnat tcp dport {{ {DECOY_RELAY_PORTS} }} accept comment "edge redirect to decoy"',
-        # Replies from the decoy namespace to the relay; the decoy itself may
-        # start nothing (tools/edge_decoy also drops it in table azazel_decoy).
-        '\t\tiifname "azdcy-h" ct state established,related accept',
         "\t}",
         "\tchain forward {",
         "\t\ttype filter hook forward priority filter; policy drop;",

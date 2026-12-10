@@ -1,13 +1,16 @@
 [Unit]
 Description=Azazel prototype decoy (fake SSH and router login in its own network namespace; records only)
-Requires=azazel-edge-decoy-setup.service
-After=azazel-edge-decoy-setup.service
+Requires=azazel-lure-decoy-ssh.socket azazel-lure-decoy-http.socket
+After=azazel-lure-decoy-ssh.socket azazel-lure-decoy-http.socket
 StartLimitIntervalSec=0
 
 [Service]
 Type=simple
-NetworkNamespacePath=/run/netns/azdecoy
-ExecStart=/usr/bin/python3 -I /opt/azazel-lure/lure.py --decoys-only --proxy-protocol --connection-seconds 30 --decoy 10.255.0.2:22:ssh --decoy 10.255.0.2:80:http
+Sockets=azazel-lure-decoy-ssh.socket azazel-lure-decoy-http.socket
+# Its own network namespace with loopback only: it answers the sockets
+# systemd passes in and can open no connection of its own.
+PrivateNetwork=yes
+ExecStart=/usr/bin/python3 -I /opt/azazel-lure/lure.py --decoys-only --connection-seconds 30
 Restart=on-failure
 RestartSec=5
 DynamicUser=yes
@@ -34,9 +37,7 @@ MemoryDenyWriteExecute=yes
 SystemCallArchitectures=native
 SystemCallFilter=@system-service
 SystemCallFilter=~@privileged @resources
-RestrictAddressFamilies=AF_INET
-IPAddressDeny=any
-IPAddressAllow=10.255.0.0/30
+RestrictAddressFamilies=AF_INET AF_UNIX
 MemoryMax=64M
 TasksMax=16
 

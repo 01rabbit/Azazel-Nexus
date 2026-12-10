@@ -1,21 +1,21 @@
 #!/bin/sh
 # Prototype deception loop: prepare what Azazel-Edge needs before it may
-# redirect a flow, and the isolated place the decoy lives in. Root, oneshot,
-# idempotent. It applies no response: Edge alone inserts and removes the
-# per-source redirect rules in table inet azazel_edge.
+# redirect a flow. Root, oneshot, idempotent. It applies no response: Edge
+# alone inserts and removes the per-source redirect rules in inet azazel_edge.
 #
-#   - network namespace azdecoy: veth azdcy-h (10.255.0.1/30, host) and
-#     azdcy-n (10.255.0.2/30, decoy); no default route, so the decoy reaches
-#     nothing but the relay's address
-#   - tc on both ends of the veth: only redirected attackers use this link,
-#     so only they are slowed (rate and delay)
-#   - nft table inet azazel_decoy: nothing new may come out of the decoy
+# It adds no network interface. Nexus binds the host's interface inventory
+# at commissioning; an extra link (a veth) makes activation refuse the node.
+# The decoy is isolated by its own network namespace instead (systemd hands
+# it the listening sockets; inside, it has loopback only).
+#
 #   - nft table inet azazel_edge with Edge's two chains (Edge owns the rules)
+#   - nft table inet azazel_decoy: replies on redirected flows get skb mark
+#     0x2e (never the ct mark, which Edge reserves), and the attacker's input
+#     to the decoy is policed
+#   - tc on the upstream egress: mark 0x2e goes to a 64 kbit/s class with
+#     250 ms delay; everything else is untouched
 #   - the upstream Suricata configuration for the commissioned WAN
 set -eu
-NS=azdecoy
-H=azdcy-h
-N=azdcy-n
 RATE=${AZAZEL_DECOY_RATE:-64kbit}
 DELAY=${AZAZEL_DECOY_DELAY:-250ms}
 JITTER=${AZAZEL_DECOY_JITTER:-80ms}
@@ -26,36 +26,17 @@ wan_if=$(ip -4 route show default | awk '{for(i=1;i<=NF;i++) if($i=="dev"){print
 wan_ip=$(ip -4 -o addr show dev "$wan_if" | awk '{split($4,a,"/"); print a[1]; exit}')
 [ -n "$wan_ip" ] || { echo "edge-decoy-setup: upstream has no IPv4" >&2; exit 1; }
 
-if [ ! -e /run/netns/$NS ]; then
-  ip netns add $NS
-fi
-if ! ip link show $H >/dev/null 2>&1; then
-  ip link add $H type veth peer name $N
-  ip link set $N netns $NS
-fi
-ip addr replace 10.255.0.1/30 dev $H
-ip link set $H up
-ip -n $NS link set lo up
-ip -n $NS addr replace 10.255.0.2/30 dev $N
-ip -n $NS link set $N up
-ip netns exec $NS sysctl -qw net.ipv4.ip_unprivileged_port_start=0
-
-tc qdisc replace dev $H root netem rate "$RATE" delay "$DELAY" "$JITTER"
-ip netns exec $NS tc qdisc replace dev $N root netem rate "$RATE" delay "$DELAY" "$JITTER"
-
 nft -f - <<NFT
 table inet azazel_decoy
 delete table inet azazel_decoy
 table inet azazel_decoy {
+  chain output {
+    type filter hook output priority 0; policy accept;
+    oifname "$wan_if" ct status dnat ct direction reply meta mark set 0x2e comment "slow the decoy's answers"
+  }
   chain input {
     type filter hook input priority -10; policy accept;
-    iifname "$H" ct state established,related accept
-    iifname "$H" counter drop comment "the decoy starts nothing"
-  }
-  chain forward {
-    type filter hook forward priority -10; policy accept;
-    iifname "$H" counter drop
-    oifname "$H" counter drop
+    iifname "$wan_if" ct status dnat ct direction original tcp dport { 12222, 18080 } limit rate over 8 kbytes/second drop comment "attacker to decoy, policed"
   }
 }
 NFT
@@ -69,8 +50,14 @@ table inet azazel_edge {
 NFT
 fi
 
+tc qdisc replace dev "$wan_if" root handle 1: htb default 10
+tc class replace dev "$wan_if" parent 1: classid 1:10 htb rate 1gbit
+tc class replace dev "$wan_if" parent 1: classid 1:20 htb rate "$RATE" ceil "$RATE"
+tc qdisc replace dev "$wan_if" parent 1:20 handle 20: netem delay "$DELAY" "$JITTER"
+tc filter replace dev "$wan_if" parent 1: protocol ip prio 1 handle 0x2e fw flowid 1:20
+
 mkdir -p $CONF /var/log/azazel-wan-suricata
 sed -e "s/@WAN_IF@/$wan_if/" -e "s/@WAN_IP@/$wan_ip/" $CONF/suricata-wan.yaml.in > $CONF/suricata-wan.yaml.new
 mv $CONF/suricata-wan.yaml.new $CONF/suricata-wan.yaml
 printf 'AZAZEL_DEFENSE_IFACE=%s\n' "$wan_if" > $CONF/edge.env
-echo "edge-decoy-setup: upstream $wan_if, decoy namespace $NS ready (rate $RATE, delay $DELAY)"
+echo "edge-decoy-setup: upstream $wan_if ready (decoy replies: $RATE, delay $DELAY)"

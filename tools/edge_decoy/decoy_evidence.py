@@ -7,9 +7,8 @@ seen, this minute:
 
   - the decoy process (azazel-lure-decoy) running in a network namespace that
     is not the host's;
-  - the relay accepting on the upstream address at each decoy port (the path
-    a redirected flow takes);
-  - the decoy answering from inside its namespace.
+  - each decoy port accepting on the upstream address (the path a
+    redirected flow takes), and the SSH port answering as the decoy.
 
 Otherwise it removes the file, so Edge refuses (fails closed).
 """
@@ -26,7 +25,6 @@ import time
 
 OUT = "/run/azazel-edge/decoy-separation.json"
 PORTS = (12222, 18080)
-DECOY = ("10.255.0.2", 22)
 
 
 def wan() -> tuple[str, str]:
@@ -50,7 +48,6 @@ def reachable(addr: str, port: int, banner: bool = False) -> bool:
         with socket.create_connection((addr, port), timeout=3) as s:
             if banner:
                 s.settimeout(3)
-                s.sendall(b"PROXY TCP4 127.0.0.1 127.0.0.1 1 22\r\n")
                 return s.recv(8).startswith(b"SSH-")
             return True
     except OSError:
@@ -62,7 +59,7 @@ def main() -> int:
         iface, ip = wan()
     except (OSError, ValueError, IndexError):
         iface = ip = None
-    ok = bool(ip) and decoy_separated() and all(reachable(ip, p) for p in PORTS) and reachable(*DECOY, banner=True)
+    ok = bool(ip) and decoy_separated() and all(reachable(ip, p) for p in PORTS) and reachable(ip, PORTS[0], banner=True)
     if not ok:
         try:
             os.unlink(OUT)

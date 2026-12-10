@@ -1,6 +1,6 @@
 [Unit]
 Description=Azazel prototype: write Edge's decoy separation evidence only when it holds
-After=azazel-lure-decoy.service azazel-decoy-relay.service
+After=azazel-lure-decoy.service
 
 [Service]
 Type=oneshot

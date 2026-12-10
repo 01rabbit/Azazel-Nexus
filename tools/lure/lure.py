@@ -216,6 +216,8 @@ class Lure:
         self.servers: list[asyncio.AbstractServer] = []
         self.proxy_protocol = False
         self.defaults = True
+        self.socket_activated = False
+        self.inherited: list = []
 
     async def start(self, extra: tuple = ()) -> tuple[int, int]:
         """Bind both listeners, and the decoy listeners in `extra`
@@ -230,6 +232,9 @@ class Lure:
         for address, port, service in extra:
             self.servers.append(await asyncio.start_server(
                 lambda r, w, svc=service: self._serve(r, w, svc), address, port))
+        for sock, service in self.inherited:
+            self.servers.append(await asyncio.start_server(
+                lambda r, w, svc=service: self._serve(r, w, svc), sock=sock))
         if not self.defaults:
             return 0, 0
         return self.servers[0].sockets[0].getsockname()[1], self.servers[1].sockets[0].getsockname()[1]
@@ -250,6 +255,16 @@ class Lure:
             "bytes_in": 0, "duration_ms": 0, "outcome": "closed",
             "username": None, "password_len": None, "http": None,
         }
+        if self.socket_activated and (event["src"].startswith("127.") or event["src"] == str(local[0])):
+            # The gateway itself (Edge's reachability probe, the evidence
+            # check): answer, record nothing.
+            try:
+                if service == "ssh":
+                    writer.write(SSH_BANNER)
+                    await writer.drain()
+            finally:
+                writer.close()
+            return
         original = _original_dst(writer.get_extra_info("socket"))
         if original and original[1] != event["dst_port"]:
             # Edge redirected this flow here: say where the attacker was going.
@@ -385,6 +400,23 @@ class Lure:
         await writer.drain()
 
 
+def inherited_sockets(environ=os.environ) -> list[tuple[socket.socket, str]]:
+    """Listening sockets passed by systemd (LISTEN_FDS, LISTEN_FDNAMES = service).
+
+    The decoy runs in a network namespace with nothing but loopback; systemd
+    opens the listening sockets on the gateway and hands them over, so the
+    decoy can answer a redirected flow and can open nothing itself."""
+    if environ.get("LISTEN_PID") != str(os.getpid()):
+        return []
+    count = int(environ.get("LISTEN_FDS", "0"))
+    names = environ.get("LISTEN_FDNAMES", "").split(":")
+    found = []
+    for i in range(count):
+        service = names[i] if i < len(names) and names[i] in SERVICES else "http"
+        found.append((socket.socket(fileno=3 + i), service))
+    return found
+
+
 def _proxy_v1(line: Optional[bytes]) -> Optional[tuple[str, int, int]]:
     """`PROXY TCP4 <src> <dst> <sport> <dport>` -> (src, sport, dport)."""
     if not line:
@@ -484,6 +516,8 @@ async def _run(args) -> int:
                 connection_seconds=args.connection_seconds)
     lure.proxy_protocol = args.proxy_protocol
     lure.defaults = not args.decoys_only
+    lure.inherited = inherited_sockets()
+    lure.socket_activated = bool(lure.inherited)
     await lure.start(tuple(args.decoy))
     print("lure: listening on " + ", ".join(
         f"{s.sockets[0].getsockname()[0]}:{s.sockets[0].getsockname()[1]}" for s in lure.servers), file=sys.stderr)
