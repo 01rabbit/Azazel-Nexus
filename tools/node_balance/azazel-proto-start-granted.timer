@@ -1,0 +1,9 @@
+[Unit]
+Description=Azazel prototype: check granted units two minutes after boot
+
+[Timer]
+OnBootSec=2min
+AccuracySec=5s
+
+[Install]
+WantedBy=timers.target
