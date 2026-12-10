@@ -1142,7 +1142,9 @@ def watch(args, run, *, root=None, err, sleep=time.sleep, cycles=None) -> int:
                         _write_one(write_dir, run(row, None, edge, True), err)
                     except Exception as exc:  # noqa: BLE001 - one bad row never stops the watcher
                         err.write(f"watch: edge_row_failed {type(exc).__name__}\n")
-                for row, edge in fresh:
+                # The model takes minutes on the node's CPU: only the newest
+                # fresh incident gets it, so a burst never builds a queue.
+                for row, edge in fresh[-1:]:
                     try:
                         record = run(row, None, edge)
                     except Exception as exc:  # noqa: BLE001
