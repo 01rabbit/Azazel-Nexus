@@ -85,5 +85,8 @@
  "No source or account identity is supplied in the current privacy-reduced frame.": "個人情報を減らした入力のため、送信元やアカウントの識別情報は渡されていません。",
  "Privilege escalation, exploit success, and host post-condition are not established by the supplied alert.": "権限昇格、攻撃の成功、ホストへの影響は、この警告からは確かめられていません。",
  "The frame does not establish whether any authentication succeeded after the observed failures.": "観測された失敗のあとにログインが成功したかどうかは、入力からはわかりません。",
- "Whether the source returns after the lease ends": "誘導の期限が切れたあと、同じ相手が戻ってくるかどうか"
+ "Whether the source returns after the lease ends": "誘導の期限が切れたあと、同じ相手が戻ってくるかどうか",
+ "A benign or configuration explanation remains unverified from the supplied frame.": "問題のない動きや設定による説明も、渡された情報だけでは確かめられていません。",
+ "A hostile explanation remains unverified from the supplied frame.": "攻撃だという説明は、渡された情報だけでは確かめられていません。",
+ "This alternative remains unresolved from the supplied frame.": "この別の説明は、渡された情報だけでは決着していません。"
 }
