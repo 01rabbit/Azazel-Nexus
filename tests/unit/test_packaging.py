@@ -225,28 +225,44 @@ def test_the_installer_starts_nothing():
     assert _systemctl_calls("restart") == []
 
 
+def _grantable_in_installer() -> list[str]:
+    """The installer's `GRANTABLE_UNITS`, which its loop enables and runtime-masks."""
+    found = re.search(r'^GRANTABLE_UNITS="([^"]+)"$', _installer(), flags=re.MULTILINE)
+    assert found, "install.sh names the grantable units in one variable"
+    return found.group(1).split()
+
+
 def test_the_installer_masks_every_governed_unit():
     """Masked, not merely disabled.
 
-    A disabled unit is one `systemctl start` away from running. A masked one
-    refuses until the controller unmasks it against a revalidated generation.
+    A disabled unit is one `systemctl start` away from running. The units no
+    pass grants keep a persistent mask; the grantable ones get a runtime mask
+    that ends with the boot, after which their per-boot grant marker is their
+    start guard (ADR-0025).
     """
 
-    installer_masks = _systemctl_calls("mask")
+    persistent = [unit for unit in _systemctl_calls("mask") if unit != '"$unit"']
+    grantable = _grantable_in_installer()
+    assert 'systemctl mask --runtime "$unit"' in _installer()
+    assert sorted(persistent + grantable) == sorted(GOVERNED)
+    assert not set(persistent) & set(grantable)
     preset_masks = [unit for verb, unit in _preset_directives()
                     if verb == "disable" and unit not in UI_FILES]
-    assert sorted(installer_masks) == sorted(GOVERNED)
     # The UI is disabled in the preset and never masked: no pass would unmask it.
     assert sorted(unit for verb, unit in _preset_directives() if unit in UI_FILES) == sorted(UI_FILES)
     assert all(verb == "disable" for verb, unit in _preset_directives() if unit in UI_FILES)
-    assert not set(UI_FILES) & set(installer_masks)
-    assert sorted(installer_masks) == sorted(preset_masks), (
+    assert not set(UI_FILES) & set(persistent + grantable)
+    assert sorted(persistent + grantable) == sorted(preset_masks), (
         "installer mask actions and declarative preset intent must stay aligned"
     )
 
 
-def test_the_installer_enables_only_the_controller_and_the_probe_preflight():
-    assert _systemctl_calls("enable") == [ACTIVATION_CONTROLLER_UNIT, PROBE_PREFLIGHT]
+def test_the_installer_enables_only_the_controller_the_probe_preflight_and_the_grantable_units():
+    """The grantable units are enabled so each boot queues their start job (ADR-0025)."""
+    named = [unit for unit in _systemctl_calls("enable") if unit != '"$unit"']
+    assert named == [ACTIVATION_CONTROLLER_UNIT, PROBE_PREFLIGHT]
+    assert 'systemctl enable "$unit"' in _installer()
+    assert set(_grantable_in_installer()) <= set(GOVERNED)
     # The periodic recheck left with the Knowledge Context broker (ADR-0013).
     assert "azazel-activation-recheck" not in _installer()
     assert "az-activation-recheck" not in _installer()

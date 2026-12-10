@@ -393,7 +393,7 @@ an activation pass, which first re-masks every governed unit.
 
 ```sh
 systemctl is-active azazel-activated.service
-sudo systemctl unmask azazel-knowledge-lited.service azazel-mio-entryd.service azazel-edge-intaked.service azazel-incident-explaind.service azazel-edge-probed.service azazel-edge-core.service
+sudo systemctl unmask --runtime azazel-knowledge-lited.service azazel-mio-entryd.service azazel-edge-intaked.service azazel-incident-explaind.service azazel-edge-probed.service azazel-edge-core.service
 sudo systemctl daemon-reload
 sudo systemctl start --job-mode=ignore-requirements azazel-knowledge-lited.service
 sudo systemctl start --job-mode=ignore-requirements azazel-mio-entryd.service
@@ -742,7 +742,7 @@ failed states and re-mask every unit §6 unmasked:
 sudo systemctl stop azazel-incident-explaind.service azazel-mio-entryd.service azazel-knowledge-lited.service azazel-edge-probed.service
 sudo systemctl stop azn-rehearsal-auditd.service
 sudo systemctl reset-failed
-sudo systemctl mask azazel-knowledge-lited.service azazel-mio-entryd.service azazel-edge-intaked.service azazel-incident-explaind.service azazel-edge-probed.service azazel-edge-core.service
+sudo systemctl mask --runtime azazel-knowledge-lited.service azazel-mio-entryd.service azazel-edge-intaked.service azazel-incident-explaind.service azazel-edge-probed.service azazel-edge-core.service
 sudo rm -f /run/systemd/system/azn-rehearsal-auditd.service && sudo systemctl daemon-reload
 sudo rm -rf /run/azazel-activation/granted
 systemctl is-enabled azazel-edge-core.service azazel-edge-intaked.service azazel-incident-explaind.service azazel-edge-probed.service azazel-mio-entryd.service azazel-knowledge-lited.service
@@ -750,7 +750,7 @@ systemctl is-active azazel-edge-core.service azazel-edge-intaked.service azazel-
 ```
 
 Skip the auditd copy lines if §6.1 used an auditd that was already active.
-Every unit must read `masked` and `inactive`. The next boot's activation pass
+Every unit must read `masked-runtime` and `inactive` (a persistent `masked` would outlive the reboot and keep a later grant from starting the unit, [ADR-0025](../adr/0025-granted-units-start-after-withholding-boot.md)). The next boot's activation pass
 must then end with `az-activated completed safely: granted=0` and not with
 `RollbackFailed`; check it once after the next reboot with
 `journalctl -b -u azazel-activated.service`.

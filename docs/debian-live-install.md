@@ -825,7 +825,7 @@ what it recorded.
 | `/usr/libexec/azazel/` | Fixed wrappers invoked by systemd units | Must survive reboot |
 | `/lib/systemd/system/` | Eight runtime unit files, including `azazel-activated.service` | Must survive reboot; Debian may expose this through merged `/usr` |
 | `/lib/systemd/system-preset/99-azazel-nexus.preset` | Nexus unit preset | Must survive reboot |
-| `/etc/systemd/system/` | `systemctl mask` links and the enabled-controller link | Must survive reboot; these links encode the installer's safe unit state |
+| `/etc/systemd/system/` | `systemctl mask` links for commissiond, auditd and watchdog, the enable links of the controller and of the nine grantable units | Must survive reboot. A grantable unit's mask is a runtime link in `/run/systemd/system` and ends with the boot; its start guard is the per-boot grant marker ([ADR-0025](adr/0025-granted-units-start-after-withholding-boot.md)) |
 | `/etc/azazel/` | Base configuration and systemd drop-in directories | Persist configuration needed after reboot; `/etc/azazel/commissioning/commissioning.json` contains raw identity and must be on LUKS-backed storage before it is written |
 | `/etc/azazel/bootstrap/` | Root-private administrator declarations, signed bootstrap approvals, and the independently pinned selected-installed-files manifest | Installer creates only the empty `0700 root:root` directory; it does not enroll keys, publish approvals, or create manifests |
 | `/etc/passwd`, `/etc/shadow`, `/etc/group`, `/etc/gshadow` | Account databases changed by `useradd`/`groupadd` | Must survive reboot while installed services rely on the declared system accounts |

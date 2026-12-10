@@ -77,6 +77,9 @@ from azazel_nexus.operator_store import load_operator_trust
 
 from .commissioning_input import load_commissioning_evidence
 from .node_config import load_declared_node
+from .activation_install_unmask import (
+    InstallUnmaskRefused, consume_install_unmask, read_install_unmask,
+)
 from .activation_markers import (
     GRANTABLE_UNITS, reset_grant_markers, withdraw_grant_marker, write_grant_markers,
 )
@@ -738,6 +741,7 @@ def _run_once(
             "error_type": marker_failure, "occurred_at": now, "actor": actor,
         })
         raise RuntimeError("stale activation grant markers could not be removed")
+    _record_install_unmask(daemon, root=root, now=now, actor=actor)
 
     check_budget(deadline, clock)
     inputs = None
@@ -1039,6 +1043,39 @@ def _raise_edge_floor(daemon, inputs, *, now: str, actor: str) -> None:
 
 class _MarkersUnwritten(Exception):
     """Private: a grant marker could not be written (already recorded)."""
+
+
+def _record_install_unmask(daemon, *, root: Path, now: str, actor: str) -> None:
+    """Carry the installer's note of removed persistent masks into the ledger.
+
+    ADR-0025: the note is deleted only after its record is appended, so a
+    ledger that cannot be written leaves it for the next pass. A note that is
+    not the installer's is recorded as refused, with a fixed label, and left
+    in place for the operator. Nothing here grants, masks or starts a unit,
+    and no outcome of it changes what the pass decides.
+    """
+    owner_uid = 0 if root == Path("/") else os.getuid()
+    try:
+        units = read_install_unmask(root, owner_uid=owner_uid)
+    except InstallUnmaskRefused as exc:
+        daemon._record({"event_type": "activation.install_unmask_refused",
+                        "reason": exc.label, "occurred_at": now, "actor": actor})
+        return
+    except Exception:  # noqa: BLE001 - an unreadable note is refused, never trusted
+        daemon._record({"event_type": "activation.install_unmask_refused",
+                        "reason": "unreadable", "occurred_at": now, "actor": actor})
+        return
+    if units is None:
+        return
+    try:
+        daemon.ledger.append({"event_type": "activation.install_unmask_recorded",
+                              "units": units, "occurred_at": now, "actor": actor})
+    except Exception:  # noqa: BLE001 - unrecorded: the note stays for the next pass
+        return
+    try:
+        consume_install_unmask(root)
+    except OSError:
+        pass
 
 
 def _activation_ledger(root: Path) -> AuditLedger:
