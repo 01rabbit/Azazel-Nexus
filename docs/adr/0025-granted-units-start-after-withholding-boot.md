@@ -1,6 +1,8 @@
 # ADR-0025 · Granted units start in the boot after a withholding pass
 
 Status: **Proposed (2026-12-11).** Design only. Nothing here is implemented.
+The owner answered the open questions on 2026-12-11 (recorded below); the
+ADR itself is not yet accepted.
 The defect it answers was observed on the pilot machine with the prototype
 branch `proto/field-console-netroles` installed; the activation path involved
 is `main`'s, unchanged by that branch.
@@ -67,11 +69,23 @@ granted unit with no job evaluated in this boot, the status read model names
 the state, not a healthy grant. It records observations only and starts
 nothing.
 
-**The commissioning mount timeout is checked.** Installation or the
-commissioning health check refuses a commissioning mount whose
-`x-systemd.device-timeout` is lower than the runbook value. The 60-second
-setting on the pilot was a deviation from the runbooks. A check would have
-reported it instead of letting the node withhold.
+**Older persistent masks are removed by the upgrade, with a record.** The
+new controller only places and removes runtime masks, so it cannot lift a
+persistent mask an older build left behind; on such a host a granted unit
+would never start. The upgrade procedure removes the `/dev/null` links under
+`/etc/systemd/system` for the governed units and writes one ledger record
+naming each unit it unmasked. It cannot tell such a link from a mask an
+operator placed by hand; the operations document says so and tells the
+operator to re-mask, after the upgrade, any unit they had masked themselves.
+
+**The commissioning mount timeout is checked, in both places.** `install.sh`
+refuses to install, and the health check reports the node unhealthy, when the
+commissioning mount's `x-systemd.device-timeout` is below the minimum. The
+minimum is derived from the TPM unlock time measured on the machine during
+commissioning, recorded with the commissioning evidence, times a margin. The
+60-second setting on the pilot was below its measured unlock time of 51–60 s
+and below the runbooks' 300 s. Either check would have reported it instead
+of letting the node withhold.
 
 ## Alternatives considered
 
@@ -98,20 +112,28 @@ reported it instead of letting the node withhold.
   the controller no longer writes or removes persistent masks. The status
   and residue checks must not report an operator's persistent mask as
   the controller's.
-- Hosts that ran an older build carry persistent masks. The first boot on
-  the new build must not clear them silently: either the upgrade procedure
-  removes them under its own record, or the pass treats an existing
-  persistent mask as an operator's (open question 2).
+- The upgrade's removal of older persistent masks also removes any mask an
+  operator placed by hand on a governed unit. It is recorded, and the
+  operations document tells the operator to re-apply theirs.
+- A measured minimum is only as good as the measurement. A machine whose
+  unlock slows later (firmware, TPM state) can fall below it, so the health
+  check keeps reporting rather than checking once.
 
-## Open questions for the owner
+## Owner answers (2026-12-11)
 
-1. Is giving up the persistent mask acceptable, given the remaining guards
-   above?
-2. Older persistent masks: should the upgrade remove them with a ledger
-   record, or should they remain until an operator removes them?
-3. Should the timeout check be part of `install.sh`, the health check, or
-   both? Should the minimum come from the runbook value (300 s) or from a
-   measured unlock time?
+1. Giving up the persistent mask, with the remaining guards above: **yes**.
+2. Older persistent masks: **the upgrade removes them and records it**.
+3. The timeout check: **in both `install.sh` and the health check**. The
+   minimum: **derived from the measured unlock time**, not the fixed runbook
+   value.
+
+## Deferred to the implementation PR
+
+1. How the unlock time is measured during commissioning (number of boots,
+   which timestamps) and where it is recorded.
+2. The margin applied to the measurement, and what applies before a
+   measurement exists.
+3. The ledger event name and shape for the upgrade's unmask record.
 
 ## Acceptance
 
@@ -125,6 +147,11 @@ On the pilot machine:
 3. With the controller disabled, no grantable unit starts.
 4. The status read model shows "granted, not started" when a granted unit
    has no job.
+5. On a host upgraded from an older build, the persistent masks are gone
+   after the upgrade, the ledger names each one, and the next boot starts
+   the granted units.
+6. With the mount timeout set below the measured minimum, `install.sh`
+   refuses and the health check reports it.
 
 Record the boot sequence, the ledger lines and the unit timestamps for each
 case.
