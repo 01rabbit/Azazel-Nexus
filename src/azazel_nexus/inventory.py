@@ -47,6 +47,7 @@ excluded from identity: it moves between boots and driver reloads. Fabric's
 
 from __future__ import annotations
 
+import hashlib
 import re
 from dataclasses import dataclass
 from pathlib import Path
@@ -163,6 +164,25 @@ def _bus_path(device_dir: Path) -> str | None:
     return "/".join(parts) or None
 
 
+def _radio_identity(interface_dir: Path, bus_path: str | None) -> str | None:
+    """The interface's radio, named by where the radio sits (#551).
+
+    Not the kernel's ``phyN``: the kernel numbers radios in the order it
+    registers them, so a USB adapter is ``phy5`` at one boot and ``phy1`` at
+    the next, and an identity carrying the number never matches again. The
+    radio's bus position is what a physical port keeps. Two interfaces on one
+    radio (a station and an AP on the same ``phy``) share it, so the gateway's
+    "WAN and AP are different radios" check still holds. Hashed to stay short
+    and to say nothing beyond equality; ``bus_path`` already carries the
+    position itself.
+    """
+
+    phy = interface_dir / "phy80211"
+    if not bus_path or not (phy.is_symlink() or phy.exists()):
+        return None
+    return "radio:" + hashlib.sha256(bus_path.encode("utf-8")).hexdigest()[:24]
+
+
 def normalize_permanent_mac(raw: str | None) -> str | None:
     """Accept a permanent MAC only in the one form identity may use."""
 
@@ -232,15 +252,16 @@ def _observe(
         id_product = id_product or _read_text(usb_device / "idProduct")
         serial = serial or _read_text(usb_device / "serial")
 
+    bus_path = _bus_path(device_dir)
     fields: dict[str, str | None] = {
-        "bus_path": _bus_path(device_dir),
+        "bus_path": bus_path,
         "permanent_mac": normalize_permanent_mac(permanent_mac_reader(kernel_name)),
         "pci_id": f"{vendor}:{device}" if vendor and device else None,
         "usb_vid_pid": f"{id_vendor}:{id_product}" if id_vendor and id_product else None,
         "serial": serial,
         "driver": _read_link_name(device_dir / "driver"),
         "firmware_version": _read_text(device_dir / "firmware_version"),
-        "wireless_phy": _read_text(interface_dir / "phy80211" / "name"),
+        "wireless_phy": _radio_identity(interface_dir, bus_path),
         "physical_label": _read_text(device_dir / "label")
         or _read_text(interface_dir / "phys_port_name"),
     }

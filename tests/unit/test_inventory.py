@@ -312,3 +312,80 @@ def test_a_permanent_mac_never_keeps_a_trailing_line_ending(suffix: str) -> None
 
     assert normalize_permanent_mac("aa:bb:cc:dd:ee:ff" + suffix) in (None, "aa:bb:cc:dd:ee:ff")
     assert normalize_permanent_mac("aa:bb:cc:dd:ee:ff\x00") is None
+
+
+# --------------------------------------------------------------------------
+# The radio identity (#551)
+# --------------------------------------------------------------------------
+
+
+def _radio(net: Path, name: str, phy: str) -> None:
+    """A `phy80211` link to the named radio, as sysfs has it."""
+
+    radio = net.parent / "ieee80211" / phy
+    radio.mkdir(parents=True, exist_ok=True)
+    (radio / "name").write_text(phy + "\n")
+    (net / name / "phy80211").symlink_to(f"../../ieee80211/{phy}")
+
+
+def test_the_radio_identity_does_not_follow_the_kernels_phy_number(tmp_path):
+    """The kernel numbers radios in registration order. The same adapter in
+    the same port was phy5 at commissioning and phy1 at the next boot on the
+    pilot, and an identity carrying the number never matched again."""
+
+    first = _tree(tmp_path / "a", "wlan0")
+    _radio(first, "wlan0", "phy5")
+    second = _tree(tmp_path / "b", "wlan0")
+    _radio(second, "wlan0", "phy1")
+
+    (before,) = read_interfaces(first, permanent_mac_reader=a_reader())
+    (after,) = read_interfaces(second, permanent_mac_reader=a_reader())
+
+    assert before.fields["wireless_phy"] == after.fields["wireless_phy"]
+    assert before.fields["wireless_phy"].startswith("radio:")
+    assert "phy" not in before.fields["wireless_phy"].removeprefix("radio:")
+    assert len(before.fields["wireless_phy"]) <= 64
+
+
+def test_a_radio_in_another_port_is_another_radio(tmp_path):
+    net = _tree(tmp_path, "wlan0")
+    _radio(net, "wlan0", "phy0")
+    (here,) = read_interfaces(net, permanent_mac_reader=a_reader())
+
+    other = tmp_path / "other"
+    moved = _tree(other, "wlan0")
+    (moved / "wlan0" / "device").unlink()
+    bus = other / "sys" / "devices" / "pci0000:00" / "0000:05:00.0"
+    bus.mkdir(parents=True)
+    (moved / "wlan0" / "device").symlink_to("../../../devices/pci0000:00/0000:05:00.0")
+    _radio(moved, "wlan0", "phy0")
+    (there,) = read_interfaces(moved, permanent_mac_reader=a_reader())
+
+    assert here.fields["wireless_phy"] != there.fields["wireless_phy"]
+
+
+def test_two_interfaces_on_one_radio_name_the_same_radio(tmp_path):
+    """A station and an AP on one `phy` share the radio's device, so the
+    gateway's "WAN and AP are different radios" check still refuses them."""
+
+    net = _tree(tmp_path, "wlan0")
+    _radio(net, "wlan0", "phy3")
+    (net / "wlan1").mkdir()
+    (net / "wlan1" / "device").symlink_to("../../../devices/pci0000:00/0000:04:00.0")
+    (net / "wlan1" / "phy80211").symlink_to("../../ieee80211/phy3")
+
+    readouts = read_interfaces(net, permanent_mac_reader=a_reader())
+
+    assert len({item.fields["wireless_phy"] for item in readouts}) == 1
+
+
+def test_a_wired_interface_has_no_radio(tmp_path):
+    (readout,) = read_interfaces(_tree(tmp_path), permanent_mac_reader=a_reader())
+
+    assert readout.fields["wireless_phy"] is None
+
+
+def test_the_reader_never_records_the_kernels_phy_name():
+    source = (ROOT / "src" / "azazel_nexus" / "inventory.py").read_text(encoding="utf-8")
+
+    assert '"phy80211" / "name"' not in source
