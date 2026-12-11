@@ -430,6 +430,7 @@ ALLOWED = {
     "sections.gateway_observation", "sections.gateway_observation.available",
     "sections.gateway_observation.status", "sections.gateway_observation.reason_code",
     "sections.gateway_observation.valid_for_ms",
+    "sections.gateway_observation.protected_ethernet",
     # profile
     "sections.profile", *(f"sections.profile.{k}" for k in (
         "status", "reason_code", "profile", "usable_mib", "source", "source.kind",

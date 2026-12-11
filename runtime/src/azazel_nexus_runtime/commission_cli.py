@@ -83,9 +83,14 @@ def run_hil_preflight(preflight, args, source, out, err) -> int:
             return False
         names = []
         for role in GATEWAY_ROLES:
+            path = getattr(topology, role)
+            if path is None:
+                # The signed absence of a protected Ethernet path (ADR-0026).
+                names.append(None)
+                continue
             matched = [
                 item.kernel_name for item in readouts
-                if item.is_commissionable and GatewayDraft.composite(item) == getattr(topology, role)
+                if item.is_commissionable and GatewayDraft.composite(item) == path
             ]
             if len(matched) != 1:
                 return False

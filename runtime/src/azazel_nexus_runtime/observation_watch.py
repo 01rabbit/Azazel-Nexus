@@ -36,7 +36,7 @@ STATUS = Path("/run/azazel-observation/status.json")
 SCHEMA = "azazel-nexus/observation-status/1"
 GATEWAY_STATUS = Path("/run/azazel-gateway-observation/status.json")
 GATEWAY_SOURCE = GATEWAY_STATUS.parent / "source/acquisition.json"
-GATEWAY_SCHEMA = "azazel-nexus/observation-status/2"
+GATEWAY_SCHEMA = "azazel-nexus/observation-status/3"
 INTERVAL = 0.5
 _RTMGRP_LINK = 1
 _RTM_DELLINK = 17
@@ -59,17 +59,21 @@ class Ticket:
     key: bytes
     bindings: tuple[Binding, ...]
     marker: MarkerIdentity
+    #: False only for a gateway ticket whose signed topology has no protected
+    #: Ethernet port (ADR-0026); then bindings are the WAN and the AP.
+    wired_signed: bool = True
 
 
 @dataclass(frozen=True)
 class GatewayLinks:
     wan: int
-    wired: int
+    wired: int | None  # None: no protected Ethernet port was signed (ADR-0026)
     ap: int
     bridge: int
 
     def selected(self) -> frozenset[int]:
-        return frozenset((self.wan, self.wired, self.ap, self.bridge))
+        return frozenset(index for index in (self.wan, self.wired, self.ap, self.bridge)
+                         if index is not None)
 
 
 def read_ticket(boot_id: str, *, gateway: bool = False) -> Ticket:
@@ -91,16 +95,21 @@ def read_ticket(boot_id: str, *, gateway: bool = False) -> Ticket:
             or type(marker) is not list or len(marker) != 3
             or any(type(value) is not int or value < 0 for value in marker)):
         raise ValueError("observation ticket data refused")
+    wired_signed = True
     if gateway:
         if type(bindings) is not dict or set(bindings) != set(GATEWAY_ROLES):
             raise ValueError("gateway observation bindings refused")
-        bindings = [bindings[role] for role in GATEWAY_ROLES]
+        # Only the protected Ethernet role may be null, its signed absence.
+        if any(bindings[role] is None for role in GATEWAY_ROLES if role != "protected_wired"):
+            raise ValueError("gateway observation bindings refused")
+        wired_signed = bindings["protected_wired"] is not None
+        bindings = [bindings[role] for role in GATEWAY_ROLES if bindings[role] is not None]
     elif type(bindings) is not list or len(bindings) > 64:
         raise ValueError("passive observation bindings refused")
     parsed = tuple(_binding(binding) for binding in bindings)
     if len({binding.selector for binding in parsed}) != len(parsed):
         raise ValueError("duplicate observation binding")
-    return Ticket(bytes.fromhex(key), parsed, MarkerIdentity(*marker))
+    return Ticket(bytes.fromhex(key), parsed, MarkerIdentity(*marker), wired_signed)
 
 
 def _binding(raw) -> Binding:
@@ -153,7 +162,11 @@ def resolve_gateway(ticket: Ticket) -> GatewayLinks:
     from .gateway_topology import read_gateway_topology
 
     links, snapshot = _resolved_links(ticket)
-    ((wan, wan_index), (wired, wired_index), (ap, ap_index)) = links
+    if ticket.wired_signed:
+        ((wan, wan_index), (wired, wired_index), (ap, ap_index)) = links
+    else:
+        ((wan, wan_index), (ap, ap_index)) = links
+        wired, wired_index = None, None
     try:
         bridge = read_gateway_topology(wan, wired, ap, snapshot)
     except (OSError, ValueError):
@@ -211,6 +224,11 @@ def _publish(path: Path, boot_id: str, state: str, reason: str,
                     watch_started_ticks=process_ticks)
     if gateway:
         document["acquisition_epoch"] = epoch
+        # What the signed topology says about a protected Ethernet port
+        # (ADR-0026), known only from the ticket of a ready watcher.
+        document["protected_ethernet"] = (
+            None if ticket is None or state != "ready"
+            else "signed" if ticket.wired_signed else "none_signed")
     _replace(path, json.dumps(document, separators=(",", ":")).encode() + b"\n", 0o644)
 
 

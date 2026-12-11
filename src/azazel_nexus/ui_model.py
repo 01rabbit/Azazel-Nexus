@@ -190,7 +190,9 @@ def project(view, *, origin: dict, served_at: str, setup=None,
             else:
                 model["sections"][name] = copied
         elif name in {"observation", "gateway_observation"}:
-            from .observation_status import MAX_READY_AGE_MS, read_public_section
+            from .observation_status import (
+                MAX_READY_AGE_MS, read_protected_ethernet, read_public_section,
+            )
 
             copied = read_public_section(sections[name])
             if copied is None:
@@ -199,6 +201,9 @@ def project(view, *, origin: dict, served_at: str, setup=None,
                 valid_for = sections[name].get("valid_for_ms")
                 if copied["available"] and type(valid_for) is int and 0 <= valid_for <= MAX_READY_AGE_MS:
                     copied["valid_for_ms"] = valid_for
+                protected_ethernet = read_protected_ethernet(sections[name])
+                if name == "gateway_observation" and protected_ethernet is not None:
+                    copied["protected_ethernet"] = protected_ethernet
                 model["sections"][name] = copied
         else:
             model["sections"][name] = _copy(sections[name])

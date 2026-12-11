@@ -460,6 +460,10 @@
     "invalid": [
       "壊れている",
       "bad"
+    ],
+    "none_signed": [
+      "なし（署名済み）",
+      "info"
     ]
   },
   "reasons": {
@@ -752,7 +756,8 @@
     "promoted": "導入済み",
     "rollback_target": "戻し先の世代",
     "possibility": "メモリ区分ごとの profile（参考）",
-    "leaf": "読んだ写し（operator＝運用者用 leaf、ui＝UI 用コピー）"
+    "leaf": "読んだ写し（operator＝運用者用 leaf、ui＝UI 用コピー）",
+    "protected_ethernet": "保護側 Ethernet"
   },
   "texts": {
     "The recorded ceiling is not a grant or admission; provider admission remains closed.": "記録された上限は許可でも承認でもありません。provider admission は閉じたままです。",
