@@ -519,7 +519,14 @@ if [ -n "$unmasked" ]; then
     echo "The next activation pass records them. If you had masked any of"
     echo "these yourself, mask it again with: systemctl mask --runtime <unit>"
 fi
+# A re-run in the same boot, or after a pass that withheld, finds the runtime
+# mask already there, and `systemctl enable` refuses a masked unit. Lift it
+# only for the enable and put it back at once: no start job is queued in
+# between, because only the boot transaction queues one.
 for unit in $GRANTABLE_UNITS; do
+    if [ "$(readlink "/run/systemd/system/$unit" 2>/dev/null)" = /dev/null ]; then
+        systemctl unmask --runtime "$unit"
+    fi
     systemctl enable "$unit"
     systemctl mask --runtime "$unit"
 done
