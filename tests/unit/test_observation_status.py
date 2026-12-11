@@ -174,7 +174,8 @@ with open(sys.argv[1], sys.argv[2]) as stream:
 
 def test_gateway_read_requires_own_marker_and_hides_acquisition_epoch(snapshot, monkeypatch):
     epoch = "01020304-0506-4708-890a-0b0c0d0e0f00"
-    gateway = dict(snapshot, schema=status.GATEWAY_STATUS_SCHEMA, acquisition_epoch=epoch)
+    gateway = dict(snapshot, schema=status.GATEWAY_STATUS_SCHEMA, acquisition_epoch=epoch,
+                   protected_ethernet="signed")
     seen = []
     monkeypatch.setattr(status, "_read_document", lambda *args: gateway if args else snapshot)
     monkeypatch.setattr(status, "_watch_is_live", lambda *args: True)
@@ -190,3 +191,61 @@ def test_gateway_read_requires_own_marker_and_hides_acquisition_epoch(snapshot, 
     gateway["acquisition_epoch"] = epoch
     monkeypatch.setattr(status, "inspect_grant_marker", lambda unit: None)
     assert status.observation_state("gateway").reason_code == "observation_grant_changed"
+
+
+def _gateway_reader(snapshot, monkeypatch, **fields):
+    epoch = "01020304-0506-4708-890a-0b0c0d0e0f00"
+    gateway = dict(snapshot, schema=status.GATEWAY_STATUS_SCHEMA, acquisition_epoch=epoch, **fields)
+    monkeypatch.setattr(status, "_read_document", lambda *args: gateway if args else snapshot)
+    monkeypatch.setattr(status, "_watch_is_live", lambda *args: True)
+    monkeypatch.setattr(status, "inspect_grant_marker", lambda unit: MARKER)
+    return gateway
+
+
+@pytest.mark.parametrize("word", ["signed", "none_signed"])
+def test_gateway_reports_what_the_signed_topology_says_of_protected_ethernet(snapshot, monkeypatch, word):
+    """ADR-0026: the ready watcher's word reaches the state, nothing else does."""
+    _gateway_reader(snapshot, monkeypatch, protected_ethernet=word)
+    ready = status.observation_state("gateway")
+    assert ready.available and ready.protected_ethernet == word
+    assert status.read_protected_ethernet(
+        {**status.public_section(ready), "protected_ethernet": word}) == word
+
+
+@pytest.mark.parametrize("word", [None, "none", "absent", 0, True])
+def test_gateway_refuses_an_unknown_protected_ethernet_word_when_ready(snapshot, monkeypatch, word):
+    _gateway_reader(snapshot, monkeypatch, protected_ethernet=word)
+    assert not status.observation_state("gateway").available
+
+
+def test_gateway_refuses_the_current_schema_without_the_protected_ethernet_field(snapshot, monkeypatch):
+    _gateway_reader(snapshot, monkeypatch)
+    assert not status.observation_state("gateway").available
+
+
+def test_an_earlier_gateway_watcher_is_still_read_and_says_nothing_of_ethernet(snapshot, monkeypatch):
+    gateway = _gateway_reader(snapshot, monkeypatch)
+    gateway["schema"] = "azazel-nexus/observation-status/2"
+    ready = status.observation_state("gateway")
+    assert ready.available and ready.protected_ethernet is None
+    gateway["protected_ethernet"] = "signed"
+    assert not status.observation_state("gateway").available
+
+
+def test_a_withdrawn_gateway_carries_no_protected_ethernet_word(snapshot, monkeypatch):
+    gateway = _gateway_reader(snapshot, monkeypatch, protected_ethernet="none_signed")
+    gateway.update(state="commissioning_required", reason="observation_identity_changed",
+                   grant_marker=None, watch_pid=None, watch_started_ticks=None,
+                   acquisition_epoch=None)
+    assert status.observation_state("gateway") == status._UNAVAILABLE
+    gateway["protected_ethernet"] = None
+    withdrawn = status.observation_state("gateway")
+    assert withdrawn.status == "commissioning_required" and withdrawn.protected_ethernet is None
+
+
+@pytest.mark.parametrize("raw", [
+    None, {"available": False, "protected_ethernet": "none_signed"},
+    {"available": True, "protected_ethernet": "maybe"}, {"available": True},
+])
+def test_the_ui_boundary_reads_no_protected_ethernet_word_it_cannot_trust(raw):
+    assert status.read_protected_ethernet(raw) is None

@@ -136,3 +136,26 @@ def test_gateway_references_must_be_distinct_in_signed_manifest(gateway_record, 
     reasons = []
     validate_gateway_gate(gateway_record, manifest, reasons)
     assert any("gateway artifacts" in reason or "gateway evidence artifacts" in reason for reason in reasons)
+
+
+def test_a_gateway_signed_without_protected_ethernet_records_the_role_as_null(gateway_record):
+    """ADR-0026: the key stays; null is the signed absence, and only for that role."""
+    gateway_record["observations"]["roles"]["protected_wired"] = None
+    reasons = []
+    validate_gateway_gate(gateway_record, _manifest(gateway_record), reasons)
+    assert reasons == []
+
+
+@pytest.mark.parametrize("role", ["wan", "protected_ap"])
+def test_only_the_protected_ethernet_role_may_be_null(gateway_record, role):
+    gateway_record["observations"]["roles"][role] = None
+    reasons = []
+    validate_gateway_gate(gateway_record, _manifest(gateway_record), reasons)
+    assert any("distinct authenticated physical roles" in reason for reason in reasons)
+
+
+def test_the_protected_ethernet_role_may_not_be_left_out(gateway_record):
+    del gateway_record["observations"]["roles"]["protected_wired"]
+    reasons = []
+    validate_gateway_gate(gateway_record, _manifest(gateway_record), reasons)
+    assert any("distinct authenticated physical roles" in reason for reason in reasons)

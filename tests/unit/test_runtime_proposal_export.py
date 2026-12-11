@@ -10,7 +10,7 @@ from nacl.signing import SigningKey
 from azazel_nexus import commissioning_draft, wizard
 from azazel_nexus.commissioning_evidence import verify_commissioning_evidence
 from azazel_nexus.fabric_boundary import CommissioningRecordUnavailable, restore_commissioning_inputs
-from azazel_nexus.commissioning import confirm_roles
+from azazel_nexus.commissioning import CommissioningRefused, confirm_roles
 from azazel_nexus.commissioning_draft import DraftRefused, draft_bytes
 from azazel_nexus.commissioning_approval import commissioning_proposal_payload
 from azazel_nexus.operator_trust import ApprovalRefused
@@ -278,6 +278,125 @@ def test_gateway_wizard_and_proposal_export_produce_verified_evidence(export_sco
     document["gateway_topology"]["protected_wired"] = document["gateway_topology"]["wan"]
     with pytest.raises(CommissioningRecordUnavailable):
         restore_commissioning_inputs(document)
+
+
+def test_a_gateway_signed_without_protected_ethernet_exports_and_verifies(export_scope, monkeypatch):
+    """ADR-0026: two radios and no cable; the absence is asked for and signed."""
+    ports = (
+        (export_scope.readout, "observation"),
+        (InterfaceReadout("wlan-up", {
+            **export_scope.readout.fields, "bus_path": "usb/radio-up",
+            "permanent_mac": "02:00:00:00:00:02", "wireless_phy": "phy1",
+        }), "wan"),
+        (InterfaceReadout("radio0", {
+            **export_scope.readout.fields, "bus_path": "pci/radio",
+            "permanent_mac": "02:00:00:00:00:04", "wireless_phy": "phy0",
+        }), "protected_ap"),
+    )
+    hardware = replace(export_scope.hardware, interfaces=tuple(port for port, _ in ports))
+    proposal = hardware.commissioning_proposal()
+    roles = {port.kernel_name: role for port, role in ports}
+    answers = iter(roles[port.kernel_name] for port in proposal.commissionable)
+    prompts = []
+
+    def confirm(prompt):
+        prompts.append(prompt)
+        return True
+
+    record = wizard.commission(
+        proposal, ask=lambda _prompt, choices: next(answers), confirm=confirm,
+        operator="operator-a", at=hardware.collected_at, profiles_present=(), gateway=True,
+    )
+    assert prompts[0] == wizard.NO_PROTECTED_ETHERNET_PROMPT
+    assert "Protected Ethernet: none (signed)." in prompts[1]
+    assert record.gateway_topology.protected_wired is None
+    draft = draft_bytes(record)
+    assert json.loads(draft)["record"]["gateway_topology"]["protected_wired"] is None
+    draft_signature = export_scope.key.sign(
+        approval_message(ApprovalPurpose.COMMISSIONING, draft)
+    ).signature
+
+    def collect(*, permanent_mac_reader, gateway):
+        assert gateway
+        assert permanent_mac_reader("synthetic0") == "02:00:00:00:00:01"
+        return hardware
+
+    monkeypatch.setattr(proposal_export, "collect_hardware_observations", collect)
+    monkeypatch.setattr(proposal_export, "read_draft_review_inputs", lambda: (draft, draft_signature))
+    _set_interactive(monkeypatch)
+    assert commission_cli.main(["proposal-export", "--operator", "operator-a"]) == 0
+    [payload] = export_scope.writes
+    document = json.loads(payload)
+    assert document["schema"] == "azazel-nexus/commissioning-proposal/v5"
+    assert "protected_wired" in document["gateway_topology"]
+    assert document["gateway_topology"]["protected_wired"] is None
+    context = restore_commissioning_inputs(document)
+    signature = export_scope.key.sign(
+        approval_message(ApprovalPurpose.COMMISSIONING_PROPOSAL, payload)
+    ).signature
+    evidence = verify_commissioning_evidence(
+        trust=export_scope.trust, expected_payload=payload, payload=payload, signature=signature,
+        node_id=context["inventory"].node_id, current_inventory=context["inventory"],
+        protection_key=b"p" * 32,
+    )
+    assert evidence.gateway_topology.protected_wired is None
+    assert not evidence.gateway_topology.wired_signed
+    assert evidence.gateway_topology.wan.bus_path == "usb/radio-up"
+    assert evidence.gateway_topology.protected_ap.bus_path == "pci/radio"
+
+    silent = json.loads(payload)
+    del silent["gateway_topology"]["protected_wired"]
+    with pytest.raises(CommissioningRecordUnavailable):
+        restore_commissioning_inputs(silent)
+    for role in ("wan", "protected_ap"):
+        nulled = json.loads(payload)
+        nulled["gateway_topology"][role] = None
+        with pytest.raises(CommissioningRecordUnavailable):
+            restore_commissioning_inputs(nulled)
+
+
+def test_declining_the_signed_absence_writes_no_gateway(export_scope):
+    ports = (
+        (InterfaceReadout("wlan-up", {
+            **export_scope.readout.fields, "bus_path": "usb/radio-up",
+            "permanent_mac": "02:00:00:00:00:02", "wireless_phy": "phy1",
+        }), "wan"),
+        (InterfaceReadout("radio0", {
+            **export_scope.readout.fields, "bus_path": "pci/radio",
+            "permanent_mac": "02:00:00:00:00:04", "wireless_phy": "phy0",
+        }), "protected_ap"),
+    )
+    hardware = replace(export_scope.hardware, interfaces=tuple(port for port, _ in ports))
+    proposal = hardware.commissioning_proposal()
+    roles = {port.kernel_name: role for port, role in ports}
+    answers = iter(roles[port.kernel_name] for port in proposal.commissionable)
+    with pytest.raises(CommissioningRefused, match="absence was not confirmed"):
+        wizard.commission(
+            proposal, ask=lambda _prompt, choices: next(answers), confirm=lambda _prompt: False,
+            operator="operator-a", at=hardware.collected_at, profiles_present=(), gateway=True,
+        )
+
+
+def test_one_radio_cannot_be_signed_as_both_wan_and_ap(export_scope):
+    ports = (
+        (InterfaceReadout("wlan-up", {
+            **export_scope.readout.fields, "bus_path": "usb/radio-up",
+            "permanent_mac": "02:00:00:00:00:02", "wireless_phy": "phy0",
+        }), "wan"),
+        (InterfaceReadout("radio0", {
+            **export_scope.readout.fields, "bus_path": "pci/radio",
+            "permanent_mac": "02:00:00:00:00:04", "wireless_phy": "phy0",
+        }), "protected_ap"),
+    )
+    hardware = replace(export_scope.hardware, interfaces=tuple(port for port, _ in ports))
+    proposal = hardware.commissioning_proposal()
+    roles = {port.kernel_name: role for port, role in ports}
+    answers = iter(roles[port.kernel_name] for port in proposal.commissionable)
+    with pytest.raises(CommissioningRefused, match="different radios"):
+        wizard.commission(
+            proposal, ask=lambda _prompt, choices: next(answers), confirm=lambda _prompt: True,
+            operator="operator-a", at=hardware.collected_at, profiles_present=(), gateway=True,
+        )
 
 
 def test_cli_exports_to_real_private_fixed_file_and_refuses_overwrite(

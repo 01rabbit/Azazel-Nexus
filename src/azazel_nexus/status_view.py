@@ -1269,6 +1269,8 @@ def build(
         "observation": {**public_section(observation), "valid_for_ms": observation.valid_for_ms},
         "gateway_observation": {
             **public_section(gateway_observation), "valid_for_ms": gateway_observation.valid_for_ms,
+            # ADR-0026: what the ready watcher's signed topology says.
+            "protected_ethernet": gateway_observation.protected_ethernet,
         },
         "integration": _integration(integration, broker, terminal),
         "fabric": _fabric(report),
@@ -1331,6 +1333,8 @@ def render_text(status: StatusView, out: TextIO) -> None:
         observation = s.get(key)
         if observation is not None:
             print(f"{label}: {observation['status']} ({observation['reason_code']})", file=out)
+            if observation.get("protected_ethernet") == "none_signed":
+                print("    protected Ethernet: none (signed)", file=out)
     from .operator_snapshots import GATEWAY_OBSERVED_UNITS
 
     services = s.get("services")

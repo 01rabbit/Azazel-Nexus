@@ -1456,8 +1456,13 @@
       if (reading && reading.status === "ready" && !observationCurrent(entry[0])) {
         reading = { status: "unavailable", reason_code: "observation_status_stale" };
       }
+      // ADR-0026: a gateway signed with no protected Ethernet port says so.
+      var signedAbsence = entry[0] === "gateway_observation" && reading
+        && reading.protected_ethernet === "none_signed";
       c[entry[0]] = reading ? card(entry[1], reading.status, {
-        reason: reading.reason_code, time: evaluatedAt()
+        reason: reading.reason_code, time: evaluatedAt(),
+        children: signedAbsence
+          ? [kv([[keyLabel("protected_ethernet"), badge(reading.protected_ethernet)]])] : undefined
       }) : pendingCard(entry[1], entry[0]);
     });
     var services = section("services");

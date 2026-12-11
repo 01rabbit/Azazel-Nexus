@@ -88,7 +88,7 @@ from typing import Any, Sequence
 
 from azazel_nexus.capability import CapabilityState
 from azazel_nexus.commissioning import (
-    CommissioningRefused, GatewayScope, GATEWAY_ROLES, GATEWAY_SCOPE_FIELDS,
+    CommissioningRefused, GatewayScope, GATEWAY_ROLES, GATEWAY_SCOPE_FIELDS, OPTIONAL_GATEWAY_ROLE,
 )
 from azazel_nexus.inventory import InterfaceReadout
 
@@ -818,12 +818,22 @@ class GatewayTopology:
     """Nexus gateway paths backed by Fabric composite selectors."""
 
     wan: Any
-    protected_wired: Any
+    protected_wired: Any  # a selector, or None: the signed absence of ADR-0026
     protected_ap: Any
     bridge: str = "br0"
     scope: GatewayScope = GatewayScope()
 
+    @property
+    def wired_signed(self) -> bool:
+        return self.protected_wired is not None
+
     def paths(self) -> dict[str, Any]:
+        """The signed physical paths; a signed-absent wired path is not one."""
+        paths = dict(wan=self.wan, protected_wired=self.protected_wired, protected_ap=self.protected_ap)
+        return {role: path for role, path in paths.items() if path is not None}
+
+    def document_paths(self) -> dict[str, Any]:
+        """Every gateway role, the signed-absent one as None."""
         return dict(wan=self.wan, protected_wired=self.protected_wired, protected_ap=self.protected_ap)
 
 
@@ -832,8 +842,11 @@ def _validate_gateway_topology(gateway, inventory, topology_profile):
     if (type(gateway) is not GatewayTopology or gateway.bridge != "br0"
             or type(gateway.scope) is not GatewayScope):
         raise ValueError
+    if gateway.wan is None or gateway.protected_ap is None:
+        raise ValueError
     occupied = {identify_interface(inventory.interfaces, assignment.selector).interface_key
                 for assignment in topology_profile.commissioned_assignments}
+    phys = {}
     for role, selector in gateway.paths().items():
         if type(selector) is not InterfaceIdentitySelector:
             raise ValueError
@@ -848,6 +861,10 @@ def _validate_gateway_topology(gateway, inventory, topology_profile):
         ):
             raise ValueError
         occupied.add(identity.interface_key)
+        phys[role] = identity.wireless_phy
+    if phys["wan"] and phys["wan"] == phys["protected_ap"]:
+        # ADR-0026: the upstream station and the protected AP are different radios.
+        raise ValueError
 
 
 def project_gateway_topology(draft, *, inventory, topology_profile) -> GatewayTopology | None:
@@ -864,7 +881,8 @@ def project_gateway_topology(draft, *, inventory, topology_profile) -> GatewayTo
         gateway = GatewayTopology(**{
             role: InterfaceIdentitySelector.model_validate(dict(composite))
             for role, composite in draft.paths().items()
-        }, bridge=draft.bridge, scope=draft.scope)
+        }, **({} if draft.wired_signed else {"protected_wired": None}),
+            bridge=draft.bridge, scope=draft.scope)
         _validate_gateway_topology(gateway, inventory, topology_profile)
         return gateway
     except (ImportError, ValueError, TypeError, AttributeError, IdentityUnavailable):
@@ -875,7 +893,8 @@ def gateway_topology_document(gateway, *, inventory, topology_profile) -> dict:
     try:
         _validate_gateway_topology(gateway, inventory, topology_profile)
         return {"bridge": gateway.bridge, **gateway.scope.document(), **{
-            role: selector.model_dump(mode="json") for role, selector in gateway.paths().items()
+            role: None if selector is None else selector.model_dump(mode="json")
+            for role, selector in gateway.document_paths().items()
         }}
     except (ImportError, ValueError, TypeError, AttributeError, IdentityUnavailable):
         raise CommissioningRecordUnavailable("gateway topology unavailable or inconsistent") from None
@@ -962,8 +981,11 @@ def restore_commissioning_inputs(document: dict) -> dict:
             if type(gateway) is not dict or set(gateway) != {"bridge", *GATEWAY_ROLES, *GATEWAY_SCOPE_FIELDS}:
                 raise ValueError
             scope = GatewayScope(**{field: gateway[field] for field in GATEWAY_SCOPE_FIELDS})
+            # The wired key is always present; null is its signed absence
+            # (ADR-0026) and no other role may be null.
             topology = GatewayTopology(**{
-                role: InterfaceIdentitySelector.model_validate(gateway[role]) for role in GATEWAY_ROLES
+                role: None if role == OPTIONAL_GATEWAY_ROLE and gateway[role] is None
+                else InterfaceIdentitySelector.model_validate(gateway[role]) for role in GATEWAY_ROLES
             }, bridge=gateway["bridge"], scope=scope)
             _validate_gateway_topology(topology, context["inventory"], context["topology_profile"])
             context["gateway_topology"] = topology
