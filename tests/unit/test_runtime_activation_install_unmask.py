@@ -154,6 +154,19 @@ def test_the_installer_enables_and_runtime_masks_the_grantable_units_only():
     assert not persistent & GRANTABLE_UNITS
 
 
+def test_a_rerun_lifts_the_runtime_mask_only_for_the_enable():
+    """`systemctl enable` refuses a runtime-masked unit, and a re-run of the
+    installer finds the mask it, or a withholding pass, left in /run."""
+    script = _installer()
+    loop = script[script.index("for unit in $GRANTABLE_UNITS; do\n    if [ \"$(readlink"):]
+    loop = loop[:loop.index("\ndone\n")]
+    lines = [line.strip() for line in loop.splitlines()]
+    assert lines.index('systemctl unmask --runtime "$unit"') < lines.index('systemctl enable "$unit"')
+    assert lines.index('systemctl enable "$unit"') < lines.index('systemctl mask --runtime "$unit"')
+    assert '"/run/systemd/system/$unit"' in loop
+    assert "/etc/systemd/system" not in loop
+
+
 def test_the_installer_writes_the_note_the_controller_reads():
     script = _installer()
     assert "/" + INSTALL_UNMASK_NOTE in script
