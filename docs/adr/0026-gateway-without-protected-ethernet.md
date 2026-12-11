@@ -1,7 +1,7 @@
 # ADR-0026 · A gateway with no protected Ethernet port
 
-Status: **proposed (2026-12-11).** Owner request, not yet decided. Nothing
-here is implemented; implementation is a separate PR. This amends one part of
+Status: **accepted (2026-12-11), owner decision.** Nothing here is
+implemented; implementation is a separate PR. This amends one part of
 [ADR-0018](0018-gateway-observation.md) (the required protected Ethernet
 selector) and leaves the rest of it as decided.
 
@@ -99,8 +99,7 @@ choice is the operator's, signed with the rest of the topology.
 - A Wi-Fi WAN drops more often than a cable. Under ADR-0018 each drop
   withdraws observation until the next boot. That is conservative but may
   leave the node unobserved for long periods in a weak signal area.
-  Question 2 below asks whether to keep that rule unchanged for a wireless
-  WAN.
+  The owner kept that rule unchanged for a wireless WAN (answer 2 below).
 - The WAN station is exposed to the upstream radio network. Management on
   the WAN is still rejected, and the WAN is still outside `br0`. The
   upstream network's own security (WPA2/WPA3) is the provisioning's
@@ -115,20 +114,20 @@ choice is the operator's, signed with the rest of the topology.
   quietly treats a missing wired path as "none" would turn an unread field
   into a signed absence.
 
-## Questions for the owner
+## Owner answers (2026-12-11)
 
-1. Is "no protected Ethernet" a choice the operator makes and signs at
-   commissioning (proposed), rather than something inferred from the
-   hardware present?
-2. A wireless WAN that loses its association: keep ADR-0018's rule (the
-   scope is withdrawn for the rest of the boot; proposed), or allow it to
-   reopen when the association returns?
-3. Status and the UI: show the signed absence as a line ("protected
-   Ethernet: none, signed") (proposed), or show nothing for it?
-4. Does a gateway commissioned this way count for the first-light gateway
-   acceptance ([#511](https://github.com/01rabbit/Azazel-Nexus/issues/511)),
-   with the protected Ethernet rows of the gateway runbook recorded as "not
-   applicable: none signed" (proposed)?
+All four as proposed:
+
+1. "No protected Ethernet" is **chosen and signed by the operator at
+   commissioning**, never inferred from the hardware present.
+2. A wireless WAN that loses its association **withdraws the scope for the
+   rest of the boot**, as ADR-0018 provides for any lost device.
+3. Status and the UI **show the signed absence as a line** ("protected
+   Ethernet: none, signed").
+4. A gateway commissioned this way **counts for the first-light gateway
+   acceptance** ([#511](https://github.com/01rabbit/Azazel-Nexus/issues/511)).
+   The protected Ethernet rows of the gateway runbook are recorded as "not
+   applicable: none signed".
 
 ## Deferred to the implementation PR
 
@@ -147,8 +146,8 @@ On the pilot machine:
    is captured on `br0` and appears in status and the audit as one event.
 2. Adding a wired port to `br0` withdraws the scope, and the record says
    why.
-3. Disassociating the WAN withdraws the scope as a lost device (or as the
-   answer to question 2 decides); the local console recovers.
+3. Disassociating the WAN withdraws the scope as a lost device for the rest
+   of the boot; the local console recovers.
 4. A commission that names the same radio for WAN and AP is refused.
 5. In CI: a three-path proposal signed before this change verifies with the
    same digest and grants as before; a proposal with the wired field missing
