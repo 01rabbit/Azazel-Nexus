@@ -305,8 +305,9 @@ in `ui_model.UI_SECTIONS`.
 ## Operations (ADR-0028, backend only)
 
 Status: **implemented, not verified.** Unit tests only
-(`tests/unit/test_opsd.py`); nothing has run on a systemd host with polkit or
-on hardware, and the page has no button for these routes yet.
+(`tests/unit/test_opsd.py`, `tests/unit/test_opsd_netroles.py`); nothing has
+run on a systemd host with polkit, with `CAP_NET_ADMIN` as `azops`, or on
+hardware, and the page has no button for these routes yet.
 
 `az-ui` performs no operation itself. For a logged-in operator it passes a
 request to `az-opsd` (account `azops`) over `/var/lib/azazel/run/ops/ops.sock`.
@@ -323,17 +324,36 @@ path); `ui_serve.py` still makes no socket.
 | `POST /api/ops/service-restart` | `service.restart` | `{"unit": "<one of ops_contract.RESTARTABLE_UNITS>"}` |
 | `POST /api/ops/ap-details` | `ap.details` | `{}` |
 | `GET /api/ops/records` | `records.recent` | none |
+| `GET /api/ops/net-state` | `net.state` | none |
+| `POST /api/ops/net-plan` | `net.plan` | `{"roles": {"<interface>": "external" \| "internal" \| "unused", ...}}` |
+| `POST /api/ops/net-apply` | `net.apply` (fresh) | `{"roles": {...}, "plan": "<the digest net.plan returned>"}` |
+| `POST /api/ops/net-confirm` | `net.confirm` (fresh) | `{}` |
+| `POST /api/ops/net-rollback` | `net.rollback` | `{}` |
 
 A POST needs the session and its CSRF token like logout. A verb flagged
-fresh in `ops_contract.VERBS` (none yet; network roles and re-commissioning
-will be) is refused with `login_again` when the session's login is older than
-900 s (D4), and nothing else is asked. A saved fixture performs no operation
+fresh in `ops_contract.VERBS` (`net.apply` and `net.confirm`;
+re-commissioning will be too) is refused with `login_again` when the
+session's login is older than 900 s (D4), and nothing else is asked. Undoing
+(`net.rollback`) is never behind a fresh login. A saved fixture performs no operation
 (`demo_no_operations`). Each answer is `{"code", "message"}` with the code's
 one Japanese sentence from `ops_contract.RESULT_SENTENCES_JA` (D7), plus a
 `request_id` and, for `ap.details`, the SSID, passphrase, security and a QR
 matrix (`qr_rows`, rows of `0`/`1`, which the page will draw with DOM
 elements; the CSP allows no `data:` image). The service and its ledger are
 described in [operations](operations.md#operator-console-operations-az-opsd-adr-0028).
+
+Network roles (D6 a): `net-state` lists the physical devices (`interface`,
+`label`, `kind`, carrier, bridge port, IPv4 addresses, whether it carries
+the management path), the roles the node runs now as read back, the access
+point's radio, `br0`'s address and a pending apply with its remaining
+seconds. `net-plan` returns `plan` (a digest), the roles, `errors` and
+`warnings` (each `{"code", "interface", "message"}`, the sentence from
+`ops_contract.NET_NOTES_JA`), the `steps` and the `ruleset` that apply would
+run, and `rollback_seconds` (180). Apply sends the roles and that digest
+back; if the node changed in between it answers `net_plan_changed` and
+changes nothing. After `net_applied` the page has 180 s to send
+`net-confirm`; otherwise `az-opsd` undoes the change by itself. The screen
+that uses these routes is a later PR.
 
 ## Enabling it on a node
 

@@ -12,10 +12,14 @@ The verbs (ADR-0028 D6, this PR's part):
 | `service.restart` | no | `RestartUnit` of one unit from `RESTARTABLE_UNITS` |
 | `ap.details` | no | the access point's SSID and passphrase, for joining |
 | `records.recent` | no | the newest operation records (read-only, not itself recorded) |
+| `net.state` | no | the network devices, their roles now and a pending apply (read-only, not recorded) |
+| `net.plan` | no | the operator's roles, validated, and what applying them would change (changes nothing, not recorded) |
+| `net.apply` | yes | apply that plan, and undo it after `NET_ROLLBACK_S` unless confirmed |
+| `net.confirm` | yes | keep the pending apply |
+| `net.rollback` | no | undo the pending apply now |
 
-Network roles and re-commissioning (D6 a, b) are later PRs; they will be the
-first verbs with `fresh=True`. The freshness mechanism is here already and is
-tested with a test-only verb.
+Undoing is never behind a fresh login: it is the safe direction, and the
+automatic revert does it anyway. Re-commissioning (D6 b) is a later PR.
 
 Every result code maps to one plain Japanese sentence that says what to do
 next (D7, `RESULT_SENTENCES_JA`). The UI's labels take their wording from
@@ -27,6 +31,8 @@ from __future__ import annotations
 __all__ = [
     "FRESH_LOGIN_S",
     "GOVERNED_RESTARTABLE_UNITS",
+    "NET_NOTES_JA",
+    "NET_ROLLBACK_S",
     "OPS_LEDGER",
     "OPS_SOCKET",
     "OPS_SOCKET_DIRECTORY",
@@ -35,6 +41,7 @@ __all__ = [
     "RECORDS_LIMIT",
     "RESTARTABLE_UNITS",
     "RESULT_SENTENCES_JA",
+    "UI_GET_ROUTES",
     "UI_ROUTES",
     "VERBS",
 ]
@@ -53,6 +60,12 @@ OPS_LEDGER = f"{OPS_STATE_DIRECTORY}/ops.jsonl"
 
 #: A login made within this many seconds is fresh (D4: 15 minutes).
 FRESH_LOGIN_S = 900
+
+#: An applied network role assignment that is not confirmed within this many
+#: seconds is undone (D6 a). The field console prototype's value: long
+#: enough to walk to the protected LAN or the uplink and check a connection,
+#: short enough that a change which cut the operator off comes back soon.
+NET_ROLLBACK_S = 180
 
 #: Governed loop units (they carry this boot's grant marker condition) that
 #: an operator may restart. `az-opsd` refuses a restart of one whose grant
@@ -87,12 +100,27 @@ VERBS = {
     "service.restart": False,
     "ap.details": False,
     "records.recent": False,
+    "net.state": False,
+    "net.plan": False,
+    "net.apply": True,
+    "net.confirm": True,
+    "net.rollback": False,
 }
 
-#: The console's routes, each one verb (POST). `/api/ops/records` is a GET.
+#: The console's routes, each one verb (POST).
 UI_ROUTES = {
     "/api/ops/service-restart": "service.restart",
     "/api/ops/ap-details": "ap.details",
+    "/api/ops/net-plan": "net.plan",
+    "/api/ops/net-apply": "net.apply",
+    "/api/ops/net-confirm": "net.confirm",
+    "/api/ops/net-rollback": "net.rollback",
+}
+
+#: The console's read-only routes (GET), each one verb with no arguments.
+UI_GET_ROUTES = {
+    "/api/ops/records": "records.recent",
+    "/api/ops/net-state": "net.state",
 }
 
 #: How many records `records.recent` returns, newest first.
@@ -123,4 +151,42 @@ RESULT_SENTENCES_JA = {
     "ap_no_passphrase": "パスフレーズが保存されていない設定なので、管理者に連絡してください。",
     # Acted, and the record of the result could not be written.
     "done_not_recorded": "操作は実行しましたが記録に失敗したので、管理者に連絡してください。",
+    # Network roles (D6 a).
+    "net_state_read": "ネットワークの機器と今の役割を表示しています。",
+    "net_plan_ready": "変わる内容を確かめて、よければ「反映」を押してください。",
+    "net_plan_blocked": "このままでは反映できないので、表示された点を直してからもう一度確かめてください。",
+    "net_plan_changed": "確かめたあとで機器の状態が変わったので、もう一度確かめてから反映してください。",
+    "net_pending": "前の変更がまだ確定していないので、先に「確定」か「元に戻す」を押してください。",
+    "net_tools_unavailable": "ネットワークの状態を読めなかったので、管理者に連絡してください。",
+    "net_not_saved": "元に戻すための情報を保存できず何も変えなかったので、管理者に連絡してください。",
+    "net_applied": "反映したので、通信を確かめて3分以内に「確定」を押してください（押さなければ自動で元に戻ります）。",
+    "net_apply_failed": "反映の途中で失敗して元の割り当てに戻したので、管理者に連絡してください。",
+    "net_apply_failed_unrestored": "反映に失敗し元にも戻せなかったので、すぐに管理者に連絡してください。",
+    "net_confirmed": "確定したので、この割り当てを使い続けます（装置を再起動すると元の割り当てに戻ります）。",
+    "net_confirm_too_late": "確定が間に合わず元の割り当てに戻したので、もう一度確かめてから反映してください。",
+    "net_nothing_pending": "確定や取り消しを待っている変更はありません。",
+    "net_rolled_back": "元の割り当てに戻したので、状態の画面で通信を確かめてください。",
+    "net_rollback_failed": "元の割り当てに戻せなかったので、すぐに管理者に連絡してください。",
+    "net_reverted_by_reboot": "装置の再起動で、確定していなかった変更は元の割り当てに戻りました。",
+}
+
+#: Plan notes (`net.plan`, `net.apply`): code -> one sentence. Errors block
+#: apply; the rest are shown before the operator presses it.
+NET_NOTES_JA = {
+    # Errors.
+    "unknown_interface": "この機器は見つかりません（外したか、つながっていません）。",
+    "role_missing": "役割が決まっていない機器があります。",
+    "external_count": "外部（上流）はちょうど1つ選んでください。",
+    "external_is_ap": "アクセスポイントの機器は外部（上流）にできません。",
+    "external_no_address": "上流にする機器にアドレスがなく、この画面では上流の接続を作れません。",
+    "ap_fixed": "アクセスポイントに使う無線機はこの画面では変えられません。",
+    "bridge_missing": "保護側のブリッジがないので、先にゲートウェイを設定してください。",
+    "bridge_no_address": "保護側のブリッジにアドレスがないので、先にゲートウェイを設定してください。",
+    # Warnings.
+    "external_no_carrier": "外部（上流）にする機器にケーブルがつながっていません。",
+    "management_cut": "いま管理に使っている接続が切れます。",
+    "no_internal_wired": "内部の有線がないと、観測の前提（有線・アクセスポイント・上流の3つ）を満たしません。",
+    "no_internal_wifi": "内部の無線がないと、観測の前提（有線・アクセスポイント・上流の3つ）を満たしません。",
+    "recommission_needed": "役割を変えると署名済みのコミッショニングと合わなくなり、ゲートウェイの観測が止まることがあるので、確定したら組み直してください。",
+    "until_reboot": "この変更は装置を再起動すると元の割り当てに戻ります。",
 }

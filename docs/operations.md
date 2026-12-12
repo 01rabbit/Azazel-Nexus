@@ -707,23 +707,28 @@ The UI groups information by mission state rather than by internal service. Ever
 ### Operator console operations (`az-opsd`, ADR-0028)
 
 Status: **implemented, not verified.** Code and unit tests
-(`tests/unit/test_opsd.py`) only. Nothing has run on a systemd host with
-polkit or on the target hardware; whether polkit and systemd allow and refuse
+(`tests/unit/test_opsd.py`, `tests/unit/test_opsd_netroles.py`) only. Nothing
+has run on a systemd host with polkit, with `CAP_NET_ADMIN` as `azops`, or on
+the target hardware; whether polkit, systemd, `ip` and `nft` allow and refuse
 exactly what is written here is a host's to show.
 
 [ADR-0028](adr/0028-operator-console-operations.md) lets the operator console
-perform a fixed set of operations. This build has the operations service and
-two of them; network roles and re-commissioning come in later PRs.
+perform a fixed set of operations. This build has the operations service,
+service restart, the access point's joining details and network role
+assignment; re-commissioning comes in a later PR.
 
 - **Service.** `azazel-opsd.service` runs `az-opsd` as `azops`: not root, no
-  supplementary group, no capability, `AF_UNIX` only, `PrivateNetwork=yes`,
+  supplementary group, `CAP_NET_ADMIN` only (bounding and ambient, for the
+  network roles), `AF_UNIX AF_NETLINK` only, the host's network namespace
+  (no `PrivateNetwork=`, which would hide the interfaces), `IPAddressDeny=any`,
   writing only `/var/lib/azazel/state/ops` (pinned by
-  `hardening._check_ops_unit`). It is not governed and not enabled by the
+  `hardening._check_ops_unit`; no other unit may hold `CAP_NET_ADMIN`). It is not governed and not enabled by the
   installer; `systemctl enable --now azazel-opsd.socket` makes it available,
   and systemd starts it on the UI's first request. Only `az-ui` can reach the
   socket ([operator UI](operator-ui.md#operations-adr-0028-backend-only)).
-- **Verbs.** A fixed table: `service.restart`, `ap.details` and the read-only
-  `records.recent`. Each validates its arguments; there is no shell and no
+- **Verbs.** A fixed table: `service.restart`, `ap.details`, the read-only
+  `records.recent`, and `net.state`, `net.plan`, `net.apply`, `net.confirm`,
+  `net.rollback`. Each validates its arguments; there is no shell and no
   free-form command or path.
 - **Service restart.** One unit from `ops_contract.RESTARTABLE_UNITS`: the
   intake, the explainer, Knowledge Lite, the M.I.O. entry and reference
@@ -742,12 +747,64 @@ two of them; network roles and re-commissioning come in later PRs.
   written afterwards by another tool keeps that tool's mode, and the console
   then says it cannot read it; re-run `install.sh` or set the group by hand.
   Only an inline `wpa_passphrase` is shown; a `wpa_psk_file` is not followed.
+- **Network roles** (D6 a, `ops_netroles`). The operator gives each physical
+  device a role: external (the uplink), internal (the protected LAN behind
+  `br0`) or unused. `net.plan` checks the roles against the node as it is now
+  and says what would change; it changes nothing and is not recorded. Errors
+  block apply: not exactly one external device, a device without a role or
+  not found, an external device with no IPv4 address, a wireless internal
+  device other than the access point's radio (`interface=` in the hostapd
+  file), the access point's radio not internal, or `br0` missing or without
+  an address. `net.apply` (fresh login) recomputes the plan and refuses if
+  it differs from the one the operator saw (`net_plan_changed`). It saves
+  what it will undo to `/var/lib/azazel/state/ops/net-pending.json` (0600)
+  before it changes anything, then runs, with fixed argument vectors, `ip link
+  set dev <device> nomaster` / `master br0` / `up` for the wired internal
+  devices and `nft -f -` with the gateway's two tables, `inet azazel_gateway`
+  and `ip azazel_gateway_nat`, rendered from a fixed template (input: drop
+  except loopback, replies on the uplink, and SSH, DNS, DHCP and ping to
+  `br0`'s address from the protected LAN; forward: protected LAN to the
+  uplink and its replies; masquerade on the uplink). Unlike the field
+  console prototype it accepts nothing on the uplink but replies (no SSH or
+  HTTP from the uplink, no decoy relay ports). Edge's `inet azazel_edge` and
+  the retired `inet azazel_decoy` are never named. A failed step is undone at
+  once. Unless `net.confirm` (fresh login) comes within 180 s, `az-opsd`
+  undoes the apply by itself: the bridge ports it added or removed, and the
+  two tables as they were (or deleted, if they did not exist). `net.rollback`
+  undoes it at once and never needs a fresh login. The revert survives a
+  restart of `az-opsd`: it reads the saved file at start and reverts when
+  the deadline (boot-wide monotonic clock) has passed. If `az-opsd` is
+  stopped by hand it reverts at its next start, which the console's next
+  request causes. After a reboot the kernel state is the boot's own again;
+  `az-opsd` then runs nothing and records `net_reverted_by_reboot`. A saved
+  file it cannot read blocks further applies and is reported; an
+  administrator reviews and removes it by hand.
+- **What network roles do not do.** It changes only the running kernel
+  state. It writes nothing under `/etc` (systemd-networkd, NetworkManager,
+  hostapd and nftables files), does not drive NetworkManager, restarts no
+  gateway, access point or DNS unit and obtains no address for an uplink; so
+  a confirmed assignment lasts until the next boot, a new uplink must already
+  have an address, and the access point stays on the radio hostapd is
+  configured for. Those need root or more than `CAP_NET_ADMIN` and wait for
+  an owner decision (ADR-0028 D3). Changing roles also leaves the signed
+  commissioning behind: the gateway observation may stop until the node is
+  commissioned again, and the plan says so.
+- **Nexus decides nothing.** The roles are exactly what the operator chose;
+  nothing is proposed from an alert or another record, and the ruleset is a
+  fixed template (CONTRIBUTING.md).
 - **Ledger** (D5). `/var/lib/azazel/state/ops/ops.jsonl` (`azops`, 0600), one
   hash chain (`azazel_nexus.audit.AuditLedger`). Before acting: `ops.request`
   with `request_id`, `verb`, validated `arguments`, `session` (a keyed
   fingerprint, never the session id or the CSRF token) and `login_age_s`.
   After: `ops.result` with `result` and `exit_status` (`ok`, `refused`,
-  `failed`). A failed first append refuses the operation. The passphrase is
+  `failed`) and, for the network verbs, `detail`: the plan's digest, the
+  steps, the applied ruleset's SHA-256, the previous tables' SHA-256, the
+  bridge ports added and removed and the deadline (apply); whether the undo
+  succeeded and why it ran (rollback). The automatic revert is recorded the
+  same way with no session (`session` and `login_age_s` null, `arguments`
+  `{"reason": "timeout"}` or `{"reason": "reboot"}`); it reverts even when
+  that record cannot be written, since leaving an unconfirmed change in place
+  is the worse failure. A failed first append refuses the operation. The passphrase is
   never written; only that the details were shown. A request with no result
   record means the service stopped in between. `az-opsd` verifies the chain at
   start and does not start on a broken one. The file has no rotation yet.
