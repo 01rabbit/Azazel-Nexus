@@ -8,8 +8,8 @@ Note (2026-12-12): the Deception part has its design ADR,
 [ADR-0029](0029-edge-directed-decoy.md) (accepted, owner decision), which the
 owner allowed to be built before first light, off by default.
 Note (2026-12-12): the M.I.O. part and the loop's record protocol are
-proposed in [ADR-0030](0030-linked-loop-fabric-protocol-mio-advice.md)
-(proposed, not accepted).
+decided in [ADR-0030](0030-linked-loop-fabric-protocol-mio-advice.md)
+(accepted 2026-12-12, owner decision).
 
 ## Decision
 
