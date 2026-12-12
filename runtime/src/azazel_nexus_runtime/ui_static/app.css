@@ -988,3 +988,32 @@ table.kv th { color: var(--muted); font-size: .8rem; font-weight: 700; }
 .op-when { grid-area: when; color: var(--muted); font-family: var(--mono); font-size: .82rem; }
 .op-verb { grid-area: verb; font-weight: 700; }
 .op-said { grid-area: said; }
+/* Network roles (ADR-0028 D6 a): one row per device, the role picked in place. */
+.net-devices { list-style: none; margin: .5rem 0; padding: 0; display: grid; gap: .4rem; }
+.net-device { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: .3rem .8rem; align-items: center;
+  padding: .45rem .6rem; border: 1px solid var(--line); border-radius: var(--radius); }
+.net-device.is-changed { border-color: var(--accent); border-width: 2px; }
+.net-who { display: flex; flex-wrap: wrap; align-items: baseline; gap: .2rem .6rem; min-width: 0; }
+.net-who .small { flex-basis: 100%; }
+.net-kind { color: var(--muted); }
+.net-if { font-family: var(--mono); font-size: .75rem; color: var(--muted); }
+.net-pick { display: flex; align-items: center; gap: .4rem; }
+.net-role { min-height: 44px; padding: 0 .6rem; color: var(--fg); background: var(--card); border: 1px solid var(--control);
+  border-radius: var(--radius); max-width: 100%; }
+.net-change { grid-column: 1 / -1; font-weight: 700; }
+.net-notes { margin: .4rem 0; padding: .35rem .6rem; border-left: 4px solid var(--info); }
+.net-notes.tone-bad { border-left-color: var(--bad); background: var(--bad-bg); }
+.net-notes.tone-warn { border-left-color: var(--warn); background: var(--warn-bg); }
+.net-notes ul { margin: .2rem 0 0; padding-left: 1.2rem; }
+.net-notes-title, .net-pending-title { margin: 0; font-weight: 700; }
+.net-steps-list { white-space: pre-wrap; font-family: var(--mono); font-size: .78rem; }
+.net-countdown { font-size: 1.1rem; }
+.net-clock { font-family: var(--mono); font-size: 1.4rem; }
+.net-pending-roles { margin: .3rem 0; padding-left: 1.2rem; }
+@media (max-width: 40rem) { .net-device { grid-template-columns: minmax(0, 1fr); } }
+/* Above every screen while a network apply waits for 確定 (owner, 2026-12-12). */
+.net-bar { position: sticky; top: 0; z-index: 5; display: flex; flex-wrap: wrap; align-items: center; gap: .5rem 1rem;
+  margin: 0 0 1rem; padding: .6rem 1rem; border: 2px solid var(--warn); border-radius: var(--radius); background: var(--warn-bg); color: var(--fg); }
+.net-bar[hidden] { display: none; }
+.net-bar-text { margin: 0; font-weight: 700; }
+.net-bar-clock { font-family: var(--mono); font-size: 1.2rem; }
