@@ -1,12 +1,14 @@
 # ADR-0030 · The linked loop over Fabric records, with M.I.O. on-device advice in the product
 
-Status: **Proposed (2026-12-12), awaiting the owner's acceptance.** Nothing
-here is implemented on `main`. It is the design ADR that
-[ADR-0015](0015-after-first-light-linked-loop.md) requires for the M.I.O. part
-and for "the loop", and it does not widen [first light](../first-light.md).
-Until the owner accepts it (and it gains a "Who decided, and when" section),
-it is not an exception to [AGENTS.md](../../AGENTS.md), and the
-implementation pull request that depends on it stays unmerged.
+Status: **Accepted (2026-12-12, owner decision).** Proposed and accepted on
+2026-12-12; the owner's answers are in
+[Owner decisions](#owner-decisions-2026-12-12). Nothing here is implemented
+on `main` until the implementation pull request merges after this one. It is
+the design ADR that [ADR-0015](0015-after-first-light-linked-loop.md) requires
+for the M.I.O. part and for "the loop", and it does not widen
+[first light](../first-light.md). It supersedes ADR-0022 (PR #538, closed,
+never on `main`). The [AGENTS.md](../../AGENTS.md) exceptions below take
+effect with the implementation pull request, which carries their text.
 
 ## Context
 
@@ -89,7 +91,7 @@ and what this ADR does not invent in Nexus:
   `effect_contracts.EffectObservation`. Until then decoy contacts are a
   declared record class that Nexus refuses to route (D2).
 
-## Decision (proposed)
+## Decision
 
 D1. **The loop.** One direction, with no path back to Edge:
 
@@ -174,13 +176,14 @@ D6. **Privileges.** No unit runs as root, none holds a capability.
 
 | Unit | Account | Families | Network | Groups | Writes |
 | --- | --- | --- | --- | --- | --- |
-| `azazel-mio-advised.service` | `azmioadvice` | `AF_UNIX AF_INET` | `IPAddressDeny=any`, `IPAddressAllow=localhost`; connects to `127.0.0.1:11434` only (an IP literal, no name resolution, no proxy, no redirect) | `azazel-operator` (read the recent snapshot), `azknowledge-read` (Lite read socket) | its ledger and its status snapshot |
+| `azazel-mio-advised.service` | `azmioadvice` | `AF_UNIX AF_INET` | `IPAddressDeny=any`, `IPAddressAllow=localhost`; connects to `127.0.0.1:11434` only (an IP literal, no name resolution, no proxy, no redirect) | `azincident-recent` (read the recent snapshot only; Q3), `azknowledge-read` (Lite read socket) | its ledger and its status snapshot |
 | `azazel-mio-modeld.service` (slice 3) | `azmiomodel` | `AF_UNIX AF_INET` (`AF_NETLINK` only if the runtime needs it; decided on measurement) | `IPAddressDeny=any`, `IPAddressAllow=localhost`; listens on `127.0.0.1:11434` | none | its model directory |
 
-`azmioadvice` is added to the daemon accounts every operator socket refuses
-(`principal.DAEMON_ACCOUNTS`), so its `azazel-operator` membership reads the
-snapshot and reaches no operator verb. A narrower read group for the recent
-snapshot is owner question Q3.
+`azmioadvice` is not a member of `azazel-operator` (Q3). The explainer's
+recent-snapshot directory is group `azincident-recent`, a read-only group
+whose only member is `azmioadvice`; the operator snapshots keep reaching the
+UI through `azazel-operator` as before. `azmioadvice` is also added to the
+daemon accounts every operator socket refuses (`principal.DAEMON_ACCOUNTS`).
 
 D7. **Off by default, and apart from first light.** Both units are governed:
 they start only when the signed lease names them (grant markers), and the
@@ -255,7 +258,39 @@ The integration broker stays frozen; nothing here touches it.
 6. Hardware acceptance for the linked loop (ADR-0015 open question), on the
    pilot after first light.
 
-## Owner questions
+## Owner decisions (2026-12-12)
+
+The owner answered every question as recommended on 2026-12-12 and accepted
+this ADR:
+
+- Q1. **Accepted** as a product unit before first light completes, off by
+  default: granted only when the signed lease names it, never during first
+  light or HG-05 (D7).
+- Q2. **Ollama** is the model host (D5, slice 3). Pinned release: Ollama
+  `v0.40.22` (published 2026-12-05), asset `ollama-linux-amd64.tar.zst`,
+  SHA-256 `6145ff43ff5238ad5ff4ddec271f45ab87e6f068dd6be8c288b95417e78c4bc2`
+  as GitHub's release record states it; slice 3 downloads it on a build
+  host, recomputes the digest and refuses on a mismatch. Delivery is
+  offline: the archive is a pinned input of the offline bundle
+  (`tools/build_offline_bundle.py`), verified by the bundle's own digest
+  check, unpacked by the installer under `/usr/lib/azazel/ollama/`; no
+  installer or unit step downloads anything, and Ollama's own update check
+  and model pulls are unreachable under `IPAddressDeny=any`. Models are
+  placed by the operator from removable media and pinned by digest (D4).
+  The GPU libraries in the archive are unused on the pilot; whether slice 3
+  strips them is decided there. A later release is a new pin with its own
+  review.
+- Q3. **A dedicated read-only group** for the recent snapshot
+  (`azincident-recent`), not `azazel-operator` (D6).
+- Q4. **No grant of the model host until HG-05 is measured** (D8); its cap
+  is set from that measurement.
+- Q5. **File F1–F4 now.** The coordinator files them in Azazel-Fabric and
+  Azazel-MIO; this ADR does not depend on their answers for slices 1–3.
+- Q6. **ADR-0022 (PR #538) is closed**, superseded by this ADR. Its
+  prototype is not restored; Decisions 6 and 7 carried here (D5, D7) are
+  the only parts kept.
+
+The questions as asked:
 
 - Q1. Accept M.I.O. advice as a product unit before first light completes,
   off by default and never granted during first light (as ADR-0029 Q1)?
@@ -275,7 +310,7 @@ The integration broker stays frozen; nothing here touches it.
 | --- | --- | --- |
 | Identity per unit | own account per unit; operator sockets refuse `azmioadvice` by uid; Lite's read socket admits it by name | the loopback port is reachable by any local process (no peer identity on TCP); the advice unit checks the model's digest, not the listener's uid |
 | Deny by default | no pin file, unknown model, digest change, unknown record class or version: refused or model-free | — |
-| Least agency | advice only; no Edge, intake, explainer or ops write path; no capability | `azazel-operator` membership for one snapshot read (Q3) |
+| Least agency | advice only; no Edge, intake, explainer or ops write path; no capability; a dedicated read-only group for the one snapshot it reads (Q3) | — |
 | Every operation recorded | every admission and refusal, and every advice, hash-chained; model, digest, route and fallback reason in each record | ledger retention is not decided (slice 2) |
 | No static keys | no key, token or credential in either unit | not applicable |
 | Isolation | `IPAddressDeny=any` + `IPAddressAllow=localhost`; no `AF_INET6`; no proxy, no redirect, IP literal only | Ollama's own sandbox under the shared hardening (`MemoryDenyWriteExecute=yes`) is not verified (slice 3) |
