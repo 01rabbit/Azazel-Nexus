@@ -73,13 +73,41 @@ OPERATIONAL_MODULES = {
 }
 
 
+#: The one exception, by file and module. `ui_wake.py` opens one connection
+#: to the operator UI's own loopback socket so that `azazel-nexus ui-login`
+#: can start the socket-activated UI after a reboot; it sends nothing, and any
+#: local account can already make that connection. It is pinned below.
+OPERATIONAL_EXCEPTIONS = {"ui_wake.py": ["socket"]}
+
+
 def test_the_package_contains_no_operational_code():
     offenders: dict[str, list[str]] = {}
     for path in sorted(PACKAGE_ROOT.rglob("*.py")):
         found = sorted(_imported_roots(path) & OPERATIONAL_MODULES)
-        if found:
+        if found and OPERATIONAL_EXCEPTIONS.get(path.name) != found:
             offenders[path.name] = found
     assert offenders == {}, (
         f"operational imports found: {offenders}. No interface has been "
         "commissioned, so nothing here may reach the network or the host"
     )
+
+
+def test_the_one_exception_only_connects_to_loopback_and_sends_nothing():
+    """`ui_wake.py` may connect, to `127.0.0.1` only; it may not bind, listen or send."""
+
+    source = (PACKAGE_ROOT / "ui_wake.py").read_text(encoding="utf-8")
+    tree = ast.parse(source)
+    calls = {
+        node.func.attr
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
+    }
+    assert "create_connection" in calls
+    assert not calls & {"bind", "listen", "send", "sendall", "sendto", "sendmsg",
+                        "connect", "socket", "accept", "makefile", "getaddrinfo"}
+    strings = {node.value for node in ast.walk(tree)
+               if isinstance(node, ast.Constant) and isinstance(node.value, str)}
+    addresses = {value for value in strings if value.count(".") == 3 and value[0].isdigit()}
+    assert addresses == {"127.0.0.1"}
+    assert "UI_HOST = \"127.0.0.1\"" in source
+    assert "socket.create_connection((UI_HOST, port)" in source

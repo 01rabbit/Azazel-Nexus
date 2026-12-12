@@ -757,7 +757,7 @@ def main(
     sub.add_parser("health", help="units and the audit chain")
     ui_login_parser = sub.add_parser(
         "ui-login",
-        help="print the read-only UI's current one-use login code (operator group only)",
+        help="print the UI's current one-use login code, starting the UI first if it is not running (operator group only)",
     )
     ui_login_parser.add_argument(
         "--raw", action="store_true",
@@ -860,7 +860,8 @@ def main(
         from datetime import datetime
         from .ui_login import run as run_ui_login
         return run_ui_login(stream, now=datetime.fromisoformat(_now()).timestamp(),
-                            raw=args.raw, err=error_stream)
+                            raw=args.raw, err=error_stream,
+                            clock=lambda: datetime.fromisoformat(_now()).timestamp())
 
     if args.command == "broker":
         from .broker_cli import run as run_broker

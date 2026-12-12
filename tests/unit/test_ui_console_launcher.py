@@ -23,7 +23,7 @@ from pathlib import Path
 
 import pytest
 
-from azazel_nexus import ui_login
+from azazel_nexus import ui_login, ui_wake
 from azazel_nexus.cli import main
 
 REPO = Path(__file__).resolve().parents[2]
@@ -55,6 +55,7 @@ def _raw(monkeypatch, root, now):
 
     monkeypatch.setenv("AZAZEL_ROOT", str(root))
     monkeypatch.setattr(cli, "_now", lambda: now)
+    monkeypatch.setattr(ui_wake, "wake_ui", lambda port: False)
     out, err = io.StringIO(), io.StringIO()
     return main(["ui-login", "--raw"], out=out, err=err), out.getvalue(), err.getvalue()
 
@@ -70,7 +71,7 @@ def test_raw_refuses_on_stderr_with_the_same_checks(tmp_path, monkeypatch):
     assert code == 1 and out == "" and "no login code is readable" in err
     _publish(tmp_path, _record(issued_at=1_800_000_000.0))
     code, out, err = _raw(monkeypatch, tmp_path, "2027-01-15T08:01:00Z")
-    assert code == 1 and out == "" and "expired" in err and CODE not in err
+    assert code == 1 and out == "" and "nothing listens on" in err and CODE not in err
     code, out, err = _raw(monkeypatch, tmp_path, "2027-01-15T07:59:00Z")
     assert code == 1 and out == "" and "future" in err and CODE not in err
 
@@ -126,15 +127,14 @@ def _free_port() -> int:
         return probe.getsockname()[1]
 
 
-def _launch(tmp_path, root, *args, port=None, wait_s="1"):
+def _launch(tmp_path, root, *args, port=None):
     runtime_dir = tmp_path / "xdg"
     runtime_dir.mkdir(mode=0o700, exist_ok=True)
     browser, record = _fake_browser(tmp_path)
     env = {"PATH": "/usr/bin:/bin", "AZAZEL_ROOT": str(root),
            "AZAZEL_NEXUS_CLI": str(_fake_cli(tmp_path)),
            "AZAZEL_CONSOLE_BROWSER": str(browser), "XDG_RUNTIME_DIR": str(runtime_dir),
-           "AZAZEL_UI_PORT": str(port or _free_port()), "AZAZEL_CONSOLE_WAIT_S": wait_s,
-           "AZAZEL_CONSOLE_HOLD_S": "1"}
+           "AZAZEL_UI_PORT": str(port or _free_port()), "AZAZEL_CONSOLE_HOLD_S": "1"}
     done = subprocess.run(["bash", str(LAUNCHER), *args], env=env, capture_output=True,
                           text=True, timeout=60)
     deadline = time.time() + 10
@@ -184,6 +184,7 @@ def test_without_a_code_it_opens_the_plain_login_page(tmp_path):
     assert done.returncode == 1
     assert seen["argv"] == [f"http://127.0.0.1:{port}/"]
     assert "no login code is readable" in done.stderr and "opened the login page" in done.stderr
+    assert "sudo systemctl enable --now azazel-ui.socket" in done.stderr
     assert list(runtime_dir.iterdir()) == []
 
 
@@ -216,11 +217,12 @@ def test_a_ui_not_yet_started_is_started_by_one_connection(tmp_path):
     thread = threading.Thread(target=activate, daemon=True)
     thread.start()
     try:
-        done, seen, _ = _launch(tmp_path, root, port=port, wait_s="5")
+        done, seen, _ = _launch(tmp_path, root, port=port)
     finally:
         listener.close()
     assert done.returncode == 0, done.stderr
-    assert received == [b""], "the launcher sends nothing on the activating connection"
+    assert received == [b""], "ui-login sends nothing on the activating connection"
+    assert CODE not in done.stdout + done.stderr
     assert seen["argv"][0].startswith("file://") and f"#login={CODE}" in seen["page"]
 
 
