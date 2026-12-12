@@ -40,11 +40,19 @@ Implement one bounded purpose per branch/PR. Read neighboring tests and preserve
 
 ## The rule that is never traded
 
-Azazel-Edge's deterministic arbiter is the only decision and enforcement
-authority. Nexus observes, records, explains and shows. It never decides,
-never enforces, and never becomes a fallback authority when Edge is degraded
-or absent. `CORE`, `LITE` and `FULL` are capability states, not authority
-levels. See [CONTRIBUTING](CONTRIBUTING.md).
+Azazel-Edge's deterministic arbiter is the only security decision and
+enforcement authority. Nexus observes, records, explains and shows. It never
+makes a security decision, never enforces one, and never becomes a fallback
+authority when Edge is degraded or absent. `CORE`, `LITE` and `FULL` are
+capability states, not authority levels. See [CONTRIBUTING](CONTRIBUTING.md).
+
+One owner-accepted exception ([ADR-0028](docs/adr/0028-operator-console-operations.md),
+2026-12-12): Nexus may apply bandwidth limits that an operator set for a user
+role. Such a limit makes no security decision, is never set or changed by
+Nexus itself, is never derived from an alert, and never stands in for Edge.
+The operator console's other operations (network roles, re-commissioning,
+service restart, access point details) are operator actions through a
+least-privilege service, not decisions by Nexus. Add no other.
 
 ## Removed: do not rebuild
 
@@ -88,6 +96,10 @@ controller's stop authority over the broker.
 - Do not add a full-node Context client, broker, egress path, observation
   verb or clock contract, and do not add a unit or verb that stops a unit:
   the controller masks and confirms inactive, and stops nothing.
+  The one exception is the operator console's service restart
+  ([ADR-0028](docs/adr/0028-operator-console-operations.md)): an operator
+  presses it, for a fixed list of Azazel units, through the operations
+  service; the controller still stops nothing.
 - Approval retirement (a revoked operator's last granted approval) is the
   main pass's job now, not a separate root unit's; keep it there.
 - The readers and displays of those records were removed too (PR2b): the
