@@ -621,7 +621,7 @@ ALLOWED |= {"sections.resources", *(f"sections.resources.{k}" for k in (
                                        "mains[].online", "batteries", "batteries[]",
                                        *(f"batteries[].{f}" for f in _BATTERY))),
     "thermal", *(f"thermal.{k}" for k in ("status", "reason_code", "package_celsius",
-                                           "package_celsius[]")),
+                                           "package_celsius[]", "high_celsius", "crit_celsius")),
     "throttle", *(f"throttle.{k}" for k in ("status", "reason_code", "cpus_read", "core_events",
                                              "package_events"))))}
 ALLOWED = {path.rstrip(".") for path in ALLOWED}

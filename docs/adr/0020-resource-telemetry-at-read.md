@@ -94,3 +94,23 @@ The same reader outside the sandbox, as `rabbit`, gave the same states and
 It does not measure the cost inside a full `status` run of the installed
 build, which is pinned (`a4f2249`) and was not changed; that is measured when
 a build with this section is installed.
+
+## Amendment: colour thresholds (owner, 2026-12-09)
+
+Decision 5 ("no threshold") is amended by the owner for the field view. The
+values are shown as read, as before, and are coloured by these rules:
+
+| Value | Red | Yellow | Green |
+| --- | --- | --- | --- |
+| Battery charge, state-storage free share, memory available share | under 30% | under 60% | 60% or more |
+| CPU, memory and I/O pressure, read as headroom (100% − PSI `some` avg60) | under 30% | under 60% | 60% or more |
+| CPU package temperature | at or above the CPU's own `crit` | at or above its own `high`, or any thermal throttle since boot | below `high` and no throttle |
+
+A value that was not read stays grey (unknown); a temperature with no limit
+reported by the hardware is coloured only by the throttle count.
+
+The temperature rule uses the limits the CPU reports itself (the `coretemp`
+hwmon `temp*_max` and `temp*_crit`, which `sensors` shows as `high` and `crit`),
+not a number chosen for this tool: on the pilot both are 100 °C. To read them,
+the `thermal` group gains `high_celsius` and `crit_celsius` (world-readable,
+two more small files). Still not derived: a score, a remaining time, a trend.

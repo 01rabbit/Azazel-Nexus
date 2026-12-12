@@ -14,6 +14,8 @@ Not read, by design (see ADR-0020 and its security review):
 * power-supply identity (`serial_number`, `model_name`, `manufacturer`) and
   the supply's own name: supplies are reported by kind and index;
 * `energy_full_design` (an asset characteristic, battery wear);
+* any hwmon value but the `coretemp` package sensor's `high` and `crit`
+  limits (the CPU's own thresholds, as `sensors` shows them);
 * cgroup files of any unit and `/proc/<pid>`.
 
 The pressure files are writable by every account (writing one registers a
@@ -240,12 +242,54 @@ def _power(sys_class: Path) -> dict:
     return {"status": "measured", "reason_code": None, "mains": mains, "batteries": batteries}
 
 
+def _celsius(path: Path) -> Optional[float]:
+    try:
+        millidegrees = int(_read(path), 10)
+    except (_Unread, ValueError):
+        return None
+    return round(millidegrees / 1000, 1) if -50_000 <= millidegrees <= 150_000 else None
+
+
+def _package_limits(sys_class: Path) -> dict:
+    """The CPU package's own `high` and `crit` limits, as `sensors` shows them.
+
+    Read from the `coretemp` hwmon: the sensor labelled "Package id 0", or its
+    first sensor. `None` where the hardware reports none.
+    """
+
+    limits = {"high_celsius": None, "crit_celsius": None}
+    base = sys_class / "hwmon"
+    try:
+        devices = _entries(base, MAX_ZONES)
+    except _Unread:
+        return limits
+    for device in devices:
+        try:
+            if _read(base / device / "name") != "coretemp":
+                continue
+        except _Unread:
+            continue
+        index = "1"
+        for n in range(1, 9):
+            try:
+                if _read(base / device / f"temp{n}_label") == "Package id 0":
+                    index = str(n)
+                    break
+            except _Unread:
+                continue
+        limits["high_celsius"] = _celsius(base / device / f"temp{index}_max")
+        limits["crit_celsius"] = _celsius(base / device / f"temp{index}_crit")
+        break
+    return limits
+
+
 def _thermal(sys_class: Path) -> dict:
+    limits = _package_limits(sys_class)
     base = sys_class / "thermal"
     try:
         names = [name for name in _entries(base, MAX_ZONES) if name.startswith("thermal_zone")]
     except _Unread as unread:
-        return _unknown(unread.reason, package_celsius=[])
+        return _unknown(unread.reason, package_celsius=[], **limits)
     readings, reason = [], "not_reported"
     for name in names:
         try:
@@ -266,8 +310,8 @@ def _thermal(sys_class: Path) -> dict:
         else:
             reason = "unparsable"
     if not readings:
-        return _unknown(reason, package_celsius=[])
-    return {"status": "measured", "reason_code": None, "package_celsius": readings}
+        return _unknown(reason, package_celsius=[], **limits)
+    return {"status": "measured", "reason_code": None, "package_celsius": readings, **limits}
 
 
 def _throttle(sys_devices: Path) -> dict:

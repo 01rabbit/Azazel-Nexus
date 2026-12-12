@@ -740,7 +740,9 @@ def test_the_page_script_writes_text_only():
     assert "var url = URL.createObjectURL(blob);" in script
     assert "textContent" in script
     # Every request goes to this origin by an absolute path, never a full URL.
-    assert not re.search(r"https?://(?!127\.0\.0\.1\b)", script)
+    # The SVG namespace name is an identifier the DOM requires, not a location
+    # anything is fetched from; it is the one full URL allowed.
+    assert not re.search(r"https?://(?!127\.0\.0\.1\b)", script.replace('"http://www.w3.org/2000/svg"', '""'))
     assert set(re.findall(r"request\(\"(?:GET|POST)\", \"([^\"]+)\"", script)) == {
         "/api/session", "/api/view", "/api/login", "/api/logout", "/static/labels.json"}
 
@@ -752,11 +754,14 @@ def test_the_page_has_no_inline_code_style_or_outside_resource():
     assert "<style" not in page and " style=" not in page
     assert not re.search(r"\son[a-z]+\s*=", page, flags=re.I)
     assert not re.search(r"https?://|//[a-z]", page.replace("http://127.0.0.1", ""))
-    # Only the packaged files: the brand mark (also the favicon), the style,
-    # the script and the login screen's logo.
-    assert re.findall(r'(?:src|href)="([^"]+)"', page) == [
+    # Outside the packaged files (the brand mark, also the favicon, the style,
+    # the script and the login screen's logo), a reference may only name an
+    # icon of the inline sprite in the same page (`#i-…`), never another document.
+    refs = re.findall(r'(?:src|href)="([^"]+)"', page)
+    assert [r for r in refs if not re.fullmatch(r"#i-[a-z-]+", r)] == [
         "/static/mark.png", "/static/app.css", "/static/app.js", "/static/mark.png",
         "/static/logo.png"]
+    assert all(r[3:] in page.split("<!-- icons:end -->")[0] for r in refs if r.startswith("#i-"))
     # The login form posts a body; without the script it is refused (415),
     # and the code never goes into a URL.
     assert '<form id="login-form" method="post" action="/api/login"' in page

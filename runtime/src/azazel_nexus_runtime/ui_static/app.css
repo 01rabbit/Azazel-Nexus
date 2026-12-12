@@ -1,36 +1,39 @@
-/* DOMINION — Azazel-Nexus Operational Sustainment Console (ADR-0019, #523).
-   Tokens are specified in docs/dominion/design.md. The brand (Indigo Navy ground,
-   Cyan mark) marks identity, selection and focus only; state colours mark state
-   only, and never alone: every tone keeps its word and symbol, and its edge keeps
-   its own line style. No web font, no external resource, no inline style. */
+/* DOMINION Field COP — Azazel-Nexus operator console (ADR-0019, ADR-0021, #523).
+   Tokens are specified in docs/dominion/field-cop.md. Cyan (brand) marks what can be
+   pressed, selection and focus; Amethyst marks identity and joint work only; state colours mark state only, and never alone: every
+   tone keeps its word and symbol, and its edge keeps its own line style.
+   No web font, no external resource, no inline style. */
 
 :root {
   color-scheme: dark;
-  /* brand palette (owner-specified, 2026-12-12) */
-  --indigo-navy: #182E4C; --titanium: #C4C9CF; --carbon: #101820;
-  --cyan: #13C8E5; --amethyst: #7938D9; --hazard: #E9AF19;
-  /* state colours outside the brand palette (owner-specified, kept) */
-  --crimson: #D74949; --emerald: #4ADE80; --silver: #E5E7EB; --slate: #9CA3AF;
+  /* Brand palette (owner, 2026-12-12): Indigo Navy #182E4C, Titanium #C4C9CF, Carbon #101820,
+     Cyan #13C8E5, Amethyst #7938D9, Hazard #E9AF19. Healthy, critical and unknown keep the
+     Field COP state colours (the brand palette has no green or red). */
+  --indigo-navy: #182E4C; --titanium: #C4C9CF; --carbon: #101820; --cyan: #13C8E5; --amethyst: #7938D9; --hazard: #E9AF19;
+  --crimson: #D74949;
+  --fc-bg: var(--carbon); --fc-panel: #18263A; --fc-border: #2A3B55; --fc-text: var(--titanium);
+  --fc-interactive: var(--cyan); --fc-healthy: #5BA99A; --fc-warning: var(--hazard); --fc-critical: #F87171;
+  --fc-unknown: #8290A0; --fc-joint: #A57BEB; /* Amethyst lightened to 4.8:1 on a panel: it marks joint work with text */
   /* surfaces */
-  --bg: var(--carbon); --rail: var(--indigo-navy); --card: #18263A; --card-2: #1F3049; --line: #2A3B55; --line-strong: #3A5072;
-  --control: #6A7FA0; /* control edges: 3.74:1 on card, 4.39:1 on carbon */
-  --on-accent: var(--carbon);
+  --bg: var(--fc-bg); --rail: var(--indigo-navy); --card: var(--fc-panel); --card-2: #1F3049; --line: var(--fc-border); --line-strong: #3A5072;
+  --control: #6A7FA0; /* control edges: 3.74:1 on the panel, 4.39:1 on the background */
+  --on-accent: var(--fc-bg);
   /* text */
-  --fg: var(--titanium); --muted: var(--slate); --faint: var(--slate);
-  /* brand and interaction */
-  --accent: var(--cyan); --accent-bg: #10324A; --focus: #7FE3F2;
-  /* Amethyst is 2.45:1 on card: below 3:1, so it never carries meaning or text.
-     It appears only in the brand rule beside the mark. */
-  --brand-rule: linear-gradient(90deg, var(--cyan), var(--amethyst));
+  --fg: var(--fc-text); --muted: #A7B4C4; --faint: #A7B4C4; --silver: #E5E7EB; --slate: #A7B4C4;
+  /* interaction (focus, selection, what can be pressed) and brand (identity and joint SOC/NOC work only) */
+  --accent: var(--fc-interactive); --accent-bg: #10324A; --focus: #7FE3F2;
+  --wisteria: var(--fc-joint); --brand: var(--fc-joint);
+  --brand-rule: linear-gradient(90deg, var(--cyan), var(--amethyst)); /* beside the mark only */
   /* state */
-  --ok: var(--emerald); --ok-bg: #0F2A22; --warn: var(--hazard); --warn-bg: #2E2614;
-  --bad: var(--crimson); --bad-ink: #E86A6A; /* crimson text on card is 3.59:1; ink 4.87:1 */ --bad-bg: #2E1A20;
-  --unknown: #C3C8D2; --unknown-bg: #1F2A3A;
-  --info: #9DB4CC; --info-bg: #162436; /* neutral steel: information is neither brand nor state */
+  --ok: var(--fc-healthy); --ok-bg: #11241F; --warn: var(--fc-warning); --warn-bg: #2A2216;
+  --bad: var(--fc-critical); --bad-ink: var(--fc-critical); --bad-bg: #2C1519;
+  --unknown: var(--fc-unknown); --unknown-bg: #19212D;
+  --info: #9DB4CC; --info-bg: #15202D; /* neutral steel: information is neither brand nor state */
   /* data marks (measured quantities): neutral, never a state colour */
   --data: #9DB4CC; --data-2: #6F86A0; --grid: rgba(157, 180, 204, .06);
   --rail-w: 16rem;
-  --radius: 4px;
+  --radius: 6px;
+  --target: 48px; /* the smallest control; 56px under a coarse pointer */
   --mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, "DejaVu Sans Mono", monospace;
   font-family: "Noto Sans JP", "Noto Sans CJK JP", "Hiragino Sans", "Hiragino Kaku Gothic ProN", Meiryo,
     "Yu Gothic UI", system-ui, -apple-system, "Segoe UI", sans-serif;
@@ -527,3 +530,288 @@ table.loc td.unit { font-family: var(--mono); font-size: .82rem; overflow-wrap: 
 .hmeter .fill.lv-18 { width: 90%; }
 .hmeter .fill.lv-19 { width: 95%; }
 .hmeter .fill.lv-20 { width: 100%; }
+
+
+/* -- Field COP (ADR-0021) ------------------------------------------------------------
+   Two levels of detail over one read model, and four display modes. */
+.view-field .analyst-only { display: none; }
+.view-analyst .field-only { display: none; }
+.view-field details.detail-view { display: none; }
+
+.viewbar { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; }
+.viewbar[hidden] { display: none; }
+.segctl { display: inline-flex; border: 1px solid var(--control); border-radius: var(--radius); overflow: hidden; }
+.segctl button { min-height: 40px; min-width: 3.4rem; padding: .3rem .8rem; border: 0; border-radius: 0; background: transparent;
+  color: var(--muted); font-size: .82rem; font-weight: 700; letter-spacing: .04em; }
+.segctl button + button { border-left: 1px solid var(--line); }
+.segctl button[aria-pressed=true] { background: var(--accent); color: var(--on-accent); }
+
+.field { display: flex; flex-direction: column; gap: 1rem; }
+.headline { display: flex; flex-wrap: wrap; align-items: center; gap: .3rem 1rem; padding: .9rem 1.2rem;
+  border: 1px solid var(--line); border-left-width: 6px; border-radius: var(--radius); background: var(--card); }
+.headline-mark { font-size: 1.6rem; line-height: 1; }
+.headline-text { margin: 0; font-size: 1.3rem; font-weight: 700; flex: 1 1 20rem; }
+.headline-where { margin: 0; flex: 1 1 100%; color: var(--muted); font-size: .95rem; padding-left: 2.6rem; }
+.headline.tone-bad { border-left-color: var(--bad); background: var(--bad-bg); } .headline.tone-bad .headline-mark { color: var(--bad); }
+.headline.tone-warn { border-left-color: var(--warn); background: var(--warn-bg); } .headline.tone-warn .headline-mark { color: var(--warn); }
+.headline.tone-unknown { border-left-color: var(--unknown); border-left-style: dashed; } .headline.tone-unknown .headline-mark { color: var(--unknown); }
+.headline.tone-info, .headline.tone-ok { border-left-color: var(--line-strong); }
+
+.aw-row { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .75rem; }
+button.aw { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-areas: "ja" "badge" "num" "note";
+  align-items: start; gap: .15rem .5rem; min-height: 100px; padding: .8rem 1rem; text-align: left;
+  background: var(--card); border: 1px solid var(--line); border-top: 4px solid var(--line-strong); border-radius: var(--radius); color: var(--fg); }
+button.aw:hover { border-color: var(--accent); }
+.aw .badge { grid-area: badge; justify-self: start; }
+.aw-ja { grid-area: ja; font-size: 1.1rem; font-weight: 700; }
+.aw-num { grid-area: num; display: flex; flex-wrap: wrap; align-items: baseline; gap: .1rem .5rem; margin-top: .15rem; }
+.aw-value { margin-top: 0; font-family: var(--mono); font-size: 1.5rem; font-weight: 700; line-height: 1.15; overflow-wrap: anywhere; }
+.aw-value.is-unknown { font-size: 1.05rem; color: var(--unknown); letter-spacing: .04em; }
+.aw-unit { font-size: .9rem; color: var(--muted); }
+.aw-note { grid-area: note; font-size: .9rem; color: var(--fg); margin-top: .15rem; }
+.aw.tone-bad { border-top-color: var(--bad); background: var(--bad-bg); }
+.aw.tone-warn { border-top-color: var(--warn); background: var(--warn-bg); }
+.aw.tone-unknown { border-top-color: var(--unknown); border-top-style: dashed; }
+
+.field-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 1rem; align-items: start; }
+.field-side { display: flex; flex-direction: column; gap: 1rem; }
+/* The next step reads across: what and who on the left, the one button on the right. */
+.field-step { font-size: 1.15rem; font-weight: 700; margin: .25rem 0 .35rem; }
+.field-who { margin: 0 0 .5rem; color: var(--muted); }
+details.field-cmd > summary { min-height: 60px; display: flex; align-items: center; cursor: pointer; font-weight: 700; }
+.field-cmd { margin: .5rem 0; padding: .6rem .75rem; border: 1px solid var(--line-strong); border-left: 4px solid var(--info); border-radius: var(--radius); }
+.field-cmd.changes { border-left-color: var(--warn); }
+.field-cmd-kind { margin: 0 0 .35rem; font-weight: 700; }
+.field-cmd.changes .field-cmd-kind { color: var(--warn); }
+button.field-go { min-height: 100px; width: 100%; font-size: 1.1rem; margin-top: .5rem; }
+ul.plain { margin: .25rem 0; padding-left: 1.1rem; }
+ul.plain li { margin: .25rem 0; }
+.field-more { align-self: flex-start; min-height: var(--target); background: transparent; color: var(--accent); border-color: var(--control); }
+
+.smap { display: grid; grid-template-columns: minmax(9rem, 1fr) 5.5rem minmax(0, 2.4fr) 5.5rem minmax(9rem, 1fr); align-items: center; gap: 0; }
+.smap .cop-link { position: relative; height: 0; min-height: 0; border-top: 3px dashed var(--control); margin: 0; }
+.smap .cop-link.is-observed { border-top-style: solid; border-top-color: var(--data); }
+.smap .cop-cap { position: absolute; bottom: .45rem; left: 50%; transform: translateX(-50%); width: 5.5rem; text-align: center; font-size: .75rem; line-height: 1.3; color: var(--muted); }
+.smap-core { display: grid; grid-template-columns: repeat(auto-fit, minmax(9.5rem, 1fr)); gap: .5rem; padding: .75rem;
+  border: 1px solid var(--line-strong); border-radius: var(--radius); background: var(--card-2); }
+.smap-title { grid-column: 1 / -1; font-size: .8rem; font-weight: 700; color: var(--muted); letter-spacing: .04em; }
+button.smap-group { display: flex; flex-direction: column; align-items: flex-start; gap: .35rem; min-height: 4.5rem; padding: .55rem .7rem;
+  text-align: left; background: var(--card); border: 1px solid var(--line); color: var(--fg); }
+.smap-gname { font-size: .9rem; font-weight: 700; }
+.smap-chips { display: flex; flex-wrap: wrap; gap: .3rem; }
+.uchip { display: inline-flex; align-items: center; gap: .25rem; padding: .05rem .45rem; border: 1px solid var(--line); border-radius: 999px;
+  font-family: var(--mono); font-size: .75rem; }
+.uchip.u-active { border-color: var(--ok); } .uchip.u-active .u-mark { color: var(--ok); }
+.uchip.u-failed { border-color: var(--bad); background: var(--bad-bg); } .uchip.u-failed .u-mark { color: var(--bad); }
+.uchip.u-none { border-style: dashed; color: var(--muted); }
+.smap-mission { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem 1rem; margin-top: 1rem; padding: .7rem 1rem;
+  border: 1px dashed var(--unknown); border-radius: var(--radius); }
+
+/* DAY: outdoors and in bright light. A light surface, heavier type and firm edges. */
+.mode-day { color-scheme: light;
+  --bg: #F2F4F6; --rail: var(--indigo-navy); --card: #FFFFFF; --card-2: #ECEFF2; --line: #B9C1CB; --line-strong: #8A96A6; --control: #5E7187;
+  --fg: var(--carbon); --muted: #3C4A5C; --faint: #3C4A5C; --silver: var(--carbon); --slate: #3C4A5C;
+  --accent: #0A7A8F; --accent-bg: #D8F3F8; --focus: #0A7A8F; --on-accent: #FFFFFF; /* Cyan darkened to 5.0:1 on white */
+  --fc-joint: #5E2BB0; --wisteria: #5E2BB0; --brand: #5E2BB0; /* Amethyst darkened to 8.6:1 on white */
+  --ok: #1F6B5C; --ok-bg: #E2F1ED; --warn: #7A5600; --warn-bg: #FBF1D6; /* Hazard darkened to 6.7:1 on white */ --bad: #B42323; --bad-ink: #B42323; --bad-bg: #FBE3E3;
+  --unknown: #4D5A6A; --unknown-bg: #E8EDF2; --info: #2F4F6F; --info-bg: #E5EDF5; --data: #2F5F86; --data-2: #5E7F9F; }
+.mode-day body { font-weight: 500; }
+/* The rail keeps the brand ground (Indigo Navy) in every mode: dark tokens inside it. */
+.mode-day .sidebar { color-scheme: dark; --fg: var(--titanium); --silver: #E5E7EB; --muted: #A7B4C4; --faint: #A7B4C4; --slate: #A7B4C4;
+  --card: #1F3049; --card-2: #24395A; --line: #2A3B55; --line-strong: #3A5072; --control: #6A7FA0;
+  --accent: var(--cyan); --accent-bg: #10324A; --focus: #7FE3F2; --on-accent: var(--carbon); color: var(--fg); }
+/* NIGHT: dark rooms. Lower luminance and saturation at rest; warnings and faults keep their colour. */
+.mode-night { --fg: #B9C4D0; --silver: #B9C4D0; --muted: #8B97A5; --faint: #8B97A5; --slate: #8B97A5;
+  --bg: #0A1016; --rail: #0F1D30; --card: #0D1622; --card-2: #111C2B; --accent: #2BA3B8; --accent-bg: #0C2838; --focus: #5FC3D4; --on-accent: #070B12;
+  --ok: #5A9389; --info: #7D8FA3; --data: #7D8FA3; --unknown: #75808E; }
+/* FOCUS: during a fault. What happened, what it touches, the next check; the rest waits. */
+.mode-focus .analyst-only, .mode-focus .smap-card, .mode-focus .field-unknowns, .mode-focus .field-more { display: none; }
+.mode-focus .field-only { display: flex; }
+.mode-focus .aw.tone-ok, .mode-focus .aw.tone-info { display: none; }
+.mode-focus .field-grid { grid-template-columns: minmax(0, 1fr); }
+.mode-focus .headline-text { font-size: 1.6rem; }
+/* WALL: a wall or a desk across the room. Large type, the four areas and the map only. */
+.mode-wall { font-size: 125%; }
+.mode-wall .sidebar, .mode-wall .foot, .mode-wall .analyst-only, .mode-wall .field-grid, .mode-wall .field-next, .mode-wall .field-more { display: none; }
+.mode-wall .field-only { display: flex; }
+.mode-wall .app { grid-template-columns: minmax(0, 1fr); }
+.mode-wall .field-grid { grid-template-columns: minmax(0, 1fr); }
+
+/* Touch first. Sizes come from the 2026-12-09 measurement on the pilot machine
+   (devicePixelRatio 1.76, so 1 mm is about 5 CSS px; with gloves the tap landed
+   up to 8.8 mm from the centre): primary targets 20 mm (100 px), others 12 mm
+   (60 px) and 3 mm (15 px) apart, no text under 14 px. The five screens stay in
+   a left rail of 100 px rows: the viewport is only 563 px high, too little for a
+   bottom bar of that height. The class is set from the touch points as well,
+   because the pilot's Firefox does not report a coarse pointer. */
+.pointer-coarse { --target: 60px; }
+.pointer-coarse button, .pointer-coarse select, .pointer-coarse summary { min-height: 60px; }
+.pointer-coarse .segctl button { min-height: 60px; min-width: 64px; }
+.pointer-coarse .viewbar { gap: 15px; }
+.pointer-coarse .small, .pointer-coarse .en, .pointer-coarse .fact-src, .pointer-coarse .aw-note, .pointer-coarse .aw-unit,
+.pointer-coarse .uchip, .pointer-coarse .cop-cap, .pointer-coarse .cop-kicker, .pointer-coarse .cop-line, .pointer-coarse .smap-title,
+.pointer-coarse .badge, .pointer-coarse .when, .pointer-coarse .chip { font-size: .875rem; }
+.pointer-coarse .app { grid-template-columns: 9rem minmax(0, 1fr); }
+.pointer-coarse .sidebar { padding: .4rem .3rem; gap: .3rem; }
+.pointer-coarse .sidebar-foot .authority { display: none; }
+.pointer-coarse .sidebar .brand { justify-content: center; padding: .2rem 0 .5rem; }
+.pointer-coarse .sidebar .brand-text { display: none; }
+.pointer-coarse .tabs [role=tab] { min-height: 100px; flex-direction: column; justify-content: center; gap: .3rem; padding: .3rem;
+  font-size: .875rem; text-align: center; line-height: 1.3; }
+.pointer-coarse #tab-soc, .pointer-coarse #tab-sustainment { margin-top: 0; }
+.pointer-coarse .sidebar-foot { padding: .3rem 0 0; }
+.pointer-coarse .topbar { padding: .4rem 1rem; }
+.pointer-coarse .topbar .ro, .pointer-coarse .view-field .origin .small { display: none; }
+.pointer-coarse #panels { padding: .75rem 1rem; }
+.pointer-coarse [role=tabpanel] > h2 { font-size: 1.1rem; margin-bottom: .5rem; }
+/* The rail already names the screen; in the field view on touch its title gives its height to the content. */
+.pointer-coarse.view-field #panel-integrated > h2 { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+.pointer-coarse .headline-where { flex: 0 1 auto; padding-left: 0; }
+.pointer-coarse .headline { flex-wrap: nowrap; gap: .75rem; }
+.pointer-coarse .headline-text { flex: 0 1 auto; }
+.pointer-coarse .aw-note { line-height: 1.35; }
+.pointer-coarse button.aw { padding: .55rem .8rem; gap: .1rem .5rem; }
+.pointer-coarse .aw-row { gap: 15px; }
+.pointer-coarse .field { gap: .75rem; }
+.pointer-coarse .headline { padding: .55rem 1rem; }
+.pointer-coarse .headline-text { font-size: 1.15rem; }
+.pointer-coarse .smap-group { min-height: 100px; }
+
+@media (max-width: 62rem) {
+  .aw-row { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .field-grid { grid-template-columns: minmax(0, 1fr); }
+  .smap { grid-template-columns: minmax(0, 1fr); }
+  .smap .cop-link { height: 2.2rem; border-top: 0; border-left: 3px dashed var(--control); margin-left: 50%; }
+  .smap .cop-link.is-observed { border-left-style: solid; border-left-color: var(--data); }
+  .smap .cop-cap { top: 50%; left: .75rem; transform: translateY(-50%); text-align: left; }
+}
+/* The field view reads in words: the machine code beside a state word is the analyst's. */
+.view-field .field .badge .en, .view-field .field .cop-node .en, .view-field .origin .en { display: none; }
+
+/* -- Icons (Lucide subset, inline sprite; third_party/lucide) -------------------------
+   Icons carry no meaning alone: a word always stands beside them. */
+.sprite { position: absolute; width: 0; height: 0; overflow: hidden; }
+.ic { width: 1.25em; height: 1.25em; flex: none; fill: none; stroke: currentColor; stroke-width: 2;
+  stroke-linecap: round; stroke-linejoin: round; vertical-align: -.2em; }
+.ic-lg { width: 2rem; height: 2rem; }
+.tabs [role=tab] .ic { width: 22px; height: 22px; }
+.segctl button { display: inline-flex; align-items: center; gap: .35rem; }
+.segctl button .ic { width: 18px; height: 18px; }
+
+/* -- Field view, second pass: fewer words, larger signs (2026-12-09 owner review) --- */
+.headline { display: flex; align-items: center; gap: .9rem; padding: .7rem 1rem; flex-wrap: nowrap; }
+.headline-mark { display: grid; place-items: center; width: 3rem; height: 3rem; border-radius: 50%; background: var(--card-2); flex: none; }
+.headline.tone-bad .headline-mark { background: var(--bad); color: var(--bg); }
+.headline.tone-warn .headline-mark { background: var(--warn); color: var(--bg); }
+.headline.tone-unknown .headline-mark { color: var(--unknown); border: 2px dashed var(--unknown); background: transparent; }
+.headline.tone-info .headline-mark, .headline.tone-ok .headline-mark { color: var(--ok); }
+.headline-body { flex: 1 1 auto; min-width: 0; }
+.headline-text { margin: 0; font-size: 1.35rem; font-weight: 700; line-height: 1.3; }
+.headline-where { margin: .1rem 0 0; padding: 0; font-size: .95rem; color: var(--muted); }
+.unk-chip { display: inline-flex; align-items: center; gap: .35rem; flex: none; padding: .3rem .75rem; border: 1px dashed var(--unknown);
+  border-radius: 999px; color: var(--fg); font-size: .9rem; white-space: nowrap; }
+.unk-chip .ic { color: var(--unknown); }
+
+button.field-go { display: flex; align-items: center; gap: 1rem; width: 100%; min-height: 100px; padding: .8rem 1.2rem; text-align: left;
+  border-radius: 14px; font-size: 1rem; margin: 0; }
+button.field-go .go-words { display: flex; flex-direction: column; gap: .1rem; flex: 1 1 auto; min-width: 0; }
+.go-kicker { font-size: .8rem; font-weight: 700; letter-spacing: .06em; opacity: .8; }
+button.field-go .field-step { margin: 0; font-size: 1.3rem; font-weight: 800; line-height: 1.25; }
+.go-sub { font-size: .9rem; opacity: .85; }
+details.field-cmd > summary { min-height: 60px; font-weight: 700; color: var(--accent); }
+
+button.aw { display: flex; flex-direction: column; align-items: stretch; gap: .35rem; min-height: 100px; padding: .8rem .9rem;
+  border-radius: 14px; border-top-width: 1px; }
+.aw-head { display: flex; align-items: center; gap: .5rem; }
+.aw-glyph { display: grid; place-items: center; width: 2.25rem; height: 2.25rem; border-radius: 10px; background: var(--card-2); color: var(--accent); flex: none; }
+.aw-ja { font-size: 1.05rem; font-weight: 700; flex: 1 1 auto; }
+.tchip { display: inline-flex; align-items: center; gap: .25rem; padding: .15rem .55rem; border-radius: 999px; font-size: .85rem; font-weight: 700;
+  border: 1px solid var(--line-strong); white-space: nowrap; }
+.tchip.tone-ok { color: var(--ok); border-color: var(--ok); }
+.tchip.tone-warn { color: var(--bg); background: var(--warn); border-color: var(--warn); }
+.tchip.tone-bad { color: var(--bg); background: var(--bad); border-color: var(--bad); }
+.tchip.tone-unknown { color: var(--unknown); border-style: dashed; border-color: var(--unknown); }
+.tchip.tone-info { color: var(--info); }
+.aw-num { display: flex; flex-wrap: wrap; align-items: baseline; gap: .1rem .5rem; margin-top: .25rem; }
+.aw-value { font-family: var(--mono); font-size: 1.9rem; font-weight: 700; line-height: 1.1; }
+.aw-value.is-unknown { font-size: 1rem; color: var(--unknown); }
+.aw-note { font-size: .9rem; color: var(--muted); line-height: 1.35; }
+button.aw.tone-bad { border-color: var(--bad); border-top-color: var(--bad); }
+button.aw.tone-warn { border-color: var(--warn); border-top-color: var(--warn); }
+button.aw.tone-unknown { border-style: dashed; border-top-style: dashed; }
+.pointer-coarse .tchip, .pointer-coarse .go-kicker { font-size: .875rem; }
+.pointer-coarse button.aw { padding: .6rem .75rem; }
+.tab-label { display: block; }
+.aw-value.is-long { font-size: 1.3rem; }
+.aw-glyph { width: 2rem; height: 2rem; }
+.aw-head { gap: .4rem; }
+.aw-ja { white-space: nowrap; }
+.tab-label .tab-en, .tab-label .tab-ja { display: block; }
+.tab-label .tab-en { font-size: .78em; letter-spacing: .06em; }
+.pointer-coarse .tabs [role=tab] { text-align: center; }
+.pointer-coarse .tab-label .tab-en { font-size: .875rem; }
+/* The next action and its guide sit side by side; an open guide takes the full width below. */
+article.field-next { display: grid; grid-template-columns: minmax(0, 1fr) 10rem; gap: .75rem; align-items: stretch; padding: 0; border: 0; background: transparent; }
+article.field-next > details.field-cmd { margin: 0; padding: 0; border: 1px solid var(--line-strong); border-radius: 14px; }
+article.field-next > details.field-cmd > summary { min-height: 100px; justify-content: center; text-align: center; padding: .5rem; }
+article.field-next > details.field-cmd[open] { grid-column: 1 / -1; padding: 0 1rem .7rem; }
+article.field-next > details.field-cmd[open] > summary { min-height: 60px; justify-content: flex-start; }
+article.field-next > button.field-go { grid-area: auto; grid-column: 1; grid-row: 1; align-self: stretch; }
+article.field-next > details.field-cmd { grid-column: 2; grid-row: 1; }
+article.field-next > details.field-cmd[open] { grid-column: 1 / -1; grid-row: 2; }
+@media (max-width: 62rem) {
+  article.field-next { grid-template-columns: minmax(0, 1fr); }
+  article.field-next > details.field-cmd, article.field-next > details.field-cmd[open] { grid-column: 1; grid-row: auto; }
+  article.field-next > details.field-cmd > summary { min-height: 60px; }
+}
+
+/* -- Colour roles (2026-12-09 review) -----------------------------------------------
+   Measured on the pilot-sized screen before this block: the interactive blue filled
+   14.2% of the first screen in every state, the warning amber 1.0% in a fault. Hue is
+   now kept for states (ASM: colour for what needs attention); controls stand out by
+   luminance and shape, and the brand violet is left to the brand mark.
+   - the next action: a light neutral fill with a stripe in its tone when something is
+     to be done; an outline when there is nothing to do;
+   - selection (tabs, view and mode): a dark fill and an underline, not a blue fill;
+   - area icons: neutral; the tone chip beside them carries the state;
+   - warning and fault tiles: a 2 px edge in the tone. */
+article.field-next button.field-go { background: transparent; color: var(--fg); border: 2px solid var(--control); }
+article.field-next button.field-go .ic { color: var(--muted); }
+/* Something to do: a pale panel in the step's tone with a thick edge of the same
+   tone (owner's choice, 2026-12-09); the same look in every mode. */
+article.field-next.tone-warn button.field-go { background: var(--warn-bg); color: var(--fg); border: 2px solid var(--warn); border-left-width: 10px; }
+article.field-next.tone-bad button.field-go { background: var(--bad-bg); color: var(--fg); border: 2px solid var(--bad); border-left-width: 10px; }
+article.field-next.tone-warn button.field-go .ic { color: var(--warn); }
+article.field-next.tone-bad button.field-go .ic { color: var(--bad); }
+.segctl button[aria-pressed=true] { background: var(--accent-bg); color: var(--fg); box-shadow: inset 0 -3px 0 var(--accent); }
+.tabs [role=tab][aria-selected=true] { border-left-color: var(--accent); }
+.tabs [role=tab][aria-selected=true] svg, .tabs [role=tab][aria-selected=true] .ic { color: var(--accent); }
+.aw-glyph { color: var(--muted); }
+button.aw.tone-warn { border: 2px solid var(--warn); }
+button.aw.tone-bad { border: 2px solid var(--bad); }
+@media (max-width: 62rem) { .tabs [role=tab][aria-selected=true] { border-bottom-color: var(--accent); } }
+/* NIGHT needs no exception: the action is a pale tone panel in every mode. */
+
+/* -- Colour by meaning (owner, 2026-12-09) -------------------------------------------
+   green = checked and fine, yellow = attention, red = warning, grey = not checked.
+   Every colour keeps its icon shape and word. Heat bars draw what is left. */
+.tchip.tone-ok { color: var(--bg); background: var(--ok); border-color: var(--ok); }
+button.aw.tone-ok { border: 2px solid var(--ok); }
+.headline.tone-ok { border-left-color: var(--ok); }
+.headline.tone-ok .headline-mark { background: var(--ok); color: var(--bg); }
+.heats { display: flex; flex-direction: column; gap: .3rem; margin-top: .2rem; }
+.heat { display: grid; grid-template-columns: 6.5rem minmax(0, 1fr) 3.2rem; align-items: center; gap: .5rem; font-size: .9rem; }
+.heat-name { color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.heat-val { text-align: right; font-family: var(--mono); font-weight: 700; }
+.heat .hmeter { height: .6rem; margin: 0; border-radius: 3px; }
+.heat.tone-unknown .hmeter { background: transparent; border: 1px dashed var(--unknown); }
+.hmeter .fill { background: var(--data); }
+.tone-ok > .hmeter .fill, .gap.tone-ok .hmeter .fill { background: var(--ok); }
+.tone-warn > .hmeter .fill, .gap.tone-warn .hmeter .fill { background: var(--warn); }
+.tone-bad > .hmeter .fill, .gap.tone-bad .hmeter .fill { background: var(--bad); }
+.heat.tone-bad .heat-val, .heat-temp.tone-bad { color: var(--bad); }
+.heat.tone-warn .heat-val, .heat-temp.tone-warn { color: var(--warn); }
+.pointer-coarse .heat { font-size: .875rem; }
+.heat { grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "name val" "bar bar"; row-gap: .15rem; }
+.heat-name { grid-area: name; } .heat-val { grid-area: val; } .heat .hmeter { grid-area: bar; height: .5rem; }
+.gap .hmeter { height: .6rem; }
