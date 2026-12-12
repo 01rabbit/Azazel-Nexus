@@ -1,7 +1,7 @@
 # ADR-0029 · An Edge-directed decoy in the product
 
-Status: **proposed (2026-12-12).** Not accepted; nothing here is implemented
-on `main`. It answers the owner's choice of 2026-12-12 to make the decoy that
+Status: **accepted (2026-12-12), owner decision** (all questions answered as
+recommended). Nothing here is implemented on `main` yet. It answers the owner's choice of 2026-12-12 to make the decoy that
 runs on the pilot machine part of the product, instead of a prototype that
 the installer refuses.
 
@@ -103,16 +103,18 @@ enforcing.
   ([#478](https://github.com/01rabbit/Azazel-Nexus/issues/478)) completes
   (AGENTS.md: no new runtime before first light without it).
 
-## Questions for the owner
+## Owner decisions (2026-12-12)
 
-- Q1. Build this before first light completes? (Required by AGENTS.md.)
-- Q2. Adopt Edge 0.2.0's enforcing mode with the prototype's redirect policy
-  (22 → decoy SSH, 80 and 8080 → decoy HTTP) as the product's First Defense
-  configuration on the gateway?
-- Q3. Keep the delay (D5) at the prototype's values?
-- Q4. The decoy records usernames and password lengths. How long are they
-  kept?
-- Q5. ADR-0023's contact port: keep it as a separate proposal, or close it?
+- Q1. Build it before first light completes: **yes**. It stays off by default
+  (D8) and first light runs without it; no first-light step depends on it.
+- Q2. Edge 0.2.0's enforcing mode with the prototype's redirect policy
+  (22 → decoy SSH, 80 and 8080 → decoy HTTP) is the product's First Defense
+  configuration on the gateway: **yes**.
+- Q3. The delay keeps the prototype's values (htb 64 kbit/s, netem
+  650±120 ms): **yes**.
+- Q4. The decoy's records (usernames and password lengths, never
+  passwords) are kept **30 days**, then removed by the product.
+- Q5. ADR-0023's contact port is **closed**; this ADR replaces it.
 
 ## Consequences
 
