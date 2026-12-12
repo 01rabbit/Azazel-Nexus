@@ -466,6 +466,14 @@ install -m 0644 "$HERE"/systemd/azazel-noc-observe.timer "$UNIT_DIR"
 # it enables azazel-ui.socket itself (docs/operator-ui.md). Nothing requires it.
 install -m 0644 "$HERE"/systemd/azazel-ui.socket "$UNIT_DIR"
 install -m 0644 "$HERE"/systemd/azazel-ui.service "$UNIT_DIR"
+# The operator console launcher and its desktop entry (ADR-0028 D7). Files
+# only: no user's autostart or menu is changed, and nothing runs. An operator
+# who wants the console to open logged in copies the entry into their own
+# ~/.config/autostart and ~/.local/share/applications (docs/operator-ui.md).
+install -d -m 0755 "${DESTDIR:-}/usr/share/azazel" "${DESTDIR:-}/usr/share/azazel/console"
+install -m 0755 "$HERE"/console/azazel-nexus-console "${DESTDIR:-}/usr/share/azazel/console/azazel-nexus-console"
+install -m 0644 "$HERE"/console/azazel-nexus-console.desktop "${DESTDIR:-}/usr/share/azazel/console/azazel-nexus-console.desktop"
+install -m 0644 "$HERE"/console/azazel-nexus-console.png "${DESTDIR:-}/usr/share/azazel/console/azazel-nexus-console.png"
 install -m 0644 "$HERE"/azazel-nexus.preset "$PRESET_DIR"/99-azazel-nexus.preset
 install -d -m 0755 "${DESTDIR:-}/usr/lib/tmpfiles.d"
 install -m 0644 "$HERE"/tmpfiles.d/azazel-nexus-bootstrap.conf "${DESTDIR:-}/usr/lib/tmpfiles.d/azazel-nexus-bootstrap.conf"

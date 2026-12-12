@@ -700,6 +700,8 @@ A deployment kit is intentionally serviceable and equipment-neutral:
 
 The primary interface is a touch-friendly status-first console. It must make four questions answerable within one screen: What changed? What evidence supports it? What is currently enforced? What needs an operator decision?
 
+At the node's own screen the console opens already logged in: install the desktop entry for the operator's desktop user as in [opening the console logged in](operator-ui.md#opening-the-console-logged-in-adr-0028-d7); when a session ends, one press of the desktop icon logs in again.
+
 The UI groups information by mission state rather than by internal service. Every recommendation shows source, freshness, confidence, and cited evidence. An approval screen restates action scope, duration, policy rule, and rollback path before it can reach the Action Arbiter.
 
 ## Activating the integrated loop (observe baseline, #206)
