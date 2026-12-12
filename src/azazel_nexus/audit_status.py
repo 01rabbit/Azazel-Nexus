@@ -111,7 +111,7 @@ def _size(value) -> str:
     return f"{value} B"
 
 
-def audit_health(value, now) -> tuple:
+def audit_health(value, now, *, not_readable: bool = False) -> tuple:
     """`(healthy, detail, advisory)` for the status `audit` line.
 
     `healthy` is `None` when nothing current is known (no snapshot, a refused
@@ -121,8 +121,14 @@ def audit_health(value, now) -> tuple:
     `advisory` carries it to the next actions. A warning never deletes
     anything; both say so, because the obvious reaction to "disk filling" is
     the one this node refuses to take on the owner's behalf.
+    `not_readable` says the open of the snapshot was refused by permission
+    (#553): the detail then names the missing group in plain words.
     """
 
+    if value is None and not_readable:
+        from .edge_loop_status import NOT_READABLE_TEXT
+        return None, (f"auditd status snapshot {NOT_READABLE_TEXT}; audit capacity unknown; "
+                      "audit ledger not inspected"), None
     if value is None:
         return None, ("no readable auditd status snapshot (auditd not running, "
                       "install.sh not re-run since the upgrade, or this user cannot read "

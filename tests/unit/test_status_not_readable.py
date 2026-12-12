@@ -152,3 +152,41 @@ def test_status_text_adds_the_hint_under_an_operator_snapshot(tmp_path, monkeypa
     assert "(snapshot_not_readable)" in lines[index]
     assert lines[index + 1] == ("        not readable by this account; "
                                 "add it to the azazel-operator group")
+
+
+@needs_non_root
+def test_status_names_the_missing_group_for_a_closed_audit_leaf(tmp_path, monkeypatch, locked):
+    _loop(tmp_path, monkeypatch)
+    locked(Path(paths.audit_status_path()).parent)
+    argv = _argv(tmp_path)
+    out = io.StringIO()
+    assert main([*argv, "--json"], out=out) == 0
+    audit = next(h for h in json.loads(out.getvalue())["sections"]["health"]
+                 if h["subject"] == "audit")
+    assert (audit["status"], audit["reason_code"]) == ("unknown", "snapshot_not_readable")
+    assert audit["source"]["reason_code"] == "snapshot_not_readable"
+    assert audit["capacity"] is None
+
+    out = io.StringIO()
+    assert main(argv, out=out) == 0
+    text = out.getvalue()
+    assert ("    audit: unknown -- auditd status snapshot not readable by this account; "
+            "add it to the azazel-operator group; audit capacity unknown; "
+            "audit ledger not inspected") in text
+    assert "no readable auditd status snapshot" not in text
+
+
+def test_status_keeps_the_old_words_for_a_missing_audit_leaf(tmp_path, monkeypatch):
+    _loop(tmp_path, monkeypatch)
+    Path(paths.audit_status_path()).unlink()
+    argv = _argv(tmp_path)
+    out = io.StringIO()
+    assert main([*argv, "--json"], out=out) == 0
+    audit = next(h for h in json.loads(out.getvalue())["sections"]["health"]
+                 if h["subject"] == "audit")
+    assert audit["reason_code"] == "snapshot_absent_or_refused"
+    out = io.StringIO()
+    assert main(argv, out=out) == 0
+    text = out.getvalue()
+    assert "    audit: unknown -- no readable auditd status snapshot" in text
+    assert "not readable by this account" not in text
