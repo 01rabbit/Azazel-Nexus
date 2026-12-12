@@ -5,7 +5,7 @@
 # Performs what an operator presses in the console, one verb from a fixed table with validated arguments, and runs no shell and no free-form command (ADR-0028).
 # It accepts only on the Unix socket azazel-opsd.socket passes, which only the azui group can open, and refuses every peer uid but azui's.
 # It runs as azops: not root, no supplementary group.
-# Its one capability, CAP_NET_ADMIN, with AF_UNIX AF_NETLINK and the host's network namespace, is for the network roles an operator assigns: ip link bridge ports and the gateway's own two nftables tables, undone automatically unless confirmed; no internet family.
+# Its one capability, CAP_NET_ADMIN, with AF_UNIX AF_NETLINK and the host's network namespace, is for the network roles an operator assigns: ip link bridge ports and the gateway's own two nftables tables, undone automatically unless confirmed, and the bandwidth limits an operator set, as tc qdiscs on br0 only, never on the upstream; no internet family.
 # It restarts a unit only from a fixed list, through systemd's D-Bus, where a polkit rule allows azops exactly those restarts.
 # It records every operation in a hash chain before and after it acts and refuses when it cannot.
 # It writes only its state leaf.

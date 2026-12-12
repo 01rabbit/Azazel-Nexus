@@ -306,7 +306,8 @@ in `ui_model.UI_SECTIONS`.
 ## Operations (ADR-0028)
 
 Status: **implemented, not verified.** Unit tests only
-(`tests/unit/test_opsd.py`, `tests/unit/test_opsd_netroles.py`, and
+(`tests/unit/test_opsd.py`, `tests/unit/test_opsd_netroles.py`,
+`tests/unit/test_opsd_bandwidth.py`, and
 `tests/unit/test_ui_ops_buttons.py` with `ui_ops_harness.js` for the page in a
 stub DOM); nothing has run on a systemd host with polkit, with `CAP_NET_ADMIN`
 as `azops`, on hardware, or with an operator.
@@ -323,6 +324,7 @@ equal to `ops_contract.RESULT_SENTENCES_JA`), beside the button.
 | Restart a unit | 持続 (サービスの稼働状況, and the map on 連携ループ) beside a unit that is failed, or stopped and not idle by design; 復旧 beside a failed unit in the list of what to fix | **再起動**, then **再起動する** in the confirmation, which says the unit is stopped and started again, nothing else changes and nothing needs undoing (やめる closes it). The state and the record are read again afterwards. |
 | Joining details | NOC, card Wi-Fi アクセスポイント | **接続情報を表示**: SSID, passphrase and a QR code drawn with DOM cells from `qr_rows` (no image, no `data:` URL). No confirmation, since nothing on the node changes. |
 | Network roles | NOC, card ネットワークの役割 | Picking a role is checked at once (no press); **確認** checks again. **反映**, then **反映する** in the confirmation. While unconfirmed, **確定** or **元に戻す**, one press each. See below. |
+| Bandwidth limits | NOC, card 帯域の上限（端末と役割） | A device's role or name: pick or type, **変更**, then **変更する**. A registered device: **登録を外す**, then **登録を外す** in the confirmation. The roles' ceilings and the role of unregistered devices: pick, **上限を反映**, then **反映する**. **上限をすべて止める** / **上限を再開**, each with one confirmation. See below. |
 | Operations record | 復旧, card 操作の記録（最近） | none: read when the screen opens and every 30 s while it is shown; the newest 10, each with time, the operation in Japanese and its result sentence. A request with no result among the rows says so. |
 
 A restart button is drawn only for a unit in `ops_contract.RESTARTABLE_UNITS`
@@ -360,6 +362,8 @@ path); `ui_serve.py` still makes no socket.
 | `POST /api/ops/net-apply` | `net.apply` (fresh) | `{"roles": {...}, "plan": "<the digest net.plan returned>"}` |
 | `POST /api/ops/net-confirm` | `net.confirm` (fresh) | `{}` |
 | `POST /api/ops/net-rollback` | `net.rollback` | `{}` |
+| `GET /api/ops/bw-state` | `bw.state` | none |
+| `POST /api/ops/bw-set` | `bw.set` | one of `{"devices": {"<id>": {"name", "role"} \| null}}` (one device), `{"roles": {"<role>": {"down_kbit", "up_kbit"}}, "default_role"?: "<role>" \| null}`, `{"enabled": true \| false}` |
 
 A POST needs the session and its CSRF token like logout. A verb flagged
 fresh in `ops_contract.VERBS` (`net.apply` and `net.confirm`;
@@ -433,6 +437,49 @@ The uplink shown after a confirmed change of uplink is read back from the
 default route and the SSH peers, so it may still name the previous uplink
 while the default route does; this is to be checked on the pilot (not
 verified).
+
+### Bandwidth limits on NOC (D6 d, D8, D7)
+
+Status: **implemented, not verified** (unit tests and the stub DOM only,
+`ui_ops_harness.js` mode `bw`; nothing has shaped traffic on a host).
+
+This is the field console prototype's per-user bandwidth, brought under the
+amended authority rule (ADR-0028 D8): the limits are standing settings an
+operator chooses. Nexus never sets or changes them by itself, never from an
+alert, and they never stand in for Edge, which remains the only authority
+that restricts a source because of what it did. The card says so in one
+line.
+
+The card reads `bw-state` when NOC opens and every 30 s while NOC is shown.
+It lists the devices that dnsmasq gave an address on the protected LAN, each
+by the operator's name, the host name the device announced (`名乗り`) and its
+address now; a device is identified by an opaque id (HMAC of its hardware
+address with a key only `az-opsd` holds). No hardware address is shown, sent
+or stored by Nexus. Each row has a name field (32 characters at most), a role
+selector and, when something changed, **変更**; its confirmation names the
+device and its address, the role and the role's ceilings, and says how to
+undo it. A registered device also has **登録を外す**.
+
+Below, each of the five roles (管理者, 運用者, 利用者, ゲスト, 制限付き; fixed in
+`ops_contract.BW_DEFAULT_ROLES`) has a download and an upload selector with
+fixed steps (制限なし, 256 kbps … 100 Mbps; the service accepts 0 or 32 to
+1 000 000 kbit/s), and one more row chooses the role of a device nobody
+registered (制限なし on a new node). **上限を反映** sends only the changed rows;
+its confirmation lists each change as 「ゲスト」を下り 1 Mbps・上り 512 kbps から
+下り 2 Mbps・上り 512 kbps に and says that a ceiling applies to each device of
+the role, how to undo it, and that the console's own traffic is never
+limited.
+
+**上限をすべて止める** removes the limits and keeps the settings; **上限を再開**
+puts them back. When the limits are not in force the card says why in one
+sentence from labels.json `ops.bw_notes` (equal to `ops_contract.BW_NOTES_JA`),
+for example when another qdisc is already on `br0`. Role names come from
+`ops.bw_roles` (equal to `ops_contract.BW_ROLE_LABELS_JA`). In a saved
+fixture the card shows only `demo_no_operations`. A typed name survives the
+5-second redraw with its caret.
+
+How `az-opsd` applies them, and how they live beside the decoy's shaping, is
+in [operations](operations.md#bandwidth-limits-adr-0028-d6-d).
 
 ## Enabling it on a node
 

@@ -7,8 +7,9 @@ only beside a unit from `ops_contract.RESTARTABLE_UNITS`, and the network role
 card on NOC (a plan on each change, apply with one confirmation, the countdown
 with confirm and undo, the fresh-login refusal, no hardware address) with the
 pending bar above every screen (on another screen, after a reload, never in a
-demonstration). The
-static checks pin the labels to the contract the server uses.
+demonstration), and the bandwidth card on NOC (a device's role and name, the
+roles' ceilings, pause and resume, each one press and one confirmation, no
+hardware address). The static checks pin the labels to the contract the server uses.
 """
 
 from __future__ import annotations
@@ -45,6 +46,15 @@ def test_labels_carry_the_network_role_words_and_plan_notes():
     assert ops["net_roles"] == ops_netroles.ROLE_LABELS_JA
 
 
+def test_labels_carry_the_bandwidth_role_words_and_reasons():
+    ops = _labels()["ops"]
+    assert ops["bw_roles"] == ops_contract.BW_ROLE_LABELS_JA
+    assert ops["bw_notes"] == ops_contract.BW_NOTES_JA
+    script = (STATIC / "app.js").read_text(encoding="utf-8")
+    roles = re.search(r"var BW_ROLES = (\[[^\]]*\]);", script).group(1)
+    assert json.loads(roles) == [role for role, _, _ in ops_contract.BW_DEFAULT_ROLES]
+
+
 def test_the_page_asks_only_the_console_s_operation_routes():
     script = (STATIC / "app.js").read_text(encoding="utf-8")
     posts = set(re.findall(r'request\("POST", "(/api/ops/[^"]+)"', script))
@@ -69,7 +79,7 @@ def _model(tmp_path: Path) -> Path:
 
 
 @pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
-@pytest.mark.parametrize("mode,expected", [("live", 24), ("demo", 6), ("net", 32)])
+@pytest.mark.parametrize("mode,expected", [("live", 24), ("demo", 7), ("net", 32), ("bw", 25)])
 def test_operation_buttons_against_a_stub_dom(tmp_path, mode, expected):
     out = subprocess.run(
         ["node", str(Path(__file__).with_name("ui_ops_harness.js")), str(STATIC / "app.js"),

@@ -707,15 +707,17 @@ The UI groups information by mission state rather than by internal service. Ever
 ### Operator console operations (`az-opsd`, ADR-0028)
 
 Status: **implemented, not verified.** Code and unit tests
-(`tests/unit/test_opsd.py`, `tests/unit/test_opsd_netroles.py`) only. Nothing
+(`tests/unit/test_opsd.py`, `tests/unit/test_opsd_netroles.py`,
+`tests/unit/test_opsd_bandwidth.py`) only. Nothing
 has run on a systemd host with polkit, with `CAP_NET_ADMIN` as `azops`, or on
-the target hardware; whether polkit, systemd, `ip` and `nft` allow and refuse
+the target hardware; whether polkit, systemd, `ip`, `nft` and `tc` allow and refuse
 exactly what is written here is a host's to show.
 
 [ADR-0028](adr/0028-operator-console-operations.md) lets the operator console
 perform a fixed set of operations. This build has the operations service,
-service restart, the access point's joining details and network role
-assignment; re-commissioning comes in a later PR.
+service restart, the access point's joining details, network role
+assignment and the bandwidth limits an operator sets; re-commissioning comes
+in a later PR.
 
 - **Service.** `azazel-opsd.service` runs `az-opsd` as `azops`: not root, no
   supplementary group, `CAP_NET_ADMIN` only (bounding and ambient, for the
@@ -728,7 +730,7 @@ assignment; re-commissioning comes in a later PR.
   socket ([operator UI](operator-ui.md#operations-adr-0028)).
 - **Verbs.** A fixed table: `service.restart`, `ap.details`, the read-only
   `records.recent`, and `net.state`, `net.plan`, `net.apply`, `net.confirm`,
-  `net.rollback`. Each validates its arguments; there is no shell and no
+  `net.rollback`, and `bw.state`, `bw.set`. Each validates its arguments; there is no shell and no
   free-form command or path.
 - **Service restart.** One unit from `ops_contract.RESTARTABLE_UNITS`: the
   intake, the explainer, Knowledge Lite, the M.I.O. entry and reference
@@ -820,6 +822,84 @@ assignment; re-commissioning comes in a later PR.
   never written; only that the details were shown. A request with no result
   record means the service stopped in between. `az-opsd` verifies the chain at
   start and does not start on a broken one. The file has no rotation yet.
+
+### Bandwidth limits (ADR-0028 D6 d)
+
+Status: **implemented, not verified.** Unit tests with a fake `tc` only
+(`tests/unit/test_opsd_bandwidth.py`); no traffic has been shaped on a host,
+and whether these `tc` lines load, and hold traffic to the ceilings, under
+`CAP_NET_ADMIN` as `azops` is a host's to show.
+
+- **What it is** (D8). An operator names devices on the protected LAN and
+  gives each a user role (管理者, 運用者, 利用者, ゲスト, 制限付き); each role has
+  a download and an upload ceiling (kbit/s, 0 = none). Nexus applies exactly
+  that. It never sets or changes a limit by itself, never from an alert or
+  another record, and never stands in for Edge when Edge is degraded or
+  absent. Edge remains the only authority that restricts a source because
+  of what it did. A ceiling applies to each device of the role (the field
+  console prototype shared one download class per role). A device nobody
+  registered gets the default role the operator chose, or no limit, which
+  is where a new node starts; until an operator saves something, `az-opsd`
+  applies nothing.
+- **Where it applies: `br0` only.** Download is an htb root `a28:` on
+  `br0`'s egress: one class per limited device, chosen by a `u32` match on
+  the address its DHCP lease gives now, a default class for the rest, and an
+  unlimited class that the node's own traffic to the LAN (the console, DNS,
+  DHCP) is sent to first. Upload is an `ingress` qdisc on `br0`: traffic to
+  the node's own address passes first, then one `u32` filter per limited
+  device polices its source address at the role's upload ceiling (drop over
+  the rate, burst 100 ms of the rate, at least 16 kB), and a last filter
+  polices everything else at the default role's ceiling when there is one.
+  IPv4 only: IPv6 traffic to the LAN goes to the default class, and IPv6
+  uploads are not policed. One `tc -batch -` per change, fixed lines built
+  from validated addresses and numbers; no shell, no nftables, no mark.
+- **Beside the decoy (ADR-0029).** The decoy's shaper owns the upstream's
+  egress root qdisc and refuses to start on a root it did not make. The
+  bandwidth limits never name the upstream: upload is policed where it
+  enters the node, on `br0`, before NAT, where the source is still the
+  device's address, so no class under the decoy's htb and no nftables mark
+  is needed and neither component can take over or delete the other's
+  qdisc. (The field console prototype marked packets with nftables and added
+  classes under the upstream's htb; on the pilot that had to be switched off
+  once the decoy owned the root.) On `br0` the same rule applies the other
+  way: a root qdisc that is neither a kernel default nor `a28:`, or an
+  ingress or clsact qdisc `az-opsd` did not add during this boot, is left
+  alone, and the console says the limits are not on (`qdisc_foreign`, or
+  `ingress_foreign`, where download is still applied). Retire the field
+  console prototype's own shaping on the pilot before using these limits,
+  or its `htb 1:` root on `br0` is refused this way.
+- **Device identity.** A device is recognised by the hardware address in
+  dnsmasq's lease file (`/var/lib/misc/dnsmasq.leases`, read-only), but no
+  hardware address leaves the function that reads it: the device's id is
+  HMAC-SHA256 over the address with a random key in
+  `/var/lib/azazel/state/ops/bandwidth.key` (0600), cut to 16 hex digits.
+  The settings (`bandwidth.json`, 0600: roles' ceilings, the default role,
+  each registered id with its name and role, whether paused), the ledger,
+  the console and the journal see only that id, the lease's address and the
+  host name the device announced. Whether the gateway's dnsmasq writes that
+  lease file on the pilot is to be checked (not verified).
+- **Following the leases.** Every 30 s between requests, and at once after
+  a change, `az-opsd` renders what the settings and the current leases ask
+  for; when that differs from what it applied this boot
+  (`bandwidth-applied.json`) or its qdiscs are gone, it removes its own
+  qdiscs and applies them again, and records an unattended `bw.set` with
+  `{"reason": "reconcile"}` (`bw_reapplied`). A check that finds everything
+  in place writes nothing; a lasting failure is recorded once.
+- **When they are not in force.** While `az-opsd` is not running: it is
+  socket-activated, so after a boot the limits come back when the console's
+  first request starts it, not at boot. While paused (**上限をすべて止める**):
+  `az-opsd` removes its own qdiscs and keeps the settings. To remove them by
+  hand: `sudo tc qdisc del dev br0 root` only if `tc qdisc show dev br0`
+  shows `htb a28:`, and `sudo tc qdisc del dev br0 ingress` only if the
+  ingress qdisc is `az-opsd`'s.
+- **Undo.** Every change is undone by choosing the earlier value and
+  pressing again, or by pausing. There is no automatic rollback: the node's
+  own traffic to the LAN is never limited, so a limit cannot cut the
+  operator off from the console.
+- **Ledger.** `bw.set` records its validated arguments (an opaque id, the
+  operator's name for the device and its role, ceilings, or `enabled`), and
+  in the result the status, a reason, the rendered digest and the number of
+  devices limited each way; never an address.
 
 ### Edge-directed decoy (ADR-0029)
 

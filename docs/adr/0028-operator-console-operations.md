@@ -125,6 +125,30 @@ CONTRIBUTING.md and AGENTS.md carry this text.
   ledger record cannot be written: the one exception to D5's refusal on a
   failed append.
 
+### Implementation choices (2026-12-12, PR D, bandwidth), for the owner's review
+
+Proposed by the implementation PR; the owner's review of that PR accepts or
+changes them.
+
+- The limits are applied on the protected LAN's bridge `br0` only: download
+  by an htb root on its egress, upload by policing on its ingress. The
+  upstream's egress, whose root qdisc the decoy owns (ADR-0029), is never
+  named, so no shared qdisc contract with the decoy is needed. Neither
+  component takes over or deletes a qdisc it did not make.
+- A ceiling applies to each device of the role (the prototype shared one
+  download class per role). Upload over the ceiling is dropped (policed),
+  not queued.
+- A device is identified by a keyed HMAC of its hardware address; Nexus
+  stores, shows and records no hardware address. Until an operator saves a
+  setting nothing is applied, and a device nobody registered is unlimited
+  unless the operator chooses a default role.
+- Re-application when leases move runs inside `az-opsd` between requests
+  (every 30 s); no new unit. While `az-opsd` is not running, which after a
+  boot lasts until the console's first request, the limits are not in force.
+- No automatic rollback: the node's own traffic to the LAN is never limited,
+  so a limit cannot cut the operator off; undo is choosing the earlier value
+  again or pausing every limit.
+
 ## Consequences
 
 - AGENTS.md, CONTRIBUTING.md, ADR-0019 and ADR-0021 are amended in the same

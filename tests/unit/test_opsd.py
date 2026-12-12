@@ -595,7 +595,10 @@ def test_every_result_code_has_one_plain_sentence():
         "net_pending", "net_tools_unavailable", "net_not_saved", "net_applied",
         "net_apply_failed", "net_apply_failed_unrestored", "net_confirmed",
         "net_confirm_too_late", "net_nothing_pending", "net_rolled_back",
-        "net_rollback_failed", "net_reverted_by_reboot"}
+        "net_rollback_failed", "net_reverted_by_reboot",
+        "bw_state_read", "bw_saved", "bw_paused", "bw_resumed", "bw_saved_partly",
+        "bw_saved_not_applied", "bw_device_unknown", "bw_unavailable", "bw_reapplied",
+        "bw_reapply_failed"}
     assert produced == set(RESULT_SENTENCES_JA)
     # Every code the service, the UI's client and the UI produce is in the table.
     runtime = REPO / "runtime" / "src" / "azazel_nexus_runtime"
@@ -603,6 +606,7 @@ def test_every_result_code_has_one_plain_sentence():
     restarter = restarter[restarter.index("class UnitRestarter"):]
     produced_here = (_codes_in(runtime / "opsd.py") | _codes_in(runtime / "ops_client.py")
                      | _codes_in(runtime / "ops_netroles.py")
+                     | _codes_in(runtime / "ops_bandwidth.py")
                      | set(re.findall(r'return "([a-z_]+)"', restarter)))
     ui = (runtime / "ui_serve.py").read_text(encoding="utf-8")
     produced_here |= set(re.findall(r'_ops_body\(\{"code": "([a-z_]+)"\}\)', ui))

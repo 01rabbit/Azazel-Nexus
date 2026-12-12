@@ -315,11 +315,113 @@ const res = {};
       barButtons("確定").length === 1;
     res.no_hardware_address_in_dom = !/HW-SENTINEL/.test(allText()) && !/([0-9a-f]{2}[:-]){5}[0-9a-f]{2}/i.test(allText());
     res.never_logged = said.length === 0;
+  } else if (mode === "bw") {
+    // Bandwidth limits (D6 d, D8, D7) against a scripted az-opsd that keeps the settings.
+    await boot("live");
+    const NOTES = LABELS.ops.bw_notes;
+    const A = "0123456789abcdef", B = "fedcba9876543210";
+    const srv = { enabled: true, configured: false, default_role: null, reason: null, answer: null,
+      roles: { admin: [0, 0], operator: [20000, 10000], user: [5000, 2000], guest: [1000, 512], restricted: [1000, 512] },
+      devices: { [A]: { host: "laptop-a", address: "172.16.0.10", reg: null }, [B]: { host: null, address: "172.16.0.11", reg: null } } };
+    routes["/api/ops/bw-state"] = () => ok({ code: "bw_state_read", message: SENT.bw_state_read, data: {
+      configured: srv.configured, enabled: srv.enabled, default_role: srv.default_role,
+      roles: Object.keys(srv.roles).map(id => ({ id: id, down_kbit: srv.roles[id][0], up_kbit: srv.roles[id][1] })),
+      devices: Object.keys(srv.devices).map(id => { const d = srv.devices[id]; return { id: id, name: d.reg ? d.reg.name : "",
+        registered: !!d.reg, role: d.reg ? d.reg.role : srv.default_role, address: d.address, host: d.host, present: true,
+        hw: "HW-SENTINEL" }; }),
+      in_force: srv.configured && srv.enabled && !srv.reason, upload_in_force: false, reason: srv.reason, limits: srv.configured,
+      min_kbit: 32, max_kbit: 1000000, reconcile_seconds: 30 } });
+    routes["/api/ops/bw-set"] = o => {
+      if (srv.answer) { return ok({ code: srv.answer, message: SENT[srv.answer], request_id: "r40" }); }
+      const b = JSON.parse(o.body); let code = "bw_saved";
+      srv.configured = true;
+      if ("enabled" in b) { srv.enabled = b.enabled; code = b.enabled ? "bw_resumed" : "bw_paused"; }
+      Object.keys(b.roles || {}).forEach(r => { srv.roles[r] = [b.roles[r].down_kbit, b.roles[r].up_kbit]; });
+      if ("default_role" in b) { srv.default_role = b.default_role; }
+      Object.keys(b.devices || {}).forEach(id => { srv.devices[id].reg = b.devices[id]; });
+      return ok({ code: code, message: SENT[code], request_id: "r30", data: { status: "applied" } }); };
+    routes["/api/ops/records"] = () => ok(RECORDS);
+    routes["/api/ops/net-state"] = () => ({ reject: true });
+    doc.getElementById("tab-noc").ls.click(); await flush();
+    const card = () => findAll(panel("noc"), x => x.tag === "article" && /\bbw-card\b/.test(x.className))[0];
+    const byKey = k => findAll(card(), x => x.dataset && x.dataset.focusKey === k)[0];
+    const bwButtons = caption => findAll(card(), x => x.tag === "button" && x.textContent === caption);
+    const posts = () => calls.filter(c => c.path === "/api/ops/bw-set" && c.method === "POST");
+    const pick = async (key, value) => { const s = byKey(key); s.value = value; s.ls.change(); await flush(); };
+    const ask = () => (findAll(card(), x => x.className === "op-ask")[0] || { textContent: "" }).textContent;
+    res.state_read_on_entering_noc = calls.some(c => c.path === "/api/ops/bw-state" && c.method === "GET");
+    res.devices_by_host_and_address = /laptop-a/.test(card().textContent) && /172\.16\.0\.10/.test(card().textContent) &&
+      /名前のない端末/.test(card().textContent) && /いまは、どの端末にも上限をかけていません/.test(card().textContent);
+    res.no_change_no_button = bwButtons("変更").length === 0 && bwButtons("上限を反映").length === 0 &&
+      bwButtons("上限をすべて止める").length === 0 && posts().length === 0;
+    // A device's role: one press opens one confirmation that names it, its address, the ceilings and the undo.
+    await pick("bw-dev-" + A, "guest");
+    res.pick_sends_nothing = posts().length === 0 && bwButtons("変更").length === 1;
+    press(bwButtons("変更")[0]); await flush();
+    res.device_confirmation_says_what_and_undo = posts().length === 0 && /「laptop-a」（172\.16\.0\.10）/.test(ask()) &&
+      /「ゲスト」（下り 1 Mbps・上り 512 kbps）/.test(ask()) && /戻すには/.test(ask()) &&
+      findAll(card(), x => x.tag === "input" && findAll(x, () => false).length === 0 && x.className.indexOf("bw-name") < 0).length === 0;
+    await advance(5000);
+    res.device_confirmation_survives_repaint = bwButtons("変更する").length === 1;
+    press(bwButtons("変更する")[0]); await flush();
+    res.device_one_post_with_csrf = posts().length === 1 && posts()[0].csrf === "c" &&
+      posts()[0].body === JSON.stringify({ devices: { [A]: { name: "", role: "guest" } } });
+    res.saved_sentence_and_new_role = card().textContent.indexOf(SENT.bw_saved) >= 0 && /今の役割：ゲスト/.test(card().textContent);
+    // A name typed by the operator, then 変更 with one confirmation.
+    const field = byKey("bw-name-" + A);
+    field.value = "受付の PC"; field.ls.input(); field.ls.change(); await flush();
+    await advance(5000);
+    res.typed_name_survives_repaint = byKey("bw-name-" + A).value === "受付の PC";
+    press(bwButtons("変更")[0]); await flush();
+    res.name_in_confirmation = /名前を「受付の PC」/.test(ask());
+    press(bwButtons("変更する")[0]); await flush();
+    res.name_posted = posts().length === 2 && JSON.parse(posts()[1].body).devices[A].name === "受付の PC" &&
+      /受付の PC/.test(card().textContent);
+    // A role's ceilings: one press and one confirmation, the old and new values in plain words.
+    await pick("bw-down-guest", "2000");
+    press(bwButtons("上限を反映")[0]); await flush();
+    res.roles_confirmation_old_and_new = posts().length === 2 &&
+      /「ゲスト」を下り 1 Mbps・上り 512 kbps から下り 2 Mbps・上り 512 kbps に/.test(ask()) && /1 台ごと/.test(ask()) &&
+      /このコンソールとの通信は制限しません/.test(ask());
+    press(bwButtons("反映する")[0]); await flush();
+    res.roles_one_post = posts().length === 3 && posts()[2].body === JSON.stringify({ roles: { guest: { down_kbit: 2000, up_kbit: 512 } } }) &&
+      bwButtons("上限を反映").length === 0;
+    // The default role for a device nobody registered.
+    await pick("bw-default", "user");
+    press(bwButtons("上限を反映")[0]); await flush();
+    res.default_confirmation = /登録していない端末を「制限なし」から「利用者」に/.test(ask());
+    press(bwButtons("反映する")[0]); await flush();
+    res.default_posted = posts().length === 4 && posts()[3].body === JSON.stringify({ default_role: "user" });
+    // Forgetting a device.
+    press(bwButtons("登録を外す")[0]); await flush();
+    res.forget_confirmation = posts().length === 4 && /登録を外して/.test(ask()) && /利用者/.test(ask());
+    press(findAll(card(), x => x.tag === "button" && x.textContent === "登録を外す" && /primary/.test(x.className))[0]); await flush();
+    res.forget_posted = posts().length === 5 && posts()[4].body === JSON.stringify({ devices: { [A]: null } });
+    // Pause and resume, each one press and one confirmation.
+    press(bwButtons("上限をすべて止める")[0]); await flush();
+    res.pause_confirmation = posts().length === 5 && /設定は残り/.test(ask());
+    press(bwButtons("止める")[0]); await flush();
+    res.paused = posts()[5].body === JSON.stringify({ enabled: false }) && card().textContent.indexOf(SENT.bw_paused) >= 0 &&
+      /帯域の上限は止めています/.test(card().textContent) && bwButtons("上限を再開").length === 1;
+    press(bwButtons("上限を再開")[0]); await flush();
+    press(bwButtons("再開する")[0]); await flush();
+    res.resumed = posts()[6].body === JSON.stringify({ enabled: true }) && card().textContent.indexOf(SENT.bw_resumed) >= 0;
+    // A refusal shows its one sentence; a reason from the state shows its sentence.
+    srv.answer = "bw_device_unknown";
+    await pick("bw-dev-" + B, "guest");
+    press(bwButtons("変更")[0]); await flush(); press(bwButtons("変更する")[0]); await flush();
+    res.refusal_sentence = card().textContent.indexOf(SENT.bw_device_unknown) >= 0;
+    srv.answer = null; srv.reason = "qdisc_foreign";
+    await advance(30000); await advance(5000);
+    res.reason_sentence = card().textContent.indexOf(NOTES.qdisc_foreign) >= 0;
+    res.edge_named_as_the_authority = /不審な通信を止めるのは Edge です/.test(card().textContent);
+    res.no_hardware_address_in_dom = !/HW-SENTINEL/.test(allText()) && !/([0-9a-f]{2}[:-]){5}[0-9a-f]{2}/i.test(allText());
+    res.never_logged = said.length === 0;
   } else if (mode === "demo") {
     await boot("fixture");
     const demo = () => ({ status: 409, body: { code: "demo_no_operations", message: SENT.demo_no_operations } });
     routes["/api/ops/service-restart"] = demo; routes["/api/ops/ap-details"] = demo; routes["/api/ops/records"] = demo;
-    routes["/api/ops/net-state"] = demo;
+    routes["/api/ops/net-state"] = demo; routes["/api/ops/bw-state"] = demo;
     press(buttons("sustainment", "再起動")[0]); await flush();
     press(buttons("sustainment", "再起動する")[0]); await flush();
     const viewsBefore = calls.filter(c => c.path === "/api/view").length;
@@ -335,6 +437,10 @@ const res = {};
     res.demo_net_sentence_only = !!netCard && netCard.textContent.indexOf(SENT.demo_no_operations) >= 0 &&
       findAll(netCard, x => x.tag === "select" || x.tag === "button").length === 0 &&
       calls.filter(c => c.path.indexOf("/api/ops/net-") === 0 && c.method === "POST").length === 0;
+    const bwCard = findAll(panel("noc"), x => x.tag === "article" && /\bbw-card\b/.test(x.className))[0];
+    res.demo_bw_sentence_only = !!bwCard && bwCard.textContent.indexOf(SENT.demo_no_operations) >= 0 &&
+      findAll(bwCard, x => x.tag === "select" || x.tag === "button" || x.tag === "input").length === 0 &&
+      calls.filter(c => c.path === "/api/ops/bw-set").length === 0;
     res.demo_never_shows_the_bar = doc.getElementById("net-bar").hidden !== false && doc.getElementById("net-bar").textContent === "";
     doc.getElementById("tab-recovery").ls.click(); await flush();
     res.demo_records_sentence = panel("recovery").textContent.indexOf(SENT.demo_no_operations) >= 0;
