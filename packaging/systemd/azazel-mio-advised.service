@@ -1,0 +1,54 @@
+# Generated from azazel_nexus_runtime.hardening. Do not edit by hand:
+# tests/unit/test_runtime_hardening.py compares this file against what
+# the declaration renders, and a hand edit is a difference.
+#
+# Asks the shared MIO core for advice on Edge incidents the explainer validated, with verified Knowledge Lite rows; MIO writes every prompt.
+# AF_INET reaches only the model host on 127.0.0.1, and only a model the root-owned pin file names with its digest.
+# Advice only: no Edge, intake, explainer or enforcement path, no capability.
+
+[Unit]
+Description=Azazel-Nexus M.I.O. advice (advice only; Edge decides)
+Documentation=https://github.com/01rabbit/Azazel-Nexus/blob/main/docs/mio-advice.md
+After=azazel-activated.service
+ConditionPathExists=/run/azazel-activation/granted/azazel-mio-advised.service
+Requires=azazel-activated.service
+
+[Service]
+Type=exec
+User=azmioadvice
+SupplementaryGroups=azincident-recent azknowledge-read
+ExecStart=/usr/libexec/azazel/az-mio-advised
+TimeoutStartSec=30s
+MemoryMax=256M
+MemorySwapMax=0
+TasksMax=16
+LimitNOFILE=256
+LimitFSIZE=134217728
+LogRateLimitIntervalSec=30
+LogRateLimitBurst=50
+CPUWeight=50
+RestrictAddressFamilies=AF_UNIX AF_INET
+ReadWritePaths=/var/lib/azazel/state/mio-advice
+ReadWritePaths=-/var/lib/azazel/run/mio-advice-status
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictNamespaces=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+CapabilityBoundingSet=
+AmbientCapabilities=
+IPAddressDeny=any
+IPAddressAllow=localhost
+UMask=0027
+
+[Install]
+WantedBy=multi-user.target

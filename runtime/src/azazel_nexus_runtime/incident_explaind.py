@@ -169,11 +169,15 @@ def _unavailable_explanation(code):
 class Explainer:
     def __init__(self, *, incidents, state, status_path, clock=time.time,
                  monotonic=time.monotonic, mio=None, knowledge=None, store_limits=None, audit=None,
-                 ui_status_path=None, ui_recent_path=None, guidance=None):
+                 ui_status_path=None, ui_recent_path=None, guidance=None,
+                 advice_recent_path=None):
         self.incidents, self.state, self.status_path = incidents, state, status_path
         # The read-only UI's byte-identical copies (ADR-0007); optional.
         self.ui_status = UiCopy(ui_status_path, name="az-incident-explaind")
         self.ui_recent = UiCopy(ui_recent_path, name="az-incident-explaind")
+        # ADR-0030 Q3: the same bytes for M.I.O. advice, in a leaf of its
+        # own read-only group. Optional and never raises, like the UI's copy.
+        self.advice_recent = UiCopy(advice_recent_path, name="az-incident-explaind")
         self.clock, self.monotonic = clock, monotonic
         from .mio_deterministic_guidance import guidance_for_frame
         self.guidance = guidance or guidance_for_frame
@@ -305,6 +309,7 @@ class Explainer:
             atomic_json(self.status_path.with_name("recent.json"), value, 0o644)
             # The same bytes for the read-only UI (ADR-0007); never raises.
             self.ui_recent.write(canonical(value) + b"\n")
+            self.advice_recent.write(canonical(value) + b"\n")
             self._recent_value = value["incidents"]
         except Exception:  # noqa: BLE001 - fixed code, independent snapshot
             self.refuse("status_write_failed")
@@ -1013,8 +1018,8 @@ def checkpoint_for_release_before_full_node_trace(path):
 
 def main(argv=None):
     from .runtime_paths import (
-        incident_explain_state_dir, incident_explain_status_path, incident_segments_dir,
-        ui_copy_path,
+        incident_explain_state_dir, incident_explain_status_path, incident_recent_advice_path,
+        incident_segments_dir, ui_copy_path,
     )
     from .systemd_notify import runtime_ready_callback
 
@@ -1026,7 +1031,8 @@ def main(argv=None):
     return Explainer(incidents=incident_segments_dir(), state=incident_explain_state_dir(),
                      status_path=incident_explain_status_path(),
                      ui_status_path=ui_copy_path("incident_explain_status"),
-                     ui_recent_path=ui_copy_path("incident_recent")).serve(
+                     ui_recent_path=ui_copy_path("incident_recent"),
+                     advice_recent_path=incident_recent_advice_path()).serve(
                          stop=stopped.is_set, ready=runtime_ready_callback())
 
 
