@@ -256,7 +256,10 @@ After the unchanged five-axis integration view, status prints a Fabric status
 projection line and a separate `edge loop:` section. This adds no axis values,
 readiness claims or enforcement authority. Intake and explainer each report
 `running`, `stale (snapshot expired)` (over 30 seconds), or
-`unavailable (snapshot absent or refused)`. A fresh snapshot is observation evidence,
+`unavailable (snapshot absent or refused)`. When the open itself is refused by
+permission, the line says `unavailable (not readable by this account; add it to
+the azazel-operator group)` instead, and the read model carries
+`snapshot_not_readable` (#553). A fresh snapshot is observation evidence,
 not a process probe; the explainer writes only on change and quiet snapshots
 can become stale.
 

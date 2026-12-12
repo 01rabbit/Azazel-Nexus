@@ -113,6 +113,9 @@ REASON_CODES = frozenset({
     "no_commissioning_record", "commissioning_incomplete", "no_interfaces_read",
     "not_collected", "not_inspected", "checks_not_all_passed", "fabric_extra_not_installed",
     "projection_refused", "internal_error", "snapshot_absent_or_refused",
+    # The open was refused by permission: this account is not in the leaf's
+    # group (#553). Only from the errno of the one read, never guessed.
+    "snapshot_not_readable",
     "snapshot_dated_in_future", "snapshot_expired", "snapshot_refused_by_view",
     "chain_broken", "storage_failed", "service_manager_not_queried",
     "chain_not_verified_at_auditd_start", "audit_chain_failed", "audit_chain_unknown",
@@ -314,9 +317,9 @@ def _snapshot_source(value, now, stale_after) -> dict:
             "freshness": status, "reason_code": reason, "age_s": age, "age_reason": age_reason}
 
 
-def _absent_source() -> dict:
+def _absent_source(reason: str = "snapshot_absent_or_refused") -> dict:
     return {"kind": "snapshot", "schema": None, "written_at": None, "freshness": "unavailable",
-            "reason_code": "snapshot_absent_or_refused", "age_s": None, "age_reason": None}
+            "reason_code": reason, "age_s": None, "age_reason": None}
 
 
 def _profile(report, terminal) -> dict:
@@ -741,15 +744,18 @@ def _fabric(report) -> dict:
     return {"status": "internal_error", "reason_code": "internal_error", "version": None}
 
 
-def _component(value, now, stale_after, fields, *, schema, extra=None, flags=()) -> dict:
+def _component(value, now, stale_after, fields, *, schema, extra=None, flags=(),
+               missing: str = "snapshot_absent_or_refused") -> dict:
     """One loop snapshot: its source, its words, and its allowlisted copy.
 
     `flags` are the reader-checked booleans that make a running component
     `degraded`: listed in `conditions`, and the first is the reason code.
+    `missing` is the reason when there is no value: `snapshot_not_readable`
+    when the read's own open was refused by permission.
     """
     if value is None:
-        return {"status": "unavailable", "reason_code": "snapshot_absent_or_refused",
-                "conditions": [], "source": _absent_source(), "snapshot": None}
+        return {"status": "unavailable", "reason_code": missing,
+                "conditions": [], "source": _absent_source(missing), "snapshot": None}
     try:
         _require(value["schema"] in ((schema,) if isinstance(schema, str) else schema))
         source = _snapshot_source(value, now, stale_after)
@@ -885,17 +891,24 @@ def _edge_loop(now, reader: str = "operator") -> dict:
             return {**base, "status": "unavailable", "reason_code": "clock_unknown"}
         raw = (edge_loop_status.read_edge_loop() if reader == "operator"
                else edge_loop_status.read_edge_loop(reader))
+        not_readable = raw.get("not_readable") or ()
+
+        def missing(name):
+            return ("snapshot_not_readable" if name in not_readable
+                    else "snapshot_absent_or_refused")
         return {
             **base, "status": "read", "reason_code": None,
             "intake": _component(raw["intake"], now, LOOP_STALE_S, INTAKE_FIELDS,
                                  schema=INTAKE_SCHEMA, extra=_intake_extra(now),
-                                 flags=("storage_failed",)),
+                                 flags=("storage_failed",), missing=missing("intake")),
             "explainer": _component(raw["explainer"], now, LOOP_STALE_S, EXPLAINER_FIELDS,
                                     schema="azazel-nexus/incident-explain-status/v1",
                                     extra=_explainer_extra,
-                                    flags=("chain_broken", "storage_failed")),
+                                    flags=("chain_broken", "storage_failed"),
+                                    missing=missing("explainer")),
             "recent": _component(raw["recent"], now, LOOP_STALE_S, RECENT_FIELDS,
-                                 schema=RECENT_SCHEMA, extra=lambda value, snapshot: _recent_extra(value, snapshot, now, reader)),
+                                 schema=RECENT_SCHEMA, extra=lambda value, snapshot: _recent_extra(value, snapshot, now, reader),
+                                 missing=missing("recent")),
             "content_labels": dict(CONTENT_LABELS),
         }
     except Exception:  # noqa: BLE001 - presentation only; status continues
@@ -982,11 +995,11 @@ _storage_probes = None
 
 def _snapshot_section(path, reader, limit, now, stale_after, fields, *,
                       schema: str, writer: str, extra=None, leaf: str = "operator") -> dict:
-    from .edge_loop_status import read_snapshot
+    from .edge_loop_status import read_snapshot_or_reason
 
-    value = read_snapshot(path, reader, limit)
+    value, why = read_snapshot_or_reason(path, reader, limit)
     section = _component(value, now, stale_after, ("schema", "written_at", *fields),
-                         schema=schema, extra=extra)
+                         schema=schema, extra=extra, missing=why or "snapshot_absent_or_refused")
     section["source"]["writer"] = writer
     # Which copy was read: the operator group's leaf or the UI's (ADR-0007).
     section["source"]["leaf"] = leaf
@@ -1604,8 +1617,11 @@ def _text_edge_loop(section, out) -> None:
     if section["status"] != "read":
         print("edge loop: unavailable (internal)", file=out)
         return
+    names = ("intake", "explainer", "recent")
     render_edge_loop(out, now=section["evaluated_at"], snapshots={
-        name: section[name]["snapshot"] for name in ("intake", "explainer", "recent")})
+        **{name: section[name]["snapshot"] for name in names},
+        "not_readable": frozenset(
+            name for name in names if section[name]["reason_code"] == "snapshot_not_readable")})
 
 
 #: The text screen's names for the operator snapshot sections.
@@ -1617,6 +1633,8 @@ _SNAPSHOT_LINES = (("knowledge_status", "Knowledge Lite (knowledge-lited)"),
 
 
 def _text_operator_snapshots(sections, out) -> None:
+    from .edge_loop_status import NOT_READABLE_TEXT
+
     print("operator snapshots (each written by its own daemon or observer):", file=out)
     for name, label in _SNAPSHOT_LINES:
         section = sections.get(name) or {}
@@ -1628,6 +1646,8 @@ def _text_operator_snapshots(sections, out) -> None:
                 else f"written {age} s before as-of" if type(age) is int else "written at an unreadable time")
         print(f"    {label}: {section.get('status', 'unavailable')}"
               + (f" ({reason})" if reason else "") + f"; {when}", file=out)
+        if reason == "snapshot_not_readable":
+            print(f"        {NOT_READABLE_TEXT}", file=out)
         idle = section.get("granted_not_started") if name == "services" else None
         if idle:
             print("        granted, not started: " + ", ".join(idle)

@@ -739,8 +739,11 @@ nothing in intake, detection or Edge's observe-only decisions.
   no-follow regular-file read using shared read-only `runtime_paths` (including `AZAZEL_ROOT`);
   the runtime delegates to these same paths without importing runtime into
   the core library.
-  Missing/unreadable/malformed snapshots report the fixed reason
-  `snapshot absent or refused`.
+  Missing or malformed snapshots report the fixed reason
+  `snapshot absent or refused`. A snapshot whose open is refused by
+  permission (the account is not in `azazel-operator`) reports
+  `not readable by this account` and the reason code `snapshot_not_readable`
+  (#553); the reason is the errno of that one read, never a second probe.
   Snapshots older than 30 seconds, or over five seconds in the future, are
   stale. The deterministic summary still prints when components are absent.
 - **Recent incidents.** `recent.json` shares the explainer's operator leaf

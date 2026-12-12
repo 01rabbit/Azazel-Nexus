@@ -507,6 +507,7 @@
     "setup_guide_unavailable": "セットアップ手順の形が正しくない",
     "setup_read_failed": "セットアップ手順の読取に失敗",
     "snapshot_absent_or_refused": "snapshot が無い、または読取器が拒否した",
+    "snapshot_not_readable": "このアカウントには snapshot を読む権限が無い（読取グループに入っていない）",
     "snapshot_dated_in_future": "snapshot の時刻が未来",
     "snapshot_expired": "snapshot が古い（期限切れ）",
     "fabric_unavailable": "固定版の Fabric が無いか別の版で、M.I.O. 助言の記録を受け付けられない",
