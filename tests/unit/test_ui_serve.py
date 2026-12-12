@@ -752,7 +752,11 @@ def test_the_page_has_no_inline_code_style_or_outside_resource():
     assert "<style" not in page and " style=" not in page
     assert not re.search(r"\son[a-z]+\s*=", page, flags=re.I)
     assert not re.search(r"https?://|//[a-z]", page.replace("http://127.0.0.1", ""))
-    assert re.findall(r'(?:src|href)="([^"]+)"', page) == ["/static/app.css", "/static/app.js"]
+    # Only the packaged files: the brand mark (also the favicon), the style,
+    # the script and the login screen's logo.
+    assert re.findall(r'(?:src|href)="([^"]+)"', page) == [
+        "/static/mark.png", "/static/app.css", "/static/app.js", "/static/mark.png",
+        "/static/logo.png"]
     # The login form posts a body; without the script it is refused (415),
     # and the code never goes into a URL.
     assert '<form id="login-form" method="post" action="/api/login"' in page
