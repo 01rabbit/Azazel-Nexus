@@ -1,0 +1,55 @@
+# Generated from azazel_nexus_runtime.hardening. Do not edit by hand:
+# tests/unit/test_runtime_hardening.py compares this file against what
+# the declaration renders, and a hand edit is a difference.
+#
+# Performs what an operator presses in the console, one verb from a fixed table with validated arguments, and runs no shell and no free-form command (ADR-0028).
+# It accepts only on the Unix socket azazel-opsd.socket passes, which only the azui group can open, and refuses every peer uid but azui's.
+# It runs as azops: not root, no supplementary group, no capability, AF_UNIX only and PrivateNetwork=yes.
+# It restarts a unit only from a fixed list, through systemd's D-Bus, where a polkit rule allows azops exactly those restarts.
+# It records every operation in a hash chain before and after it acts and refuses when it cannot.
+# It writes only its ledger leaf.
+# Not governed and required by no unit: stopping it stops nothing else.
+
+[Unit]
+Description=Azazel-Nexus operator console operations
+Documentation=https://github.com/01rabbit/Azazel-Nexus/blob/main/docs/adr/0028-operator-console-operations.md
+After=azazel-opsd.socket
+Requires=azazel-opsd.socket
+
+[Service]
+Type=simple
+User=azops
+ExecStart=/usr/libexec/azazel/az-opsd
+PrivateNetwork=yes
+ProtectProc=invisible
+RemoveIPC=yes
+Restart=on-failure
+RestartSec=5s
+TimeoutStopSec=10s
+MemoryMax=128M
+MemorySwapMax=0
+TasksMax=16
+LimitNOFILE=64
+LimitFSIZE=16777216
+LogRateLimitIntervalSec=30
+LogRateLimitBurst=50
+RestrictAddressFamilies=AF_UNIX
+ReadWritePaths=/var/lib/azazel/state/ops
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictNamespaces=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+CapabilityBoundingSet=
+AmbientCapabilities=
+IPAddressDeny=any
+UMask=0027

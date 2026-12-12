@@ -161,6 +161,9 @@ DAEMON_ACCOUNTS = tuple(dict.fromkeys((
     "azedgegateway",
     "azgatewaycapture",
     "azgatewaywatch",
+    # The operations service (ADR-0028): neither a service nor an operator
+    # at any daemon.
+    "azops",
 )))
 
 #: Who may reach a daemon socket at all.

@@ -139,13 +139,18 @@ def test_install_plan_uses_absolute_destinations_and_existing_declarations():
         # The read-only UI (U5): installed, disabled, never masked or enabled.
         "packaging/systemd/azazel-ui.service",
         "packaging/systemd/azazel-ui.socket",
+        # The console's operations service (ADR-0028): the same.
+        "packaging/systemd/azazel-opsd.service",
+        "packaging/systemd/azazel-opsd.socket",
     }
+    not_masked = ("azazel-ui.socket", "azazel-ui.service",
+                  "azazel-opsd.socket", "azazel-opsd.service")
     assert plan.service_manager.mask_units == tuple(
         unit for action, unit in parse_preset_declarations(PRESET_TEXT)
-        if action == "disable" and unit not in ("azazel-ui.socket", "azazel-ui.service")
+        if action == "disable" and unit not in not_masked
     )
-    assert "azazel-ui.socket" not in plan.service_manager.mask_units
-    assert "azazel-ui.service" not in plan.service_manager.mask_units
+    for unit in not_masked:
+        assert unit not in plan.service_manager.mask_units
     assert plan.service_manager.enable_units == (
         "azazel-activated.service", "azazel-edge-probe-preflight.service",
     )
@@ -205,8 +210,8 @@ def test_plan_refuses_libexec_profile_that_disagrees_with_rendered_units():
     ("with_accounts", "with_service_manager", "forbidden"),
     [
         (False, True, {"id", "getent", "useradd", "groupadd"}),
-        (True, False, {"systemctl", "systemd-tmpfiles"}),
-        (False, False, {"id", "getent", "useradd", "groupadd", "systemctl", "systemd-tmpfiles"}),
+        (True, False, {"systemctl", "systemd-tmpfiles", "pkaction"}),
+        (False, False, {"id", "getent", "useradd", "groupadd", "systemctl", "systemd-tmpfiles", "pkaction"}),
     ],
 )
 def test_plan_only_requires_tools_for_enabled_install_modes(

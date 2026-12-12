@@ -1449,7 +1449,14 @@ def test_azui_is_created_without_shell_home_or_any_group_but_its_own():
     # them and writes none of them.
     assert [(s.path, s.group) for s in LAYOUT if s.owner == "azui"] == [
         ("/var/lib/azazel/run/ui-login", "azazel-operator")]
-    ui_read = [(s.path, s.owner, s.mode) for s in LAYOUT if s.group == "azui"]
+    ui_read = [(s.path, s.owner, s.mode) for s in LAYOUT
+               if s.group == "azui" and s.path != "/var/lib/azazel/run/ops"]
+    # The one other azui-grouped directory: the operations socket's (ADR-0028),
+    # root-owned, traversal only, created by the installer like the others.
+    ops = [(s.path, s.owner, s.mode) for s in LAYOUT
+           if s.group == "azui" and s.path == "/var/lib/azazel/run/ops"]
+    assert ops == [("/var/lib/azazel/run/ops", "root", 0o710)]
+    assert "make_dir 0710 azui /var/lib/azazel/run/ops" in installer
     assert [path for path, _, _ in ui_read] == [
         f"/var/lib/azazel/run/ui-read/{leaf}" for leaf in (
             "audit", "edge-intake", "incident-explain", "knowledge", "mio", "units", "noc")]

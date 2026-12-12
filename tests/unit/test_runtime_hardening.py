@@ -943,8 +943,12 @@ def test_the_only_ungoverned_helpers_are_the_preflight_and_observation_watch():
     from azazel_nexus_runtime.hardening import UI_PROFILES
 
     assert [p.unit for p in UI_PROFILES] == ["azazel-ui.service"]
+    # Nor is the console's operations service (ADR-0028).
+    from azazel_nexus_runtime.hardening import OPS_PROFILES
+
+    assert [p.unit for p in OPS_PROFILES] == ["azazel-opsd.service"]
     assert ALL_PROFILES == (PROFILES + UNGOVERNED_PROFILES
-                            + OBSERVER_PROFILES + UI_PROFILES)
+                            + OBSERVER_PROFILES + UI_PROFILES + OPS_PROFILES)
 
 
 def test_the_probe_preflight_is_not_governed_anywhere():

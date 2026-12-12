@@ -704,6 +704,54 @@ At the node's own screen the console opens already logged in: install the deskto
 
 The UI groups information by mission state rather than by internal service. Every recommendation shows source, freshness, confidence, and cited evidence. An approval screen restates action scope, duration, policy rule, and rollback path before it can reach the Action Arbiter.
 
+### Operator console operations (`az-opsd`, ADR-0028)
+
+Status: **implemented, not verified.** Code and unit tests
+(`tests/unit/test_opsd.py`) only. Nothing has run on a systemd host with
+polkit or on the target hardware; whether polkit and systemd allow and refuse
+exactly what is written here is a host's to show.
+
+[ADR-0028](adr/0028-operator-console-operations.md) lets the operator console
+perform a fixed set of operations. This build has the operations service and
+two of them; network roles and re-commissioning come in later PRs.
+
+- **Service.** `azazel-opsd.service` runs `az-opsd` as `azops`: not root, no
+  supplementary group, no capability, `AF_UNIX` only, `PrivateNetwork=yes`,
+  writing only `/var/lib/azazel/state/ops` (pinned by
+  `hardening._check_ops_unit`). It is not governed and not enabled by the
+  installer; `systemctl enable --now azazel-opsd.socket` makes it available,
+  and systemd starts it on the UI's first request. Only `az-ui` can reach the
+  socket ([operator UI](operator-ui.md#operations-adr-0028-backend-only)).
+- **Verbs.** A fixed table: `service.restart`, `ap.details` and the read-only
+  `records.recent`. Each validates its arguments; there is no shell and no
+  free-form command or path.
+- **Service restart.** One unit from `ops_contract.RESTARTABLE_UNITS`: the
+  intake, the explainer, Knowledge Lite, the M.I.O. entry and reference
+  services, and the two operator observers. `az-opsd` calls `RestartUnit`
+  over the system bus through a session whose only call shape is that one;
+  the polkit rule `/usr/share/polkit-1/rules.d/50-azazel-opsd.rules`
+  (installed by `install.sh`) allows `azops` exactly those restarts and
+  refuses it every other unit action. polkitd must be installed and running,
+  or systemd refuses every restart and the console says so. A governed unit
+  whose grant marker for this boot is absent is refused (`not_granted`)
+  before the bus; a masked unit is refused by systemd. The activation
+  controller still stops nothing.
+- **Access point details.** `az-opsd` reads `/etc/hostapd/azazel-gateway.conf`
+  (root-owned regular file, no symbolic link) through group `azops`:
+  `install.sh` sets an existing root-owned file to `root:azops 0640`. A file
+  written afterwards by another tool keeps that tool's mode, and the console
+  then says it cannot read it; re-run `install.sh` or set the group by hand.
+  Only an inline `wpa_passphrase` is shown; a `wpa_psk_file` is not followed.
+- **Ledger** (D5). `/var/lib/azazel/state/ops/ops.jsonl` (`azops`, 0600), one
+  hash chain (`azazel_nexus.audit.AuditLedger`). Before acting: `ops.request`
+  with `request_id`, `verb`, validated `arguments`, `session` (a keyed
+  fingerprint, never the session id or the CSRF token) and `login_age_s`.
+  After: `ops.result` with `result` and `exit_status` (`ok`, `refused`,
+  `failed`). A failed first append refuses the operation. The passphrase is
+  never written; only that the details were shown. A request with no result
+  record means the service stopped in between. `az-opsd` verifies the chain at
+  start and does not start on a broken one. The file has no rotation yet.
+
 ## Activating the integrated loop (observe baseline, #206)
 
 The boot-time `az-activated` pass can grant the five SUPPORTING loop units

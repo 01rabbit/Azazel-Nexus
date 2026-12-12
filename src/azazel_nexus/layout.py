@@ -226,6 +226,18 @@ LAYOUT = (
         owner="azui",
         group="azazel-operator",
     ),
+    # The operations service's socket (ADR-0028). systemd creates the socket
+    # (`azazel-opsd.socket`: azops:azui 0660) in this directory; root owns
+    # it and only the azui group may traverse it, so only az-ui can reach the
+    # socket. No daemon writes here.
+    PathSpec(
+        "/var/lib/azazel/run/ops",
+        0o710,
+        "operator console operations socket; only the UI's own group azui "
+        "may traverse it (ADR-0028)",
+        owner="root",
+        group="azui",
+    ),
     PathSpec(
         "/var/lib/azazel/run/watchdog",
         0o2710,
@@ -264,6 +276,14 @@ LAYOUT = (
         0o700,
         "watchdog fence and refusal records",
         owner="azwatch",
+        group="root",
+    ),
+    PathSpec(
+        "/var/lib/azazel/state/ops",
+        0o700,
+        "operations ledger: hash-chained records of every console operation "
+        "(ADR-0028 D5); az-opsd only",
+        owner="azops",
         group="root",
     ),
     PathSpec(

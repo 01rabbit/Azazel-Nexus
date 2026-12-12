@@ -54,6 +54,7 @@ az-nexus-noc = "azazel_nexus_runtime.noc_observe:main"
 az-units-observe = "azazel_nexus_runtime.units_observe:main"
 az-noc-observe = "azazel_nexus_runtime.noc_snapshot:main"
 az-ui = "azazel_nexus_runtime.ui_serve:main"
+az-opsd = "azazel_nexus_runtime.opsd:main"
 
 [project.entry-points."azazel_nexus.operator"]
 hil-preflight = "azazel_nexus_runtime.commission_cli:run_hil_preflight"

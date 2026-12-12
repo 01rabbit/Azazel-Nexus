@@ -60,6 +60,10 @@ from azazel_nexus.layout import LAYOUT
 from azazel_nexus_runtime.launch_environment import BOOTSTRAP_UNSET_ENVIRONMENT
 from azazel_nexus_runtime.activation_markers import grant_marker_path
 from azazel_nexus_runtime.observation_ticket import EDGE_UNIT, TICKET_PATH, WATCH_UNIT
+from azazel_nexus_runtime.ops_contract import (
+    OPS_SOCKET as OPS_LISTEN_STREAM,
+    OPS_STATE_DIRECTORY,
+)
 
 __all__ = [
     "ALL_PROFILES",
@@ -81,7 +85,11 @@ __all__ = [
     "OBSERVER_PROFILES",
     "OBSERVER_SERVICE_UNITS",
     "OBSERVER_UNIT_FILES",
+    "OPS_PROFILES",
+    "OPS_SOCKET",
+    "OPS_UNIT",
     "render_observer_timer",
+    "render_ops_socket",
 ]
 
 #: The operator observers (U2): oneshot units that only read and write one
@@ -137,6 +145,12 @@ UI_UNIT = "azazel-ui.service"
 UI_SOCKET = "azazel-ui.socket"
 UI_LISTEN_STREAM = "127.0.0.1:8443"
 UI_LOGIN_DIRECTORY = "/var/lib/azazel/run/ui-login"
+
+#: The operations service behind the console (ADR-0028): its service and the
+#: Unix socket systemd listens on for it. Not governed, never masked, never
+#: enabled by the installer (`disable` in the preset).
+OPS_UNIT = "azazel-opsd.service"
+OPS_SOCKET = "azazel-opsd.socket"
 
 #: Keys no profile may put in `ServiceProfile.extra`: every shared key, and the
 #: identity, capability, address-family, system-call and path settings the
@@ -214,7 +228,8 @@ class ServiceProfile:
         # to (an operator enables the socket, never the service): none of
         # them has an [Install] section; nothing else may lack one.
         no_install = (self.unit in OBSERVER_SERVICE_UNITS
-                      or self.unit in (UI_UNIT, WATCH_UNIT, GATEWAY_WATCH, GATEWAY_SOURCE))
+                      or self.unit in (UI_UNIT, OPS_UNIT, WATCH_UNIT, GATEWAY_WATCH,
+                                       GATEWAY_SOURCE))
         if self.wanted_by != (() if no_install else ("multi-user.target",)):
             raise ValueError(
                 f"{self.unit}: only dependent services and the operator observers "
@@ -248,6 +263,8 @@ class ServiceProfile:
             raise ValueError(f"{self.unit}: {held} is held by no unit")
         if self.unit == UI_UNIT:
             self._check_ui_unit()
+        if self.unit == OPS_UNIT or self.account == "azops":
+            self._check_ops_unit()
         # `extra` renders before the shared lines, so a shared key, an
         # identity, a capability or a path setting placed there would sit
         # beside the declared one and loosen or contradict it (systemd
@@ -294,16 +311,21 @@ class ServiceProfile:
                 f"{self.unit} would run as root; only {', '.join(ROOT_UNITS)} do"
             )
     def _check_ui_unit(self) -> None:
-        """The read-only operator UI (U5), pinned whole.
+        """The operator UI (U5), pinned whole.
 
         Its own account (`azui`) with no supplementary group at all -- not
-        `azazel-operator`, not a daemon's socket group -- so it can reach no
-        daemon socket and read only what any account may. `AF_UNIX` only and
-        `PrivateNetwork=yes`: it accepts on the loopback socket systemd
-        passes (`UI_SOCKET`) and can open no internet socket and has no
-        network of its own. It writes only the login-code leaf. It requires
-        only its own socket, is not governed (no grant marker), and has no
-        `[Install]` section.
+        `azazel-operator`, not a daemon's socket group. The one daemon socket
+        it reaches is the operations service's (ADR-0028), and it reaches it
+        through its own primary group: `azazel-opsd.socket` is
+        `azops:azui 0660` in a `root:azui 0710` directory, `azui` is a group
+        no other account joins, and `az-opsd` refuses every peer uid but
+        `azui`'s. So ADR-0028 needed no change to this pin: still no
+        supplementary group, no capability, `AF_UNIX` only and
+        `PrivateNetwork=yes` (the ops socket is a path socket, which a
+        private network namespace does not hide). It accepts on the loopback
+        socket systemd passes (`UI_SOCKET`) and can open no internet socket.
+        It writes only the login-code leaf. It requires only its own socket,
+        is not governed (no grant marker), and has no `[Install]` section.
         """
 
         settings = dict(self.extra)
@@ -321,6 +343,37 @@ class ServiceProfile:
                 or self.wanted_by or not self.default_dependencies):
             raise ValueError(
                 f"{self.unit} is after and requires {UI_SOCKET} only, has no "
+                "grant marker and no [Install] section")
+
+    def _check_ops_unit(self) -> None:
+        """The operations service (ADR-0028 D2, D3), pinned whole.
+
+        Its own account (`azops`), never root, with no supplementary group
+        and no capability: the one privileged act in this build,
+        `RestartUnit` of a fixed list, is systemd's polkit decision for
+        `azops`, not a capability of the process. `AF_UNIX` only and
+        `PrivateNetwork=yes`. It writes only its ledger leaf. It requires
+        only its own socket (`OPS_SOCKET`), is not governed (no grant marker),
+        and has no `[Install]` section. A verb that needs a capability (the
+        network roles' `CAP_NET_ADMIN`, ADR-0028 D3) changes this pin in its
+        own PR, where a reviewer sees it.
+        """
+
+        settings = dict(self.extra)
+        if (self.unit != OPS_UNIT or self.account != "azops" or self.supplementary_groups
+                or self.capability_bounding_set or self.address_families != ("AF_UNIX",)
+                or settings.get("PrivateNetwork") != "yes"):
+            raise ValueError(
+                f"{OPS_UNIT} runs as azops with no supplementary group, no "
+                "capability, AF_UNIX only and PrivateNetwork=yes; azops runs nothing else")
+        if (self.read_write_paths != (OPS_STATE_DIRECTORY,)
+                or self.optional_read_write_paths or self.runtime_directory):
+            raise ValueError(f"{self.unit} writes only {OPS_STATE_DIRECTORY}")
+        if (self.after != (OPS_SOCKET,) or self.requires != (OPS_SOCKET,)
+                or self.binds_to or self.before or self.conflicts or self.conditions
+                or self.wanted_by or not self.default_dependencies):
+            raise ValueError(
+                f"{self.unit} is after and requires {OPS_SOCKET} only, has no "
                 "grant marker and no [Install] section")
 
 
@@ -436,6 +489,9 @@ SYSTEM_ACCOUNTS = (
     # socket group.
     "aznoc",
     "azui",
+    # The operations service (ADR-0028). In no group but its own; polkit
+    # lets it restart a fixed list of units and nothing else.
+    "azops",
 )
 
 
@@ -1137,17 +1193,69 @@ UI_PROFILES: tuple[ServiceProfile, ...] = (
         ),
         wanted_by=(),
         rationale=(
-            "Read-only operator UI. It shows what azazel-nexus status --json "
-            "and setup --json show and performs no action: no confirmation, "
-            "approval, start or stop. It accepts on the loopback socket "
+            "Operator UI. It shows what azazel-nexus status --json "
+            "and setup --json show and performs no operation itself: an "
+            "operation the operator presses is passed to az-opsd over the "
+            "socket azazel-opsd.socket creates for the azui group (ADR-0028). "
+            "It accepts on the loopback socket "
             "azazel-ui.socket passes and never creates a socket of an internet "
             "family: AF_UNIX only and PrivateNetwork=yes. It runs as azui with "
-            "no supplementary group, so it reaches no daemon socket. It reads "
+            "no supplementary group, so it reaches no other daemon socket. It reads "
             "the snapshot copies each writer puts in its run/ui-read leaf, "
             "whose group is azui (ADR-0007), and otherwise only what any "
             "account may; a source it cannot read is shown as permission "
             "denied. It writes only the login-code leaf, which the operator "
             "group reads. Not governed and required by no unit: stopping it "
+            "stops nothing else"
+        ),
+    ),
+)
+
+
+#: The operations service (ADR-0028). Not governed: no grant marker, never
+#: masked or unmasked by a pass, in no lease, required by no unit. `disable`
+#: in the preset: an operator who wants the console's operations enables
+#: `azazel-opsd.socket`, which starts the service on the UI's first request.
+OPS_PROFILES: tuple[ServiceProfile, ...] = (
+    ServiceProfile(
+        unit=OPS_UNIT,
+        executable="/usr/libexec/azazel/az-opsd",
+        account="azops",
+        description="Azazel-Nexus operator console operations",
+        documentation="https://github.com/01rabbit/Azazel-Nexus/blob/main/docs/adr/0028-operator-console-operations.md",
+        address_families=("AF_UNIX",),
+        read_write_paths=(OPS_STATE_DIRECTORY,),
+        after=(OPS_SOCKET,),
+        requires=(OPS_SOCKET,),
+        unit_type="simple",
+        extra=(
+            ("PrivateNetwork", "yes"),
+            ("ProtectProc", "invisible"),
+            ("RemoveIPC", "yes"),
+            ("Restart", "on-failure"),
+            ("RestartSec", "5s"),
+            ("TimeoutStopSec", "10s"),
+            ("MemoryMax", "128M"),
+            ("MemorySwapMax", "0"),
+            ("TasksMax", "16"),
+            ("LimitNOFILE", "64"),
+            ("LimitFSIZE", "16777216"),
+            ("LogRateLimitIntervalSec", "30"),
+            ("LogRateLimitBurst", "50"),
+        ),
+        wanted_by=(),
+        rationale=(
+            "Performs what an operator presses in the console, one verb from a "
+            "fixed table with validated arguments, and runs no shell and no "
+            "free-form command (ADR-0028). It accepts only on the Unix socket "
+            "azazel-opsd.socket passes, which only the azui group can open, and "
+            "refuses every peer uid but azui's. It runs as azops: not root, no "
+            "supplementary group, no capability, AF_UNIX only and "
+            "PrivateNetwork=yes. It restarts a unit only from a fixed list, "
+            "through systemd's D-Bus, where a polkit rule allows azops exactly "
+            "those restarts. It records every operation in a hash chain before "
+            "and after it acts and refuses when it cannot. It writes only its "
+            "ledger leaf. Not governed and required by no unit: stopping it "
             "stops nothing else"
         ),
     ),
@@ -1189,7 +1297,7 @@ def render_observer_timer(timer: str, service: str, period: str, description: st
 #: Every packaged service, governed or not, for the renderer and the installer.
 ALL_PROFILES: tuple[ServiceProfile, ...] = (
     PROFILES + UNGOVERNED_PROFILES + OBSERVER_PROFILES
-    + UI_PROFILES)
+    + UI_PROFILES + OPS_PROFILES)
 
 _GENERATED_HEADER = (
     "# Generated from azazel_nexus_runtime.hardening. Do not edit by hand:",
@@ -1249,11 +1357,55 @@ def render_ui_socket() -> str:
 UI_UNIT_FILES: tuple[tuple[str, str], ...] = ((UI_SOCKET, render_ui_socket()),)
 
 
+def render_ops_socket() -> str:
+    """`azazel-opsd.socket`, byte for byte (ADR-0028 D2).
+
+    systemd, not the service, creates the socket: a path in a `root:azui
+    0710` directory, owned `azops:azui`, mode `0660`. Only a process whose
+    group is `azui` (the UI's own, which no other account joins) can open
+    it; `az-opsd` also refuses every peer uid but `azui`'s. `Accept=no`: the
+    service gets the listener (fd 3) and handles one request at a time.
+    `WantedBy=sockets.target`; the preset says `disable`, so only an
+    operator's `systemctl enable` makes it listen at boot.
+    """
+
+    return "\n".join((
+        *_GENERATED_HEADER,
+        "# The operator console's operations socket (ADR-0028). Only the azui group",
+        "# can open it, and az-opsd answers only az-ui's account. Not enabled by",
+        "# the installer.",
+        "",
+        "[Unit]",
+        "Description=Azazel-Nexus operator console operations (local socket)",
+        "Documentation=https://github.com/01rabbit/Azazel-Nexus/blob/main/docs/adr/0028-operator-console-operations.md",
+        "",
+        "[Socket]",
+        f"ListenStream={OPS_LISTEN_STREAM}",
+        "Accept=no",
+        "SocketUser=azops",
+        "SocketGroup=azui",
+        "SocketMode=0660",
+        "DirectoryMode=0710",
+        "RemoveOnStop=yes",
+        "Backlog=8",
+        "MaxConnections=8",
+        f"Service={OPS_UNIT}",
+        "",
+        "[Install]",
+        "WantedBy=sockets.target",
+        "",
+    ))
+
+
+#: The operations service's socket unit, with its rendering.
+OPS_UNIT_FILES: tuple[tuple[str, str], ...] = ((OPS_SOCKET, render_ops_socket()),)
+
+
 def packaged_unit_files() -> tuple[tuple[str, str], ...]:
     """`(name, text)` of every file in `packaging/systemd/`, in order."""
 
     return tuple((profile.unit, render_unit(profile)) for profile in ALL_PROFILES) + (
-        OBSERVER_UNIT_FILES + UI_UNIT_FILES)
+        OBSERVER_UNIT_FILES + UI_UNIT_FILES + OPS_UNIT_FILES)
 
 
 def render_unit(profile: ServiceProfile) -> str:

@@ -2,10 +2,10 @@
 # tests/unit/test_runtime_hardening.py compares this file against what
 # the declaration renders, and a hand edit is a difference.
 #
-# Read-only operator UI.
-# It shows what azazel-nexus status --json and setup --json show and performs no action: no confirmation, approval, start or stop.
+# Operator UI.
+# It shows what azazel-nexus status --json and setup --json show and performs no operation itself: an operation the operator presses is passed to az-opsd over the socket azazel-opsd.socket creates for the azui group (ADR-0028).
 # It accepts on the loopback socket azazel-ui.socket passes and never creates a socket of an internet family: AF_UNIX only and PrivateNetwork=yes.
-# It runs as azui with no supplementary group, so it reaches no daemon socket.
+# It runs as azui with no supplementary group, so it reaches no other daemon socket.
 # It reads the snapshot copies each writer puts in its run/ui-read leaf, whose group is azui (ADR-0007), and otherwise only what any account may; a source it cannot read is shown as permission denied.
 # It writes only the login-code leaf, which the operator group reads.
 # Not governed and required by no unit: stopping it stops nothing else.

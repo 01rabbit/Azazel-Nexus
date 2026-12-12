@@ -80,9 +80,14 @@ def test_every_ui_copy_has_its_writers_own_azui_leaf_and_nothing_else_does():
     assert ui.supplementary_groups == ()
     assert not any(path.startswith("/var/lib/azazel/run/ui-read")
                    for path in ui.read_write_paths + ui.optional_read_write_paths)
-    # azui is the group of the UI leaves and of nothing else; it owns one leaf.
+    # azui is the group of the UI leaves and, since ADR-0028, of the
+    # operations socket's directory (root-owned, traversal only); nothing
+    # else. It owns one leaf.
     assert {spec.path for spec in LAYOUT if spec.group == "azui"} == {
-        str(runtime_paths.ui_copy_path(name, root="/").parent) for name in WRITERS}
+        str(runtime_paths.ui_copy_path(name, root="/").parent) for name in WRITERS} | {
+        "/var/lib/azazel/run/ops"}
+    assert (specs["/var/lib/azazel/run/ops"].mode, specs["/var/lib/azazel/run/ops"].owner) == (
+        0o710, "root")
     assert [spec.path for spec in LAYOUT if spec.owner == "azui"] == ["/var/lib/azazel/run/ui-login"]
 
 

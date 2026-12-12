@@ -1,4 +1,4 @@
-"""`az-ui`: the read-only operator UI, served on an inherited loopback socket (U5).
+"""`az-ui`: the operator UI, served on an inherited loopback socket (U5).
 
 What it is
 ----------
@@ -9,10 +9,11 @@ recovery) from the status read model (`azazel-nexus status --json`, schema
 --json`). The status read model is read with `--snapshot-reader ui`: the
 operator snapshots come from the byte-identical copies each writer puts in
 its `run/ui-read` leaf, whose group is `azui` (ADR-0007). `azui` joins no
-group and reaches no daemon socket. It has **no action**: no button confirms, approves, starts or
-stops anything, and no endpoint changes state on this node beyond the UI's
-own in-memory login sessions. Edge decides and enforces; Nexus observes,
-explains and advises; the page says so on every screen.
+group. It performs no operation itself: the operations ADR-0028 allows
+(`/api/ops/...`) are passed, for a logged-in operator, to `az-opsd` over the
+one daemon socket `azui` reaches (`ops_contract.OPS_SOCKET`, group `azui`).
+Edge decides and enforces security; Nexus observes, explains and advises;
+the page says so on every screen.
 
 How it listens
 --------------
@@ -29,6 +30,13 @@ Browser boundary
   `azazel-operator` group can read; a session cookie (`HttpOnly`,
   `SameSite=Strict`, `Path=/`; no `Secure`, the first stage is loopback
   HTTP) held in memory only and short-lived. A restart ends every session.
+* Operations (ADR-0028): a POST under `/api/ops/` needs the session and its
+  CSRF token like logout. A verb that needs a fresh login (D4) is refused
+  with `login_again` when the session's login is older than
+  `ops_contract.FRESH_LOGIN_S`; nothing else is asked. `az-opsd` gets the
+  verb, the body as arguments, a keyed fingerprint of the session (never
+  the session id or the token) and the login's age. The answer is a result
+  code and its one sentence (`ops_contract.RESULT_SENTENCES_JA`).
 * `Host` must be exactly `127.0.0.1:<port>` or `localhost:<port>` (DNS
   rebinding). A POST (login, logout) also needs `Origin` equal to
   `http://<Host>`, `Content-Type: application/json`, a body of at most
@@ -76,6 +84,9 @@ from azazel_nexus.ui_login import (
     normalize_code,
 )
 from azazel_nexus.ui_model import browser_json, project
+
+from . import ops_contract
+from .ops_client import OpsClient
 
 __all__ = ["main"]
 
@@ -318,7 +329,11 @@ class LoginCodes:
 
 
 class Sessions:
-    """In-memory sessions: id -> (csrf, created, last seen). Lost on restart."""
+    """In-memory sessions: id -> (csrf, created, last seen). Lost on restart.
+
+    `created` is the login time: a session is made only by a login, so its
+    age is the age of the login ADR-0028 D4 asks about.
+    """
 
     def __init__(self):
         self._lock = threading.Lock()
@@ -350,6 +365,18 @@ class Sessions:
                 return None
             entry[2] = now
             return entry[0]
+
+    def lookup(self, sid: Optional[str], now: float) -> Optional[tuple[str, float]]:
+        """`(csrf, login time)` if `sid` is a live session (and touch it)."""
+        if not sid:
+            return None
+        with self._lock:
+            self._expire(now)
+            entry = self._sessions.get(sid)
+            if entry is None:
+                return None
+            entry[2] = now
+            return entry[0], entry[1]
 
     def delete(self, sid: Optional[str]) -> None:
         with self._lock:
@@ -549,12 +576,17 @@ class UiApp:
     """Everything a request may touch: sessions, codes, tokens, the view."""
 
     def __init__(self, *, source, codes: LoginCodes, port: int,
-                 clock: Callable[[], float] = time.time):
+                 clock: Callable[[], float] = time.time, ops: Optional[OpsClient] = None):
         self.source = source
         self.codes = codes
         self.sessions = Sessions()
         self.tokens = LoginTokens()
         self.clock = clock
+        self.ops = ops if ops is not None else OpsClient()
+        #: Keys the session fingerprint `az-opsd` records: the same session
+        #: always maps to the same value in this process, and the value says
+        #: nothing about the session id.
+        self._fingerprint_key = secrets.token_bytes(32)
         self.hosts = frozenset({f"127.0.0.1:{port}", f"localhost:{port}"})
         self.static = {
             route: (resources.files(__package__).joinpath("ui_static", name).read_bytes(), kind)
@@ -600,6 +632,30 @@ class UiApp:
             raise Refused(500, "handoff_too_large")
         return document
 
+    def session_fingerprint(self, sid: str) -> str:
+        return hmac.new(self._fingerprint_key, sid.encode("utf-8"), hashlib.sha256).hexdigest()[:16]
+
+    def operate(self, verb: str, arguments: dict, sid: str, login_at: float) -> tuple[int, dict]:
+        """`(HTTP status, body)` for one operation an operator pressed (ADR-0028)."""
+
+        now = self.clock()
+        age = max(0, int(now - login_at))
+        if self.source.kind != "live":
+            return 409, _ops_body({"code": "demo_no_operations"})
+        if ops_contract.VERBS.get(verb) and age > ops_contract.FRESH_LOGIN_S:
+            return 403, _ops_body({"code": "login_again"})
+        reply = self.ops.request(verb, arguments, {
+            "session": self.session_fingerprint(sid), "login_age_s": age})
+        code = reply["code"]
+        if code == "ops_unavailable":
+            return 503, _ops_body(reply)
+        if code == "login_again":
+            return 403, _ops_body(reply)
+        if verb == "ap.details" and code == "ap_details_shown":
+            reply = dict(reply)
+            reply["data"] = _with_joining_code(reply.get("data"))
+        return 200, _ops_body(reply)
+
     def _capabilities(self) -> dict:
         """Display control only, from the source kind alone. /api/handoff
         decides 401/404 on its own and never reads this."""
@@ -635,6 +691,35 @@ class UiApp:
                               for route in ("observation", "gateway_observation"))
             self._view_cache = None if ready_route else (now, document)
             return document
+
+
+def _ops_body(reply: dict) -> dict:
+    """The answer the page gets: the code, its sentence, and allowlisted parts."""
+    code = reply["code"]
+    body = {"code": code, "message": ops_contract.RESULT_SENTENCES_JA[code]}
+    if type(reply.get("request_id")) is str:
+        body["request_id"] = reply["request_id"]
+    if isinstance(reply.get("data"), dict):
+        body["data"] = reply["data"]
+    return body
+
+
+def _with_joining_code(data) -> Optional[dict]:
+    """SSID, passphrase, security and the QR rows a phone camera reads."""
+    from .wifi_qr import QrTooLong, rows, wifi_payload
+
+    if not isinstance(data, dict):
+        return None
+    ssid, passphrase = data.get("ssid"), data.get("passphrase")
+    if type(ssid) is not str or type(passphrase) is not str:
+        return None
+    shown = {"ssid": ssid, "passphrase": passphrase,
+             "security": data.get("security") if type(data.get("security")) is str else None}
+    try:
+        shown["qr_rows"] = rows(wifi_payload(ssid, passphrase))
+    except QrTooLong:
+        shown["qr_rows"] = None
+    return shown
 
 
 HANDOFF_ID = re.compile(r"inc-[0-9a-f]{16}", re.ASCII)
@@ -781,6 +866,13 @@ class UiHandler(BaseHTTPRequestHandler):
                 if self.app.sessions.get(self._cookie(SESSION_COOKIE), now) is None:
                     raise Refused(401, "login_required")
                 self._send(200, self.app.view_document(), "application/json; charset=utf-8")
+            elif route == "/api/ops/records":
+                session = self.app.sessions.lookup(self._cookie(SESSION_COOKIE), now)
+                if session is None:
+                    raise Refused(401, "login_required")
+                status, body = self.app.operate("records.recent", {},
+                                                self._cookie(SESSION_COOKIE), session[1])
+                self._json(status, body)
             elif route.startswith("/api/handoff/"):
                 if self.app.sessions.get(self._cookie(SESSION_COOKIE), now) is None:
                     raise Refused(401, "login_required")
@@ -795,12 +887,23 @@ class UiHandler(BaseHTTPRequestHandler):
         try:
             host = self._host()
             route = self._route()
-            if route not in ("/api/login", "/api/logout"):
+            if route not in ("/api/login", "/api/logout") and route not in ops_contract.UI_ROUTES:
                 raise Refused(404, "not_found")
             body = self._post_body(host)
             now = self.app.clock()
             header = self.headers.get("X-CSRF-Token")
-            if route == "/api/login":
+            if route in ops_contract.UI_ROUTES:
+                sid = self._cookie(SESSION_COOKIE)
+                session = self.app.sessions.lookup(sid, now)
+                if session is None:
+                    raise Refused(401, "login_required")
+                if header is None or not hmac.compare_digest(header, session[0]):
+                    raise Refused(403, "csrf_refused")
+                status, answer = self.app.operate(ops_contract.UI_ROUTES[route], body, sid,
+                                                  session[1])
+                _log("operation")
+                self._json(status, answer)
+            elif route == "/api/login":
                 cookie = self._cookie(LOGIN_COOKIE)
                 if (header is None or cookie is None or not hmac.compare_digest(header, cookie)
                         or not self.app.tokens.check(cookie, now)):
@@ -854,8 +957,8 @@ def build_app(sock, *, fixture: Optional[Path], login_file: Path,
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(
         prog="az-ui",
-        description="Read-only operator UI on the loopback socket systemd passes "
-                    "(azazel-ui.socket). Performs no action.")
+        description="Operator UI on the loopback socket systemd passes "
+                    "(azazel-ui.socket). Operations go to az-opsd (ADR-0028).")
     parser.add_argument("--fixture", type=Path, default=None,
                         help="show a saved status read model instead of this node "
                              "(demonstration; every screen says so)")
