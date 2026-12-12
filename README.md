@@ -2,7 +2,7 @@
 
 > **Codename:** `DOMINION`
 
-<!-- Banner asset pending: images/Azazel-Nexus_Banner.png. Enable the image link once the PNG is committed. -->
+![Azazel-Nexus DOMINION Banner](images/Azazel-Nexus_Banner.png)
 [![CI](https://github.com/01rabbit/Azazel-Nexus/actions/workflows/ci.yml/badge.svg)](https://github.com/01rabbit/Azazel-Nexus/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/01rabbit/Azazel-Nexus)](https://github.com/01rabbit/Azazel-Nexus/releases)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
