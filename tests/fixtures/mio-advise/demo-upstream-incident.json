@@ -1,0 +1,40 @@
+{
+ "schema": "azazel-nexus/mio-advise-demo/v1",
+ "demo": true,
+ "note": "デモ入力です。実際の観測ではありません。上流（WAN）の 1 台がゲートウェイの上流アドレスのポートを走査したあと 22/tcp へ接続し、Edge がその相手をおとりへ誘導した、という想定の incident を recent.json の 1 行の形で書いています。ポートは observation にだけ書きます。",
+ "observation": {
+  "protocol": "tcp",
+  "tcp_flags": "SYN",
+  "source": "upstream (WAN) host",
+  "destination": "gateway upstream address",
+  "dst_port": 22
+ },
+ "recent": {
+  "schema": "azazel-nexus/recent-incidents/v1",
+  "written_at": 1796860800.0,
+  "incidents": [
+   {
+    "incident_id": "inc-de3000000000a022",
+    "state": "open",
+    "first_seen": 1796860790.0,
+    "last_seen": 1796860795.0,
+    "count": 3,
+    "most_severe": 2,
+    "edge_would": "redirect",
+    "policy_reason": "severity_high_redirect_to_decoy",
+    "technique_ids": [
+     "T1046",
+     "T1110"
+    ],
+    "explanation": {
+     "state": "pending",
+     "route": "unavailable",
+     "outcome": "unavailable",
+     "summary": "",
+     "knowledge_refs": [],
+     "failure_codes": []
+    }
+   }
+  ]
+ }
+}

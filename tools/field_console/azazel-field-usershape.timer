@@ -1,0 +1,10 @@
+[Unit]
+Description=Azazel field console: follow lease changes for per-role bandwidth
+
+[Timer]
+OnBootSec=40
+OnUnitActiveSec=30
+AccuracySec=5
+
+[Install]
+WantedBy=timers.target

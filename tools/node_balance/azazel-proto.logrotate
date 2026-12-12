@@ -1,0 +1,12 @@
+# Prototype logs that grow with attacks (tools/edge_decoy). copytruncate:
+# Suricata and Edge keep their file open.
+/var/log/azazel-wan-suricata/eve.json /var/log/azazel-wan-suricata/suricata.log /var/lib/azazel-edge-enforce/events.jsonl {
+    daily
+    maxsize 50M
+    rotate 7
+    compress
+    delaycompress
+    missingok
+    notifempty
+    copytruncate
+}

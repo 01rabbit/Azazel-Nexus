@@ -1,0 +1,45 @@
+[Unit]
+Description=Azazel prototype decoy (fake SSH and router login in its own network namespace; records only)
+Requires=azazel-lure-decoy-ssh.socket azazel-lure-decoy-http.socket
+After=azazel-lure-decoy-ssh.socket azazel-lure-decoy-http.socket
+StartLimitIntervalSec=0
+
+[Service]
+Type=simple
+Sockets=azazel-lure-decoy-ssh.socket azazel-lure-decoy-http.socket
+# Its own network namespace with loopback only: it answers the sockets
+# systemd passes in and can open no connection of its own.
+PrivateNetwork=yes
+ExecStart=/usr/bin/python3 -I /opt/azazel-lure/lure.py --decoys-only --connection-seconds 30 --per-minute 120 --ssh-auth --ssh-banner "SSH-2.0-OpenSSH_10.0p2 Debian-7+deb13u4"
+Restart=on-failure
+RestartSec=5
+DynamicUser=yes
+StateDirectory=azazel/lure
+StateDirectoryMode=0750
+UMask=0027
+CapabilityBoundingSet=
+AmbientCapabilities=
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged @resources
+RestrictAddressFamilies=AF_INET AF_UNIX
+MemoryMax=96M
+TasksMax=64
+
+[Install]
+WantedBy=multi-user.target

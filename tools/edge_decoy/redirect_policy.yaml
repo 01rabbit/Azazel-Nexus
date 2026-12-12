@@ -1,0 +1,13 @@
+redirect_policy:
+  enabled: true
+  # The attacker keeps talking to 22 / 80 / 8080; Edge's redirect hands the
+  # new connection to the decoy's socket (the decoy has no network of its own).
+  prepared_ports:
+    22: 12222
+    80: 18080
+    8080: 18080
+  unsupported_port_action: notify
+  high_risk_unsupported_port_action: notify
+  scan_burst_action: throttle
+  decoy_separation_evidence_path: /run/azazel-edge/decoy-separation.json
+  decoy_evidence_max_age_sec: 600

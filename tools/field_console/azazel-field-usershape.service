@@ -1,0 +1,7 @@
+[Unit]
+Description=Azazel field console: apply per-role bandwidth to the LAN users' current addresses
+After=azazel-edge-decoy-setup.service network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 -I /opt/azazel-field-console/usershape.py reconcile

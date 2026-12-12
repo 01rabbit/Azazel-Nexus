@@ -1,0 +1,10 @@
+[Unit]
+Description=Azazel prototype: the gateway's ordinary upstream web page (80/8080)
+
+[Socket]
+ListenStream=0.0.0.0:80
+ListenStream=0.0.0.0:8080
+Service=azazel-wan-front.service
+
+[Install]
+WantedBy=sockets.target

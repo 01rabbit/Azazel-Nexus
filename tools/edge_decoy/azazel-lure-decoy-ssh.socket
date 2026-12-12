@@ -1,0 +1,10 @@
+[Unit]
+Description=Azazel prototype decoy: where Edge's SSH redirect lands (22 -> 12222)
+
+[Socket]
+ListenStream=0.0.0.0:12222
+FileDescriptorName=ssh
+Service=azazel-lure-decoy.service
+
+[Install]
+WantedBy=sockets.target

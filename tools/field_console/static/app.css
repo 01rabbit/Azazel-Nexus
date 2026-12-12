@@ -1,0 +1,155 @@
+/* DOMINION field console (prototype): rules of its own, loaded after cop.css.
+   cop.css is the Field COP's stylesheet (#535) unchanged: tokens, DAY and NIGHT,
+   the shell, cards, badges, the dashboard and the touch sizes all come from it.
+   This file adds the linked loop and the network role views in the same tokens,
+   and corrects one rule of the copy. No external resource, no inline style. */
+
+/* Correction: cop.css colours a fault badge with --dominion and --crimson, which it
+   never defines, so the badge lost its colour. Same look as the fault tone chip. */
+.badge.tone-bad { color: var(--bg); background: var(--bad); border-color: var(--bad); }
+
+[hidden] { display: none !important; }
+pre { font-family: var(--mono); font-size: .85em; white-space: pre-wrap; overflow-wrap: anywhere; margin: .35rem 0;
+  padding: .5rem .75rem; background: var(--bg); border: 1px solid var(--line); border-radius: var(--radius); }
+#panels > section > p.small { max-width: 60rem; }
+/* On touch the rail names the screen; the dashboard's title gives its height to the content (as on the Field COP). */
+.pointer-coarse.view-field #panel-dashboard > h2 { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+.pointer-coarse .tabs [role=tab] .tab-ja { font-size: .875rem; }
+/* Eight screens instead of the Field COP's five. On the pilot's 563 px high screen
+   eight rows of 76 px pushed the last two below the fold, and the two longest names
+   broke onto a second line. Each row is now 60 px (the touch target this console
+   uses everywhere, about 13 mm at the pilot's 2x scale, above the 12 mm asked for any
+   control) and the rail is wide enough for 「ネットワーク割り当て」 on one line, so all
+   eight fit in one screen (recommendation 4, 2026-12-10). */
+.pointer-coarse .app { grid-template-columns: 9.5rem minmax(0, 1fr); }
+.pointer-coarse .tabs [role=tab] { min-height: 60px; gap: .15rem; padding: .25rem .2rem; }
+.pointer-coarse .tabs [role=tab] .tab-ja { white-space: nowrap; letter-spacing: 0; }
+.pointer-coarse .tabs { gap: 2px; }
+/* In the field level every word is Japanese: the machine code beside a state word is the
+   analyst's and shows only in 詳細. */
+.view-field .en { display: none !important; }
+.kicker { letter-spacing: .06em; }
+
+/* -- linked loop ------------------------------------------------------------------ */
+.loop { display: flex; flex-wrap: wrap; align-items: stretch; gap: .75rem 0; padding: 1rem; margin: 1rem 0;
+  border: 1px solid var(--line); border-radius: var(--radius); background-color: var(--bg);
+  background-image: linear-gradient(var(--grid) 1px, transparent 1px), linear-gradient(90deg, var(--grid) 1px, transparent 1px);
+  background-size: 24px 24px; }
+.node { display: flex; flex-direction: column; align-items: flex-start; gap: .3rem; width: 12.5rem; min-height: 9rem;
+  padding: .75rem .85rem; color: var(--fg); background: var(--card); border: 2px solid var(--line-strong);
+  border-radius: 14px; }
+.node.tone-ok { border-color: var(--ok); }
+.node.tone-warn { border-color: var(--warn); background: var(--warn-bg); }
+.node.tone-bad { border-color: var(--bad); background: var(--bad-bg); }
+.node.tone-unknown { border-style: dashed; border-color: var(--unknown); }
+.node.design { border: 2px dashed var(--line-strong); background: transparent; }
+.kicker { font-family: var(--mono); font-size: .68rem; font-weight: 700; letter-spacing: .14em; color: var(--faint); }
+.node-name { font-size: 1.05rem; font-weight: 800; }
+.node .badge { font-size: .8rem; }
+.node-line { font-size: .8rem; color: var(--muted); line-height: 1.45; overflow-wrap: anywhere; }
+.link { flex: 0 0 2.25rem; align-self: center; position: relative; height: 0; border-top: 3px dashed var(--control); }
+.link::after { content: ""; position: absolute; right: -2px; top: -8px; border: 6px solid transparent; border-left-color: var(--control); }
+.link.is-on { border-top-style: solid; border-top-color: var(--ok); }
+.link.is-on::after { border-left-color: var(--ok); }
+.link-gap { flex: 0 0 2.25rem; }
+.legend { display: flex; flex-wrap: wrap; gap: 1rem; font-size: .8rem; color: var(--muted); margin: -.25rem 0 1rem; }
+.legend span::before { content: ""; display: inline-block; width: 1.6rem; margin-right: .4rem; vertical-align: middle; border-top: 3px dashed var(--control); }
+.legend .on::before { border-top: 3px solid var(--ok); }
+.pointer-coarse .node-line, .pointer-coarse .legend, .pointer-coarse .kicker { font-size: .875rem; }
+
+/* -- cards and tables ------------------------------------------------------------- */
+.grid2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 26rem), 1fr)); gap: 1rem; }
+.grid2 > * { min-width: 0; }
+.card:not([class*="tone-"]) { border-left-color: var(--info); }
+#pending .card, #plan .card, #uplink { margin: 1rem 0; }
+.advice-text { white-space: pre-wrap; padding: .6rem .8rem; border: 1px dashed var(--brand); border-radius: var(--radius); background: var(--bg); }
+table.kv { border-collapse: collapse; width: 100%; }
+table.kv th, table.kv td { text-align: left; border-bottom: 1px solid var(--line); padding: .5rem .6rem; font-size: .88rem; vertical-align: top; overflow-wrap: anywhere; }
+table.kv th { color: var(--muted); font-size: .8rem; font-weight: 700; }
+.soc-table-wrap { margin: 1rem 0; }
+.soc-table { table-layout: auto; }
+.mono { font-family: var(--mono); font-size: .82rem; }
+.pointer-coarse table.kv th, .pointer-coarse table.kv td, .pointer-coarse .soc-table th, .pointer-coarse .soc-table td { font-size: .875rem; }
+
+/* -- network roles ------------------------------------------------------------------ */
+input[type=password] { min-height: 48px; padding: .5rem .75rem; border: 1px solid var(--control); border-radius: var(--radius);
+  background: var(--bg); color: var(--fg); width: 100%; max-width: 20em; }
+#uplink input[type=text] { font-size: 1rem; letter-spacing: 0; }
+.pointer-coarse input[type=text], .pointer-coarse input[type=password] { min-height: 60px; }
+label { display: block; margin: .5rem 0 .2rem; font-weight: 700; font-size: .9rem; }
+.choice { display: flex; align-items: center; gap: .6rem; margin: .4rem 0; font-weight: 400; min-height: 48px; }
+.choice input { width: 1.4rem; height: 1.4rem; }
+#devices .segctl button { color: var(--fg); }
+#panel-net .actions { gap: 15px; margin: 1rem 0; }
+button:disabled { opacity: .5; cursor: not-allowed; }
+button.danger { border: 2px solid var(--bad); }
+.msgs { margin: .5rem 0; padding-left: 1.2rem; }
+.msgs li { margin: .25rem 0; }
+.msgs.errors li { color: var(--bad); }
+.msgs.warnings li { color: var(--warn); }
+.countdown { font-family: var(--mono); font-size: 1.4rem; font-weight: 700; }
+
+/* -- M.I.O. route ------------------------------------------------------------------ */
+#panel-mio fieldset { border: 0; padding: 0; margin: .5rem 0 1rem; }
+#panel-mio legend { font-weight: 700; margin-bottom: .3rem; }
+#panel-mio .card { margin: 1rem 0; }
+.mio-models { list-style: none; padding: 0; margin: 0; }
+.mio-models li { display: flex; align-items: center; gap: .8rem; flex-wrap: wrap; border-bottom: 1px solid var(--line); padding: .3rem 0; }
+.mio-models .choice { margin: 0; flex: 1 1 14rem; }
+.mio-models .order { font-family: var(--mono); color: var(--muted); min-width: 1.5rem; }
+#panel-mio .actions { gap: 15px; }
+#panel-mio fieldset:disabled { opacity: .5; }
+
+@media (max-width: 62rem) {
+  .loop { flex-direction: column; align-items: stretch; }
+  .node { width: 100%; }
+  .link { flex-basis: 1.75rem; height: 1.75rem; width: 0; border-top: 0; border-left: 3px dashed var(--control); align-self: center; }
+  .link.is-on { border-left: 3px solid var(--ok); }
+  .link::after { display: none; }
+}
+@media (forced-colors: active) { .node { border-color: CanvasText; } }
+/* At the pilot's 2x scale the longest card head (icon, 「サービス」, the state chip)
+   was 1 px wider than its card; a little less space keeps the chip inside the edge. */
+.pointer-coarse .aw-head { gap: .3rem; }
+.pointer-coarse .aw-head .tchip { padding-inline: .45rem; }
+
+/* -- recovery: what to fix, worst first (owner, 2026-12-10) -------------------- */
+.recovery-top { display: flex; flex-direction: column; gap: .6rem; margin-bottom: 1rem; }
+.fix-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: .5rem; }
+.fix { display: grid; grid-template-columns: 1.6rem minmax(0, 1fr); grid-template-areas: "mark what" ". why" ". cmd";
+  gap: .1rem .4rem; padding: .6rem .8rem; border: 2px solid var(--line-strong); border-left-width: 8px; border-radius: var(--radius); background: var(--card); }
+.fix.tone-bad { border-color: var(--bad); background: var(--bad-bg); }
+.fix.tone-warn { border-color: var(--warn); background: var(--warn-bg); }
+.fix-mark { grid-area: mark; font-weight: 700; }
+.fix.tone-bad .fix-mark { color: var(--bad); } .fix.tone-warn .fix-mark { color: var(--warn); }
+.fix-what { grid-area: what; font-weight: 700; }
+.fix-why { grid-area: why; color: var(--fg); }
+.fix .cmd { grid-area: cmd; justify-self: start; }
+.chip-subject { font-weight: 400; color: var(--fg); margin-left: .25rem; }
+.fine-chips { display: flex; flex-wrap: wrap; gap: .4rem; }
+/* sustainment: the one word sits where the dashboard's verdict does */
+.sustain-verdict { margin-bottom: 1rem; }
+/* M.I.O.: an unsaved order is said in words, and the trial waits for a save. */
+.mio-dirty { margin: .5rem 0 0; padding: .5rem .75rem; border: 2px solid var(--warn); border-left-width: 8px; background: var(--warn-bg); border-radius: var(--radius); }
+.mio-trial { margin-top: 1rem; padding-top: .75rem; border-top: 1px solid var(--line); }
+.lure-table td { white-space: nowrap; }
+
+/* one-button re-commissioning banner (every screen) */
+.rc-banner { margin: .75rem 1rem 0; padding: 1rem 1.25rem; border: 2px solid var(--line, #888); border-radius: 10px; background: var(--card, transparent); }
+.rc-banner.tone-warn { border-color: var(--warn); background: var(--warn-bg); }
+.rc-banner.tone-bad { border-color: var(--bad); background: var(--bad-bg); }
+.rc-banner.tone-ok { border-color: var(--ok); }
+.rc-banner.tone-info { border-color: var(--accent, var(--ok)); }
+.rc-banner h2 { margin: 0 0 .4rem; font-size: 1.25rem; }
+.rc-banner .rc-now { font-size: 1.1rem; font-weight: 700; }
+.rc-banner .rc-code strong { font-size: 1.6rem; letter-spacing: .05em; margin-left: .4rem; font-family: ui-monospace, monospace; }
+.rc-big { min-height: 60px; padding: 0 2rem; font-size: 1.15rem; font-weight: 700; }
+.rc-pips { display: flex; flex-wrap: wrap; gap: .35rem; list-style: none; padding: 0; margin: .6rem 0; }
+.rc-pip { display: flex; align-items: center; gap: .3rem; padding: .25rem .55rem; border: 1px solid var(--line, #888); border-radius: 999px; font-size: .85rem; }
+.rc-pip .rc-num { font-weight: 700; }
+.rc-pip.rc-done { opacity: .65; }
+.rc-pip.rc-done .rc-num::after { content: " ✓"; }
+.rc-pip.rc-running, .rc-pip.rc-rebooting { border-width: 2px; border-color: var(--accent, var(--ok)); font-weight: 700; }
+.rc-pip.rc-failed { border-width: 2px; border-color: var(--bad); background: var(--bad-bg); font-weight: 700; }
+.rc-pip.rc-todo .rc-label { opacity: .8; }
+.rc-confirm p { font-weight: 600; }

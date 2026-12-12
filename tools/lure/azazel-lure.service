@@ -1,0 +1,45 @@
+[Unit]
+Description=Azazel lure (prototype: records connection attempts on the AP side; never blocks)
+Documentation=file:/opt/azazel-lure/README.md
+After=network-online.target
+Wants=network-online.target
+StartLimitIntervalSec=0
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/python3 -I /opt/azazel-lure/lure.py --listen 172.16.0.254
+Restart=on-failure
+RestartSec=5
+DynamicUser=yes
+StateDirectory=azazel/lure
+StateDirectoryMode=0750
+UMask=0027
+CapabilityBoundingSet=
+AmbientCapabilities=
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged @resources
+RestrictAddressFamilies=AF_INET AF_INET6
+IPAddressDeny=any
+IPAddressAllow=172.16.0.0/24
+MemoryMax=64M
+TasksMax=16
+
+[Install]
+WantedBy=multi-user.target

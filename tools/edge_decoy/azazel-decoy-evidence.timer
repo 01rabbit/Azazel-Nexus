@@ -1,0 +1,10 @@
+[Unit]
+Description=Azazel prototype: refresh Edge's decoy separation evidence every minute
+
+[Timer]
+OnBootSec=30
+OnUnitActiveSec=60
+AccuracySec=5
+
+[Install]
+WantedBy=timers.target

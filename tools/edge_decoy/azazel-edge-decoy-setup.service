@@ -1,0 +1,16 @@
+[Unit]
+Description=Azazel prototype: Edge nft chains, slowing of decoy replies, upstream Suricata config (adds no interface)
+After=network-online.target
+Wants=network-online.target
+# Creating the veth makes a burst of link events; the Nexus observation watch
+# withdraws observation on such a burst (fail closed). Build it before the
+# watch starts, never under it.
+Before=azazel-gateway-observation-watch.service azazel-edge-gateway-source.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/bin/sh /opt/azazel-edge-decoy/edge-decoy-setup.sh
+
+[Install]
+WantedBy=multi-user.target

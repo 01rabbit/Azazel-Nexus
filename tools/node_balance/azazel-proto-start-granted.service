@@ -1,0 +1,13 @@
+[Unit]
+Description=Azazel prototype: start units the activation controller granted that boot never started
+# Seen on the pilot: when the controller's unmask and reload land after
+# multi-user.target has built its transaction, the granted units get no start
+# job (ConditionTimestamp stays 0) and the node comes up granted but idle.
+# Only units with a grant marker that have not run at all in this boot are
+# started; their own ConditionPathExists still checks the marker. A unit an
+# operator stopped is left alone.
+After=azazel-activated.service
+
+[Service]
+Type=oneshot
+ExecStart=/bin/sh -c 'for f in /run/azazel-activation/granted/*.service; do [ -e "$f" ] || continue; u=$(basename "$f"); [ "$(systemctl show -p InactiveExitTimestampMonotonic --value "$u")" = 0 ] || continue; echo "starting $u (granted, not started at boot)"; systemctl start --no-block "$u"; done'

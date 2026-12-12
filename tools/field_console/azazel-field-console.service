@@ -1,0 +1,30 @@
+# Azazel field console (prototype). Loopback only, no operator login.
+# Runs as root because the network-role view rewrites /etc and restarts the
+# gateway units. That is below the Zero Trust baseline (no operator identity,
+# no least privilege) and is accepted only for this prototype; see
+# docs/dominion/field-console.md.
+[Unit]
+Description=Azazel field console (prototype, 127.0.0.1:8450)
+After=network.target
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/python3 -I /opt/azazel-field-console/server.py
+Restart=on-failure
+RestartSec=5
+UMask=0077
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectHome=yes
+# ProtectSystem=strict would block the writes the role view needs in /etc.
+ProtectSystem=full
+ReadWritePaths=/etc/systemd/network /etc/systemd/system /etc/NetworkManager /etc/hostapd /etc/nftables.d /etc/azazel /var/lib/azazel/field-console
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
+LockPersonality=yes
+RestrictRealtime=yes
+SystemCallArchitectures=native
+
+[Install]
+WantedBy=multi-user.target

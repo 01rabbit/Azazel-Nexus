@@ -1,0 +1,37 @@
+{
+ "schema": "azazel-nexus/mio-advise-demo/v1",
+ "demo": true,
+ "note": "デモ入力です。実際の観測ではありません。保護 LAN の端末からゲートウェイの保護アドレスの 18080/tcp へ SYN が 1 回届いた、という想定の incident を recent.json の 1 行の形で書いています。recent 行はアドレスやポートを持てないため、ポートは observation にだけ書きます。tools/mio_advise.py --incident-file で読み、出力には常にデモの印が付きます。",
+ "observation": {
+  "protocol": "tcp",
+  "tcp_flags": "SYN",
+  "source": "protected-LAN client",
+  "destination": "gateway protected address",
+  "dst_port": 18080
+ },
+ "recent": {
+  "schema": "azazel-nexus/recent-incidents/v1",
+  "written_at": 1796860800.0,
+  "incidents": [
+   {
+    "incident_id": "inc-de30000000018080",
+    "state": "open",
+    "first_seen": 1796860790.0,
+    "last_seen": 1796860790.0,
+    "count": 1,
+    "most_severe": 3,
+    "edge_would": "notify",
+    "policy_reason": "severity_moderate_operator_notification",
+    "technique_ids": ["T1046"],
+    "explanation": {
+     "state": "pending",
+     "route": "unavailable",
+     "outcome": "unavailable",
+     "summary": "",
+     "knowledge_refs": [],
+     "failure_codes": []
+    }
+   }
+  ]
+ }
+}

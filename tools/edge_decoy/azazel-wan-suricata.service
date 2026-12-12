@@ -1,0 +1,16 @@
+[Unit]
+Description=Azazel prototype: Suricata on the upstream interface (scan and SSH brute force toward the gateway)
+Wants=azazel-edge-decoy-setup.service
+After=azazel-edge-decoy-setup.service
+
+[Service]
+Type=simple
+# A crash leaves the pid file behind and Suricata then refuses to start;
+# systemd tracks the process itself, so the file is cleared first.
+ExecStartPre=/bin/rm -f /run/azazel-wan-suricata.pid
+ExecStart=/usr/bin/suricata -c /etc/azazel-edge-decoy/suricata-wan.yaml --af-packet --pidfile /run/azazel-wan-suricata.pid
+Restart=on-failure
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target

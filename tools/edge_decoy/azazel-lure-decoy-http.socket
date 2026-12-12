@@ -1,0 +1,10 @@
+[Unit]
+Description=Azazel prototype decoy: where Edge's web redirect lands (80/8080 -> 18080)
+
+[Socket]
+ListenStream=0.0.0.0:18080
+FileDescriptorName=http
+Service=azazel-lure-decoy.service
+
+[Install]
+WantedBy=sockets.target

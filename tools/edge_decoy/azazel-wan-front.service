@@ -1,0 +1,19 @@
+[Unit]
+Description=Azazel prototype: the gateway's ordinary upstream web page
+Requires=azazel-wan-front.socket
+
+[Service]
+ExecStart=/usr/bin/python3 -I /opt/azazel-edge-decoy/wan_front.py
+DynamicUser=yes
+PrivateNetwork=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+MemoryMax=48M
+OOMScoreAdjust=300
+CPUWeight=30
+Restart=always
+RestartSec=2
