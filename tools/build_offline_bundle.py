@@ -200,6 +200,11 @@ def _inputs(root: Path) -> list[tuple[Path, str]]:
             root / "tools" / "commissioning_mount_timeout.py",
             "tools/commissioning_mount_timeout.py",
         ),
+        # install.sh's firmware update warning on a TPM-bound node.
+        (
+            root / "tools" / "firmware_update_check.py",
+            "tools/firmware_update_check.py",
+        ),
         # The offline bundle verifier/installer, so an extracted tree can show
         # what it was checked with. Run the reviewed checkout's copy, not this.
         (root / "tools" / "offline_bundle.py", "tools/offline_bundle.py"),

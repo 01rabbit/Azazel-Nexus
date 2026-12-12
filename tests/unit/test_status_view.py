@@ -369,7 +369,8 @@ SCENARIOS = {
 }
 
 
-def run_scenario(name, tmp_path, monkeypatch, *, json_flag=False, commissioning="inaccessible"):
+def run_scenario(name, tmp_path, monkeypatch, *, json_flag=False, commissioning="inaccessible",
+                 volume_locked=False):
     """`(exit code, stdout, stderr)` of `status` in the named scenario.
 
     Every scene is a deployment-baseline (x86_64) node, whatever CPU runs the
@@ -387,6 +388,8 @@ def run_scenario(name, tmp_path, monkeypatch, *, json_flag=False, commissioning=
     monkeypatch.setattr("azazel_nexus.observation_status.GATEWAY_STATUS_PATH",
                         tmp_path / "runtime" / "azazel-gateway-observation" / "status.json")
     monkeypatch.setattr("azazel_nexus.status_view.retained_inputs_status", lambda: commissioning)
+    monkeypatch.setattr("azazel_nexus.status_view.commissioning_volume_locked",
+                        lambda: volume_locked)
     options = SCENARIOS[name](tmp_path, monkeypatch)
     out, err = io.StringIO(), io.StringIO()
     code = main(_argv(tmp_path, *options.get("extra", ()), edge_root=options.get("edge_root"),
@@ -1743,3 +1746,28 @@ def test_gateway_readiness_is_separate_from_passive_and_redacts_epoch(tmp_path, 
     assert view["sections"]["observation"]["available"] is False
     assert view["sections"]["enforcement"]["commissioning_record"] != "verified_observation"
     assert epoch not in raw
+
+
+# -- the locked commissioning volume (pilot incident, 2026-12-12) -----------
+
+
+def test_a_locked_commissioning_volume_is_the_first_next_action(tmp_path, monkeypatch):
+    from azazel_nexus.commissioning_status import LOCKED_VOLUME_HINT
+
+    (tmp_path / "json").mkdir()
+    (tmp_path / "text").mkdir()
+    view, _, _ = _view("absent", tmp_path / "json", monkeypatch, volume_locked=True)
+    first = view["sections"]["next_actions"][0]
+    assert first["summary"] == LOCKED_VOLUME_HINT
+    # Re-enrolment needs the owner's passphrase: nothing to run is offered.
+    assert first["command"] is None and first["withheld"] == []
+    assert view["schema"] == "azazel-nexus/status-view/4"
+    _, text, _ = run_scenario("absent", tmp_path / "text", monkeypatch, volume_locked=True)
+    assert LOCKED_VOLUME_HINT in text
+
+
+def test_an_open_volume_adds_no_next_action(tmp_path, monkeypatch):
+    from azazel_nexus.commissioning_status import LOCKED_VOLUME_HINT
+
+    view, _, _ = _view("absent", tmp_path, monkeypatch)
+    assert all(a["summary"] != LOCKED_VOLUME_HINT for a in view["sections"]["next_actions"])

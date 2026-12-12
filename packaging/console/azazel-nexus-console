@@ -22,9 +22,9 @@
 #   * Nothing writes the code to stdout, stderr or a log. Refusals from
 #     `ui-login --raw` name no code.
 #   * If the UI is not running yet (socket activation: no code before the
-#     first connection), one connection is opened to 127.0.0.1:<port> and
-#     closed at once, which starts it, and the code is read again for a few
-#     seconds. This sends nothing.
+#     first connection, e.g. after a reboot), `ui-login --raw` itself opens
+#     one connection to 127.0.0.1:<port>, sends nothing, closes it, which
+#     starts the UI, and waits up to 35 seconds for its first code.
 #   * Without a code (not in the group, UI stopped) it opens the plain page,
 #     whose login form says what to do.
 #
@@ -32,8 +32,7 @@
 #   AZAZEL_NEXUS_CLI      the `azazel-nexus` command
 #   AZAZEL_CONSOLE_BROWSER  the browser command (default: x-www-browser,
 #                         then firefox, then xdg-open; --kiosk: firefox)
-#   AZAZEL_UI_PORT        the UI's port (8443)
-#   AZAZEL_CONSOLE_WAIT_S seconds to wait for the UI to publish a code (5)
+#   AZAZEL_UI_PORT        the UI's port (8443; `ui-login` reads it too)
 #   AZAZEL_CONSOLE_HOLD_S seconds before the redirect page is removed (120)
 set -u
 umask 077
@@ -47,9 +46,8 @@ for argument in "$@"; do
 done
 
 port=${AZAZEL_UI_PORT:-8443}
-wait_s=${AZAZEL_CONSOLE_WAIT_S:-5}
 hold_s=${AZAZEL_CONSOLE_HOLD_S:-120}
-for number in "$port" "$wait_s" "$hold_s"; do
+for number in "$port" "$hold_s"; do
     if ! [[ $number =~ ^[0-9]{1,5}$ ]]; then
         echo "azazel-nexus-console: not a number: $number" >&2
         exit 2
@@ -80,29 +78,18 @@ open_page() {
     "${browser[@]}" "$1" </dev/null >/dev/null 2>&1 &
 }
 
-# The code alone, or nothing. Only the last attempt's refusal is shown.
+# The code alone, or nothing. `ui-login --raw` starts the UI if it is not
+# running and waits for its code; its progress and refusals (never a code)
+# go to stderr.
 read_code() {
     local value
-    if [ "$1" = quiet ]; then
-        value=$("$cli" ui-login --raw 2>/dev/null) || return 1
-    else
-        value=$("$cli" ui-login --raw) || return 1
-    fi
+    value=$(AZAZEL_UI_PORT="$port" "$cli" ui-login --raw) || return 1
     [[ $value =~ ^[ABCDEFGHJKMNPQRSTVWXYZ23456789]{10}$ ]] || return 1
     code=$value
 }
 
 code=
-if ! read_code quiet; then
-    (exec 3<>"/dev/tcp/127.0.0.1/${port}") 2>/dev/null || true
-    waited=0
-    while [ -z "$code" ] && [ "$waited" -lt "$wait_s" ]; do
-        sleep 1
-        waited=$((waited + 1))
-        read_code quiet || true
-    done
-    [ -n "$code" ] || read_code loud || true
-fi
+read_code || true
 
 if [ -z "$code" ]; then
     echo "azazel-nexus-console: no login code; opened the login page instead." >&2
