@@ -1,6 +1,16 @@
-# Azazel-Nexus
+# AZ-07 Azazel-Nexus - Cyber Operational Sustainment System
 
 > **Codename:** `DOMINION`
+
+![Azazel-Nexus DOMINION Banner](images/Azazel-Nexus_Banner.png)
+[![CI](https://github.com/01rabbit/Azazel-Nexus/actions/workflows/ci.yml/badge.svg)](https://github.com/01rabbit/Azazel-Nexus/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/01rabbit/Azazel-Nexus)](https://github.com/01rabbit/Azazel-Nexus/releases)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+[![Docs](https://img.shields.io/badge/docs-support%20matrix-182E4C)](docs/support-matrix.md)
+![Target platform: Debian 13 amd64](https://img.shields.io/badge/Target-Debian%2013%20%2F%20amd64-182E4C?logo=debian)
+![Python](https://img.shields.io/badge/Python-3.11%2B-3776AB?logo=python&logoColor=white)
+![SOC/NOC](https://img.shields.io/badge/Integrated-SOC%20%2F%20NOC-182E4C)
+[![First Light: hardware pending](https://img.shields.io/badge/First%20Light-hardware%20pending-8290A0)](docs/first-light.md)
 
 DOMINION represents the ability to maintain operational control and freedom of action within an explicitly authorized mission environment, even under cyber threats, disruption and resource constraints. It reflects Nexus's role in integrating SOC/NOC capabilities, supporting operator decisions and sustaining legitimate services. The name does not imply expanded enforcement authority: Azazel-Edge alone retains deterministic decision and enforcement authority.
 
