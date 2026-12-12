@@ -6,8 +6,9 @@
  * constructor is used anywhere (tests/unit/test_ui_serve.py checks this
  * file). The requests are GET of the read model, POST of login/logout and
  * the operations ADR-0028 allows (/api/ops/...): a restart of a unit from
- * the fixed list, the access point's joining details and the operations
- * record. The page itself performs nothing; az-opsd does, and decides.
+ * the fixed list, the access point's joining details, the operations
+ * record and the network role assignment (state, plan, apply, confirm,
+ * rollback). The page itself performs nothing; az-opsd does, and decides.
  *
  * The console launcher (packaging/console/azazel-nexus-console) opens this
  * page at #login=<code>. The fragment is never sent to the server; the page
@@ -31,7 +32,7 @@
      repaint keeps an open confirmation or a result; dropped with the view. */
   function freshOps() {
     return { confirm: null, busy: {}, results: {}, ap: null, apBusy: false, apResult: null, apSeq: 0, apTimer: null,
-      records: null, recSeq: 0 };
+      records: null, recSeq: 0, net: freshNet() };
   }
 
   var LOGIN_ERRORS = {
@@ -2984,6 +2985,7 @@
       add(grid, box, dnsCard(snap));
       panel.appendChild(grid);
     }
+    panel.appendChild(netRolesCard());
     panel.appendChild(apCard());
     var c = detailCards();
     detailView(panel, "noc-observation", "詳細ビュー：観測の許可・ゲートウェイ観測", [c.observation, c.gateway_observation, c.gateway_source, c.gateway_send]);
@@ -3265,7 +3267,9 @@
   var RECORDS_SHOWN = 10;
   var RECORDS_REFRESH_MS = 30000;
   var OPS_DONE = { restart_requested: "ok", ap_details_shown: "ok", records_read: "ok", demo_no_operations: "info",
-    done_not_recorded: "warn" };
+    done_not_recorded: "warn", net_state_read: "ok", net_plan_ready: "ok", net_plan_blocked: "warn", net_plan_changed: "warn",
+    net_pending: "warn", net_applied: "warn", net_confirmed: "ok", net_confirm_too_late: "warn", net_nothing_pending: "info",
+    net_rolled_back: "ok", net_reverted_by_reboot: "info" };
   var OPS_NO_SERVER = "UI サーバーに接続できなかったので、少し待ってからもう一度押してください。";
 
   function opsLabels() {
@@ -3514,6 +3518,394 @@
     return box;
   }
 
+  /* Network roles (ADR-0028 D6 a, D7), a card on NOC. The operator picks a
+     role for each device; each change is checked by az-opsd at once
+     (net-plan, which changes nothing) and its errors and notes are shown in
+     Japanese. 反映 is one press and one confirmation; after it, 確定 and
+     元に戻す are one press each, beside a countdown to the moment az-opsd
+     undoes the change by itself. The page shows a device's label, kind and
+     interface name, never a hardware address. Role names and note sentences
+     come from labels.json (equal to the contract), not from the answer. */
+  var NET_REFRESH_MS = 30000;
+  var NET_RELOAD_MS = 5000;  // after the countdown ends, read the state again this soon
+  var NET_ROLES = ["external", "internal", "unused"];
+  var NET_KIND_JA = { "builtin-wired": "本体・有線", "usb-wired": "USB・有線", "builtin-wifi": "本体・無線", "usb-wifi": "USB・無線" };
+  var NET_GONE = "確定を待っていた変更はなくなりました（時間切れで自動で元に戻ったか、別の画面で確定か取り消しをしました）。上の割り当ては今の状態です。";
+  var NET_UNREADABLE = "確定を待っている変更の情報を読めないので、管理者に連絡してください。";
+
+  function freshNet() {
+    return { data: null, at: 0, loadResult: null, loadSeq: 0, roles: {}, touched: false,
+      plan: null, planKey: null, planResult: null, planBusy: false, planSeq: 0,
+      asking: false, busy: null, result: null, deadline: null, timer: null, clock: null,
+      hadPending: false, acted: false };
+  }
+
+  function netLabels() {
+    var o = state.labels && state.labels.ops;
+    return { notes: (o && o.net_notes) || {}, roles: (o && o.net_roles) || {} };
+  }
+
+  function has(obj, key) { return Object.prototype.hasOwnProperty.call(obj, key); }
+
+  function netRoleWord(role) { var r = netLabels().roles; return has(r, role) ? r[role] : "不明"; }
+
+  function netDevices() {
+    var d = state.ops.net.data;
+    return d && Array.isArray(d.devices) ? d.devices.filter(function (x) { return x && typeof x.interface === "string"; }) : [];
+  }
+
+  function netDevice(iface) { return netDevices().filter(function (x) { return x.interface === iface; })[0] || null; }
+
+  function deviceLabel(dev) { return dev && typeof dev.label === "string" && dev.label ? dev.label : "機器"; }
+
+  function netPending() {
+    var d = state.ops.net.data;
+    return d && d.pending && typeof d.pending === "object" ? d.pending : null;
+  }
+
+  function currentRoles() {
+    var d = state.ops.net.data;
+    return d && d.current_roles && typeof d.current_roles === "object" ? d.current_roles : {};
+  }
+
+  function copyRoles(roles) { var out = {}; Object.keys(roles).forEach(function (k) { out[k] = roles[k]; }); return out; }
+
+  function rolesKey(roles) { return JSON.stringify(Object.keys(roles).sort().map(function (k) { return [k, roles[k]]; })); }
+
+  function validPlan(d) { return !!d && typeof d.plan === "string" && Array.isArray(d.errors) && Array.isArray(d.warnings); }
+
+  function planReady() {
+    var n = state.ops.net;
+    return !!n.plan && !n.planBusy && n.planKey === rolesKey(n.roles) && n.plan.errors.length === 0 &&
+      !!n.planResult && n.planResult.code === "net_plan_ready" && !netPending();
+  }
+
+  function netStale() {
+    var n = state.ops.net;
+    return !n.busy && n.deadline === null && Date.now() - n.at > NET_REFRESH_MS;
+  }
+
+  /* The roles the selectors show: what the node runs now, until the operator
+     picks one; a device that appeared is added with its current role, one
+     that went away is dropped. */
+  function syncRoles() {
+    var n = state.ops.net, now = currentRoles(), roles = {};
+    netDevices().forEach(function (dev) {
+      var name = dev.interface;
+      roles[name] = n.touched && has(n.roles, name) ? n.roles[name] : NET_ROLES.indexOf(now[name]) >= 0 ? now[name] : "unused";
+    });
+    n.roles = roles;
+    if (n.planKey !== rolesKey(roles)) { n.plan = null; n.planKey = null; n.planResult = null; }
+  }
+
+  function loadNet() {
+    var epoch = state.epoch, seq = ++state.ops.net.loadSeq;
+    state.ops.net.at = Date.now();
+    request("GET", "/api/ops/net-state", null, null, OPS_TIMEOUT_MS).then(function (r) {
+      if (epoch !== state.epoch || seq !== state.ops.net.loadSeq) { return; }
+      if (r.status === 401) { showLogin(SESSION_ENDED); return; }
+      var n = state.ops.net, res = opsResult(r), d = r.data && r.data.data;
+      n.at = Date.now();
+      if (res.code !== "net_state_read" || !d || !Array.isArray(d.devices)) {
+        n.data = null; n.loadResult = res; n.deadline = null; armNetTimer(); repaint();
+        return;
+      }
+      var had = n.hadPending;
+      n.data = d; n.loadResult = null;
+      var p = netPending();
+      n.hadPending = !!p;
+      if (had && !p && !n.acted) { n.result = { code: null, text: NET_GONE, tone: "info", at: Date.now() }; }
+      if (!p) { n.acted = false; }
+      n.deadline = p && typeof p.remaining_seconds === "number" ? Date.now() + Math.max(0, p.remaining_seconds) * 1000 : null;
+      syncRoles();
+      armNetTimer();
+      repaint();
+    }, function () {
+      if (epoch !== state.epoch || seq !== state.ops.net.loadSeq) { return; }
+      state.ops.net.loadResult = opsNoServer();
+      repaint();
+    });
+  }
+
+  function pickRole(iface, role) {
+    var n = state.ops.net;
+    if (NET_ROLES.indexOf(role) < 0 || n.roles[iface] === role || n.busy) { return; }
+    n.roles[iface] = role;
+    n.touched = true;
+    n.result = null;
+    planNet();
+  }
+
+  /* net-plan changes nothing and is not recorded: it runs on every change and
+     on 確認. An answer for roles the operator has since changed is dropped. */
+  function planNet() {
+    var n = state.ops.net, epoch = state.epoch, seq = ++n.planSeq, roles = copyRoles(n.roles), key = rolesKey(roles);
+    n.planBusy = true; n.plan = null; n.planKey = null; n.planResult = null; n.asking = false;
+    repaint();
+    request("POST", "/api/ops/net-plan", { roles: roles }, state.csrf, OPS_TIMEOUT_MS).then(function (r) {
+      if (epoch !== state.epoch || seq !== state.ops.net.planSeq) { return; }
+      var m = state.ops.net;
+      m.planBusy = false;
+      if (r.status === 401) { showLogin(SESSION_ENDED); return; }
+      var res = opsResult(r), d = r.data && r.data.data;
+      m.planResult = res;
+      if ((res.code === "net_plan_ready" || res.code === "net_plan_blocked") && validPlan(d)) { m.plan = d; m.planKey = key; }
+      repaint();
+    }, function () {
+      if (epoch !== state.epoch || seq !== state.ops.net.planSeq) { return; }
+      state.ops.net.planBusy = false;
+      state.ops.net.planResult = opsNoServer();
+      repaint();
+    });
+  }
+
+  function netAct(kind) {
+    var n = state.ops.net;
+    if (n.busy || (kind === "apply" && !planReady())) { return; }
+    var epoch = state.epoch, roles = copyRoles(n.roles), key = rolesKey(roles), digest = kind === "apply" ? n.plan.plan : null;
+    n.busy = kind; n.asking = false; n.result = null;
+    repaint();
+    var call = kind === "apply" ? request("POST", "/api/ops/net-apply", { roles: roles, plan: digest }, state.csrf, OPS_TIMEOUT_MS)
+      : kind === "confirm" ? request("POST", "/api/ops/net-confirm", {}, state.csrf, OPS_TIMEOUT_MS)
+      : request("POST", "/api/ops/net-rollback", {}, state.csrf, OPS_TIMEOUT_MS);
+    call.then(function (r) {
+      if (epoch !== state.epoch) { return; }
+      var m = state.ops.net, d = r.data && r.data.data;
+      m.busy = null;
+      if (r.status === 401) { showLogin(SESSION_ENDED); return; }
+      var res = m.result = opsResult(r);
+      if (res.code === "demo_no_operations") { repaint(); return; }
+      if (kind === "apply" && (res.code === "net_plan_changed" || res.code === "net_plan_blocked") && validPlan(d)) {
+        m.plan = d; m.planKey = key; m.planResult = null;
+      }
+      if (kind === "apply" && res.code === "net_applied") {
+        var left = d && typeof d.remaining_seconds === "number" ? d.remaining_seconds : null;
+        m.touched = false; m.plan = null; m.planKey = null; m.planResult = null;
+        if (m.data) { m.data.pending = { roles: roles, remaining_seconds: left }; }
+        m.hadPending = true;
+        m.deadline = left === null ? null : Date.now() + left * 1000;
+        armNetTimer();
+      }
+      if (kind !== "apply" && res.code !== "login_again") { m.acted = true; }
+      repaint();
+      loadNet();
+      loadRecords();
+    }, function () {
+      if (epoch !== state.epoch) { return; }
+      state.ops.net.busy = null;
+      state.ops.net.result = opsNoServer();
+      repaint();
+    });
+  }
+
+  function netLeft() {
+    var n = state.ops.net;
+    return n.deadline === null ? null : Math.max(0, Math.ceil((n.deadline - Date.now()) / 1000));
+  }
+
+  function countdownText(left) {
+    if (left === null) { return "残り時間は不明"; }
+    var s = left % 60;
+    return "残り " + Math.floor(left / 60) + " 分 " + (s < 10 ? "0" : "") + s + " 秒";
+  }
+
+  function rollbackWords(seconds) {
+    var s = typeof seconds === "number" && seconds > 0 ? seconds : 180;
+    return s % 60 === 0 ? s / 60 + " 分" : s + " 秒";
+  }
+
+  /* The countdown text is updated every second in place; the panels are
+     redrawn only every five. When it reaches zero, az-opsd undoes the change
+     by itself, and the state is read again shortly after. */
+  function armNetTimer() {
+    var n = state.ops.net;
+    if (n.timer) { clearTimeout(n.timer); n.timer = null; }
+    if (n.deadline === null) { return; }
+    n.timer = setTimeout(tickNet, 1000);
+  }
+
+  function tickNet() {
+    var n = state.ops.net;
+    n.timer = null;
+    if (n.deadline === null) { return; }
+    var left = netLeft();
+    if (n.clock) { n.clock.textContent = countdownText(left); }
+    if (left > 0) { n.timer = setTimeout(tickNet, 1000); return; }
+    repaint();
+    n.timer = setTimeout(loadNet, NET_RELOAD_MS);
+  }
+
+  function roleOptions(dev, ap, now) {
+    var options = dev.interface === ap ? ["internal"] : /wifi$/.test(String(dev.kind)) ? ["external", "unused"] : NET_ROLES.slice();
+    var keep = [state.ops.net.roles[dev.interface], now[dev.interface]];
+    keep.forEach(function (role) { if (NET_ROLES.indexOf(role) >= 0 && options.indexOf(role) < 0) { options.push(role); } });
+    return NET_ROLES.filter(function (role) { return options.indexOf(role) >= 0; });
+  }
+
+  function netDeviceList() {
+    var n = state.ops.net, d = n.data, now = currentRoles(), ap = d.ap_interface;
+    var devices = netDevices();
+    if (!devices.length) { return el("p", null, "物理的なネットワーク機器が見つかりませんでした。"); }
+    var ul = el("ul", "net-devices");
+    devices.forEach(function (dev) {
+      var name = dev.interface, chosen = n.roles[name], changed = chosen !== now[name];
+      var li = el("li", "net-device" + (changed ? " is-changed" : ""));
+      var who = el("div", "net-who");
+      add(who, el("strong", null, deviceLabel(dev)), el("span", "net-kind", NET_KIND_JA[dev.kind] || "種類不明"), el("code", "net-if", name));
+      var facts = [];
+      if (name === ap) { facts.push("アクセスポイントに使用中（この画面では変えられません）"); }
+      if (dev.management === true) { facts.push("いま管理の接続に使用中"); }
+      if (!/wifi$/.test(String(dev.kind))) {
+        if (dev.carrier === true) { facts.push("ケーブル接続あり"); } else if (dev.carrier === false) { facts.push("ケーブルなし"); }
+      }
+      facts.push("今の役割：" + netRoleWord(now[name]));
+      who.appendChild(el("span", "small", facts.join("・")));
+      var pick = el("label", "net-pick");
+      var sel = el("select", "net-role");
+      sel.dataset.focusKey = "net-role-" + name;
+      roleOptions(dev, ap, now).forEach(function (role) {
+        var o = el("option", null, netRoleWord(role));
+        o.value = role;
+        if (role === chosen) { o.selected = true; }
+        sel.appendChild(o);
+      });
+      sel.value = chosen;
+      sel.disabled = !!n.busy || name === ap;
+      sel.addEventListener("change", function () { pickRole(name, sel.value); });
+      add(pick, el("span", "sr-only", deviceLabel(dev) + " の"), el("span", "small", "役割"), sel);
+      add(li, who, pick, changed ? el("span", "net-change", netRoleWord(now[name]) + " → " + netRoleWord(chosen)) : null);
+      ul.appendChild(li);
+    });
+    return ul;
+  }
+
+  function noteLines(items) {
+    var notes = netLabels().notes;
+    return items.filter(function (x) { return x && typeof x.code === "string"; }).map(function (x) {
+      var dev = typeof x.interface === "string" ? netDevice(x.interface) : null;
+      var said = has(notes, x.code) ? notes[x.code] : "内容を読めない注意があります。";
+      return (dev ? deviceLabel(dev) + "：" : "") + said;
+    });
+  }
+
+  function noteList(title, items, tone) {
+    var lines = noteLines(items);
+    if (!lines.length) { return null; }
+    var box = el("div", "net-notes tone-" + tone);
+    var ul = el("ul");
+    lines.forEach(function (t) { ul.appendChild(el("li", null, t)); });
+    add(box, el("p", "net-notes-title", title), ul);
+    return box;
+  }
+
+  function netChanges(roles) {
+    var now = currentRoles();
+    return netDevices().filter(function (dev) { return roles[dev.interface] !== now[dev.interface]; }).map(function (dev) {
+      return deviceLabel(dev) + " を「" + netRoleWord(now[dev.interface]) + "」から「" + netRoleWord(roles[dev.interface]) + "」に";
+    });
+  }
+
+  function netPlanBox() {
+    var n = state.ops.net, box = el("div", "net-plan");
+    if (n.planBusy) {
+      box.appendChild(el("p", "op-busy", "反映してよいか確かめています…"));
+    } else if (n.plan && n.planKey === rolesKey(n.roles)) {
+      if (n.planResult) { box.appendChild(opResultLine(n.planResult)); }
+      add(box, noteList("反映できない点", n.plan.errors, "bad"), noteList("注意", n.plan.warnings, "warn"));
+      var steps = Array.isArray(n.plan.steps) ? n.plan.steps.filter(function (s) { return typeof s === "string"; }) : [];
+      if (steps.length) {
+        var more = el("details", "net-steps analyst-only");
+        more.open = !!state.open["net-steps"];
+        more.addEventListener("toggle", function () { state.open["net-steps"] = more.open; });
+        add(more, el("summary", null, "詳細：反映で実行する命令"), el("pre", "net-steps-list", steps.join("\n")));
+        box.appendChild(more);
+      }
+    } else {
+      if (n.planResult) { box.appendChild(opResultLine(n.planResult)); }
+      box.appendChild(el("p", "small", "役割を選ぶと、反映してよいかをここに表示します。"));
+    }
+    var actions = el("div", "op net-actions");
+    if (n.busy === "apply") {
+      actions.appendChild(el("p", "op-busy", "反映しています…"));
+    } else if (n.asking && planReady()) {
+      var changes = netChanges(n.roles), ask = el("div", "op-confirm");
+      add(ask, el("p", "op-ask", (changes.length ? "次のとおり変えます：" + changes.join("、") + "。" : "役割は今のままで、通信の規則だけを入れ直します。") +
+          "反映したあと " + rollbackWords(n.plan.rollback_seconds) + "以内に「確定」を押さなければ、自動で元の割り当てに戻ります。" +
+          "確定しても、装置を再起動すると前の割り当てに戻ります。"),
+        opButton("反映する", "primary", "net-apply-yes", function () { netAct("apply"); }),
+        opButton("やめる", null, "net-apply-no", function () { state.ops.net.asking = false; repaint(); }));
+      actions.appendChild(ask);
+    } else {
+      var again = opButton("確認", null, "net-plan", planNet);
+      again.disabled = n.planBusy;
+      actions.appendChild(again);
+      if (planReady()) {
+        actions.appendChild(opButton("反映", "primary op-press", "net-apply", function () { state.ops.net.asking = true; repaint(); }));
+      }
+    }
+    box.appendChild(actions);
+    return box;
+  }
+
+  function netPendingBox(p) {
+    var n = state.ops.net, box = el("div", "net-pending");
+    if (p.unreadable) {
+      box.appendChild(el("p", "banner bad", NET_UNREADABLE));
+    } else {
+      box.appendChild(el("p", "net-pending-title", "反映した割り当ては、まだ確定していません"));
+      var roles = p.roles && typeof p.roles === "object" ? p.roles : {};
+      var ul = el("ul", "net-pending-roles");
+      Object.keys(roles).sort().forEach(function (name) {
+        ul.appendChild(el("li", null, deviceLabel(netDevice(name)) + "：" + netRoleWord(roles[name])));
+      });
+      box.appendChild(ul);
+      var left = netLeft();
+      if (left === 0) {
+        box.appendChild(el("p", "net-countdown tone-warn", "時間切れのため、自動で元の割り当てに戻しています…"));
+      } else {
+        var clock = el("strong", "net-clock", countdownText(left));
+        n.clock = clock;
+        add(box, add(el("p", "net-countdown"), document.createTextNode("自動で元に戻るまで "), clock),
+          el("p", "small", "通信を確かめて、よければ「確定」を押してください。確定しても、装置を再起動すると前の割り当てに戻ります。"));
+      }
+    }
+    var actions = el("div", "op net-actions");
+    if (n.busy === "confirm") {
+      actions.appendChild(el("p", "op-busy", "確定しています…"));
+    } else if (n.busy === "rollback") {
+      actions.appendChild(el("p", "op-busy", "元に戻しています…"));
+    } else {
+      if (!p.unreadable) { actions.appendChild(opButton("確定", "primary op-press", "net-confirm", function () { netAct("confirm"); })); }
+      actions.appendChild(opButton("元に戻す", "op-press", "net-rollback", function () { netAct("rollback"); }));
+    }
+    box.appendChild(actions);
+    return box;
+  }
+
+  function netRolesCard() {
+    var n = state.ops.net, notes = netLabels().notes, p = netPending();
+    var box = el("article", "card wide net-card tone-" + (p ? "warn" : "info"));
+    n.clock = null;
+    add(box, el("h3", null, "ネットワークの役割"),
+      el("p", "small", "機器ごとに、外部（上流）・内部・使わないを選びます。選ぶとすぐ、反映してよいかを確かめて表示します。" +
+        "反映しても " + rollbackWords(n.data && n.data.rollback_seconds) + "以内に「確定」を押さなければ、自動で元に戻ります。"));
+    if (!n.data) {
+      box.appendChild(n.loadResult ? opResultLine(n.loadResult) : el("p", "op-busy", "機器の一覧を読み込んでいます…"));
+      return box;
+    }
+    if (n.data.edge_gateway_rules === true && has(notes, "edge_gateway_rules")) {
+      box.appendChild(el("p", "banner", "▲ " + notes.edge_gateway_rules));
+    }
+    if (p) {
+      box.appendChild(netPendingBox(p));
+    } else {
+      add(box, netDeviceList(), netPlanBox());
+    }
+    if (n.result) { box.appendChild(opResultLine(n.result)); }
+    if (n.loadResult) { box.appendChild(opResultLine(n.loadResult)); }
+    return box;
+  }
+
   // -- connection, login, polling ---------------------------------------------
 
   // Fixed wording only: neither the response body nor an exception text is ever shown.
@@ -3589,6 +3981,7 @@
     // Selection, filters and layout belong to the view that was just discarded (logout, 401, 403, 421).
     state.selectedIncident = null; state.incidentFilter = "all"; state.incidentSort = "severity"; state.socLayout = true;
     if (state.ops.apTimer) { clearTimeout(state.ops.apTimer); }
+    if (state.ops.net.timer) { clearTimeout(state.ops.net.timer); }
     state.ops = freshOps();
     Object.keys(SCREENS).forEach(function (n) { clear($("panel-" + n)); });
     clear($("conn"));
@@ -3704,6 +4097,7 @@
           render();
           showConn();
           if (state.screen === "recovery" && (!state.ops.records || Date.now() - state.ops.records.at > RECORDS_REFRESH_MS)) { loadRecords(); }
+          if (state.screen === "noc" && netStale()) { loadNet(); }
           state.timer = setTimeout(poll, POLL_MS);
           return;
         }
@@ -3726,6 +4120,7 @@
       state.ops.confirm = null;
       if (name !== "noc") { hideAp(); }
       if (name === "recovery" && state.model) { loadRecords(); }
+      if (name === "noc" && state.model) { state.ops.net.asking = false; loadNet(); }
       repaint();
     }
     // The address follows the screen, so a reload stays where the operator is.

@@ -309,8 +309,7 @@ Status: **implemented, not verified.** Unit tests only
 (`tests/unit/test_opsd.py`, `tests/unit/test_opsd_netroles.py`, and
 `tests/unit/test_ui_ops_buttons.py` with `ui_ops_harness.js` for the page in a
 stub DOM); nothing has run on a systemd host with polkit, with `CAP_NET_ADMIN`
-as `azops`, on hardware, or with an operator. The network role routes have no
-button yet.
+as `azops`, on hardware, or with an operator.
 
 ### What the operator sees (D7)
 
@@ -323,6 +322,7 @@ equal to `ops_contract.RESULT_SENTENCES_JA`), beside the button.
 | --- | --- | --- |
 | Restart a unit | 持続 (サービスの稼働状況, and the map on 連携ループ) beside a unit that is failed, or stopped and not idle by design; 復旧 beside a failed unit in the list of what to fix | **再起動**, then **再起動する** in the confirmation, which says the unit is stopped and started again, nothing else changes and nothing needs undoing (やめる closes it). The state and the record are read again afterwards. |
 | Joining details | NOC, card Wi-Fi アクセスポイント | **接続情報を表示**: SSID, passphrase and a QR code drawn with DOM cells from `qr_rows` (no image, no `data:` URL). No confirmation, since nothing on the node changes. |
+| Network roles | NOC, card ネットワークの役割 | Picking a role is checked at once (no press); **確認** checks again. **反映**, then **反映する** in the confirmation. While unconfirmed, **確定** or **元に戻す**, one press each. See below. |
 | Operations record | 復旧, card 操作の記録（最近） | none: read when the screen opens and every 30 s while it is shown; the newest 10, each with time, the operation in Japanese and its result sentence. A request with no result among the rows says so. |
 
 A restart button is drawn only for a unit in `ops_contract.RESTARTABLE_UNITS`
@@ -383,8 +383,41 @@ seconds. `net-plan` returns `plan` (a digest), the roles, `errors` and
 run, and `rollback_seconds` (180). Apply sends the roles and that digest
 back; if the node changed in between it answers `net_plan_changed` and
 changes nothing. After `net_applied` the page has 180 s to send
-`net-confirm`; otherwise `az-opsd` undoes the change by itself. The screen
-that uses these routes is a later PR.
+`net-confirm`; otherwise `az-opsd` undoes the change by itself.
+
+### Network roles on NOC (D6 a, D7)
+
+Status: **implemented, not verified** (stub DOM only, `ui_ops_harness.js`
+mode `net`). It is a card on NOC, not a seventh screen; the field console
+prototype had its own tab for it.
+
+The card reads `net-state` when NOC opens and every 30 s while it is shown.
+Each physical device is one row: its Japanese label (本体 LAN, USB Wi-Fi …),
+its kind, its interface name in small type, whether a cable is in, whether it
+carries the management connection now, and a selector preset to the role the
+node runs now. The access point's radio is shown fixed as 内部. A wireless
+device that is not the access point offers only 外部（上流） and 使わない. No
+hardware address is shown (`net-state` carries none). When Edge's gateway
+filter table is loaded, the card shows `edge_gateway_rules` plainly at the
+top: changing the uplink here may not make traffic flow through the new one.
+
+Every change of a selector sends `net-plan` at once (it changes nothing and is
+not recorded); the answer's errors and notes are shown in Japanese from
+labels.json `ops.net_notes` (equal to `ops_contract.NET_NOTES_JA`), prefixed
+with the device's label, and role names come from `ops.net_roles` (equal to
+`ops_netroles.ROLE_LABELS_JA`). **反映** appears only for a plan without
+errors for the roles now chosen. Its confirmation names each device whose
+role changes ("USB LAN を「内部」から「外部（上流）」に"), says that the change
+returns by itself unless 確定 is pressed within 3 minutes, and that a restart
+of the node returns the previous assignment.
+
+After `net_applied` the selectors give way to the applied roles, a countdown
+updated every second, **確定** and **元に戻す**. When the countdown ends the
+card says the change is being returned and reads `net-state` again; if the
+pending apply is gone and this page did not confirm or undo it, it says so. A
+`login_again` refusal shows its sentence and leaves the chosen roles and the
+反映 button as they were. In a saved fixture the card shows only
+`demo_no_operations`.
 
 ## Enabling it on a node
 

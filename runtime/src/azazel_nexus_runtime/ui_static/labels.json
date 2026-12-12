@@ -928,7 +928,7 @@
     "not_read"
   ],
   "ops": {
-    "note": "ADR-0028 operations. results equals ops_contract.RESULT_SENTENCES_JA and restartable equals ops_contract.RESTARTABLE_UNITS (tests compare). The list only decides where a restart button is drawn; az-opsd decides what is allowed.",
+    "note": "ADR-0028 operations. results equals ops_contract.RESULT_SENTENCES_JA and restartable equals ops_contract.RESTARTABLE_UNITS (tests compare). net_roles equals ops_netroles.ROLE_LABELS_JA and net_notes equals ops_contract.NET_NOTES_JA (tests compare). The list only decides where a restart button is drawn; az-opsd decides what is allowed.",
     "verbs": {
       "service.restart": "サービスの再起動",
       "ap.details": "Wi-Fi 接続情報の表示",
@@ -981,6 +981,28 @@
       "azazel-mio-referenced.service",
       "azazel-units-observe.service",
       "azazel-noc-observe.service"
-    ]
+    ],
+    "net_roles": {
+      "external": "外部（上流）",
+      "internal": "内部",
+      "unused": "使わない"
+    },
+    "net_notes": {
+      "unknown_interface": "この機器は見つかりません（外したか、つながっていません）。",
+      "role_missing": "役割が決まっていない機器があります。",
+      "external_count": "外部（上流）はちょうど1つ選んでください。",
+      "external_is_ap": "アクセスポイントの機器は外部（上流）にできません。",
+      "external_no_address": "上流にする機器にアドレスがなく、この画面では上流の接続を作れません。",
+      "ap_fixed": "アクセスポイントに使う無線機はこの画面では変えられません。",
+      "bridge_missing": "保護側のブリッジがないので、先にゲートウェイを設定してください。",
+      "bridge_no_address": "保護側のブリッジにアドレスがないので、先にゲートウェイを設定してください。",
+      "external_no_carrier": "外部（上流）にする機器にケーブルがつながっていません。",
+      "management_cut": "いま管理に使っている接続が切れます。",
+      "no_internal_wired": "内部の有線がないと、観測の前提（有線・アクセスポイント・上流の3つ）を満たしません。",
+      "no_internal_wifi": "内部の無線がないと、観測の前提（有線・アクセスポイント・上流の3つ）を満たしません。",
+      "recommission_needed": "役割を変えると署名済みのコミッショニングと合わなくなり、ゲートウェイの観測が止まることがあるので、確定したら組み直してください。",
+      "until_reboot": "確定しても、装置を再起動すると前の割り当てに戻ります。",
+      "edge_gateway_rules": "既にあるゲートウェイの規則が残っているため、上流を変えても新しい上流へは転送されないことがあります。"
+    }
   }
 }
