@@ -309,6 +309,19 @@ then, and the checks below do not apply.
    reads only unit files and `/dev/null` masks (in `/etc`, and in `/run`
    marked `(runtime)`) and never asks the service manager.
 
+   **Re-running `install.sh` on a running node.** A grantable unit that this
+   boot's activation pass granted (no runtime mask, and its grant marker
+   under `/run/azazel-activation/granted/` with `last-pass` naming this
+   boot id) is enabled and left unmasked; the installer names it. Every
+   other grantable unit ends masked for this boot as on a first install,
+   including one newly added to the policy. The installer grants nothing:
+   it writes no marker and starts, stops or restarts no unit. A kept unit
+   whose unit file changed with the install is named too; a running one
+   keeps its old definition until it is restarted, and the next boot's pass
+   decides on the new one. (Before this, a re-run masked every grantable
+   unit, running or not, and a later restart of a granted unit failed until
+   the next boot.)
+
 2. **First boot: the controller's decision.** On the normal path the
    controller makes one pass and exits. The same `ExecStart` branches to the
    bootstrap supervisor when a protected bootstrap selection exists (see

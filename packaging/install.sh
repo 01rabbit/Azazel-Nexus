@@ -467,6 +467,19 @@ set --
 [ "$WITH_ACCOUNTS" = yes ] || set -- --without-accounts
 python_stager -IS "$REPO_ROOT/tools/provision_mission_read.py" "$@"
 
+# The grantable units (ADR-0025); what the installer does with them is
+# described where it enables and runtime-masks them, below.
+GRANTABLE_UNITS="azazel-auditd-loop.service azazel-edge-core.service azazel-edge-gateway.service azazel-edge-probed.service azazel-incident-explaind.service azazel-edge-intaked.service azazel-mio-entryd.service azazel-mio-referenced.service azazel-knowledge-lited.service azazel-decoy-shape.service azazel-decoy.service azazel-wan-suricata.service azazel-decoy-evidence.service azazel-mio-advised.service"
+# Which of them get a different unit file from this install. A unit this
+# boot's pass already granted keeps running its old definition until it is
+# restarted, which the message at the end names.
+CHANGED_GRANTABLE=""
+for unit in $GRANTABLE_UNITS; do
+    if [ -f "$UNIT_DIR/$unit" ] && ! cmp -s "$HERE/systemd/$unit" "$UNIT_DIR/$unit"; then
+        CHANGED_GRANTABLE="$CHANGED_GRANTABLE $unit"
+    fi
+done
+
 install -d -m 0755 "$UNIT_DIR" "$PRESET_DIR"
 install -m 0644 "$HERE"/systemd/azazel-activated.service "$UNIT_DIR"
 install -m 0644 "$HERE"/systemd/azazel-commissiond.service "$UNIT_DIR"
@@ -577,8 +590,6 @@ systemctl mask azazel-watchdog.service
 # (`Requires=`, `After=`). Their masks are runtime masks, which end with the
 # boot: a persistent mask left by a withholding pass would give the next boot
 # no start job, and the controller holds no authority to start one.
-GRANTABLE_UNITS="azazel-auditd-loop.service azazel-edge-core.service azazel-edge-gateway.service azazel-edge-probed.service azazel-incident-explaind.service azazel-edge-intaked.service azazel-mio-entryd.service azazel-mio-referenced.service azazel-knowledge-lited.service azazel-decoy-shape.service azazel-decoy.service azazel-wan-suricata.service azazel-decoy-evidence.service azazel-mio-advised.service"
-
 # An older build left persistent masks on them, which the controller (runtime
 # masks only) cannot lift. They are removed here and named in a note the next
 # pass records in the activation ledger. A link the operator placed by hand
@@ -605,17 +616,73 @@ if [ -n "$unmasked" ]; then
     echo "The next activation pass records them. If you had masked any of"
     echo "these yourself, mask it again with: systemctl mask --runtime <unit>"
 fi
-# A re-run in the same boot, or after a pass that withheld, finds the runtime
-# mask already there, and `systemctl enable` refuses a masked unit. Lift it
-# only for the enable and put it back at once: no start job is queued in
-# between, because only the boot transaction queues one.
+# Each unit leaves this loop enabled and in one of two states:
+#
+# - runtime-masked, if it was masked before (a first install, a re-run in a
+#   boot whose pass withheld it, or a pass that has not run yet), or if it
+#   has neither a mask nor this boot's grant. `systemctl enable` refuses a
+#   masked unit, so the mask is lifted only for the enable and put back at
+#   once: no start job is queued in between, because only the boot
+#   transaction queues one.
+# - left unmasked, if this boot's activation pass granted it: no runtime mask
+#   and its grant marker in place. Masking it again would not stop it, but
+#   every later restart of the running unit would fail until the next boot
+#   (pilot 2026-12-12: all fourteen units masked while running). The
+#   installer still grants nothing: it lifts no mask a pass did not lift,
+#   writes no marker and starts or stops no unit.
+#
+# A marker is what the controller writes for a unit it granted
+# (activation_markers.write_grant_markers): an empty root-owned regular file
+# named after the unit in /run/azazel-activation/granted/, which every kernel
+# boot clears. The pass summary beside it (`last-pass`) names the boot id;
+# a marker is taken as this boot's grant only when that id is this boot's.
+# Anything else -- a link, another owner, a non-empty file, no summary, a
+# summary of another boot -- reads as no grant, and the unit is masked.
+ACTIVATION_RUN=/run/azazel-activation
+RUNTIME_UNIT_DIR=/run/systemd/system
+BOOT_ID_FILE=/proc/sys/kernel/random/boot_id
+MARKER_OWNER=0
+granted_this_boot() {
+    marker="$ACTIVATION_RUN/granted/$1"
+    summary="$ACTIVATION_RUN/last-pass"
+    for path in "$ACTIVATION_RUN" "$ACTIVATION_RUN/granted" "$marker" "$summary"; do
+        [ ! -L "$path" ] || return 1
+    done
+    [ -n "$(find "$marker" -maxdepth 0 -type f -user "$MARKER_OWNER" -empty 2>/dev/null)" ] || return 1
+    [ -n "$(find "$summary" -maxdepth 0 -type f -user "$MARKER_OWNER" 2>/dev/null)" ] || return 1
+    boot_id=$(cat "$BOOT_ID_FILE" 2>/dev/null) || return 1
+    [ -n "$boot_id" ] || return 1
+    grep -qF "\"boot_id\":\"$boot_id\"" "$summary"
+}
+kept_granted=""
 for unit in $GRANTABLE_UNITS; do
-    if [ "$(readlink "/run/systemd/system/$unit" 2>/dev/null)" = /dev/null ]; then
+    if [ "$(readlink "$RUNTIME_UNIT_DIR/$unit" 2>/dev/null)" = /dev/null ]; then
         systemctl unmask --runtime "$unit"
+        systemctl enable "$unit"
+        systemctl mask --runtime "$unit"
+    elif granted_this_boot "$unit"; then
+        systemctl enable "$unit"
+        kept_granted="$kept_granted $unit"
+    else
+        systemctl enable "$unit"
+        systemctl mask --runtime "$unit"
     fi
-    systemctl enable "$unit"
-    systemctl mask --runtime "$unit"
 done
+if [ -n "$kept_granted" ]; then
+    echo "Not masked again: this boot's activation pass granted them, and a mask"
+    echo "would make their next restart fail:$kept_granted"
+    stale=""
+    for unit in $kept_granted; do
+        case " $CHANGED_GRANTABLE " in
+            *" $unit "*) stale="$stale $unit" ;;
+        esac
+    done
+    if [ -n "$stale" ]; then
+        echo "Their unit files changed with this install:$stale"
+        echo "A running one keeps its old definition until it is restarted; the"
+        echo "next boot's activation pass decides on the new one."
+    fi
+fi
 
 # Resolve this fixed rule name through tmpfiles configuration precedence so
 # administrator overrides are not bypassed. The vendor rule preserves existing
