@@ -72,6 +72,7 @@ from azazel_nexus.edge_package import (
 )
 from azazel_nexus.generation import GenerationStore
 from azazel_nexus.grant_marker import EDGE_GATEWAY_UNIT
+from azazel_nexus.activation_pass_summary import build_summary
 from azazel_nexus.hil_preflight import COMMISSIONING_DIR, luks_backing, read_boot_id
 from azazel_nexus.operator_store import load_operator_trust
 
@@ -81,7 +82,8 @@ from .activation_install_unmask import (
     InstallUnmaskRefused, consume_install_unmask, read_install_unmask,
 )
 from .activation_markers import (
-    GRANTABLE_UNITS, reset_grant_markers, withdraw_grant_marker, write_grant_markers,
+    GRANTABLE_UNITS, remove_pass_summary, reset_grant_markers, withdraw_grant_marker,
+    write_grant_markers, write_pass_summary,
 )
 from .activation_budget import PassBudgetExpired, bind_remaining, check_budget
 from .activation_retire import (
@@ -596,6 +598,7 @@ def _emergency_narrow(manager: UnitManager, root: Path, message: str) -> None:
         failures.append(f"grant_markers: {type(exc).__name__}")
         print("az-activated could not remove grant markers during emergency narrowing",
               file=sys.stderr)
+    _remove_pass_summary(root)
     for definition in CORE_UNITS:
         try:
             _mask_and_confirm_inactive(manager, definition.name)
@@ -726,6 +729,7 @@ def _run_once(
         reset_grant_markers(root)
     except Exception as exc:  # noqa: BLE001 - refuses below, after narrowing
         marker_failure = type(exc).__name__
+    _remove_pass_summary(root)
     failures = daemon._remask_all(now=now, actor=actor,
         event_type="activation.evidence_preflight_masked", error_type="preflight",
         reload=False)
@@ -979,7 +983,7 @@ def _run_once(
                 observed["clock_synchronization"] = inputs.clock_synchronization
             if inputs.edge_missing:
                 observed["edge_missing_for_launch"] = list(inputs.edge_missing)
-        daemon.ledger.append({
+        entry = daemon.ledger.append({
             "event_type": "activation.inputs_incomplete",
             "observed_inputs": observed,
             "missing_producers": missing,
@@ -995,9 +999,49 @@ def _run_once(
         # The record is what makes this a completed pass: the markers it
         # wrote and the units it enabled are withdrawn first.
         _narrow_now(manager, root, "activation pass record could not be appended")
+    if recorded:
+        _write_pass_summary(
+            root, now=now, outcome=outcome, markers=markers, missing=missing,
+            health_findings=(dict(inputs.health_findings) if inputs is not None else None),
+            sequence=getattr(entry, "sequence", None))
     if recorded and edge_units.intersection(markers) and inputs is not None:
         _raise_edge_floor(daemon, inputs, now=now, actor=actor)
     return outcome
+
+
+def _remove_pass_summary(root: Path) -> None:
+    """Remove the operators' copy of the last decision (ADR-0027). Never fatal.
+
+    It is a copy for reading: failing to remove it changes no grant. The
+    reader checks the boot id, and status shows when the copy was written.
+    """
+    try:
+        remove_pass_summary(root)
+    except Exception:  # noqa: BLE001 - a display copy never stops a pass
+        print("az-activated could not remove the pass summary", file=sys.stderr)
+
+
+def _write_pass_summary(root: Path, *, now: str, outcome, markers, missing,
+                        health_findings, sequence) -> None:
+    """The operators' copy of this recorded pass (ADR-0027). Never fatal.
+
+    Written only after the ledger record exists. The ledger is the record;
+    a failure here is logged and changes nothing that was granted or
+    withheld.
+    """
+    try:
+        boot_id = read_boot_id()
+        granted = set(markers)
+        summary = build_summary(
+            boot_id=boot_id, occurred_at=now, generation=outcome.generation,
+            granted=sorted(granted),
+            withheld={verdict.unit: verdict.reason for verdict in outcome.verdicts
+                      if verdict.unit not in granted},
+            missing_producers=missing, health_findings=health_findings,
+            ledger_sequence=sequence)
+        write_pass_summary(summary, root)
+    except Exception:  # noqa: BLE001 - a display copy never stops a pass
+        print("az-activated could not write the pass summary", file=sys.stderr)
 
 
 def _raise_edge_floor(daemon, inputs, *, now: str, actor: str) -> None:
@@ -1098,6 +1142,7 @@ def _narrow_bootstrap_core_units():
         failures.append("grant_markers")
         print("az-activated could not remove grant markers during bootstrap narrowing",
               file=sys.stderr)
+    _remove_pass_summary(Path("/"))
     global _bootstrap_shared_end
     began = time.monotonic()
     if _bootstrap_shared_end is None:

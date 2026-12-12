@@ -1066,6 +1066,8 @@ def _services(now, reader: str = "operator", ran_this_boot: frozenset = frozense
         snapshot["units"] = [_pick(unit, UNIT_FIELDS) for unit in value["units"]]
         # v1 says nothing about grants: `None`, never an empty grant.
         snapshot["granted"] = list(value["granted"]) if "granted" in value else None
+        # v1 and v2 say nothing about the pass: `None`, never "absent".
+        snapshot["activation_pass"] = _activation_pass(value.get("activation_pass"))
 
     section = _snapshot_section(
         units_status_path(reader=reader), snap.read_units_status, snap.UNITS_BYTES, now,
@@ -1092,6 +1094,31 @@ def _services(now, reader: str = "operator", ran_this_boot: frozenset = frozense
         else:
             section["status"], section["reason_code"] = "read", None
     return section
+
+
+def _activation_pass(observation) -> Optional[dict]:
+    """The checked copy of this boot's pass summary (ADR-0027), by allowlist.
+
+    The boot id is withheld: the observer kept the summary only because it
+    is this boot's, and the view has no use for the identifier itself.
+    """
+
+    if observation is None:
+        return None
+    summary = observation["summary"]
+    if summary is None:
+        return {"status": observation["status"], "summary": None}
+    return {"status": observation["status"], "summary": {
+        "occurred_at": summary["occurred_at"],
+        "generation": summary["generation"],
+        "ledger_sequence": summary["ledger_sequence"],
+        "granted": list(summary["granted"]),
+        "withheld_units": [dict(item) for item in summary["withheld"]],
+        "missing_producers": list(summary["missing_producers"]),
+        "failed_health_checks": (None if summary["failed_health_checks"] is None
+                                 else list(summary["failed_health_checks"])),
+        "withheld": ["boot_id"],
+    }}
 
 
 def _storage(now) -> dict:
@@ -1553,12 +1580,51 @@ def _text_operator_snapshots(sections, out) -> None:
             print("        granted, not started: " + ", ".join(idle)
                   + " (this boot's grant marker is present and the unit is inactive;"
                   " Nexus starts nothing, see docs/operations.md)", file=out)
+        if name == "services":
+            _text_activation_pass(section, out)
     storage = sections.get("storage") or {}
     print(f"    storage: {storage.get('status', 'unavailable')}"
           + (f" ({storage['reason_code']})" if storage.get("reason_code") else ""), file=out)
     _text_resources(sections.get("resources"), out)
     print("    an observer that is not enabled writes nothing: its line says never read "
           "(azazel-nexus setup, step operator-observers)", file=out)
+
+
+#: What the text screen says when there is no summary to show (ADR-0027).
+_PASS_NOT_SHOWN = {
+    "absent": "no pass summary in this boot (no pass completed, or a narrowing removed it)",
+    "refused": "the pass summary was refused (not exactly what the controller writes)",
+    "stale": "the pass summary is from another boot and is not shown",
+    "boot_unknown": "this boot's id could not be read, so the pass summary is not shown",
+}
+
+
+def _text_activation_pass(section, out) -> None:
+    """This boot's activation pass, as the observer copied it; a copy of the ledger."""
+
+    snapshot = section.get("snapshot") if _fresh(section) else None
+    observation = (snapshot or {}).get("activation_pass")
+    if observation is None:
+        return
+    summary = observation.get("summary")
+    if summary is None:
+        print("        activation pass: " + _PASS_NOT_SHOWN.get(observation.get("status"),
+                                                               "not shown"), file=out)
+        return
+    print(f"        activation pass (this boot, {summary['occurred_at']}, activation ledger"
+          f" #{summary['ledger_sequence']}): granted {len(summary['granted'])},"
+          f" withheld {len(summary['withheld_units'])}", file=out)
+    by_reason: dict = {}
+    for item in summary["withheld_units"]:
+        by_reason.setdefault(item["reason"], []).append(item["unit"])
+    for reason in sorted(by_reason):
+        print(f"            withheld for {reason}: " + ", ".join(by_reason[reason]), file=out)
+    if summary["failed_health_checks"]:
+        print("            health checks not ok: " + ", ".join(summary["failed_health_checks"]),
+              file=out)
+    if summary["missing_producers"]:
+        print("            producers missing: " + ", ".join(summary["missing_producers"]),
+              file=out)
 
 
 def _text_resources(section, out) -> None:

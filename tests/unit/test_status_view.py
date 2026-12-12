@@ -587,6 +587,15 @@ ALLOWED |= {"sections.knowledge_status.content_freshness_evaluated_at",
             "sections.mio_status.notice", "sections.services.source.reader",
             # ADR-0025: granted this boot, read inactive.
             "sections.services.granted_not_started", "sections.services.granted_not_started[]",
+            # ADR-0027: this boot's activation pass, as the observer copied it.
+            *(f"sections.services.snapshot.activation_pass{k}" for k in (
+                "", ".status", ".summary", ".summary.occurred_at", ".summary.generation",
+                ".summary.ledger_sequence", ".summary.granted", ".summary.granted[]",
+                ".summary.withheld_units", ".summary.withheld_units[]",
+                ".summary.withheld_units[].unit", ".summary.withheld_units[].reason",
+                ".summary.missing_producers", ".summary.missing_producers[]",
+                ".summary.failed_health_checks", ".summary.failed_health_checks[]",
+                ".summary.withheld", ".summary.withheld[]")),
             "sections.storage", *(f"sections.storage.{k}" for k in (
                 "status", "reason_code", "locations", "locations[]",
                 *(f"locations[].{f}" for f in (
