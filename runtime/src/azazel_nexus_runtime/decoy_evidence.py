@@ -22,6 +22,13 @@ runs as `azdecoyproof` with no capability, no supplementary group, `AF_UNIX`
 only and `PrivateNetwork=yes`, and contacts nothing: the decoy's ports are
 checked in the listener table, not by connecting (the prototype connected;
 this unit has no internet address family, so it cannot).
+
+This boot's id is read from `/proc/sys/kernel/random/boot_id` with a count
+of 64 bytes, never with the large limit of the tables above: a sysctl read
+makes the kernel allocate a buffer of the requested size, and a read of
+several MiB fails with `ENOMEM` (it did on the pilot, so the evidence was
+never written). An id that cannot be read, or is not a canonical UUID, is
+the fixed reason `boot_id_unreadable`, not `write_failed`.
 """
 
 from __future__ import annotations
@@ -36,6 +43,8 @@ import time
 from pathlib import Path
 from typing import Callable, Iterable, Optional
 
+from azazel_nexus.boot_id import is_boot_id
+
 from . import decoy_contract as contract
 
 __all__ = [
@@ -47,6 +56,10 @@ PERIOD_SECONDS = 60
 _LISTEN = "0A"
 _PROC = Path("/proc")
 _READ_LIMIT = 4 * 1024 * 1024
+_BOOT_ID_PATH = Path("/proc/sys/kernel/random/boot_id")
+#: 36 characters and a newline, with room to spare. Kept small: see the
+#: module docstring.
+_BOOT_ID_READ = 64
 
 
 def _read(path: Path) -> str:
@@ -191,15 +204,18 @@ def _withdraw(path: Path) -> None:
 
 
 def refresh(*, out: Path = Path(contract.EVIDENCE_FILE), clock: Callable[[], float] = time.time,
-            boot_id: Optional[Callable[[], str]] = None, **observe_args) -> str:
+            boot_id: Optional[Callable[[], Optional[str]]] = None, **observe_args) -> str:
     """One check; the evidence is written or withdrawn. The fixed reason."""
 
     observation = observe(**observe_args)
     if not observation.holds:
         _withdraw(out)
         return observation.reason
+    current_boot = (boot_id or _boot_id)()
+    if not is_boot_id(current_boot):
+        _withdraw(out)
+        return "boot_id_unreadable"
     try:
-        current_boot = (boot_id or _boot_id)()
         _write(out, evidence_record(observation.wan, current_boot, clock()))
     except OSError:
         _withdraw(out)
@@ -207,8 +223,24 @@ def refresh(*, out: Path = Path(contract.EVIDENCE_FILE), clock: Callable[[], flo
     return "holds"
 
 
-def _boot_id() -> str:
-    return _read(Path("/proc/sys/kernel/random/boot_id")).strip()
+def _boot_id(path: Path = _BOOT_ID_PATH, *, opener: Callable = open) -> Optional[str]:
+    """This boot's id, or None if it cannot be read or is not a boot id.
+
+    One bounded read of `_BOOT_ID_READ` bytes (see the module docstring).
+    """
+
+    try:
+        with opener(path, "rb") as stream:
+            raw = stream.read(_BOOT_ID_READ + 1)
+    except OSError:
+        return None
+    if len(raw) > _BOOT_ID_READ:
+        return None
+    try:
+        value = raw.decode("ascii").removesuffix("\n")
+    except UnicodeDecodeError:
+        return None
+    return value if is_boot_id(value) else None
 
 
 def main(argv: Optional[list[str]] = None, *, rounds: Optional[Iterable[int]] = None,
