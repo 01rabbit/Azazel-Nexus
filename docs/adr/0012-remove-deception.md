@@ -2,6 +2,10 @@
 
 Status: **accepted (2026-12-02), owner decision.** Recorded by
 [#480](https://github.com/01rabbit/Azazel-Nexus/pull/480).
+Partly superseded by [ADR-0029](0029-edge-directed-decoy.md) (accepted
+2026-12-12): an Edge-directed decoy and loop stage I4 return. The removal of
+the namespace helper, `azdecoy`, AppArmor profiles, the exposure tier,
+approval v3 and HG-06 stands, and so does the residue check for them.
 
 ## Decision
 
