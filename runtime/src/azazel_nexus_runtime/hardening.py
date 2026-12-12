@@ -156,6 +156,20 @@ UI_LOGIN_DIRECTORY = "/var/lib/azazel/run/ui-login"
 OPS_UNIT = "azazel-opsd.service"
 OPS_SOCKET = "azazel-opsd.socket"
 
+#: M.I.O. advice (ADR-0030 D3, D6): the one unit allowed an internet address
+#: family, `AF_INET` only, and only towards the model host on `127.0.0.1`
+#: (`IPAddressAllow=localhost`, rendered from the pinned profile). Governed:
+#: it starts only when the signed lease names it (D7).
+MIO_ADVICE_UNIT = "azazel-mio-advised.service"
+MIO_ADVICE_ACCOUNT = "azmioadvice"
+MIO_ADVICE_STATE = "/var/lib/azazel/state/mio-advice"
+MIO_ADVICE_STATUS = "/var/lib/azazel/run/mio-advice-status"
+#: ADR-0030 Q3 (owner, 2026-12-12): the explainer's copy of its recent
+#: snapshot for the advice unit, in a leaf whose setgid group only the advice
+#: unit carries. Not `azazel-operator`.
+MIO_ADVICE_RECENT = "/var/lib/azazel/run/incident-recent-advice"
+MIO_ADVICE_RECENT_GROUP = "azincident-recent"
+
 #: Keys no profile may put in `ServiceProfile.extra`: every shared key, and the
 #: identity, capability, address-family, system-call and path settings the
 #: declaration renders from its own fields. Not
@@ -165,7 +179,9 @@ _RESERVED_EXTRA_KEYS = frozenset({key for key, _ in SHARED_HARDENING}) | {
     "CapabilityBoundingSet", "AmbientCapabilities", "SystemCallFilter",
     "RestrictAddressFamilies", "ReadWritePaths",
     "InaccessiblePaths", "BindPaths", "BindReadOnlyPaths",
-    # No unit carries an allowance; IPAddressDeny=any stands alone.
+    # No unit carries an allowance in `extra`; IPAddressDeny=any stands
+    # alone, except the M.I.O. advice unit's `localhost`, which `render_unit`
+    # writes from its pinned profile (ADR-0030 D6).
     "IPAddressAllow",
     # A second program in a unit is a declaration too: no unit names one.
     "ExecStop", "ExecStopPost", "ExecStartPost", "ExecReload",
@@ -248,9 +264,13 @@ class ServiceProfile:
             )
         # No unit may open an internet socket. The two kinds that once could
         # -- the remote inference transport (ADR-0014) and the artifact
-        # fetcher (ADR-0016) -- were removed.
+        # fetcher (ADR-0016) -- were removed. The one exception is M.I.O.
+        # advice, `AF_INET` towards loopback only (ADR-0030), pinned whole in
+        # `_check_mio_advice_unit`.
         overlap = sorted(set(self.address_families) & {"AF_PACKET", "AF_INET", "AF_INET6"})
-        if self.unit == GATEWAY_SOURCE:
+        if self.unit == MIO_ADVICE_UNIT or self.account == MIO_ADVICE_ACCOUNT:
+            self._check_mio_advice_unit()
+        elif self.unit == GATEWAY_SOURCE:
             if (self.address_families != ("AF_UNIX", "AF_NETLINK", "AF_PACKET")
                     or self.capability_bounding_set != ("CAP_NET_RAW",)
                     or self.account != "azgatewaycapture"):
@@ -329,6 +349,43 @@ class ServiceProfile:
             raise ValueError(
                 f"{self.unit} would run as root; only {', '.join(ROOT_UNITS)} do"
             )
+    def _check_mio_advice_unit(self) -> None:
+        """M.I.O. advice (ADR-0030 D6), pinned whole.
+
+        Its own account (`azmioadvice`), never root, no capability, and
+        `AF_UNIX AF_INET` only: `AF_INET` for the model host on
+        `127.0.0.1:11434` and nothing else, which `render_unit` states to
+        the service manager as `IPAddressAllow=localhost` beside the shared
+        `IPAddressDeny=any`. No `AF_INET6`, no `AF_PACKET`, no
+        `PrivateNetwork=` (a private namespace has its own loopback, without
+        the model host). Two groups: `azincident-recent`, the read-only
+        group of the explainer's copy of its recent snapshot (ADR-0030 Q3;
+        never `azazel-operator`), and `azknowledge-read` for the Lite read
+        socket. It writes its ledger and, optionally, its
+        status leaf. Governed: grant marker, after and requiring the
+        controller.
+        """
+
+        settings = dict(self.extra)
+        if (self.unit != MIO_ADVICE_UNIT or self.account != MIO_ADVICE_ACCOUNT
+                or self.address_families != ("AF_UNIX", "AF_INET")
+                or self.capability_bounding_set
+                or self.supplementary_groups != (MIO_ADVICE_RECENT_GROUP, "azknowledge-read")
+                or "PrivateNetwork" in settings):
+            raise ValueError(
+                f"{MIO_ADVICE_UNIT} runs as {MIO_ADVICE_ACCOUNT} with no capability, "
+                f"AF_UNIX AF_INET only, the groups {MIO_ADVICE_RECENT_GROUP} and "
+                "azknowledge-read, and the host's loopback; nothing else runs as it")
+        if (self.read_write_paths != (MIO_ADVICE_STATE,)
+                or self.optional_read_write_paths != (MIO_ADVICE_STATUS,)
+                or self.runtime_directory):
+            raise ValueError(f"{self.unit} writes only its ledger and its status leaf")
+        if (self.after != (ACTIVATION_CONTROLLER_UNIT,)
+                or self.requires != (ACTIVATION_CONTROLLER_UNIT,)
+                or self.conditions != _grant_condition(MIO_ADVICE_UNIT)
+                or self.binds_to or self.before or self.conflicts):
+            raise ValueError(f"{self.unit} is governed: its grant marker and the controller only")
+
     def _check_ui_unit(self) -> None:
         """The operator UI (U5), pinned whole.
 
@@ -491,6 +548,7 @@ GRANT_MARKER_UNITS = (
     "azazel-knowledge-lited.service",
     "azazel-mio-entryd.service",
     "azazel-mio-referenced.service",
+    MIO_ADVICE_UNIT,
     "azazel-wan-suricata.service",
     "azazel-watchdog.service",
 )
@@ -590,6 +648,8 @@ SYSTEM_ACCOUNTS = (
     # The operations service (ADR-0028). In no group but its own; polkit
     # lets it restart a fixed list of units and nothing else.
     "azops",
+    # M.I.O. advice (ADR-0030). Never an operator at any daemon.
+    "azmioadvice",
     # The Edge-directed decoy (ADR-0029): one account per part. Not the
     # removed design's `azdecoy`, which the residue check still refuses.
     *decoy.DECOY_ACCOUNTS,
@@ -926,7 +986,9 @@ PROFILES: tuple[ServiceProfile, ...] = (
                           "/var/lib/azazel/run/incident-explain-status"),
         # The read-only UI's copies (ADR-0007), optional like every snapshot
         # leaf: a node upgraded without re-running install.sh still starts.
-        optional_read_write_paths=("/var/lib/azazel/run/ui-read/incident-explain",),
+        optional_read_write_paths=("/var/lib/azazel/run/ui-read/incident-explain",
+                                   # ADR-0030 Q3: M.I.O. advice's copy of recent.json.
+                                   MIO_ADVICE_RECENT),
         # Each group reaches exactly one thing: the incident chains, and the
         # explainer-only listeners of Knowledge, auditd and M.I.O. entry. Not
         # azazel-operator: that would reach every operator socket (#213 O1).
@@ -1079,6 +1141,42 @@ PROFILES: tuple[ServiceProfile, ...] = (
             "the ROOT-only import of one inbox entry into the store it owns, "
             "recorded through auditd's append-only listener. Trust promotion "
             "and revocations remain with commissiond."
+        ),
+    ),
+    ServiceProfile(
+        unit=MIO_ADVICE_UNIT,
+        executable="/usr/libexec/azazel/az-mio-advised",
+        account=MIO_ADVICE_ACCOUNT,
+        description="Azazel-Nexus M.I.O. advice (advice only; Edge decides)",
+        documentation="https://github.com/01rabbit/Azazel-Nexus/blob/main/docs/mio-advice.md",
+        address_families=("AF_UNIX", "AF_INET"),
+        supplementary_groups=(MIO_ADVICE_RECENT_GROUP, "azknowledge-read"),
+        read_write_paths=(MIO_ADVICE_STATE,),
+        # Its operator-readable status leaf, optional like every snapshot
+        # leaf: a node upgraded without re-running install.sh still starts.
+        optional_read_write_paths=(MIO_ADVICE_STATUS,),
+        after=(ACTIVATION_CONTROLLER_UNIT,),
+        requires=(ACTIVATION_CONTROLLER_UNIT,),
+        conditions=_grant_condition(MIO_ADVICE_UNIT),
+        unit_type="exec",
+        extra=(
+            ("TimeoutStartSec", "30s"),
+            ("MemoryMax", "256M"),
+            ("MemorySwapMax", "0"),
+            ("TasksMax", "16"),
+            ("LimitNOFILE", "256"),
+            ("LimitFSIZE", "134217728"),
+            ("LogRateLimitIntervalSec", "30"),
+            ("LogRateLimitBurst", "50"),
+            # Detection and explanation come first when the node is busy.
+            ("CPUWeight", "50"),
+        ),
+        rationale=(
+            "Asks the shared MIO core for advice on Edge incidents the explainer "
+            "validated, with verified Knowledge Lite rows; MIO writes every prompt. "
+            "AF_INET reaches only the model host on 127.0.0.1, and only a model "
+            "the root-owned pin file names with its digest. "
+            "Advice only: no Edge, intake, explainer or enforcement path, no capability"
         ),
     ),
     # The Edge-directed decoy (ADR-0029). Governed, off by default (D8):
@@ -1617,6 +1715,17 @@ def render_decoy_socket(socket_unit: str) -> str:
     flow Edge redirected reaches them. No `[Install]` section: only the
     granted decoy pulls a socket in (`Requires=`), and the socket carries
     the decoy's grant condition too.
+
+    The socket is ordered after the activation controller, so its condition
+    is evaluated only once this boot's pass has written (or withheld) the
+    marker. Without that order the boot transaction started the sockets that
+    the decoy's `Requires=` pulled in at once, before the pass: the
+    condition failed, the sockets were skipped (which does not fail
+    `Requires=`) and the decoy started later without its listeners
+    (observed on the pilot, 2026-12-12). `DefaultDependencies=no` because
+    the default `Before=sockets.target` would close a cycle through the
+    controller's `After=basic.target`; the controller is itself after
+    `sysinit.target`, and the shutdown pair is kept explicitly.
     """
 
     port, name = {decoy.SSH_SOCKET: (decoy.SSH_PORT, "ssh"),
@@ -1630,7 +1739,11 @@ def render_decoy_socket(socket_unit: str) -> str:
         "[Unit]",
         f"Description=Azazel-Nexus decoy listener ({name}, port {port})",
         "Documentation=https://github.com/01rabbit/Azazel-Nexus/blob/main/docs/deception.md",
+        "DefaultDependencies=no",
+        f"After={ACTIVATION_CONTROLLER_UNIT}",
         f"ConditionPathExists={grant_marker_path(decoy.DECOY_UNIT)}",
+        "Before=shutdown.target",
+        "Conflicts=shutdown.target",
         "",
         "[Socket]",
         f"ListenStream={port}",
@@ -1737,6 +1850,9 @@ def render_unit(profile: ServiceProfile) -> str:
         if key == "CapabilityBoundingSet" and profile.capability_bounding_set:
             value = " ".join(profile.capability_bounding_set)
         lines.append(f"{key}={value}")
+        if key == "IPAddressDeny" and profile.unit == MIO_ADVICE_UNIT:
+            # The one allowance (ADR-0030 D6): the model host on loopback.
+            lines.append("IPAddressAllow=localhost")
     if profile.wanted_by:
         lines += ["", "[Install]", *(f"WantedBy={unit}" for unit in profile.wanted_by)]
     lines.append("")

@@ -238,7 +238,10 @@ def test_the_observed_units_are_exactly_the_packaged_services():
     assert snap.OBSERVED_UNITS == tuple(sorted(
         p.unit for p in ALL_PROFILES if p.unit not in {
             "azazel-observation-watch.service", "azazel-gateway-observation-watch.service",
-            "azazel-opsd.service", *DECOY_UNITS}))
+            "azazel-opsd.service", *DECOY_UNITS,
+            # Nor M.I.O. advice (ADR-0030), for the same reason; its display
+            # is the second slice.
+            "azazel-mio-advised.service"}))
 
 
 def test_the_core_vocabulary_matches_the_bus_reader():
@@ -910,7 +913,9 @@ def test_the_observed_grantable_units_are_the_controllers():
     # The decoy's units (ADR-0029) are not observed yet: a new name would make
     # the strict reader refuse every snapshot written before. Their display
     # is a follow-up (docs/deception.md).
-    assert set(snap.GRANTABLE_OBSERVED_UNITS) == GRANTABLE_UNITS - set(DECOY_UNITS)
+    assert set(snap.GRANTABLE_OBSERVED_UNITS) == GRANTABLE_UNITS - set(DECOY_UNITS) - {
+        # Nor M.I.O. advice (ADR-0030), for the same reason (second slice).
+        "azazel-mio-advised.service"}
     assert snap.GRANTABLE_OBSERVED_UNITS == tuple(
         u for u in snap.OBSERVED_UNITS if u in GRANTABLE_UNITS)
 

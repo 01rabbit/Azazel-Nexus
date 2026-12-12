@@ -169,6 +169,8 @@ DAEMON_ACCOUNTS = tuple(dict.fromkeys((
     "azlure",
     "azwanids",
     "azdecoyproof",
+    # M.I.O. advice (ADR-0030): never an operator at any daemon.
+    "azmioadvice",
 )))
 
 #: Who may reach a daemon socket at all.

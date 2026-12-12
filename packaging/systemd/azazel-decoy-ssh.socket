@@ -9,7 +9,11 @@
 [Unit]
 Description=Azazel-Nexus decoy listener (ssh, port 12222)
 Documentation=https://github.com/01rabbit/Azazel-Nexus/blob/main/docs/deception.md
+DefaultDependencies=no
+After=azazel-activated.service
 ConditionPathExists=/run/azazel-activation/granted/azazel-decoy.service
+Before=shutdown.target
+Conflicts=shutdown.target
 
 [Socket]
 ListenStream=12222
