@@ -452,7 +452,7 @@ const res = {};
     const posts = path => calls.filter(c => c.path === path && c.method === "POST");
     res.state_read_on_entering_noc = calls.some(c => c.path === "/api/ops/recommission-state" && c.method === "GET");
     res.needed_said_with_time = !!card() && /署名済みのコミッショニングと合わなくなっています/.test(card().textContent);
-    res.helper_absent_said_no_button = /ADR-0031 の承認待ち/.test(card().textContent) && findAll(card(), x => x.tag === "button").length === 0;
+    res.helper_absent_said_no_button = /仕組みが入っていません/.test(card().textContent) && findAll(card(), x => x.tag === "button").length === 0;
     srv.helper = "available";
     await advance(30001);
     res.one_press_opens_one_confirmation = (press(rcButtons("組み直す")[0]), await flush(),

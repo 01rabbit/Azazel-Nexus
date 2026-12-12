@@ -145,6 +145,9 @@ def test_install_plan_uses_absolute_destinations_and_existing_declarations():
         # The console's operations service (ADR-0028): the same.
         "packaging/systemd/azazel-opsd.service",
         "packaging/systemd/azazel-opsd.socket",
+        # The re-commissioning helper (ADR-0031): installed, never enabled
+        # (no [Install]), started only by az-opsd.
+        "packaging/systemd/azazel-recommission@.service",
     }
     not_masked = ("azazel-ui.socket", "azazel-ui.service",
                   "azazel-opsd.socket", "azazel-opsd.service")

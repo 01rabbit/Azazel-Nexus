@@ -611,13 +611,22 @@ def production_bandwidth() -> "ops_bandwidth.Bandwidth":
 
 
 def production_recommission(ledger: AuditLedger) -> "ops_recommission.Recommission":
-    """The run, with no helper (ADR-0031 is not accepted): root steps are refused."""
+    """The run, with the root helper (ADR-0031 P1) and login1's reboot (Q3).
+
+    A node whose helper is not installed (its program absent) keeps the
+    refusal `recommission_helper_absent`, and the operator restarts by hand.
+    """
+    from .ops_recommission_systemd import SystemdHelper, production_reboot
+    from .recommission_contract import HELPER_EXECUTABLE
 
     def events() -> list:
         return [entry.event for entry in ledger]
 
+    installed = os.path.exists(HELPER_EXECUTABLE)
     return ops_recommission.Recommission(
-        ledger_events=events, net_pending=lambda: os.path.lexists(ops_netroles.NET_PENDING))
+        ledger_events=events, net_pending=lambda: os.path.lexists(ops_netroles.NET_PENDING),
+        helper=SystemdHelper() if installed else None,
+        reboot=production_reboot if installed else None)
 
 
 def production_mio_settings() -> "ops_mio.MioSettings":

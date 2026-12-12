@@ -1042,8 +1042,13 @@ def test_the_only_ungoverned_helpers_are_the_preflight_and_observation_watch():
     from azazel_nexus_runtime.hardening import OPS_PROFILES
 
     assert [p.unit for p in OPS_PROFILES] == ["azazel-opsd.service"]
+    # Nor is the re-commissioning helper (ADR-0031 P1), started only by az-opsd.
+    from azazel_nexus_runtime.hardening import RECOMMISSION_PROFILES
+
+    assert [p.unit for p in RECOMMISSION_PROFILES] == ["azazel-recommission@.service"]
     assert ALL_PROFILES == (PROFILES + UNGOVERNED_PROFILES
-                            + OBSERVER_PROFILES + UI_PROFILES + OPS_PROFILES)
+                            + OBSERVER_PROFILES + UI_PROFILES + OPS_PROFILES
+                            + RECOMMISSION_PROFILES)
 
 
 def test_the_probe_preflight_is_not_governed_anywhere():

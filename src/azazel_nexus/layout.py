@@ -165,6 +165,10 @@ LAYOUT = (
     PathSpec("/run/azazel-gateway-observation", 0o755, "gateway route lifetime", owner="azgatewaywatch", group="azgatewaywatch"),
     PathSpec("/run/azazel-gateway-observation/source", 0o2750, "protected acquisition descriptor", owner="azgatewaywatch", group="azedgegateway"),
     PathSpec("/run/azazel-gateway-source-proof", 0o2755, "live gateway capture witness", owner="azgatewaycapture", group="azgatewaycapture"),
+    # Console re-commissioning (ADR-0031): the root helper's results and the
+    # payload copies az-opsd offers for download. Tmpfs: gone at the next boot.
+    PathSpec("/run/azazel-recommission", 0o2750,
+             "re-commissioning helper results for az-opsd", group="azops"),
     PathSpec("/run/azazel-observation", 0o755,
              "boot-local veto state and sanitized observation readiness", owner="azobserve", group="azobserve"),
     PathSpec("/var/lib/azazel/edge-incidents", 0o2750,

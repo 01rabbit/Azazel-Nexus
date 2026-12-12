@@ -1,23 +1,26 @@
 """Re-commissioning from the operator console, as `az-opsd` runs it (ADR-0028 D6 b).
 
-What this is, and what it is not yet
-------------------------------------
-The part of re-commissioning that is the same under every signing option of
-[ADR-0031](../../../docs/adr/0031-console-recommissioning-signing.md)
-(proposed, not accepted): the run's stages and their state, the payload
-waiting for a signature and its SHA-256, the acceptance of a pasted detached
-signature bound to the SHA-256 the operator saw, resumption after each
-reboot, and the record of every step in the operations ledger (D5).
+What this is
+------------
+The run's stages and their state, the payload waiting for a signature and
+its SHA-256, the acceptance of a pasted detached signature bound to the
+SHA-256 the operator saw, resumption after each reboot, and the record of
+every step in the operations ledger (D5). [ADR-0031](../../../docs/adr/0031-console-recommissioning-signing.md)
+was accepted on 2026-12-12: signing off the node (a), a fixed root oneshot
+helper (P1), and a reboot `azops` asks login1 for (Q3).
 
 Every step that needs root -- writing the commissioning draft, the reviews,
 `generation-publish`, the activation request and install, the Knowledge Lite
-trust enrollment -- goes to a `Helper`. The production helper is absent
-(`AbsentHelper`): ADR-0031 asks the owner whether a fixed root oneshot may
-exist at all (AGENTS.md allows no root unit but the activation controller).
-Until then a start answers `recommission_helper_absent` and nothing changes.
-No signing key is read, held or created here; the operator signs off the
-node (`tools/operator_sign.py`) and the product's own CLI verifiers, run by
-the helper, decide whether the signature is good.
+trust enrollment -- goes to a `Helper`. Production's is
+`ops_recommission_systemd.SystemdHelper`: it writes the request and starts
+one instance of `azazel-recommission@.service`, and the answer arrives later
+(`started`, then `result`), because a step can take longer than one console
+request may wait. `tick` picks it up and records it with no session. Without
+a helper (`AbsentHelper`, tests and a node without the unit) a start answers
+`recommission_helper_absent` and nothing changes. No signing key is read,
+held or created here; the operator signs off the node
+(`tools/operator_sign.py`) and the product's own verifiers, run by the
+helper, decide whether the signature is good.
 
 Raw identity stays where it is
 ------------------------------
@@ -32,8 +35,9 @@ Reboots and the activation pass
 The activation controller runs one pass per boot. A reboot stage is entered
 only after this boot's pass has written its summary
 (`/run/azazel-activation/last-pass`, root-owned `0644`), records this boot's
-id, and asks for a reboot (production: the operator restarts the machine,
-ADR-0031 question 3). After the boot, `tick` -- called by `az-opsd` at
+id, and asks for a reboot: production asks login1 from the next `tick`,
+once the stage's result is in the ledger (ADR-0031 Q3); without that, the
+operator restarts the machine. After the boot, `tick` -- called by `az-opsd` at
 start, which the console's next request causes, and between requests --
 sees a new boot id and that boot's pass summary, marks the stage done and
 records that with no session. Nothing here starts a pass or a unit.
@@ -159,8 +163,10 @@ class Result:
 class HelperAnswer:
     """What the privileged helper reports for one step.
 
-    `code` is one of `done`, `signature_refused`, `failed`. `awaiting` is the
-    payload the step left for signing: `{"purpose", "sha256", "size"}`.
+    `code` is one of `done`, `signature_refused`, `failed`, `absent`, or
+    `started`: the step runs on, and `Helper.result(name)` answers later
+    (None while it runs). `awaiting` is the payload the step left for
+    signing: `{"purpose", "sha256", "size"}`.
     """
 
     code: str
@@ -217,15 +223,20 @@ def _valid_state(value) -> bool:
         return False
     if [s.get("name") if isinstance(s, dict) else None for s in stages] != list(MODES[mode]):
         return False
-    if any(s.get("status") not in ("todo", "done", "rebooting") for s in stages):
+    if any(s.get("status") not in ("todo", "done", "rebooting", "working") for s in stages):
         return False
     awaiting = value.get("awaiting")
     reboot = value.get("reboot")
+    working = value.get("working")
     return (value.get("status") in ("running", "done", "cancelled")
             and type(value.get("run_id")) is str
             and (awaiting is None or _valid_awaiting(awaiting))
             and (reboot is None or (isinstance(reboot, dict) and type(reboot.get("boot_id")) is str
-                                    and reboot.get("stage") in REBOOT_STAGES)))
+                                    and reboot.get("stage") in REBOOT_STAGES
+                                    and type(reboot.get("ask", False)) is bool))
+            and (working is None or (isinstance(working, dict)
+                                     and working.get("stage") in HELPER_STAGES
+                                     and type(working.get("since")) in (int, float))))
 
 
 class Recommission:
@@ -236,7 +247,7 @@ class Recommission:
                  net_pending: Callable[[], bool] = lambda: False,
                  boot_id: Callable[[], Optional[str]] = production_boot_id,
                  activation_pass: Callable[[Optional[str]], Optional[dict]] = production_pass,
-                 reboot: Callable[[], str] = lambda: "by_hand",
+                 reboot: Optional[Callable[[], str]] = None,
                  clock: Callable[[], float] = time.time,
                  run_id: Callable[[], str] = lambda: os.urandom(8).hex()):
         self.ledger_events = ledger_events
@@ -245,6 +256,8 @@ class Recommission:
         self.net_pending = net_pending
         self.boot_id = boot_id
         self.activation_pass = activation_pass
+        #: None: the operator restarts the machine. Otherwise called from
+        #: `tick` and answers `reboot_requested` or a refusal code.
         self.reboot = reboot
         self.clock = clock
         self.run_id = run_id
@@ -329,6 +342,7 @@ class Recommission:
                 "current": current["name"] if current and run["status"] == "running" else None,
                 "awaiting": dict(run["awaiting"]) if run.get("awaiting") else None,
                 "waiting_for_boot": bool(run.get("reboot")),
+                "working": bool(run.get("working")),
                 "last": run.get("last"), "result": run.get("result"),
                 "cancellable": run["status"] == "running" and self._cancellable(run)}
 
@@ -337,7 +351,7 @@ class Recommission:
             "run": self._public(self._load()),
             **self.changes(),
             "helper": "available" if getattr(self.helper, "available", False) else "absent",
-            "reboot": "by_hand",
+            "reboot": "by_hand" if self.reboot is None else "automatic",
             "net_pending": bool(self.net_pending()),
         })
 
@@ -380,6 +394,9 @@ class Recommission:
         if current["status"] == "rebooting":
             return Result("recommission_reboot_by_hand", "refused",
                           record={"stage": current["name"], "run_id": run["run_id"]})
+        if current["status"] == "working":
+            return Result("recommission_step_running", "refused",
+                          record={"stage": current["name"], "run_id": run["run_id"]})
         result = self._run_stage(run, current["name"], arguments)
         record = {"run_id": run["run_id"], **(result.record or {})}
         return Result(result.code, result.exit_status, result.data, record)
@@ -416,6 +433,8 @@ class Recommission:
             return Result("recommission_state_unreadable", "refused")
         if run is None or run["status"] != "running":
             return Result("recommission_not_running", "refused")
+        if run.get("working"):
+            return Result("recommission_step_running", "refused", record={"run_id": run["run_id"]})
         if not self._cancellable(run):
             return Result("recommission_cannot_cancel", "refused", record={"run_id": run["run_id"]})
         record = {"run_id": run["run_id"],
@@ -423,7 +442,7 @@ class Recommission:
         if record["done"]:
             # The helper may have moved the previous commissioning aside:
             # it puts it back (ADR-0031 P1). Nothing done, nothing to undo.
-            answer = self._helper("abandon", {})
+            answer = self._helper("abandon", {}, run)
             if answer.code != "done":
                 return Result("recommission_cancel_failed", "failed",
                               record={**record, "helper": answer.code})
@@ -436,13 +455,20 @@ class Recommission:
 
     # -- stages ----------------------------------------------------------------
 
-    def _helper(self, name: str, inputs: dict) -> HelperAnswer:
+    def _helper(self, name: str, inputs: dict, run: dict) -> HelperAnswer:
         try:
+            bind = getattr(self.helper, "bind", None)
+            if bind is not None:
+                bind(run["run_id"], run["mode"])
             answer = self.helper.step(name, inputs)
         except Exception:  # noqa: BLE001 - recorded as a fixed code
             return HelperAnswer("failed")
-        if not isinstance(answer, HelperAnswer) or answer.code not in (
-                "done", "signature_refused", "failed", "absent"):
+        return self._checked(answer, started=name != "abandon")
+
+    @staticmethod
+    def _checked(answer, *, started: bool) -> HelperAnswer:
+        codes = ("done", "signature_refused", "failed", "absent") + (("started",) if started else ())
+        if not isinstance(answer, HelperAnswer) or answer.code not in codes:
             return HelperAnswer("failed")
         if answer.awaiting is not None and not _valid_awaiting(answer.awaiting):
             return HelperAnswer("failed")
@@ -458,6 +484,33 @@ class Recommission:
         if not self._save(run):
             return Result("recommission_not_saved", "failed", record=record)
         return Result(code, exit_status, record=record)
+
+    def _answer(self, run: dict, stage: dict, answer: HelperAnswer, record: dict) -> Result:
+        """Apply what the helper answered for `stage` (at once, or later in `tick`)."""
+        name = stage["name"]
+        record["helper"] = answer.code
+        run["working"] = None
+        if stage["status"] == "working":
+            stage["status"] = "todo"
+        if answer.code == "absent":
+            return self._finish(run, stage, "recommission_helper_absent", "refused", record,
+                                done=False)
+        if answer.code == "signature_refused":
+            return self._finish(run, stage, "recommission_signature_refused", "refused",
+                                record, done=False)
+        if answer.code != "done":
+            return self._finish(run, stage, "recommission_step_failed", "failed", record,
+                                done=False)
+        expects = PURPOSE_FOR_STAGE.get(name)
+        if expects is not None and (answer.awaiting is None
+                                    or answer.awaiting["purpose"] != expects):
+            return self._finish(run, stage, "recommission_step_failed", "failed", record,
+                                done=False)
+        run["awaiting"] = dict(answer.awaiting) if expects is not None else None
+        if expects is not None:
+            record["awaiting"] = dict(answer.awaiting)
+            return self._finish(run, stage, "recommission_sign_needed", "ok", record, done=True)
+        return self._finish(run, stage, "recommission_stage_done", "ok", record, done=True)
 
     def _run_stage(self, run: dict, name: str, arguments: Mapping) -> Result:
         stage = next(s for s in run["stages"] if s["name"] == name)
@@ -486,27 +539,14 @@ class Recommission:
         if name in HELPER_STAGES:
             if name == "draft":
                 inputs = {"roles": run.get("roles") or {}}
-            answer = self._helper(name, inputs)
-            record["helper"] = answer.code
-            if answer.code == "absent":
-                return self._finish(run, stage, "recommission_helper_absent", "refused", record,
+            answer = self._helper(name, inputs, run)
+            if answer.code == "started":
+                run["working"] = {"stage": name, "since": self.clock()}
+                stage["status"] = "working"
+                record["helper"] = "started"
+                return self._finish(run, stage, "recommission_step_started", "ok", record,
                                     done=False)
-            if answer.code == "signature_refused":
-                return self._finish(run, stage, "recommission_signature_refused", "refused",
-                                    record, done=False)
-            if answer.code != "done":
-                return self._finish(run, stage, "recommission_step_failed", "failed", record,
-                                    done=False)
-            expects = PURPOSE_FOR_STAGE.get(name)
-            if expects is not None and (answer.awaiting is None
-                                        or answer.awaiting["purpose"] != expects):
-                return self._finish(run, stage, "recommission_step_failed", "failed", record,
-                                    done=False)
-            run["awaiting"] = dict(answer.awaiting) if expects is not None else None
-            if expects is not None:
-                record["awaiting"] = dict(answer.awaiting)
-                return self._finish(run, stage, "recommission_sign_needed", "ok", record, done=True)
-            return self._finish(run, stage, "recommission_stage_done", "ok", record, done=True)
+            return self._answer(run, stage, answer, record)
 
         if name in REBOOT_STAGES:
             boot = self.boot_id()
@@ -515,15 +555,15 @@ class Recommission:
             if self.activation_pass(boot) is None:
                 # This boot's one pass has not finished: a reboot now would cut it.
                 return Result("recommission_pass_running", "refused", record=record)
-            run["reboot"] = {"stage": name, "boot_id": boot}
+            automatic = self.reboot is not None
+            run["reboot"] = {"stage": name, "boot_id": boot, "ask": automatic}
             stage["status"] = "rebooting"
             stage["at"] = _iso(self.clock())
             record["boot"] = "recorded"
-            result = self._finish(run, stage, "recommission_reboot_by_hand", "ok", record,
-                                  done=False)
-            if result.code == "recommission_reboot_by_hand":
-                record["reboot"] = self.reboot()
-            return result
+            # The reboot itself is asked for by the next `tick`, after this
+            # result is in the ledger: a reboot now could cut the record.
+            return self._finish(run, stage, "recommission_reboot_soon" if automatic
+                                else "recommission_reboot_by_hand", "ok", record, done=False)
 
         # verify: this boot's pass, after the reboots.
         boot = self.boot_id()
@@ -551,7 +591,16 @@ class Recommission:
         return boot is not None and boot != run["reboot"]["boot_id"]
 
     def tick(self, unattended: Callable[[str, dict, Callable[[], Result]], None]) -> None:
-        """Called between requests: finish a reboot stage once this boot's pass ran."""
+        """Called between requests: a helper's answer, the reboot, the resume after it."""
+        run = self._load()
+        if isinstance(run, dict) and run["status"] == "running":
+            if run.get("working"):
+                self._tick_working(run, unattended)
+                return
+            reboot = run.get("reboot")
+            if reboot and reboot.get("ask") and self.boot_id() == reboot["boot_id"]:
+                self._tick_reboot(run, unattended)
+                return
         if not self.due():
             return
         run = self._load()
@@ -568,3 +617,48 @@ class Recommission:
                                 done=True)
 
         unattended("recommission.next", {"stage": name, "reason": "boot"}, resume)
+
+    #: A helper step that has not answered after this long has failed: the
+    #: unit's own limit is 15 minutes (`TimeoutStartSec`).
+    WORKING_LIMIT_S = 20 * 60
+
+    def _tick_working(self, run: dict, unattended) -> None:
+        name = run["working"]["stage"]
+        try:
+            answer = self.helper.result(name)
+        except Exception:  # noqa: BLE001 - tried again next tick
+            answer = None
+        if answer is None:
+            if self.clock() - run["working"]["since"] < self.WORKING_LIMIT_S:
+                return
+            answer = HelperAnswer("failed")
+        answer = self._checked(answer, started=False)
+        stage = next(s for s in run["stages"] if s["name"] == name)
+
+        def apply() -> Result:
+            result = self._answer(run, stage, answer, {"stage": name})
+            return Result(result.code, result.exit_status, result.data,
+                          {"run_id": run["run_id"], "reason": "helper", **(result.record or {})})
+
+        unattended("recommission.next", {"stage": name, "reason": "helper"}, apply)
+
+    def _tick_reboot(self, run: dict, unattended) -> None:
+        name = run["reboot"]["stage"]
+
+        def ask() -> Result:
+            run["reboot"]["ask"] = False
+            record = {"stage": name, "run_id": run["run_id"], "reason": "reboot"}
+            if not self._save(run):
+                return Result("recommission_not_saved", "failed", record=record)
+            try:
+                code = self.reboot()
+            except Exception:  # noqa: BLE001 - a fixed code
+                code = "reboot_refused"
+            record["reboot"] = code if code in (
+                "reboot_requested", "reboot_refused", "bus_unavailable") else "reboot_refused"
+            if record["reboot"] == "reboot_requested":
+                return Result("recommission_reboot_requested", "ok", record=record)
+            # Not accepted (an inhibitor, polkit, no bus): the operator restarts.
+            return Result("recommission_reboot_by_hand", "failed", record=record)
+
+        unattended("recommission.next", {"stage": name, "reason": "reboot"}, ask)
