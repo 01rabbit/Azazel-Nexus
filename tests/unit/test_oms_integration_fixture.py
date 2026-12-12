@@ -69,3 +69,20 @@ def test_review_requires_durable_intent_and_revocation_survives_audit_failure() 
         assert calls == []
         assert apply_review(peer, action="revoke", **(kwargs | {"reserve_ok": False})) == "AUDIT_RECONCILIATION_REQUIRED"
         assert calls == ["committed"]
+
+
+def test_registered_cohort_retains_failures_and_unstarted_blocks():
+    from tools.oms_pilot_evaluation import summarize_registered
+    roster = [dict(block=str(i), order=order) for i, order in enumerate(("ABCD", "BCDA", "CDAB", "DABC") * 3)]
+    completed = [dict(block="0", arm=arm, investigation_s="10", edge_p95_ms="2", quality="4", status="completed")
+                 for arm in "ABCD"]
+    failed = dict(block="1", arm="B", status="failed")
+    report = summarize_registered([*completed, failed], roster)
+    assert report["registered_blocks"] == 12
+    assert report["complete_case_summary"]["blocks"] == 1
+    assert report["incomplete_blocks"]["1"] == {"failed": ["B"], "missing": list("CDA")}
+    assert report["incomplete_blocks"]["2"]["missing"] == list("CDAB")
+    assert summarize_registered([], roster)["complete_case_summary"] is None
+    for rows, allocation in (([failed, failed], roster), ([failed | {"block":"99"}], roster), ([], roster[:-1])):
+        with pytest.raises(ValueError):
+            summarize_registered(rows, allocation)
