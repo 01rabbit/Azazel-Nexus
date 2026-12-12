@@ -159,6 +159,11 @@ def _inputs(root: Path) -> list[tuple[Path, str]]:
         (root / "packaging" / "azazel-nexus.preset", "packaging/azazel-nexus.preset"),
         (root / "packaging" / "tmpfiles.d" / "azazel-nexus-bootstrap.conf",
          "packaging/tmpfiles.d/azazel-nexus-bootstrap.conf"),
+        # The operator console launcher and its desktop entry (ADR-0028 D7).
+        (root / "packaging" / "console" / "azazel-nexus-console",
+         "packaging/console/azazel-nexus-console"),
+        (root / "packaging" / "console" / "azazel-nexus-console.desktop",
+         "packaging/console/azazel-nexus-console.desktop"),
         (
             root / "tools" / "stage_runtime_entrypoints.py",
             "tools/stage_runtime_entrypoints.py",

@@ -755,9 +755,13 @@ def main(
         help="print the read model (schema azazel-nexus/status-view/4) instead of the text",
     )
     sub.add_parser("health", help="units and the audit chain")
-    sub.add_parser(
+    ui_login_parser = sub.add_parser(
         "ui-login",
         help="print the read-only UI's current one-use login code (operator group only)",
+    )
+    ui_login_parser.add_argument(
+        "--raw", action="store_true",
+        help="print only the code (for the console launcher or a pipe); refusals go to stderr",
     )
     sub.add_parser(
         "bootstrap-deployment-preview",
@@ -855,7 +859,8 @@ def main(
     if args.command == "ui-login":
         from datetime import datetime
         from .ui_login import run as run_ui_login
-        return run_ui_login(stream, now=datetime.fromisoformat(_now()).timestamp())
+        return run_ui_login(stream, now=datetime.fromisoformat(_now()).timestamp(),
+                            raw=args.raw, err=error_stream)
 
     if args.command == "broker":
         from .broker_cli import run as run_broker

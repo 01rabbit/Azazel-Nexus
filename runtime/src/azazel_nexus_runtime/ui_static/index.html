@@ -146,7 +146,8 @@ SOFTWARE.
   <section id="login" class="login" hidden aria-labelledby="login-title">
     <img class="login-logo" src="/static/logo.png" width="720" height="465" alt="Azazel-Nexus">
     <h2 id="login-title">ログイン</h2>
-    <p>このホストの端末で <code>azazel-nexus ui-login</code> を実行し（azazel-operator グループが必要）、表示されたコードを入力してください。コードは 1 回限り・60 秒で失効します。</p>
+    <p>このホストのデスクトップで「Azazel-Nexus コンソール」を押すと、コードを入力せずにログインします。</p>
+    <p>端末からは <code>azazel-nexus ui-login</code> を実行し（azazel-operator グループが必要）、表示されたコードを入力してください。コードは 1 回限り・60 秒で失効します。</p>
     <form id="login-form" method="post" action="/api/login" autocomplete="off">
       <label for="login-code">ログインコード</label>
       <input id="login-code" name="code" type="text" inputmode="text" autocapitalize="characters" spellcheck="false" maxlength="32" required aria-describedby="login-msg">
