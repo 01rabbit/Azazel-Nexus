@@ -126,6 +126,22 @@ read. The WAN Suricata writes EVE to `/var/lib/azazel/wan-suricata/eve.json`
 (group `azedge`). Edge's enforcing unit, its protected flows and its own nft
 table are Edge's (First Defense, #513) and are not in this build.
 
+Two settings of Edge's enforcing unit follow from this build's files. Both
+were found on the pilot on 2026-12-13, when Edge read no alert and then
+refused every redirect.
+
+- The unit needs `SupplementaryGroups=azedge`. Edge runs as root with only
+  `CAP_NET_ADMIN`, so it cannot read past the EVE file's mode (`0640`, group
+  `azedge`) without the group. Without it Edge reads no alert at all and
+  logs no error.
+- The unit needs `AZAZEL_DECOY_EVIDENCE_OWNER=azdecoyproof`. The separation
+  evidence is written by `azdecoyproof`, not root, and Edge trusts an
+  evidence file only from root or its own user unless this names one more
+  owner ([Azazel-Edge#632](https://github.com/01rabbit/Azazel-Edge/pull/632),
+  not merged yet). Without it Edge decides the redirect and refuses it with
+  `decoy_separation_evidence_untrusted:untrusted_owner`. Edge resolves the
+  name once at start, so `azdecoyproof` must exist before Edge starts.
+
 ## Residue (D7)
 
 The removed design used the same table name. `tools/retired_residue_live.py`
