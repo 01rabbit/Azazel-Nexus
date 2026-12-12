@@ -1,0 +1,16 @@
+# OMS-021/022 pilot evidence worksheet (unmeasured)
+
+The owner-ratified pilot machine in the [deployment candidate table](deployment-candidates.md), actual HG-05 reserve, the First Light gates and explicit physical admission precede pilot operation. Record reviewer, UTC range, component SHAs, signed policy/fixture hashes, resource accounting and redacted evidence locations. Never record permanent device identifiers. This worksheet is for the admitted test operator.
+
+| Trial | Required observation |
+|---|---|
+| 10,000 approved synthetic cards with Japanese terms | Record query mix and raw latencies, p95 <=200 ms, independent citation checks, gaps and truncation |
+| Stop, freeze and restart the optional OMS path | Record Core and Edge continuity, deadlines and audit outcome |
+| Quota/inode exhaustion, withheld Core reserve | Optional work sheds before Core, widening refused, emergency revocation preserved |
+| Revoke during export; replay a restored disk | No stale release; latest independent checkpoint retained outside restore domain |
+| Power interruption before and after commit acknowledgment | Reboot and verify exact admissible generation and all committed bytes; no partial promotion |
+| 24 h and 72 h endurance | Record resource high-water marks, stop counts, unapproved outputs and service health |
+
+Pre-register at least 12 matched blocks (pilot, not powered for efficacy), equal allocation across ABCD/BCDA/CDAB/DABC orders, random assignment within order, and four comparable held-out cases per block. A=no memory, B=log search, C=verified local memory, D=approved transferred memory. Fix policy, hardware, workload and adjudication rubric in advance. Keep operators blind to scenario answers. Independent reviewer scores evidence traceability, correct judgment, counterevidence handling and scope (one point each). Include all failures and incomplete blocks; report incomplete cohorts separately and do not impute values.
+
+Record block,arm,investigation_s,edge_p95_ms,quality in CSV and run `python tools/oms_pilot_evaluation.py observations.csv`. Report all blocks and median paired changes against A, plus per-block range; retain raw timing series. Targets: investigation time reduction >=30%, Edge p95 increase <=5%, no drop in judgment score, zero observed unauthorized results/stops, all citations traceable or disclosed as missing. These are acceptance targets, not a claim about operational effectiveness. Evidence and independent review required before marking either work item complete.
