@@ -310,7 +310,8 @@ the grantable `azazel-auditd-loop.service`, `azazel-edge-core.service`,
 `azazel-edge-probed.service`, `azazel-incident-explaind.service`,
 `azazel-edge-intaked.service`,
 `azazel-mio-entryd.service`, `azazel-mio-referenced.service`,
-`azazel-knowledge-lited.service`, and the Edge-directed decoy's
+`azazel-knowledge-lited.service`, M.I.O. advice's `azazel-mio-advised.service`
+(ADR-0030), and the Edge-directed decoy's
 `azazel-decoy-shape.service`, `azazel-decoy.service`,
 `azazel-wan-suricata.service` and `azazel-decoy-evidence.service`
 ([ADR-0029](../adr/0029-edge-directed-decoy.md); they start only when the

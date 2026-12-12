@@ -80,6 +80,7 @@ ACTIVATION_UNIT_ALLOWLIST = (
     "azazel-edge-probed.service",
     "azazel-incident-explaind.service",
     "azazel-knowledge-lited.service",
+    "azazel-mio-advised.service",
     "azazel-mio-entryd.service",
     "azazel-mio-referenced.service",
     "azazel-wan-suricata.service",

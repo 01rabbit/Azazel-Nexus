@@ -97,6 +97,11 @@ __all__ = [
     "PLANNED_FABRIC_MODULES",
     "REQUIRED_FABRIC_MODULES",
     "IdentityUnavailable",
+    "LOOP_MODELS",
+    "LOOP_REFUSALS",
+    "LoopValidation",
+    "loop_wire_version",
+    "validate_loop_record",
     "InventoryProjection",
     "Projection",
     "CONFIRMATION_METHODS",
@@ -1388,3 +1393,100 @@ def project_explanation(record) -> Projection:
         return Projection(available=False, reason="explanation claim projection unavailable")
     return Projection(available=True, reason="", fabric_version=fabric.__version__,
                       view=ExplanationProjection(claim_set=view, evidence_refs=refs))
+
+
+# --- The linked loop's records (ADR-0030 D2) --------------------------------
+#
+# Fabric publishes record families and leaves routing, admission, versioning
+# and audit to the product ("Fabric describes; it does not authenticate, sign,
+# route, admit, infer or enforce", `azazel_fabric.knowledge_context`). So the
+# loop's registry is Nexus's (`azazel_nexus.loop_protocol`), and every record
+# it admits is validated here, by the pinned Fabric model, and nowhere else.
+# A wire version is read from the pinned model's own `schema_version`
+# default, never restated (ADR-0030 F1: Fabric has no machine-readable table).
+
+#: The Fabric models the loop's record classes name, and the module each one
+#: lives in at the pin.
+LOOP_MODELS = {
+    "Claim": "azazel_fabric.mio_contracts",
+    "SituationFrame": "azazel_fabric.mio_contracts",
+    "AdvisoryResult": "azazel_fabric.mio_contracts",
+    "InteractionObservation": "azazel_fabric.deception_contracts",
+}
+
+#: The fixed refusal words of `validate_loop_record`.
+LOOP_REFUSALS = ("fabric_unavailable", "unknown_schema_version", "record_invalid")
+
+
+@dataclass(frozen=True)
+class LoopValidation:
+    """One record checked against its pinned Fabric model.
+
+    `record` is Fabric's own JSON dump of the validated model, and `digest`
+    the SHA-256 of Fabric's canonical bytes for it (`canonical_mio_json`).
+    Both are None exactly when `ok` is False, and `reason` is then one of
+    `LOOP_REFUSALS`.
+    """
+
+    ok: bool
+    reason: str
+    schema_version: str | None = None
+    digest: str | None = None
+    record: Any = None
+
+
+def _loop_model(name: str):
+    """The pinned Fabric model class for `name`, or None."""
+    module = LOOP_MODELS.get(name)
+    if module is None:
+        return None
+    fabric, _failure = _import_fabric()
+    if fabric is None or getattr(fabric, "__version__", None) != FABRIC_PIN.lstrip("v"):
+        return None
+    try:
+        from azazel_fabric.deception_contracts import InteractionObservation  # noqa: PLC0415
+        from azazel_fabric.mio_contracts import AdvisoryResult, Claim, SituationFrame  # noqa: PLC0415
+    except ImportError:
+        return None
+    return {"Claim": Claim, "SituationFrame": SituationFrame, "AdvisoryResult": AdvisoryResult,
+            "InteractionObservation": InteractionObservation}[name]
+
+
+def loop_wire_version(name: str) -> str | None:
+    """The wire version the pinned Fabric model declares, or None without it."""
+    model = _loop_model(name)
+    if model is None:
+        return None
+    field = getattr(model, "model_fields", {}).get("schema_version")
+    default = getattr(field, "default", None)
+    return default if isinstance(default, str) else None
+
+
+def validate_loop_record(name: str, payload: Any) -> LoopValidation:
+    """Validate one loop record with the pinned Fabric model.
+
+    Refuses, with a fixed word and never library text: a missing or
+    different Fabric (`fabric_unavailable`: an unvalidated record is not
+    passed on), a `schema_version` other than the pinned model's
+    (`unknown_schema_version`), and anything the model, Fabric's directive
+    scan or its canonical form refuses (`record_invalid`).
+    """
+    model = _loop_model(name)
+    wire = loop_wire_version(name)
+    if model is None or wire is None:
+        return LoopValidation(False, "fabric_unavailable")
+    if type(payload) is not dict:
+        return LoopValidation(False, "record_invalid")
+    if payload.get("schema_version") != wire:
+        return LoopValidation(False, "unknown_schema_version")
+    try:
+        import hashlib  # noqa: PLC0415
+
+        from azazel_fabric.mio_contracts import assert_no_mio_directives, canonical_mio_json  # noqa: PLC0415
+
+        record = model.model_validate(payload).model_dump(mode="json")
+        assert_no_mio_directives(record)
+        digest = hashlib.sha256(canonical_mio_json(record).encode("utf-8")).hexdigest()
+    except Exception:  # noqa: BLE001 -- a fixed word, never Fabric's message
+        return LoopValidation(False, "record_invalid")
+    return LoopValidation(True, "", schema_version=wire, digest=digest, record=record)
