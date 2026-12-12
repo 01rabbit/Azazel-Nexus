@@ -209,7 +209,7 @@ def test_nothing_is_applied_until_an_operator_saves_something(tmp_path):
     now[0] += 1000
     service.tick()
     data = _state(service)
-    assert data["configured"] is False and data["default_role"] is None and data["limits"] is False
+    assert data["configured"] is False and data["default_role"] == "user" and data["limits"] is False
     assert fake.batches == [] and _events(ledger) == []
 
 
@@ -230,7 +230,8 @@ def test_a_device_s_role_puts_its_ceilings_on_br0_only_and_is_recorded(tmp_path)
             "action gact pass") in lines
     assert ("filter add dev br0 parent ffff: protocol ip prio 2 u32 match ip src 172.16.0.10/32 "
             "action police rate 512kbit burst 16000 drop") in lines
-    # The unregistered device and the lease outside the bridge's network are not limited.
+    # The unregistered device is in the default class (利用者, owner 2026-12-12),
+    # not one of its own; the lease outside the bridge's network is ignored.
     assert "172.16.0.11" not in batch and "198.51.100.7" not in batch
     # Only tc and ip, never nft, never another interface.
     assert {argv[0] for argv in fake.calls} <= {TC, IP}
@@ -272,7 +273,8 @@ def test_role_ceilings_change_every_device_of_the_role(tmp_path):
     assert reply["code"] == "bw_saved"
     batch = fake.batches[-1]
     assert batch.count("htb rate 2000kbit ceil 2000kbit") == 2
-    assert "ingress" not in batch.replace("qdisc del dev br0 ingress", "")
+    # No upload ceiling for the role: both pass the default role's policer.
+    assert batch.count("action gact pass") == 3 and batch.count("police") == 1
 
 
 def test_pause_removes_only_its_own_qdiscs_and_resume_puts_them_back(tmp_path):
@@ -298,7 +300,9 @@ def test_forgetting_a_device_returns_it_to_the_default(tmp_path):
     laptop = _device(_state(service), "172.16.0.10")["id"]
     _set(service, {"devices": {laptop: {"name": "", "role": "guest"}}})
     assert _set(service, {"devices": {laptop: None}})["code"] == "bw_saved"
-    assert fake.batches[-1] == "qdisc del dev br0 root\nqdisc del dev br0 ingress\n"
+    batch = fake.batches[-1]
+    assert "172.16.0.10/32" not in batch  # back in the default role's class (利用者)
+    assert "classid a28:10 htb rate 5000kbit ceil 5000kbit" in batch
     assert _set(service, {"devices": {laptop: None}})["code"] == "bw_device_unknown"
     assert _set(service, {"devices": {"0123456789abcdef": {"name": "", "role": "guest"}}})["code"] == (
         "bw_device_unknown")
@@ -403,6 +407,24 @@ def test_an_ingress_qdisc_left_from_another_boot_is_not_taken_as_its_own(tmp_pat
     (tmp_path / "boot_id").write_text("99999999-2222-3333-4444-555555555555\n")
     _set(service, {"roles": {"guest": {"down_kbit": 1000, "up_kbit": 256}}})
     assert "qdisc del dev br0 ingress" not in fake.batches[-1]
+
+
+def test_a_bridge_still_coming_up_after_boot_is_retried_not_recorded(tmp_path):
+    bw, fake, _, now = _bw(tmp_path)
+    service, ledger = _service(tmp_path, bw)
+    laptop = _device(_state(service), "172.16.0.10")["id"]
+    _set(service, {"devices": {laptop: {"name": "", "role": "guest"}}})
+    count = len(_events(ledger))
+    fake.bridge = False
+    now[0] = 10.0  # ten seconds after a boot
+    bw._next = 0.0
+    service.tick()
+    assert len(_events(ledger)) == count
+    fake.bridge = True
+    fake.qdiscs = ["qdisc noqueue 0: root refcnt 2"]
+    now[0] += ops_contract.BW_RECONCILE_S
+    service.tick()
+    assert _events(ledger)[-1]["result"] == "bw_reapplied"
 
 
 def test_a_lasting_failure_is_recorded_once(tmp_path):

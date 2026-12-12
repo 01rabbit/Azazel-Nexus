@@ -26,9 +26,10 @@ change, no shell):
 
 A ceiling applies to each device of the role, not to the role as a whole
 (the field console prototype shared one download class per role). A device
-nobody registered gets the default role the operator chose, or no limit,
-which is where a new node starts; until the operator saves something,
-nothing is applied at all.
+nobody registered gets the default role, 利用者 (`user`) unless the operator
+chooses another or none. Until an operator saves something in the console,
+nothing is applied at all (the limits are a person's setting, D8); from then
+on they apply at every boot.
 
 Coexistence with the decoy (ADR-0029)
 -------------------------------------
@@ -61,8 +62,10 @@ after a change, it renders what the configuration and the current leases
 ask for and, when that differs from what it last applied this boot or its
 qdiscs are gone, applies it again and records that in the ledger as an
 unattended `bw.set`. A failure is recorded once per distinct cause, not on
-every tick. The limits are not in force while `az-opsd` is not running
-(after a boot, until the console's first request starts it).
+every tick, and a reason that is normal while the node comes up after a
+boot (`BOOT_GRACE_S`) is only retried. `azazel-opsd.socket` wants the
+service, so once operations are enabled `az-opsd` starts at boot and puts
+the saved limits back without a console request.
 
 IPv4 only: the filters match IPv4 addresses. IPv6 traffic to the LAN goes to
 the default class; IPv6 uploads are not policed.
@@ -121,6 +124,14 @@ BW_APPLIED = f"{OPS_STATE_DIRECTORY}/bandwidth-applied.json"
 CONFIG_SCHEMA = "azazel-ops-bandwidth/v1"
 APPLIED_SCHEMA = "azazel-ops-bandwidth-applied/v1"
 ROLE_IDS = tuple(role for role, _, _ in BW_DEFAULT_ROLES)
+#: The role of a device nobody registered, until the operator chooses
+#: another or none (owner decision 2026-12-12: 利用者, not unlimited).
+DEFAULT_ROLE = "user"
+#: Reasons that are normal while the node is still coming up after a boot
+#: (the bridge, its address or dnsmasq not there yet): not recorded as a
+#: failure within this many seconds of boot, only retried.
+BOOT_GRACE_S = 300
+_BOOT_REASONS = frozenset({"lan_missing", "lan_no_address", "leases_unreadable"})
 #: The htb root's handle (hex, "ADR 28"): what tells this module's root apart.
 ROOT = "a28"
 NAME_MAX = 32
@@ -210,8 +221,9 @@ def validate_set_argument(arguments: Mapping) -> dict:
 
 
 def initial_config() -> dict:
-    """Where a node starts: the default ceilings, no device, no default role."""
-    return {"schema": CONFIG_SCHEMA, "enabled": True, "default_role": None, "devices": {},
+    """Where a node starts: the default ceilings, no device, and a device nobody
+    registered in the role `user` (owner decision 2026-12-12)."""
+    return {"schema": CONFIG_SCHEMA, "enabled": True, "default_role": DEFAULT_ROLE, "devices": {},
             "roles": {role: {"down_kbit": down, "up_kbit": up}
                       for role, down, up in BW_DEFAULT_ROLES}}
 
@@ -715,7 +727,8 @@ class Bandwidth:
             reason = "tools_unavailable"
         else:
             reason = None
-        plan = render(config, leases or {}, lan_ipv4) if ok else Plan()
+        # Nothing is applied before an operator saves a setting (D8).
+        plan = render(config, leases or {}, lan_ipv4) if ok and configured else Plan()
         if reason is None:
             reason = _foreign(plan, qdiscs, applied.get("ingress") is True)
         effective = _effective(plan, reason)
@@ -810,6 +823,8 @@ class Bandwidth:
                 unattended("bw.set", {"reason": "reconcile"},
                            lambda: Result("bw_reapplied", "ok", record=record))
             return
+        if outcome.get("reason") in _BOOT_REASONS and self.monotonic() < BOOT_GRACE_S:
+            return  # the bridge or dnsmasq is still coming up: retried, not recorded
         self._failed(unattended, "bw_reapply_failed", record)
 
     def _failed(self, unattended, code: str, record: dict) -> None:

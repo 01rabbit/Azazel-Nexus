@@ -7,9 +7,13 @@ only beside a unit from `ops_contract.RESTARTABLE_UNITS`, and the network role
 card on NOC (a plan on each change, apply with one confirmation, the countdown
 with confirm and undo, the fresh-login refusal, no hardware address) with the
 pending bar above every screen (on another screen, after a reload, never in a
-demonstration), and the bandwidth card on NOC (a device's role and name, the
-roles' ceilings, pause and resume, each one press and one confirmation, no
-hardware address). The static checks pin the labels to the contract the server uses.
+demonstration), the re-commissioning card below it (shown only when the
+roles confirmed there need it or a run is in progress; the helper's absence
+said with no button; one press and one confirmation per stage; the payload
+saved as a file; the pasted signature checked for shape and sent with the
+digest the card showed; no press while the node waits for a reboot), and the bandwidth card on NOC (a
+device's role and name, the roles' ceilings, pause and resume, each one press
+and one confirmation, no hardware address). The static checks pin the labels to the contract the server uses.
 """
 
 from __future__ import annotations
@@ -55,6 +59,10 @@ def test_labels_carry_the_bandwidth_role_words_and_reasons():
     assert json.loads(roles) == [role for role, _, _ in ops_contract.BW_DEFAULT_ROLES]
 
 
+def test_labels_carry_the_recommissioning_stage_words():
+    assert _labels()["ops"]["recommission_stages"] == ops_contract.RECOMMISSION_STAGES_JA
+
+
 def test_the_page_asks_only_the_console_s_operation_routes():
     script = (STATIC / "app.js").read_text(encoding="utf-8")
     posts = set(re.findall(r'request\("POST", "(/api/ops/[^"]+)"', script))
@@ -79,7 +87,8 @@ def _model(tmp_path: Path) -> Path:
 
 
 @pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
-@pytest.mark.parametrize("mode,expected", [("live", 24), ("demo", 7), ("net", 32), ("bw", 25)])
+@pytest.mark.parametrize("mode,expected", [("live", 24), ("demo", 7), ("net", 32), ("recommission", 19),
+                                           ("bw", 25)])
 def test_operation_buttons_against_a_stub_dom(tmp_path, mode, expected):
     out = subprocess.run(
         ["node", str(Path(__file__).with_name("ui_ops_harness.js")), str(STATIC / "app.js"),

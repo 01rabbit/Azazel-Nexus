@@ -1674,6 +1674,14 @@ def render_ops_socket() -> str:
     service gets the listener (fd 3) and handles one request at a time.
     `WantedBy=sockets.target`; the preset says `disable`, so only an
     operator's `systemctl enable` makes it listen at boot.
+
+    `Wants=` the service (owner decision 2026-12-12 on ADR-0028 D6 d): once
+    the socket is enabled, `az-opsd` starts at boot, not at the console's
+    first request, so the bandwidth limits an operator saved are on the LAN
+    without anyone opening the console. The service is still the same
+    unprivileged `azops` process with the listener systemd passes; this adds
+    no unit, account or capability, and does not involve the activation
+    controller or its pass.
     """
 
     return "\n".join((
@@ -1685,6 +1693,8 @@ def render_ops_socket() -> str:
         "[Unit]",
         "Description=Azazel-Nexus operator console operations (local socket)",
         "Documentation=https://github.com/01rabbit/Azazel-Nexus/blob/main/docs/adr/0028-operator-console-operations.md",
+        "# Starts az-opsd at boot so that the saved bandwidth limits apply without a request.",
+        f"Wants={OPS_UNIT}",
         "",
         "[Socket]",
         f"ListenStream={OPS_LISTEN_STREAM}",

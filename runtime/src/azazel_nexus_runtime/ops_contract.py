@@ -20,11 +20,19 @@ The verbs (ADR-0028 D6, this PR's part):
 | `bw.state` | no | the LAN's devices, their roles and the roles' ceilings (read-only, not recorded) |
 | `bw.set` | no | change role ceilings, a device's name and role, or pause the limits, and apply |
 
+| `recommission.state` | no | the re-commissioning run, what the console changed since the last one (read-only, not recorded) |
+| `recommission.start` | yes | start a run (`full` or `renew`) and its first stage |
+| `recommission.next` | yes | the current stage; a signature stage takes the pasted signature and the payload SHA-256 the operator saw |
+| `recommission.payload` | no | the payload waiting for a signature, for the operator to sign off the node |
+| `recommission.cancel` | no | call the run off before the activation approval is replaced |
+
 Undoing is never behind a fresh login: it is the safe direction, and the
-automatic revert does it anyway. Bandwidth (D6 d, D8) needs the session only
-(D4): it is standing configuration an operator sets, applied by
-`ops_bandwidth` on the protected LAN's bridge only, and undone by setting
-the earlier value again or pausing. Re-commissioning (D6 b) is a later PR.
+automatic revert does it anyway. Re-commissioning (D6 b, `ops_recommission`)
+waits for ADR-0031: every root step goes to a helper that is absent in this
+build, so a start is refused and nothing changes. Bandwidth (D6 d, D8)
+needs the session only (D4): it is standing configuration an operator sets,
+applied by `ops_bandwidth` on the protected LAN's bridge only, and undone by
+setting the earlier value again or pausing.
 
 Every result code maps to one plain Japanese sentence that says what to do
 next (D7, `RESULT_SENTENCES_JA`). The UI's labels take their wording from
@@ -49,6 +57,7 @@ __all__ = [
     "OPS_SOCKET_DIRECTORY",
     "OPS_STATE_DIRECTORY",
     "RECORD_FIELDS",
+    "RECOMMISSION_STAGES_JA",
     "RECORDS_LIMIT",
     "RESTARTABLE_UNITS",
     "RESULT_SENTENCES_JA",
@@ -118,6 +127,11 @@ VERBS = {
     "net.rollback": False,
     "bw.state": False,
     "bw.set": False,
+    "recommission.state": False,
+    "recommission.start": True,
+    "recommission.next": True,
+    "recommission.payload": False,
+    "recommission.cancel": False,
 }
 
 #: The console's routes, each one verb (POST).
@@ -129,6 +143,10 @@ UI_ROUTES = {
     "/api/ops/net-confirm": "net.confirm",
     "/api/ops/net-rollback": "net.rollback",
     "/api/ops/bw-set": "bw.set",
+    "/api/ops/recommission-start": "recommission.start",
+    "/api/ops/recommission-next": "recommission.next",
+    "/api/ops/recommission-payload": "recommission.payload",
+    "/api/ops/recommission-cancel": "recommission.cancel",
 }
 
 #: The console's read-only routes (GET), each one verb with no arguments.
@@ -136,6 +154,7 @@ UI_GET_ROUTES = {
     "/api/ops/records": "records.recent",
     "/api/ops/net-state": "net.state",
     "/api/ops/bw-state": "bw.state",
+    "/api/ops/recommission-state": "recommission.state",
 }
 
 #: How many records `records.recent` returns, newest first.
@@ -194,6 +213,33 @@ RESULT_SENTENCES_JA = {
     "bw_unavailable": "帯域の設定を読み書きできなかったので、管理者に連絡してください。",
     "bw_reapplied": "端末のアドレスの変化に合わせて、帯域の上限をかけ直しました。",
     "bw_reapply_failed": "帯域の上限をかけ直せなかったので、管理者に連絡してください。",
+    # Re-commissioning (D6 b, ADR-0031 proposed).
+    "recommission_state_read": "組み直しの状態を表示しています。",
+    "recommission_helper_absent": "この版には組み直しの処理を実行する仕組みがまだなく何も変えなかったので、管理者に連絡してください。",
+    "recommission_running": "組み直しはすでに進んでいるので、下に表示された段の「進める」を押してください。",
+    "recommission_no_roles": "この画面で確定したネットワークの役割がないので、先に役割を反映して確定してください。",
+    "recommission_sign_needed": "署名用のデータを保存して管理用の端末で署名し、できた署名をここに貼って「進める」を押してください。",
+    "recommission_stage_done": "この段が終わったので、次の段の「進める」を押してください。",
+    "recommission_stage_changed": "画面の表示が古くなっていたので、読み込み直してからもう一度押してください。",
+    "recommission_signature_missing": "署名が貼られていないので、管理用の端末で作った署名を貼ってから押してください。",
+    "recommission_payload_changed": "署名したデータが今のものと違うので、データを保存し直して署名し直してください。",
+    "recommission_signature_refused": "署名を確かめられず何も変えなかったので、登録済みの鍵で今のデータに署名し直してください。",
+    "recommission_step_failed": "この段の処理が失敗したので、少し待ってからもう一度押し、また失敗したら管理者に連絡してください。",
+    "recommission_reboot_by_hand": "装置を再起動してください（再起動のあとログインし直すと、この画面が続きから進みます）。",
+    "recommission_pass_running": "起動時の承認処理がまだ終わっていないので、1分ほど待ってからもう一度押してください。",
+    "recommission_boot_unknown": "装置の起動の識別を読めなかったので、管理者に連絡してください。",
+    "recommission_done": "組み直しが終わったので、状態の画面で観測が動いているか確かめてください。",
+    "recommission_done_withheld": "組み直しは終わりましたが起動時に止められたサービスがあるので、状態の画面で理由を確かめてください。",
+    "recommission_nothing_to_sign": "いま署名するデータはないので、画面を読み込み直してください。",
+    "recommission_payload_ready": "署名用のデータを保存したので、管理用の端末で署名してください。",
+    "recommission_payload_too_large": "署名用のデータが大きすぎて画面から渡せないので、管理者に連絡してください。",
+    "recommission_payload_unavailable": "署名用のデータを読めなかったので、管理者に連絡してください。",
+    "recommission_cancelled": "組み直しを取りやめたので、必要になったらもう一度「組み直す」を押してください。",
+    "recommission_cannot_cancel": "承認を入れ替えたあとは取りやめられないので、最後の段まで進めてください。",
+    "recommission_cancel_failed": "取りやめの途中で失敗したので、すぐに管理者に連絡してください。",
+    "recommission_not_running": "進めている組み直しはないので、画面を読み込み直してください。",
+    "recommission_state_unreadable": "組み直しの記録を読めないので、管理者に連絡してください。",
+    "recommission_not_saved": "組み直しの状態を保存できず何も変えなかったので、管理者に連絡してください。",
 }
 
 #: Bandwidth (ADR-0028 D6 d, D8): the user roles, fixed in code, with the
@@ -228,6 +274,19 @@ BW_NOTES_JA = {
     "leases_unreadable": "端末へのアドレスの割り当てを読めないので、登録した端末を見分けられません。",
     "tc_failed": "帯域の設定を入れられなかったので、少しあとで自動でやり直します。",
     "tools_unavailable": "ネットワークの状態を読めなかったので、管理者に連絡してください。",
+}
+
+#: Re-commissioning stages (`ops_recommission.STAGES`): stage -> what the
+#: operator reads beside it.
+RECOMMISSION_STAGES_JA = {
+    "draft": "新しい構成の下書きを作る（署名が要ります）",
+    "proposal": "下書きの署名を確かめ、構成の提案を作る（署名が要ります）",
+    "activation": "守りの承認を作る（署名が要ります）",
+    "install": "承認の署名を確かめ、承認を入れ替える",
+    "reboot_1": "再起動 1/2（承認を読み込む）",
+    "reboot_2": "再起動 2/2（守りを起動する）",
+    "knowledge": "知識（Knowledge Lite）を登録し直す",
+    "verify": "最終確認",
 }
 
 #: Plan notes (`net.plan`, `net.apply`): code -> one sentence. Errors block

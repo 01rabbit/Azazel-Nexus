@@ -231,6 +231,9 @@ def main(argv=None) -> int:
     for name, value in facts.items():
         print(f"{name}: {value}")
     print(f"signature: {args.out} ({len(signature)} bytes, verified locally)")
+    # The same signature as text, for pasting into the operator console's
+    # re-commissioning card (ADR-0028 D6 b). A signature is not secret.
+    print(f"signature_hex: {signature.hex()}")
     return 0
 
 

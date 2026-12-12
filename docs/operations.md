@@ -708,7 +708,8 @@ The UI groups information by mission state rather than by internal service. Ever
 
 Status: **implemented, not verified.** Code and unit tests
 (`tests/unit/test_opsd.py`, `tests/unit/test_opsd_netroles.py`,
-`tests/unit/test_opsd_bandwidth.py`) only. Nothing
+`tests/unit/test_opsd_bandwidth.py`, `tests/unit/test_opsd_recommission.py`)
+only. Nothing
 has run on a systemd host with polkit, with `CAP_NET_ADMIN` as `azops`, or on
 the target hardware; whether polkit, systemd, `ip`, `nft` and `tc` allow and refuse
 exactly what is written here is a host's to show.
@@ -716,8 +717,9 @@ exactly what is written here is a host's to show.
 [ADR-0028](adr/0028-operator-console-operations.md) lets the operator console
 perform a fixed set of operations. This build has the operations service,
 service restart, the access point's joining details, network role
-assignment and the bandwidth limits an operator sets; re-commissioning comes
-in a later PR.
+assignment, the bandwidth limits an operator sets, and the unprivileged part of re-commissioning, which does
+nothing on a node until [ADR-0031](adr/0031-console-recommissioning-signing.md)
+is decided (below).
 
 - **Service.** `azazel-opsd.service` runs `az-opsd` as `azops`: not root, no
   supplementary group, `CAP_NET_ADMIN` only (bounding and ambient, for the
@@ -726,11 +728,13 @@ in a later PR.
   writing only `/var/lib/azazel/state/ops` (pinned by
   `hardening._check_ops_unit`; no other unit may hold `CAP_NET_ADMIN`). It is not governed and not enabled by the
   installer; `systemctl enable --now azazel-opsd.socket` makes it available,
-  and systemd starts it on the UI's first request. Only `az-ui` can reach the
+  and systemd starts it at boot (the socket wants it, for the bandwidth
+  limits) and otherwise on the UI's first request. Only `az-ui` can reach the
   socket ([operator UI](operator-ui.md#operations-adr-0028)).
 - **Verbs.** A fixed table: `service.restart`, `ap.details`, the read-only
-  `records.recent`, and `net.state`, `net.plan`, `net.apply`, `net.confirm`,
-  `net.rollback`, and `bw.state`, `bw.set`. Each validates its arguments; there is no shell and no
+  `records.recent`, `net.state`, `net.plan`, `net.apply`, `net.confirm`,
+  `net.rollback`, `recommission.state`, `.start`, `.next`, `.payload`,
+  `.cancel`, and `bw.state`, `bw.set`. Each validates its arguments; there is no shell and no
   free-form command or path.
 - **Service restart.** One unit from `ops_contract.RESTARTABLE_UNITS`: the
   intake, the explainer, Knowledge Lite, the M.I.O. entry and reference
@@ -816,6 +820,38 @@ in a later PR.
   an owner decision (ADR-0028 D3). Changing roles also leaves the signed
   commissioning behind: the gateway observation may stop until the node is
   commissioned again, and the plan says so.
+- **Re-commissioning** (D6 b, `ops_recommission`; waits for
+  [ADR-0031](adr/0031-console-recommissioning-signing.md), proposed). The
+  verbs `recommission.state`, `.start`, `.next`, `.payload` and `.cancel`
+  keep a run's stages in `/var/lib/azazel/state/ops/recommission.json`
+  (0600): `full` (draft, proposal, activation, install, two reboots,
+  Knowledge Lite, verify) or `renew` (activation, install, two reboots,
+  verify). `needed` means network roles were confirmed in the console after
+  the last re-commissioning `az-opsd` recorded as done; `az-opsd` cannot read
+  the signed record (encrypted, root) and does not compare against it. A
+  `full` run commissions exactly the roles confirmed there. Every root step
+  (the commissioning CLI, `az-activation`, the Knowledge Lite trust
+  enrollment) goes to a helper; **this build has none**, so a start answers
+  `recommission_helper_absent`, writes no state and changes nothing.
+  ADR-0031 asks the owner whether a fixed root oneshot may run those steps
+  (AGENTS.md allows no root unit but the activation controller). No signing
+  key is on the node: each signature stage keeps only the payload's purpose,
+  SHA-256 and size (the draft and proposal carry raw identity and stay in the
+  encrypted commissioning directory); the operator downloads the payload,
+  signs it with `tools/operator_sign.py`, which also prints the signature as
+  `signature_hex`, and pastes that back; `az-opsd` accepts it only with the
+  SHA-256 it showed and leaves the cryptographic check to the product's own
+  CLI verifiers. A reboot stage starts only after this boot's activation
+  pass wrote `/run/azazel-activation/last-pass`, records the boot id and asks
+  the operator to restart the machine (no reboot permission is granted;
+  ADR-0031 question 3); after the boot, `az-opsd` (started by the console's
+  next request) sees the new boot's pass summary, finishes the stage and
+  records that with no session. It never starts a pass and relies on one per
+  boot. A run can be called off until the activation approval is replaced.
+  The ledger keeps the stage, the payload SHA-256, the SHA-256 of the pasted
+  signature (not the signature) and the helper's answer; `verify` records the
+  granted count and the withheld units with their reasons from the pass
+  summary.
 - **Nexus decides nothing.** The roles are exactly what the operator chose;
   nothing is proposed from an alert or another record, and the ruleset is a
   fixed template (CONTRIBUTING.md).
@@ -852,9 +888,10 @@ and whether these `tc` lines load, and hold traffic to the ceilings, under
   absent. Edge remains the only authority that restricts a source because
   of what it did. A ceiling applies to each device of the role (the field
   console prototype shared one download class per role). A device nobody
-  registered gets the default role the operator chose, or no limit, which
-  is where a new node starts; until an operator saves something, `az-opsd`
-  applies nothing.
+  registered gets the default role: 利用者 (`user`) on a new node (owner
+  decision 2026-12-12), or another role or none if the operator chooses.
+  Until an operator saves something in the console, `az-opsd` applies
+  nothing; from then on the saved limits apply at every boot.
 - **Where it applies: `br0` only.** Download is an htb root `a28:` on
   `br0`'s egress: one class per limited device, chosen by a `u32` match on
   the address its DHCP lease gives now, a default class for the rest, and an
@@ -899,9 +936,15 @@ and whether these `tc` lines load, and hold traffic to the ceilings, under
   qdiscs and applies them again, and records an unattended `bw.set` with
   `{"reason": "reconcile"}` (`bw_reapplied`). A check that finds everything
   in place writes nothing; a lasting failure is recorded once.
-- **When they are not in force.** While `az-opsd` is not running: it is
-  socket-activated, so after a boot the limits come back when the console's
-  first request starts it, not at boot. While paused (**上限をすべて止める**):
+- **At boot.** `azazel-opsd.socket` has `Wants=azazel-opsd.service` (owner
+  decision 2026-12-12), so once an operator has enabled the socket,
+  `az-opsd` starts at boot and puts the saved limits on `br0` without a
+  console request. It is the same unprivileged service; no unit, account or
+  capability is added, and it does not depend on the activation pass. If
+  `br0`, its address or the lease file is not there yet, it retries every
+  30 s and records nothing for the first 300 s after boot.
+- **When they are not in force.** While `az-opsd` is not running (the
+  socket not enabled, or the service stopped by hand). While paused (**上限をすべて止める**):
   `az-opsd` removes its own qdiscs and keeps the settings. To remove them by
   hand: `sudo tc qdisc del dev br0 root` only if `tc qdisc show dev br0`
   shows `htb a28:`, and `sudo tc qdisc del dev br0 ingress` only if the

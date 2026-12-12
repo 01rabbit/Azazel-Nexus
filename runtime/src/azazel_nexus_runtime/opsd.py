@@ -42,7 +42,16 @@ The passphrase, a session id, a CSRF token or a login code is never written.
 operation and is not itself recorded. Nor are `net.state` and `net.plan`,
 which change nothing; `net.apply` records the plan's digest in its request
 and the steps, the applied ruleset's digest and the previous tables' digests
-in its result.
+in its result. Nor is `recommission.state`; `recommission.payload` is (the
+payload's purpose and SHA-256, never its bytes), and so is every stage of a
+re-commissioning run (`ops_recommission`): its stage, the payload SHA-256 the
+operator signed and the SHA-256 of the pasted signature (never the
+signature, never the payload), and the helper's answer.
+
+A reboot stage of re-commissioning is finished between requests, too, once
+this boot's activation pass has written its summary: an `ops.request` for
+`recommission.next` with `{"stage", "reason": "boot"}` and no session, then
+its `ops.result`.
 
 The bandwidth limits an operator saved are put back between requests when
 the DHCP leases move or the qdiscs are gone (`ops_bandwidth`, an unattended
@@ -61,6 +70,7 @@ from __future__ import annotations
 
 import argparse
 import collections
+import hashlib
 import json
 import os
 import pwd
@@ -77,7 +87,7 @@ from typing import Callable, Mapping, Optional
 
 from azazel_nexus.audit import AuditChainBroken, AuditLedger, AuditUnavailable
 
-from . import ops_bandwidth, ops_netroles
+from . import ops_bandwidth, ops_netroles, ops_recommission
 from .ops_contract import (
     FRESH_LOGIN_S,
     GOVERNED_RESTARTABLE_UNITS,
@@ -90,7 +100,7 @@ from .ops_contract import (
 )
 
 __all__ = ["HOSTAPD_CONF", "OpsService", "OpsVerb", "bw_verbs", "main", "net_verbs", "peer_allowed",
-           "read_ap_details", "read_ap_interface"]
+           "read_ap_details", "read_ap_interface", "recommission_verbs"]
 
 LISTEN_FD = 3
 LEDGER_SCHEMA = "azazel-ops/v1"
@@ -190,6 +200,8 @@ class OpsVerb:
     withhold_unrecorded: bool = False
     #: `run(arguments, request_id)`: the verb keeps the id with its own state.
     with_request_id: bool = False
+    #: The arguments as the request record shows them, when that differs.
+    recorded_arguments: Optional[Callable[[dict], dict]] = None
 
 
 def _no_arguments(arguments: Mapping) -> dict:
@@ -321,6 +333,46 @@ def bw_verbs(bw: "ops_bandwidth.Bandwidth") -> list[OpsVerb]:
                 lambda arguments: _outcome(bw.state(arguments)), recorded=False),
         OpsVerb("bw.set", VERB_FRESHNESS["bw.set"], _bw_set_arguments,
                 lambda arguments: _outcome(bw.set(arguments))),
+    ]
+
+
+def _recommission_arguments(check: Callable[[Mapping], dict]) -> Callable[[Mapping], dict]:
+    def validate(arguments: Mapping) -> dict:
+        try:
+            return check(arguments)
+        except ops_recommission.RecommissionInvalid:
+            raise Invalid("arguments") from None
+
+    return validate
+
+
+def _without_signature(arguments: dict) -> dict:
+    """The pasted signature is recorded by its SHA-256 only."""
+    shown = {name: value for name, value in arguments.items() if name != "signature"}
+    if "signature" in arguments:
+        shown["signature_sha256"] = hashlib.sha256(
+            bytes.fromhex(arguments["signature"])).hexdigest()
+    return shown
+
+
+def recommission_verbs(run: "ops_recommission.Recommission") -> list[OpsVerb]:
+    """`recommission.state`, `.start`, `.next`, `.payload`, `.cancel` (D6 b)."""
+
+    return [
+        OpsVerb("recommission.state", VERB_FRESHNESS["recommission.state"], _no_arguments,
+                lambda arguments: _outcome(run.state(arguments)), recorded=False),
+        OpsVerb("recommission.start", VERB_FRESHNESS["recommission.start"],
+                _recommission_arguments(ops_recommission.validate_mode),
+                lambda arguments: _outcome(run.start(arguments))),
+        OpsVerb("recommission.next", VERB_FRESHNESS["recommission.next"],
+                _recommission_arguments(ops_recommission.validate_next),
+                lambda arguments: _outcome(run.next(arguments)),
+                recorded_arguments=_without_signature),
+        # The payload is handed over only when its showing is recorded.
+        OpsVerb("recommission.payload", VERB_FRESHNESS["recommission.payload"], _no_arguments,
+                lambda arguments: _outcome(run.payload(arguments)), withhold_unrecorded=True),
+        OpsVerb("recommission.cancel", VERB_FRESHNESS["recommission.cancel"], _no_arguments,
+                lambda arguments: _outcome(run.cancel(arguments))),
     ]
 
 
@@ -498,7 +550,9 @@ class OpsService:
         if not self._append({
                 "schema": LEDGER_SCHEMA, "event_type": "ops.request",
                 "at": _now_iso(self.clock()), "request_id": request_id,
-                "verb": verb.name, "arguments": validated,
+                "verb": verb.name,
+                "arguments": (verb.recorded_arguments(validated) if verb.recorded_arguments
+                              else validated),
                 "session": session, "login_age_s": login_age}):
             _log("refused: ledger_unavailable")
             return {"code": "ledger_unavailable", "request_id": request_id}
@@ -533,13 +587,26 @@ def production_bandwidth() -> "ops_bandwidth.Bandwidth":
     return ops_bandwidth.Bandwidth(ops_bandwidth.BwHost())
 
 
+def production_recommission(ledger: AuditLedger) -> "ops_recommission.Recommission":
+    """The run, with no helper (ADR-0031 is not accepted): root steps are refused."""
+
+    def events() -> list:
+        return [entry.event for entry in ledger]
+
+    return ops_recommission.Recommission(
+        ledger_events=events, net_pending=lambda: os.path.lexists(ops_netroles.NET_PENDING))
+
+
 def production_verbs(ledger: AuditLedger,
                      net: Optional["ops_netroles.NetRoles"] = None,
-                     bw: Optional["ops_bandwidth.Bandwidth"] = None) -> dict[str, OpsVerb]:
+                     recommission: Optional["ops_recommission.Recommission"] = None,
+                     bw: Optional["ops_bandwidth.Bandwidth"] = None,
+                     ) -> dict[str, OpsVerb]:
     from .systemd_bus import UnitRestarter
 
     verbs = (restart_verb(UnitRestarter(), marker_present), ap_verb(read_ap_details),
              records_verb(ledger), *net_verbs(net or production_net_roles()),
+             *recommission_verbs(recommission or production_recommission(ledger)),
              *bw_verbs(bw or production_bandwidth()))
     return {verb.name: verb for verb in verbs}
 
@@ -621,12 +688,15 @@ def main(argv=None) -> int:
         _log("refused: no_inherited_listener")
         return 2
     net = production_net_roles()
+    recommission = production_recommission(ledger)
     bw = production_bandwidth()
-    service = OpsService(ledger=ledger, verbs=production_verbs(ledger, net, bw),
-                         tickers=(net.tick, bw.tick))
+    service = OpsService(ledger=ledger, verbs=production_verbs(ledger, net, recommission, bw),
+                         tickers=(net.tick, recommission.tick, bw.tick))
     # A pending apply from before a restart is reverted now if it is due
-    # (or forgotten, after a reboot); otherwise at its deadline. The
-    # bandwidth limits an operator saved are put on the LAN now.
+    # (or forgotten, after a reboot); otherwise at its deadline. A
+    # re-commissioning run waiting for a reboot continues once this boot's
+    # activation pass has run. The bandwidth limits an operator saved are
+    # put on the LAN now.
     service.tick()
     _log("serving")
     try:

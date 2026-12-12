@@ -307,7 +307,7 @@ in `ui_model.UI_SECTIONS`.
 
 Status: **implemented, not verified.** Unit tests only
 (`tests/unit/test_opsd.py`, `tests/unit/test_opsd_netroles.py`,
-`tests/unit/test_opsd_bandwidth.py`, and
+`tests/unit/test_opsd_bandwidth.py`, `tests/unit/test_opsd_recommission.py`, and
 `tests/unit/test_ui_ops_buttons.py` with `ui_ops_harness.js` for the page in a
 stub DOM); nothing has run on a systemd host with polkit, with `CAP_NET_ADMIN`
 as `azops`, on hardware, or with an operator.
@@ -325,6 +325,7 @@ equal to `ops_contract.RESULT_SENTENCES_JA`), beside the button.
 | Joining details | NOC, card Wi-Fi アクセスポイント | **接続情報を表示**: SSID, passphrase and a QR code drawn with DOM cells from `qr_rows` (no image, no `data:` URL). No confirmation, since nothing on the node changes. |
 | Network roles | NOC, card ネットワークの役割 | Picking a role is checked at once (no press); **確認** checks again. **反映**, then **反映する** in the confirmation. While unconfirmed, **確定** or **元に戻す**, one press each. See below. |
 | Bandwidth limits | NOC, card 帯域の上限（端末と役割） | A device's role or name: pick or type, **変更**, then **変更する**. A registered device: **登録を外す**, then **登録を外す** in the confirmation. The roles' ceilings and the role of unregistered devices: pick, **上限を反映**, then **反映する**. **上限をすべて止める** / **上限を再開**, each with one confirmation. See below. |
+| Re-commissioning | NOC, card 守りの組み直し, below the network roles, when the roles confirmed there need it or a run is in progress | **組み直す**, then **始める**; each later stage **進める：…**, then **進める**; **取りやめる** before the approval is replaced. Waits for [ADR-0031](adr/0031-console-recommissioning-signing.md); see below. |
 | Operations record | 復旧, card 操作の記録（最近） | none: read when the screen opens and every 30 s while it is shown; the newest 10, each with time, the operation in Japanese and its result sentence. A request with no result among the rows says so. |
 
 A restart button is drawn only for a unit in `ops_contract.RESTARTABLE_UNITS`
@@ -364,12 +365,17 @@ path); `ui_serve.py` still makes no socket.
 | `POST /api/ops/net-rollback` | `net.rollback` | `{}` |
 | `GET /api/ops/bw-state` | `bw.state` | none |
 | `POST /api/ops/bw-set` | `bw.set` | one of `{"devices": {"<id>": {"name", "role"} \| null}}` (one device), `{"roles": {"<role>": {"down_kbit", "up_kbit"}}, "default_role"?: "<role>" \| null}`, `{"enabled": true \| false}` |
+| `GET /api/ops/recommission-state` | `recommission.state` | none |
+| `POST /api/ops/recommission-start` | `recommission.start` (fresh) | `{"mode": "full" \| "renew"}` |
+| `POST /api/ops/recommission-next` | `recommission.next` (fresh) | `{"stage": "<the current stage>"}`, and for a signature stage also `"signature": "<128 hex>", "payload_sha256": "<the SHA-256 the card showed>"` |
+| `POST /api/ops/recommission-payload` | `recommission.payload` | `{}` |
+| `POST /api/ops/recommission-cancel` | `recommission.cancel` | `{}` |
 
 A POST needs the session and its CSRF token like logout. A verb flagged
-fresh in `ops_contract.VERBS` (`net.apply` and `net.confirm`;
-re-commissioning will be too) is refused with `login_again` when the
+fresh in `ops_contract.VERBS` (`net.apply`, `net.confirm`,
+`recommission.start` and `recommission.next`) is refused with `login_again` when the
 session's login is older than 900 s (D4), and nothing else is asked. Undoing
-(`net.rollback`) is never behind a fresh login. A saved fixture performs no operation
+(`net.rollback`, `recommission.cancel`) is never behind a fresh login. A saved fixture performs no operation
 (`demo_no_operations`). Each answer is `{"code", "message"}` with the code's
 one Japanese sentence from `ops_contract.RESULT_SENTENCES_JA` (D7), plus a
 `request_id` and, for `ap.details`, the SSID, passphrase, security and a QR
@@ -464,7 +470,8 @@ Below, each of the five roles (管理者, 運用者, 利用者, ゲスト, 制�
 `ops_contract.BW_DEFAULT_ROLES`) has a download and an upload selector with
 fixed steps (制限なし, 256 kbps … 100 Mbps; the service accepts 0 or 32 to
 1 000 000 kbit/s), and one more row chooses the role of a device nobody
-registered (制限なし on a new node). **上限を反映** sends only the changed rows;
+registered (利用者 on a new node, owner decision 2026-12-12; 制限なし can be
+chosen). **上限を反映** sends only the changed rows;
 its confirmation lists each change as 「ゲスト」を下り 1 Mbps・上り 512 kbps から
 下り 2 Mbps・上り 512 kbps に and says that a ceiling applies to each device of
 the role, how to undo it, and that the console's own traffic is never
@@ -480,6 +487,37 @@ fixture the card shows only `demo_no_operations`. A typed name survives the
 
 How `az-opsd` applies them, and how they live beside the decoy's shaping, is
 in [operations](operations.md#bandwidth-limits-adr-0028-d6-d).
+
+### Re-commissioning on NOC (D6 b, D7)
+
+Status: **implemented, not verified; does nothing on a node yet.** Stub DOM
+only (`ui_ops_harness.js` mode `recommission`). Every root step goes to a
+helper that this build does not have: [ADR-0031](adr/0031-console-recommissioning-signing.md)
+(proposed) asks the owner how signing and the root steps are to work. Until
+then the card says so in one sentence and offers no button.
+
+The card reads `recommission-state` when NOC opens and every 30 s while it
+is shown, and again after **確定** of network roles. It is drawn when
+`az-opsd` says re-commissioning is `needed` (roles were confirmed in this
+console after the last re-commissioning it recorded as done; it cannot read
+the signed record itself) or a run is in progress. It then shows when the
+roles were confirmed and that the gateway observation may stop until the node
+is commissioned again.
+
+A run lists its stages (済 / 次 / 再起動待ち / 未) from labels.json
+`ops.recommission_stages` (equal to `ops_contract.RECOMMISSION_STAGES_JA`).
+The current stage is one press, **進める：<stage>**, and one confirmation that
+says what changes and how it is undone. A stage that needs a signature shows
+what is signed (構成の下書き, 構成の提案 or 守りの承認), its SHA-256 and the
+`--purpose` for `tools/operator_sign.py`, **署名用データを保存** (one press:
+the payload is saved as a file; its showing is recorded), and one field for
+the signature as text (`signature_hex`, 128 hex digits, which
+`operator_sign.py` prints). A malformed signature is said in one sentence and
+not sent; the field keeps its text across the 5 s repaint and after a
+refusal of the signature, and is emptied after any other answer. The node
+holds no signing key. While the node waits for a reboot, the card says to
+restart the machine and log in again, and offers no press: `az-opsd`
+continues by itself once the new boot's activation pass has run.
 
 ## Enabling it on a node
 

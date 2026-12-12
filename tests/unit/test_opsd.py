@@ -537,8 +537,12 @@ def test_the_operations_socket_is_the_ui_group_s_and_the_service_unprivileged():
     socket_unit = render_ops_socket()
     for line in (f"ListenStream={ops_contract.OPS_SOCKET}", "SocketUser=azops",
                  "SocketGroup=azui", "SocketMode=0660", "Accept=no",
-                 "Service=azazel-opsd.service"):
+                 "Service=azazel-opsd.service", "Wants=azazel-opsd.service"):
         assert line in socket_unit.splitlines()
+    # Started at boot through its own socket only: no other dependency line.
+    assert [line for line in socket_unit.splitlines()
+            if line.startswith(("Wants=", "Requires=", "BindsTo=", "After=", "Before="))] == [
+        "Wants=azazel-opsd.service"]
     assert "ListenStream=127" not in socket_unit and "IPAddress" not in socket_unit
     service = render_unit(_ops_profile()).splitlines()
     for line in ("User=azops", "RestrictAddressFamilies=AF_UNIX AF_NETLINK",
@@ -599,6 +603,10 @@ def test_every_result_code_has_one_plain_sentence():
         "bw_state_read", "bw_saved", "bw_paused", "bw_resumed", "bw_saved_partly",
         "bw_saved_not_applied", "bw_device_unknown", "bw_unavailable", "bw_reapplied",
         "bw_reapply_failed"}
+    # Re-commissioning's codes: every one `ops_recommission` answers
+    # (test_opsd_recommission.py checks each is in the table).
+    recommission = Path(opsd.ops_recommission.__file__).read_text(encoding="utf-8")
+    produced |= set(re.findall(r'"(recommission_[a-z_]+)"', recommission))
     assert produced == set(RESULT_SENTENCES_JA)
     # Every code the service, the UI's client and the UI produce is in the table.
     runtime = REPO / "runtime" / "src" / "azazel_nexus_runtime"
