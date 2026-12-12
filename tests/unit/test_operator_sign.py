@@ -155,6 +155,8 @@ def test_activation_signature_verifies_on_the_node_path(tmp_path, key, capsys):
         assert line in lines
     # The commissioning evidence binding is checked, never printed.
     assert not any("c" * 64 in line or "binding" in line for line in lines)
+    # The signature as text, for the console's re-commissioning card.
+    assert f"signature_hex: {signature.hex()}" in lines
 
 
 def _v1():
