@@ -1,7 +1,10 @@
 # ADR-0029 · An Edge-directed decoy in the product
 
 Status: **accepted (2026-12-12), owner decision** (all questions answered as
-recommended). Nothing here is implemented on `main` yet. It answers the owner's choice of 2026-12-12 to make the decoy that
+recommended). Implementation: [deception](../deception.md), **implemented,
+not verified** (units, governance, decoy, table and delay, WAN Suricata,
+separation evidence, residue check); intake and display of the records are
+still to come. It answers the owner's choice of 2026-12-12 to make the decoy that
 runs on the pilot machine part of the product, instead of a prototype that
 the installer refuses.
 
@@ -115,6 +118,20 @@ enforcing.
 - Q4. The decoy's records (usernames and password lengths, never
   passwords) are kept **30 days**, then removed by the product.
 - Q5. ADR-0023's contact port is **closed**; this ADR replaces it.
+
+### On the implementation (2026-12-12, PR #567)
+
+- Q6. paramiko becomes a runtime dependency, pinned exact with its closure
+  in `runtime/pyproject.toml` and hash-pinned in both offline locks, so the
+  decoy's SSH completes a real handshake with its own host key and refuses
+  every password, as the prototype did: **yes**.
+- Q7. The four services are governed at tier `EDGE_BASELINE` (approval v2;
+  v3 stays retired) and are withheld unless the node has a signed gateway
+  path and a launchable Edge: **accepted**.
+- Q8, Q9. Whether the WAN Suricata runs without root, and whether Edge
+  accepts the separation evidence as written, are tested on the pilot after
+  merge and stay **not verified** until then. If Suricata needs root, root
+  is not added; that part stops and returns to the owner (D4).
 
 ## Consequences
 

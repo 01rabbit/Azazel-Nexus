@@ -215,6 +215,7 @@ def test_no_unit_is_allowed_an_internet_family():
     | Nexus#98 | two may, and the second is a **different field** |
     | ADR-0014 | one again: the remote inference transport and its field were removed |
     | ADR-0016 | none again: the artifact fetcher and its field were removed |
+    | ADR-0029 | still none; one governed unit, the WAN Suricata, takes `AF_PACKET` |
 
     The two exemptions were the remote inference transport
     (`is_inference_transport`, removed on 2026-12-02 with ADR-0014) and the
@@ -229,7 +230,12 @@ def test_no_unit_is_allowed_an_internet_family():
         families = _settings(profile.unit)["RestrictAddressFamilies"]
         assert len(families) == 1
         allowed = set(families[0].split())
-        assert "AF_PACKET" not in allowed
+        if profile.unit == "azazel-wan-suricata.service":
+            # ADR-0029 D4: the WAN Suricata reads packets (AF_PACKET), pinned
+            # in `_check_decoy_unit`. Still no internet family.
+            assert allowed == {"AF_UNIX", "AF_NETLINK", "AF_PACKET"}
+        else:
+            assert "AF_PACKET" not in allowed
         assert allowed & {"AF_INET", "AF_INET6"} == set(), profile.unit
 
 
@@ -277,10 +283,15 @@ def test_only_commissioning_and_activation_readers_are_allowed_netlink():
     commissioning result. Keep this explicit expansion bounded to two units.
     """
 
+    # ADR-0029 D4: the decoy's table and delay (nft and tc speak netlink,
+    # CAP_NET_ADMIN) and the WAN Suricata are pinned in `_check_decoy_unit`
+    # and tested in test_decoy.py.
+    decoy_netlink = ("azazel-decoy-shape.service", "azazel-wan-suricata.service")
     with_netlink = [
         profile.unit
         for profile in PROFILES
         if "AF_NETLINK" in _settings(profile.unit)["RestrictAddressFamilies"][0]
+        and profile.unit not in decoy_netlink
     ]
     assert with_netlink == ["azazel-activated.service", "azazel-commissiond.service"]
     for unit in with_netlink:
@@ -326,6 +337,14 @@ def test_every_unit_but_the_controller_has_an_empty_capability_bounding_set():
         if profile.unit == "azazel-activated.service":
             continue
         settings = _settings(profile.unit)
+        if profile.unit in ("azazel-decoy-shape.service", "azazel-wan-suricata.service"):
+            # ADR-0029 D4, pinned in `_check_decoy_unit`: not root, so the
+            # ambient set equals the bounding set.
+            expected = {"azazel-decoy-shape.service": ["CAP_NET_ADMIN"],
+                        "azazel-wan-suricata.service": ["CAP_NET_RAW CAP_NET_ADMIN"]}
+            assert settings["CapabilityBoundingSet"] == expected[profile.unit]
+            assert settings["AmbientCapabilities"] == expected[profile.unit]
+            continue
         assert settings["CapabilityBoundingSet"] == [""]
         assert settings["AmbientCapabilities"] == [""]
         if profile.unit == "azazel-commissiond.service":
@@ -360,6 +379,8 @@ def test_capabilities_and_supplementary_groups_have_an_exact_allowlist():
     }
     assert widened == {
         "azazel-edge-gateway.service",
+        # ADR-0029 D4: the decoy's table and delay, and the WAN Suricata.
+        "azazel-decoy-shape.service", "azazel-wan-suricata.service",
         "azazel-activated.service", "azazel-commissiond.service",
         "azazel-mio-entryd.service",
         "azazel-mio-referenced.service",
@@ -456,6 +477,11 @@ def test_overlay_write_scope_and_boot_provisioning_order_are_controller_only():
 #: hosts left with ADR-0014 and ADR-0016.)
 GRANT_LOOP_UNITS = frozenset({
     "azazel-auditd-loop.service",
+    # ADR-0029: the Edge-directed decoy's four governed parts.
+    "azazel-decoy-shape.service",
+    "azazel-decoy.service",
+    "azazel-wan-suricata.service",
+    "azazel-decoy-evidence.service",
     "azazel-edge-core.service",
     "azazel-edge-gateway.service",
     "azazel-edge-intaked.service",
@@ -626,6 +652,12 @@ def test_systemd_runtime_directory_is_separate_from_persistent_socket_tree():
             assert "RuntimeDirectory" not in settings
             continue
         mode = settings["RuntimeDirectoryMode"][0]
+        if profile.unit in ("azazel-decoy-shape.service", "azazel-decoy-evidence.service"):
+            # ADR-0029: the WAN file and Edge's separation evidence are read
+            # by other accounts (the WAN Suricata, the evidence check, Edge);
+            # neither holds a secret.
+            assert int(mode, 8) == 0o755
+            continue
         assert int(mode, 8) == 0o750
 
 
@@ -690,6 +722,10 @@ def test_the_shared_hardening_is_applied_to_every_unit_without_exception():
             if (key == "CapabilityBoundingSet"
                     and profile.unit == "azazel-activated.service"):
                 value = "CAP_DAC_READ_SEARCH"
+            if key in ("CapabilityBoundingSet", "AmbientCapabilities") and profile.unit in (
+                    "azazel-decoy-shape.service", "azazel-wan-suricata.service"):
+                # ADR-0029 D4, pinned in `_check_decoy_unit`.
+                value = " ".join(profile.capability_bounding_set)
             assert settings.get(key) == [value], (
                 f"{profile.unit} sets {key} to {settings.get(key)} and the "
                 f"shared declaration says {value!r}"

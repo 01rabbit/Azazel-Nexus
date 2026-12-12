@@ -73,6 +73,10 @@ class UnitKey(str, Enum):
     MIO_ENTRY = "mio-entry"
     MIO_REFERENCE = "mio-reference"
     KNOWLEDGE_LITE = "knowledge-lite"
+    DECOY_SHAPE = "decoy-shape"
+    DECOY = "decoy"
+    WAN_SURICATA = "wan-suricata"
+    DECOY_EVIDENCE = "decoy-evidence"
 
 
 #: The whole mapping, and it is not configurable.
@@ -93,6 +97,10 @@ UNIT_NAMES: dict[UnitKey, str] = {
     UnitKey.MIO_ENTRY: "azazel-mio-entryd.service",
     UnitKey.MIO_REFERENCE: "azazel-mio-referenced.service",
     UnitKey.KNOWLEDGE_LITE: "azazel-knowledge-lited.service",
+    UnitKey.DECOY_SHAPE: "azazel-decoy-shape.service",
+    UnitKey.DECOY: "azazel-decoy.service",
+    UnitKey.WAN_SURICATA: "azazel-wan-suricata.service",
+    UnitKey.DECOY_EVIDENCE: "azazel-decoy-evidence.service",
 }
 
 

@@ -821,6 +821,33 @@ assignment; re-commissioning comes in a later PR.
   record means the service stopped in between. `az-opsd` verifies the chain at
   start and does not start on a broken one. The file has no rotation yet.
 
+### Edge-directed decoy (ADR-0029)
+
+Status: **implemented, not verified.** Off by default and not part of first
+light. Four governed units (`azazel-decoy-shape`, `azazel-decoy`,
+`azazel-wan-suricata`, `azazel-decoy-evidence`) start only when the
+activation policy and the signed approval name them, on a node with a signed
+gateway path and a launchable Edge. Edge alone redirects; Nexus ships Edge's
+redirect policy as a file (`/etc/azazel/decoy/edge-redirect-policy.yaml`)
+and never asks Edge for anything. The decoy's records are under
+`/var/lib/azazel/decoy-records` and are removed after 30 days; its SSH
+host key is generated on first start under `/var/lib/azazel/decoy-state`.
+Parts,
+privileges and what is left for later PRs: [deception](deception.md).
+
+To see what a running decoy holds on the host:
+
+```
+sudo nft list table inet azazel_decoy
+tc qdisc show dev <wan-interface>
+cat /run/azazel-decoy-evidence/decoy-separation.json
+sudo ls /var/lib/azazel/decoy-records
+```
+
+Stopping `azazel-decoy-shape.service` removes the table and the WAN qdisc
+and stops the units that require it; the evidence file goes with its unit,
+so Edge refuses to redirect.
+
 ## Activating the integrated loop (observe baseline, #206)
 
 The boot-time `az-activated` pass can grant the five SUPPORTING loop units
@@ -1502,7 +1529,10 @@ sudo python3 -IS tools/retired_residue_live.py --live /
 ```
 
 `--live` also asks the running systemd (`systemctl show`) and the kernel's
-ruleset (`nft list tables`). The activation pass, at boot, checks the files,
+ruleset (`nft list tables`). The Edge-directed decoy of
+[ADR-0029](adr/0029-edge-directed-decoy.md) uses the same table name; its
+table is not residue, and the check tells the two apart by the table's
+comment and chains ([deception](deception.md#residue-d7)). The activation pass, at boot, checks the files,
 the running units' cgroups, the kernel's interfaces and AppArmor profiles,
 and the firewall configurations a loader would read; it does not run tools.
 
