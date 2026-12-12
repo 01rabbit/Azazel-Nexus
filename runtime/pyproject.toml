@@ -64,4 +64,4 @@ where = ["src"]
 # The read-only UI's static files (az-ui): served from memory, never by a path
 # taken from a request.
 [tool.setuptools.package-data]
-azazel_nexus_runtime = ["ui_static/*.html", "ui_static/*.css", "ui_static/*.js", "ui_static/*.json"]
+azazel_nexus_runtime = ["ui_static/*.html", "ui_static/*.css", "ui_static/*.js", "ui_static/*.json", "ui_static/*.png"]

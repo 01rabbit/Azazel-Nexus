@@ -1,7 +1,7 @@
-# OBSIDIAN — operator console design system (#523 UI-01)
+# DOMINION — operator console design system (#523 UI-01)
 
 Status: **implemented** in `runtime/src/azazel_nexus_runtime/ui_static/`
-([ADR-0019](../adr/0019-obsidian-operator-console.md), accepted 2026-12-09);
+([ADR-0019](../adr/0019-dominion-operator-console.md), accepted 2026-12-09);
 checked in a browser on macOS with fixtures only. It does not change the
 pinned First Light candidate (#478) or First Defense (#513). Nothing has run on
 the target hardware unless [migration.md](migration.md) records it.
@@ -31,7 +31,7 @@ and CSP.
 | --- | --- |
 | Audience | Field SOC/NOC operators on a rugged tablet of the pilot machine's class: technically literate, working long shifts, often degraded connectivity, sometimes in daylight. They want four answers fast (is communication kept, what is happening, what is Edge doing, what do I do next) and then evidence. They are poorly served by decoration and by numbers whose provenance they cannot check. |
 | Emotional objective | Calm control, with correct wariness of what is not known. The console must never offer reassurance the evidence does not support. |
-| Visual concept | A command post's common operational picture rendered as premium technical instrumentation: an obsidian work surface, graphite instrument panels, hairline rules, a precise grid. Restraint is the brand. |
+| Visual concept | A command post's common operational picture rendered as premium technical instrumentation: a carbon work surface under an indigo-navy rail, navy-tinted instrument panels, hairline rules, a precise grid. Restraint is the brand. |
 | Metaphors | The situation map (nodes and observed paths: solid only where a passive observation saw the path, dashed elsewhere). The instrument panel with honest empty gauges ("NOT MEASURED" where the read model has no value). The constraint strip, a placard of what the console cannot tell. The stage track for setup and recovery. |
 | Rejected | World maps, simulated attack trails, invented radar charts, glow, permanent animation, a single "mission score" or "sustainment index". Each either shows something the read model does not carry or hides an unknown. |
 
@@ -50,30 +50,39 @@ this console works; see [migration.md](migration.md#evidence-chain).
 ## 3. Tokens
 
 All tokens are CSS custom properties in `ui_static/app.css` `:root`.
-The eight base colours are the owner's palette; derived tokens exist only where
-a base colour fails a contrast requirement or a role needs a neutral.
+The six brand colours are the owner's brand palette (2026-12-12); crimson,
+emerald, silver and slate are the state and text colours the earlier owner
+palette set, kept because the brand palette has no red or green. Derived
+tokens exist only where a base colour fails a contrast requirement or a role
+needs a neutral.
 
 ### Colour
 
 | Token | Value | Role | Contrast (measured, WCAG 2.x) |
 | --- | --- | --- | --- |
-| `--obsidian` / `--bg` | `#0B0D12` | Base background | — |
-| `--graphite` / `--card` | `#1B202B` | Panels | 1.19:1 to obsidian (separation by rule, not by fill) |
-| `--wisteria` / `--accent` | `#A18DCD` | Brand: identity mark, selected screen, focus, primary control. Never a state. | 5.60:1 on graphite, 6.67:1 on obsidian |
-| `--crimson` / `--bad` | `#D74949` | Confirmed severe abnormality only: fills and edges | 3.83:1 on graphite (≥3:1 non-text) |
-| `--bad-ink` (derived) | `#E86A6A` | Crimson-family **text** on graphite | 5.20:1 |
-| bad badge | obsidian on crimson | Badge for a `bad` word | 4.57:1 |
-| `--amber` / `--warn` | `#E3B66F` | Caution | 8.68:1 on graphite |
-| `--emerald` / `--ok` | `#4ADE80` | **Confirmed** normal only (the label table's `ok` words) | 9.36:1 on graphite |
-| `--silver` / `--fg` | `#E5E7EB` | Primary text | 13.17:1 on graphite |
-| `--slate` / `--muted` | `#9CA3AF` | Secondary text, provenance | 6.42:1 on graphite |
+| `--carbon` / `--bg` | `#101820` | Base background | — |
+| `--indigo-navy` / `--rail` | `#182E4C` | Brand ground: the navigation rail | — |
+| `--card` (derived) | `#18263A` | Panels | 1.17:1 to carbon (separation by rule, not by fill) |
+| `--titanium` / `--fg` | `#C4C9CF` | Primary text; the product name | 9.15:1 on card, 10.74:1 on carbon, 8.22:1 on indigo navy |
+| `--cyan` / `--accent` | `#13C8E5` | Brand: selected screen, focus, primary control, links. Never a state. | 7.57:1 on card, 6.79:1 on indigo navy; carbon on cyan 8.88:1 |
+| `--amethyst` | `#7938D9` | Brand rule under the mark only (Cyan into Amethyst). Carries no meaning and no text. | 2.45:1 on card: below 3:1, so never an edge or a mark |
+| `--hazard` / `--warn` | `#E9AF19` | Caution | 7.70:1 on card |
+| `--crimson` / `--bad` | `#D74949` | Confirmed severe abnormality only: fills and edges | 3.59:1 on card (≥3:1 non-text) |
+| `--bad-ink` (derived) | `#E86A6A` | Crimson-family **text** on card | 4.87:1 |
+| bad badge | carbon on crimson | Badge for a `bad` word | 4.21:1 |
+| `--emerald` / `--ok` | `#4ADE80` | **Confirmed** normal only (the label table's `ok` words) | 8.75:1 on card |
+| `--silver` | `#E5E7EB` | Emphasised text (the selected and hovered screen names) | 12.32:1 on card |
+| `--slate` / `--muted` | `#9CA3AF` | Secondary text, provenance | 6.01:1 on card, 5.39:1 on indigo navy |
 | `--unknown` (derived) | `#C3C8D2` | Unknown, stale, not measured: always with a dashed edge and "？" | — |
-| `--info`, `--data` (derived) | `#9DB4CC` | Information words and measured quantities (bars, ring, observed path): a neutral steel, so a measurement never reads as a state or as the brand | — |
-| `--control` (derived) | `#647089` | Control edges | 3.28:1 on graphite, 3.91:1 on obsidian |
+| `--info`, `--data` (derived) | `#9DB4CC` | Information words and measured quantities (bars, ring, observed path): a neutral steel, so a measurement never reads as a state or as the brand | 7.14:1 on card |
+| `--control` (derived) | `#6A7FA0` | Control edges | 3.74:1 on card, 4.39:1 on carbon |
+
+The brand mark (`ui_static/mark.png`, also the favicon) and the logo on the
+login screen (`ui_static/logo.png`) are the owner's artwork, reduced in size.
 
 Rules:
 
-* Brand and state never share a colour. Wisteria marks identity and
+* Brand and state never share a colour. Cyan marks identity and
   interaction; state colours mark state words from the label table.
 * Red is not decoration. Crimson appears only for a `bad` word.
 * Colour is never alone: every state keeps its word, its mark (● 正常 ▲ 注意
@@ -91,7 +100,7 @@ Rules:
 | Base size | 16 px; facts 1.5 rem; secondary 0.72–0.8 rem (never below 11.5 px at 100 %) |
 | Spacing | 0.25 rem steps; panel padding 1 rem; grid gap 1 rem |
 | Radius | 4 px (`--radius`): instrument, not toy |
-| Rules | 1 px hairlines `--line` `#2A3140`, `--line-strong` `#3A4356`; state edges 2–7 px with distinct styles |
+| Rules | 1 px hairlines `--line` `#2A3B55`, `--line-strong` `#3A5072`; state edges 2–7 px with distinct styles |
 | Targets | 44 px minimum, 48 px for navigation and detail-view toggles (touch) |
 | Motion | Background and border colour transitions of 120 ms, only under `prefers-reduced-motion: no-preference`. No animation otherwise. |
 
@@ -128,10 +137,10 @@ inline style; the exact number is always printed beside the shape.
 
 From [operator-ui.md](../operator-ui.md): text only via `textContent`; no
 `innerHTML`, `eval` or inline handlers; `setAttribute` only for the listed ARIA
-attributes, `role`, `href` and `download`; four static files; no external
+attributes, `role`, `href` and `download`; six static files (two of them the brand images); no external
 resource; no query string; the fixture banner on every screen in fixture mode;
 401 discards, 403/421 discard with a notice, other failures keep content under
-"更新停止". The design's own checks are `tests/unit/test_ui_obsidian.py`.
+"更新停止". The design's own checks are `tests/unit/test_ui_dominion.py`.
 
 ## 6. Not decided here
 
