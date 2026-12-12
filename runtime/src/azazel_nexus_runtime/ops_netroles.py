@@ -14,15 +14,28 @@ Only the running kernel state, with `CAP_NET_ADMIN` and no root:
 
 - which wired devices are ports of `br0` (`ip link set dev X master br0`,
   `nomaster`, `up`), and
-- the gateway's two nftables tables, `inet azazel_gateway` and
-  `ip azazel_gateway_nat` (`nft -f -`, one atomic transaction), rendered
-  from a fixed template whose only inputs are the chosen uplink's name and
-  `br0`'s own address.
+- Nexus's own two nftables tables, `inet azazel_nexus_roles` and
+  `ip azazel_nexus_roles_nat` (`nft -f -`, one atomic transaction),
+  rendered from a fixed template whose only inputs are the chosen uplink's
+  name and `br0`'s own address.
 
 Every command is a fixed program (`/usr/sbin/ip`, `/usr/sbin/nft`) with an
-argument vector built from validated names; there is no shell. Edge's table
-(`inet azazel_edge`) and the retired decoy table (`inet azazel_decoy`) are
-never named, listed, read or written.
+argument vector built from validated names; there is no shell. Edge's
+tables -- its enforcement table (`inet azazel_edge`) and the tables its
+Debian gateway procedure installs (`inet azazel_gateway`,
+`ip azazel_gateway_nat`) -- and the retired decoy table (`inet azazel_decoy`)
+are never named in a command, read or written (owner decision 2026-12-12).
+`nft list tables` shows their names; that is all this module sees of them.
+
+What Nexus-owned tables cannot do (nftables semantics)
+------------------------------------------------------
+Every base chain registered at a hook sees each packet, and a drop in any of
+them is final; an accept only ends its own chain. So Nexus's tables can only
+narrow what Edge's gateway tables allow, never widen it. When Edge's gateway
+filter table is present and forwards only to the uplink it was set up for,
+choosing another uplink here does not make traffic flow through the new one;
+the plan warns about that (`edge_gateway_rules`) whenever that table exists.
+Its masquerade does not conflict: the first NAT rule that matches applies.
 
 What it does not do (needs root or more than `CAP_NET_ADMIN`; named for the
 owner in the pull request, ADR-0028 D3): write anything under `/etc`
@@ -85,8 +98,11 @@ ROLE_LABELS_JA = {EXTERNAL: "外部（上流）", INTERNAL: "内部", UNUSED: "�
 BRIDGE = "br0"
 IP = "/usr/sbin/ip"
 NFT = "/usr/sbin/nft"
-#: The gateway's own tables, the only ones this module names.
-NEXUS_TABLES = (("inet", "azazel_gateway"), ("ip", "azazel_gateway_nat"))
+#: Nexus's own tables, the only ones this module names in a command.
+NEXUS_TABLES = (("inet", "azazel_nexus_roles"), ("ip", "azazel_nexus_roles_nat"))
+#: The table Edge's Debian gateway procedure installs, matched only against
+#: the names `nft list tables` prints, to warn (see above).
+_EDGE_GATEWAY_FILTER = ("inet", "azazel_gateway")
 NET_PENDING = f"{OPS_STATE_DIRECTORY}/net-pending.json"
 PENDING_SCHEMA = "azazel-ops-net-pending/v1"
 #: A failed automatic revert is tried again after this many seconds.
@@ -163,6 +179,8 @@ class Snapshot:
     bridge_exists: bool
     #: The radio hostapd is configured for, or None.
     ap: Optional[str]
+    #: Whether Edge's gateway filter table is loaded (from `nft list tables`).
+    edge_gateway_rules: bool = False
 
     def current_roles(self) -> dict[str, str]:
         """What the running node does now, read back, not proposed."""
@@ -286,10 +304,18 @@ class Host:
                     found.add(row["dev"])
         return found
 
+    def _table_names(self) -> Optional[set[tuple[str, str]]]:
+        rc, out = self.run([NFT, "list", "tables"])
+        if rc != 0:
+            return None
+        return {tuple(line.split()[1:3]) for line in out.splitlines()
+                if line.startswith("table ") and len(line.split()) == 3}
+
     def snapshot(self) -> Optional[Snapshot]:
-        """The devices and the bridge now, or None when `ip` cannot be read."""
+        """The devices and the bridge now, or None when `ip` or `nft` cannot be read."""
         addresses = self._addresses()
-        if addresses is None:
+        tables = self._table_names()
+        if addresses is None or tables is None:
             return None
         management = self._management()
         try:
@@ -323,15 +349,14 @@ class Host:
         return Snapshot(devices=tuple(_labelled(devices)),
                         bridge_ipv4=bridge[0] if bridge else None,
                         bridge_exists=os.path.isdir(os.path.join(self.sys_net, BRIDGE)),
-                        ap=self.ap_interface())
+                        ap=self.ap_interface(),
+                        edge_gateway_rules=_EDGE_GATEWAY_FILTER in tables)
 
     def tables(self) -> Optional[dict[str, Optional[str]]]:
         """The text of each of `NEXUS_TABLES` now (None when absent); None on failure."""
-        rc, out = self.run([NFT, "list", "tables"])
-        if rc != 0:
+        present = self._table_names()
+        if present is None:
             return None
-        present = {tuple(line.split()[1:3]) for line in out.splitlines()
-                   if line.startswith("table ") and len(line.split()) == 3}
         saved: dict[str, Optional[str]] = {}
         for family, name in NEXUS_TABLES:
             if (family, name) not in present:
@@ -360,7 +385,7 @@ def _labelled(devices: list[Device]) -> list[Device]:
 
 
 def render_ruleset(wan: str, bridge_ipv4: str) -> str:
-    """The gateway's two tables for one uplink, from a fixed template.
+    """Nexus's two tables for one uplink, from a fixed template.
 
     Loaded by `nft -f -` as one transaction: each table is declared (a no-op
     if present), deleted and declared again, so a reload replaces it and
@@ -376,6 +401,7 @@ def render_ruleset(wan: str, bridge_ipv4: str) -> str:
     w, b = f'"{wan}"', f'"{BRIDGE}"'
     (inet_family, inet_name), (nat_family, nat_name) = NEXUS_TABLES
     lines = ["# Azazel-Nexus network roles (ADR-0028). Written by az-opsd; not saved.",
+             "# Nexus's own tables: they can only narrow what other tables allow.",
              f"# Uplink: {wan}. Protected LAN: {BRIDGE} {network}.", ""]
     for family, name in NEXUS_TABLES:
         lines += [f"table {family} {name}", f"delete table {family} {name}"]
@@ -439,7 +465,8 @@ class Plan:
                     "ruleset": self.ruleset,
                     "errors": [(e["code"], e["interface"]) for e in self.errors],
                     "warnings": [(w["code"], w["interface"]) for w in self.warnings],
-                    "ap": self.snapshot.ap, "bridge": self.snapshot.bridge_ipv4}
+                    "ap": self.snapshot.ap, "bridge": self.snapshot.bridge_ipv4,
+                    "edge_gateway_rules": self.snapshot.edge_gateway_rules}
         return hashlib.sha256(json.dumps(document, sort_keys=True, separators=(",", ":"))
                               .encode("utf-8")).hexdigest()
 
@@ -499,6 +526,8 @@ def make_plan(snapshot: Snapshot, roles: Mapping[str, str]) -> Plan:
         warnings.append(_note("no_internal_wired"))
     if not [d for d in internal if d.wireless]:
         warnings.append(_note("no_internal_wifi"))
+    if snapshot.edge_gateway_rules:
+        warnings.append(_note("edge_gateway_rules"))
     if dict(roles) != snapshot.current_roles():
         warnings.append(_note("recommission_needed"))
     warnings.append(_note("until_reboot"))
@@ -654,6 +683,7 @@ class NetRoles:
             "ap_interface": snapshot.ap,
             "bridge": {"name": BRIDGE, "exists": snapshot.bridge_exists,
                        "address": snapshot.bridge_ipv4},
+            "edge_gateway_rules": snapshot.edge_gateway_rules,
             "role_labels": ROLE_LABELS_JA,
             "pending": shown,
             "rollback_seconds": NET_ROLLBACK_S,

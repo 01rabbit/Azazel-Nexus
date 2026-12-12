@@ -760,14 +760,22 @@ assignment; re-commissioning comes in a later PR.
   what it will undo to `/var/lib/azazel/state/ops/net-pending.json` (0600)
   before it changes anything, then runs, with fixed argument vectors, `ip link
   set dev <device> nomaster` / `master br0` / `up` for the wired internal
-  devices and `nft -f -` with the gateway's two tables, `inet azazel_gateway`
-  and `ip azazel_gateway_nat`, rendered from a fixed template (input: drop
+  devices and `nft -f -` with Nexus's own two tables, `inet azazel_nexus_roles`
+  and `ip azazel_nexus_roles_nat`, rendered from a fixed template (input: drop
   except loopback, replies on the uplink, and SSH, DNS, DHCP and ping to
   `br0`'s address from the protected LAN; forward: protected LAN to the
   uplink and its replies; masquerade on the uplink). Unlike the field
   console prototype it accepts nothing on the uplink but replies (no SSH or
-  HTTP from the uplink, no decoy relay ports). Edge's `inet azazel_edge` and
-  the retired `inet azazel_decoy` are never named. A failed step is undone at
+  HTTP from the uplink, no decoy relay ports). Edge's tables -- `inet
+  azazel_edge` and the tables its Debian gateway procedure installs, `inet
+  azazel_gateway` and `ip azazel_gateway_nat` -- and the retired `inet
+  azazel_decoy` are never named in a command, read or changed (owner
+  decision 2026-12-12). **Limit:** in nftables every base chain at a hook
+  sees each packet and a drop in any of them is final, so Nexus's tables can
+  only narrow what Edge's gateway tables allow. While Edge's gateway filter
+  table is loaded and forwards only to the uplink it was set up for,
+  choosing another uplink here does not make traffic flow through it; the
+  plan warns whenever that table is present (`edge_gateway_rules`). A failed step is undone at
   once. Unless `net.confirm` (fresh login) comes within 180 s, `az-opsd`
   undoes the apply by itself: the bridge ports it added or removed, and the
   two tables as they were (or deleted, if they did not exist). `net.rollback`
@@ -779,8 +787,11 @@ assignment; re-commissioning comes in a later PR.
   `az-opsd` then runs nothing and records `net_reverted_by_reboot`. A saved
   file it cannot read blocks further applies and is reported; an
   administrator reviews and removes it by hand.
-- **What network roles do not do.** It changes only the running kernel
-  state. It writes nothing under `/etc` (systemd-networkd, NetworkManager,
+- **What network roles do not do** (left out by owner decision 2026-12-12;
+  persistence is for a later ADR). It changes only the running kernel
+  state, and the operator is told so: the plan says, and the confirm answer
+  repeats, that the assignment returns to the previous one when the machine
+  restarts. It writes nothing under `/etc` (systemd-networkd, NetworkManager,
   hostapd and nftables files), does not drive NetworkManager, restarts no
   gateway, access point or DNS unit and obtains no address for an uplink; so
   a confirmed assignment lasts until the next boot, a new uplink must already
@@ -804,7 +815,8 @@ assignment; re-commissioning comes in a later PR.
   same way with no session (`session` and `login_age_s` null, `arguments`
   `{"reason": "timeout"}` or `{"reason": "reboot"}`); it reverts even when
   that record cannot be written, since leaving an unconfirmed change in place
-  is the worse failure. A failed first append refuses the operation. The passphrase is
+  is the worse failure (the one exception to D5's refusal on a failed
+  append; owner decision 2026-12-12). A failed first append refuses the operation. The passphrase is
   never written; only that the details were shown. A request with no result
   record means the service stopped in between. `az-opsd` verifies the chain at
   start and does not start on a broken one. The file has no rotation yet.

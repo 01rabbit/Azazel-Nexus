@@ -31,10 +31,14 @@ REPO = Path(__file__).resolve().parents[2]
 CONTEXT = {"session": "0123456789abcdef", "login_age_s": 30}
 OLD = {"session": "0123456789abcdef", "login_age_s": FRESH_LOGIN_S + 1}
 BOOT = "11111111-2222-3333-4444-555555555555"
-SAVED_GATEWAY = ("table inet azazel_gateway {\n\tchain input {\n"
+SAVED_GATEWAY = ("table inet azazel_nexus_roles {\n\tchain input {\n"
                  "\t\ttype filter hook input priority filter; policy drop;\n"
                  '\t\tiifname "lo" accept\n\t}\n}\n')
-FOREIGN = ("azazel_edge", "azazel_decoy")
+#: Edge's enforcement table, Edge's Debian gateway tables and the retired decoy's.
+FOREIGN = ("azazel_edge", "azazel_gateway", "azazel_decoy")
+EDGE_GATEWAY = {("inet", "azazel_gateway"): "table inet azazel_gateway {\n\tchain forward {\n"
+                "\t\ttype filter hook forward priority filter; policy drop;\n\t}\n}\n",
+                ("ip", "azazel_gateway_nat"): "table ip azazel_gateway_nat {\n}\n"}
 
 
 class FakeHost:
@@ -47,7 +51,8 @@ class FakeHost:
         self.calls: list[tuple[list[str], object]] = []
         self.addresses = {"br0": ["172.16.0.254/24"], "eth1": ["192.0.2.10/24"]}
         self.tables = {("inet", "azazel_edge"): "table inet azazel_edge {\n}\n",
-                       ("inet", "azazel_gateway"): SAVED_GATEWAY}
+                       **EDGE_GATEWAY,
+                       ("inet", "azazel_nexus_roles"): SAVED_GATEWAY}
         self.fail: set[str] = set()
         self.fail_once: set[str] = set()
         self.ap = "wlan0"
@@ -323,7 +328,8 @@ def test_make_plan_is_pure():
 def test_the_ruleset_names_only_the_gateway_s_own_tables():
     text = ops_netroles.render_ruleset("eth1", "172.16.0.254/24")
     declared = set(re.findall(r"^table (\S+) (\S+)", text, re.M))
-    assert declared == set(ops_netroles.NEXUS_TABLES)
+    assert declared == set(ops_netroles.NEXUS_TABLES) == {
+        ("inet", "azazel_nexus_roles"), ("ip", "azazel_nexus_roles_nat")}
     assert all(word not in text for word in FOREIGN)
     assert 'oifname "eth1" ip saddr 172.16.0.0/24 masquerade' in text
     # No accept for the retired decoy's relay ports, and none for SSH or
@@ -345,7 +351,9 @@ def test_the_module_names_no_foreign_table_in_its_code():
     strings = [node.value for node in ast.walk(tree)
                if isinstance(node, ast.Constant) and isinstance(node.value, str)
                and id(node) not in docstrings]
-    assert not [s for s in strings if any(word in s for word in FOREIGN)]
+    # One exception: Edge's gateway filter table name, compared against the
+    # names `nft list tables` prints, to warn (never passed to a command).
+    assert [s for s in strings if any(word in s for word in FOREIGN)] == ["azazel_gateway"]
     # Only `ip` and `nft`, by absolute path, ever run.
     with pytest.raises(ValueError):
         ops_netroles.Host(runner=lambda argv, stdin=None: (0, "")).run(["/bin/sh", "-c", "id"])
@@ -367,12 +375,12 @@ def test_apply_changes_the_ports_and_tables_records_both_and_waits_for_confirm(n
                                    [NFT, "-f", "-"]]
     assert not (node.fake.sys_net / "eth0/master").exists()
     assert ("inet", "azazel_edge") in node.fake.tables
-    assert 'oifname "eth1"' in node.fake.tables[("ip", "azazel_gateway_nat")]
+    assert 'oifname "eth1"' in node.fake.tables[("ip", "azazel_nexus_roles_nat")]
     assert os.stat(node.pending).st_mode & 0o777 == 0o600
     pending = json.loads(node.pending.read_text())
     assert pending["removed"] == ["eth0"] and pending["added"] == []
-    assert pending["tables_before"] == {"inet azazel_gateway": SAVED_GATEWAY,
-                                        "ip azazel_gateway_nat": None}
+    assert pending["tables_before"] == {"inet azazel_nexus_roles": SAVED_GATEWAY,
+                                        "ip azazel_nexus_roles_nat": None}
     node.ledger.verify(require_terminated=True)
     request, result = _events(node.ledger)
     assert request["verb"] == "net.apply" and request["arguments"]["roles"] == SWAP
@@ -382,7 +390,7 @@ def test_apply_changes_the_ports_and_tables_records_both_and_waits_for_confirm(n
     assert result["result"] == "net_applied" and result["exit_status"] == "ok"
     assert detail["ports_removed"] == ["eth0"] and detail["steps"][-1] == f"{NFT} -f -"
     assert re.fullmatch(r"[0-9a-f]{64}", detail["ruleset_sha256"])
-    assert detail["tables_before_sha256"]["ip azazel_gateway_nat"] is None
+    assert detail["tables_before_sha256"]["ip azazel_nexus_roles_nat"] is None
     assert pending["request_id"] == request["request_id"]
     state = _ask(node, "net.state")["data"]["pending"]
     assert state["remaining_seconds"] == 180 and state["roles"] == SWAP
@@ -419,8 +427,9 @@ def test_rollback_undoes_exactly_what_apply_changed(node):
     assert SAVED_GATEWAY.rstrip("\n") in script
     assert set(re.findall(r"^(?:delete )?table (\S+) (\S+)", script, re.M)) == set(
         ops_netroles.NEXUS_TABLES)
-    assert node.fake.tables[("inet", "azazel_gateway")].startswith(SAVED_GATEWAY.rstrip("\n"))
-    assert ("ip", "azazel_gateway_nat") not in node.fake.tables
+    assert node.fake.tables[("inet", "azazel_nexus_roles")].startswith(
+        SAVED_GATEWAY.rstrip("\n"))
+    assert ("ip", "azazel_nexus_roles_nat") not in node.fake.tables
     assert ("inet", "azazel_edge") in node.fake.tables
     assert (node.fake.sys_net / "eth0/master").is_symlink() and not node.pending.exists()
 
@@ -532,12 +541,13 @@ def test_apply_changes_nothing_when_the_tables_cannot_be_read(node):
 @pytest.mark.parametrize("saved", [
     "include \"/etc/shadow\"\n" + SAVED_GATEWAY,
     "table inet azazel_edge {\n}\n",
+    "table inet azazel_gateway {\n}\n",
     SAVED_GATEWAY + "table inet azazel_edge {\n}\n",
 ])
 def test_a_tampered_undo_is_not_loaded(node, saved):
     _apply(node)
     pending = json.loads(node.pending.read_text())
-    pending["tables_before"]["inet azazel_gateway"] = saved
+    pending["tables_before"]["inet azazel_nexus_roles"] = saved
     node.pending.write_text(json.dumps(pending))
     node.fake.calls.clear()
     assert _ask(node, "net.rollback")["code"] == "net_rollback_failed"
@@ -564,8 +574,29 @@ def test_no_call_ever_names_edge_s_or_the_decoy_s_table(node):
         text = " ".join(argv) + (stdin or "")
         assert not any(word in text for word in FOREIGN), text
         assert argv[0] in (IP, NFT)
-    # Edge's table was listed by name only in `nft list tables` output, and is intact.
+    # Edge's tables appeared by name only in `nft list tables` output, and are intact.
     assert node.fake.tables[("inet", "azazel_edge")] == "table inet azazel_edge {\n}\n"
+    for key, text in EDGE_GATEWAY.items():
+        assert node.fake.tables[key] == text
+
+
+def test_edge_s_gateway_tables_are_untouched_and_their_presence_is_warned(node):
+    reply, _ = _plan(node, SWAP)
+    assert ("edge_gateway_rules", None) in _codes(reply["data"]["warnings"])
+    assert _ask(node, "net.state")["data"]["edge_gateway_rules"] is True
+    _apply(node)
+    node.clock.advance(NET_ROLLBACK_S)
+    node.service.tick()
+    assert all(node.fake.tables[key] == text for key, text in EDGE_GATEWAY.items())
+    for key in EDGE_GATEWAY:
+        node.fake.tables.pop(key)
+    reply, _ = _plan(node, SWAP)
+    assert ("edge_gateway_rules", None) not in _codes(reply["data"]["warnings"])
+
+
+def test_the_reboot_is_said_in_the_confirm_and_the_plan():
+    assert "再起動すると前の割り当てに戻る" in ops_contract.RESULT_SENTENCES_JA["net_confirmed"]
+    assert "再起動すると前の割り当てに戻ります" in NET_NOTES_JA["until_reboot"]
 
 
 # -- freshness (D4) and the record ------------------------------------------------------
