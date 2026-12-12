@@ -1027,3 +1027,57 @@ def test_the_observer_reads_the_markers_before_the_states():
                                       "azazel-edge-core.service"])
     assert order == ["markers", "states"]
     assert value["granted"] == ["azazel-edge-core.service"]
+
+
+class _Probe:
+    def __init__(self, boot):
+        self.boot = boot
+
+    def from_boot(self, boot_id):
+        return boot_id is not None and boot_id == self.boot
+
+
+class _Edge:
+    def __init__(self, probe):
+        self.probe = probe
+
+
+_BOOT = "6b0f1c9e-1c1a-4f0e-9a51-0d6f3c2b7a10"
+_OTHER_BOOT = "0d6f3c2b-7a10-4f0e-9a51-6b0f1c9e1c1a"
+
+
+def test_the_probe_that_ran_in_this_boot_is_not_granted_not_started(root):
+    # azazel-edge-probed runs once and exits: inactive after a good run.
+    _place(paths.units_status_path(), _raw(_with_states(
+        ["azazel-edge-probed.service", "azazel-mio-entryd.service"],
+        **{"azazel-edge-probed.service": ("inactive", "dead")})))
+    ran = status_view._ran_this_boot(_Edge(_Probe(_BOOT)), _BOOT)
+    value = status_view._services(NOW + 1, ran_this_boot=ran)
+    assert (value["status"], value["granted_not_started"]) == ("read", [])
+
+
+@pytest.mark.parametrize("edge, boot", [
+    (None, _BOOT),
+    (_Edge(None), _BOOT),
+    (_Edge(_Probe(_OTHER_BOOT)), _BOOT),
+    (_Edge(_Probe(_BOOT)), None),
+])
+def test_a_probe_with_no_result_from_this_boot_is_granted_not_started(root, edge, boot):
+    _place(paths.units_status_path(), _raw(_with_states(
+        ["azazel-edge-probed.service"],
+        **{"azazel-edge-probed.service": ("inactive", "dead")})))
+    ran = status_view._ran_this_boot(edge, boot)
+    assert ran == frozenset()
+    value = status_view._services(NOW + 1, ran_this_boot=ran)
+    assert (value["status"], value["reason_code"]) == ("degraded", "granted_not_started")
+    assert value["granted_not_started"] == ["azazel-edge-probed.service"]
+
+
+def test_only_the_probe_is_excused_by_its_own_result(root):
+    _place(paths.units_status_path(), _raw(_with_states(
+        ["azazel-edge-probed.service", "azazel-mio-entryd.service"],
+        **{"azazel-edge-probed.service": ("inactive", "dead"),
+           "azazel-mio-entryd.service": ("inactive", "dead")})))
+    ran = status_view._ran_this_boot(_Edge(_Probe(_BOOT)), _BOOT)
+    value = status_view._services(NOW + 1, ran_this_boot=ran)
+    assert value["granted_not_started"] == ["azazel-mio-entryd.service"]

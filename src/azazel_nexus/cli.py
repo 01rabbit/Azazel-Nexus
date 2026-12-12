@@ -1132,6 +1132,7 @@ def main(
             audit_seen=audit_seen,
             probe=probe_code,
             boot_id=boot_code,
+            current_boot=boot_id,
             preamble=preamble.getvalue(),
             reader=args.snapshot_reader,
         )

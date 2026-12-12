@@ -348,7 +348,8 @@ then, and the checks below do not apply.
    not guaranteed there. On a fresh snapshot the section is `degraded` /
    `unit_failed` when an observed unit is `failed` (this wins), otherwise
    `degraded` / `granted_not_started` when a unit this boot's pass granted
-   reads `inactive`, otherwise `unknown` / `unit_state_unread` when a unit
+   reads `inactive` (the one-shot probe excepted when its result is from
+   this boot), otherwise `unknown` / `unit_state_unread` when a unit
    could not be read. An old
    snapshot is `stale` and keeps its last values; one that was never written
    is `unavailable`.
@@ -754,7 +755,10 @@ launchable.
   a granted unit starts at the next boot once it is enabled and carries no
   persistent mask. Nexus starts nothing. Just after the pass, while the
   boot's start job is still queued, one snapshot can show this; the next one
-  (30 s later) shows the unit running.
+  (30 s later) shows the unit running. `azazel-edge-probed.service` runs
+  once and exits, so it reads `inactive` after a good run too; it is not
+  listed when its result (`az-edge-probed`, probe contract v2) names this
+  boot, and is listed when there is no result from this boot.
 - **Commissioning mount timeout.** The pass is unhealthy
   (`commissioning_mount_timeout`) and grants nothing while the
   `x-systemd.device-timeout=` of the `/etc/azazel/commissioning` fstab line is
