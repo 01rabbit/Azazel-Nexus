@@ -5,6 +5,10 @@
 prototype of PR #535 ([field-cop.md](../dominion/field-cop.md)). The owner's
 brand palette (2026-12-12) fills the Field COP's tokens (decision 4).
 
+Amended on 2026-12-12 by [ADR-0028](0028-operator-console-operations.md):
+the console may perform the operations that ADR lists, and no other. Its
+"no action" stands for everything else.
+
 ## Context
 
 DOMINION ([ADR-0019](0019-dominion-operator-console.md)) shows the evidence

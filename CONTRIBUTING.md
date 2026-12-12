@@ -4,10 +4,16 @@ Azazel-Nexus Gateway (`AZ-07`) is a persistent, self-contained installation on
 a generic rugged x86_64 Linux PC. One rule is judged before anything else in a
 contribution:
 
-> **Azazel-Edge's deterministic arbiter is the only decision and enforcement
-> authority.** Nexus integrates released components. It never arbitrates, never
-> overrides, and never becomes a fallback authority when Edge is degraded or
-> absent.
+> **Azazel-Edge's deterministic arbiter is the only security decision and
+> enforcement authority.** Nexus integrates released components. It never
+> arbitrates, never overrides, and never becomes a fallback authority when Edge
+> is degraded or absent.
+>
+> One exception, accepted by the owner in
+> [ADR-0028](docs/adr/0028-operator-console-operations.md) (2026-12-12): Nexus
+> may apply bandwidth limits that an operator set for a user role. Such a limit
+> makes no security decision, is never set or changed by Nexus itself, is never
+> derived from an alert, and never stands in for Edge.
 
 A change that moves any decision authority into Nexus is **rejected regardless
 of its merits** — regardless of how much it improves latency, availability,
