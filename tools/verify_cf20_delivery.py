@@ -40,11 +40,8 @@ DEBIAN_RECEIPTS = {
     "debian-uefi-amd64": ("df50393ae26cdf9b2a0709017c738ced2382a4673bd701944e98b8f6d146f6b5", 248),
     "debian-wifi-amd64": ("2f305e8a8dbe4678b891c40c43c652a4fe3199acb5e9452ea4e365429d4cb43b", 257),
 }
-# TODO(edge-0.2.1): replace both placeholders with the Azazel-Edge main commit
-# that merged #633 and the SHA-256 of its x86_64 release wrapper
-# (azazel-edge-core-0.2.1-x86_64.release.tar.gz) before this is merged.
 EDGE_WRAPPERS = {
-    "0000000000000000000000000000000000000000": "0000000000000000000000000000000000000000000000000000000000000000",
+    "96b4d8c9bc919aed9f048b5c5d0266c6b4625e0e": "043478128bb2600303022c24d092d66e01c2f804611b7d6c8a3192d6889c28aa",
 }
 # The owner approved this key for the selected CF-20 candidate. Keep the
 # configured administrator anchor, revocations and floor as the authority.

@@ -109,15 +109,15 @@ The selected Edge producer is the Azazel-Edge `main` commit that merged
 [Azazel-Edge#633](https://github.com/01rabbit/Azazel-Edge/pull/633)
 (Edge Core 0.2.1, which carries
 [Azazel-Edge#632](https://github.com/01rabbit/Azazel-Edge/pull/632)):
-`TODO-EDGE-REVISION`.
+`96b4d8c9bc919aed9f048b5c5d0266c6b4625e0e`.
 Its amd64 Gateway payload SHA-256 is
-`TODO-PAYLOAD-SHA256`
+`3533b664ddcac09c0fb25c35a871ea5ab78bbd65b38b5047f267c6087971c3b9`
 and its release wrapper SHA-256 is
-`TODO-WRAPPER-SHA256`.
+`043478128bb2600303022c24d092d66e01c2f804611b7d6c8a3192d6889c28aa`.
 When staging the Edge slot, copy the [authorized detached signature](../../packaging/offline/edge-gateway-cf20.manifest.json.sig)
 next to the original manifest under the name
 `azazel-edge-core-0.2.1-x86_64.manifest.json.sig`. The signature SHA-256 is
-`TODO-SIGNATURE-SHA256`.
+`647c079ab44218a13f346a05ba76469e8e6e0e2c36f00614f80a7c5101e723a8`.
 The 0.2.0 candidate (producer `01bd24e6a64287efe76e2fe10723243efd422e65`,
 payload `79dd1eb07ec71ad1f731cad62f33209e66bc235ae50666ae1b3c8bedc4e8189c`)
 is superseded and no longer recognized by this checkout.
