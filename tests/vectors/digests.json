@@ -197,7 +197,7 @@
       ]
     },
     "status.read_model": {
-      "sha256": "c93f4b422e5b5eed56502846cdc71f9827d3aaff8c2590b592e05ba61cedb995",
+      "sha256": "aa27fafcf8343f516c2d8b86f4baa2c0d9e82bde158a06ca0994ad16f2b4c081",
       "covers": "status --json の read model（status-view/4）（test_status_view の golden 10 場面）。float の時刻は除外し、その path を記録",
       "history": [
         {
@@ -301,6 +301,12 @@
           "sha256": "c93f4b422e5b5eed56502846cdc71f9827d3aaff8c2590b592e05ba61cedb995",
           "commit_note": "Merge main into the Field COP prototype (#535): thermal limits (#523) with ADR-0025 and ADR-0026",
           "reason": "main への合成。#535 で 2026-12-09 に記録した変更（ダイジェスト 1e540e92…、「resources 節の thermal に CPU が報告する high と crit の上限を足す（#523）」）を、main の granted_not_started（ADR-0025）と protected_ethernet（ADR-0026）と同じ read model に合わせた。日付順と main の履歴の不変を両立させるため、その記録はこの項に移した。元の理由：製品の意味を意図して変えた（ADR-0020 の追記、オーナー決定 2026-12-09）。温度の色分けを、このツール独自の数値ではなく、CPU が自ら報告する上限（coretemp の temp*_max と temp*_crit、sensors が示す high と crit）で行うため、thermal に high_celsius と crit_celsius を足した。場面の固定ツリーにも coretemp の hwmon を置いた。新しい欄は float なので excluded_floats に入る。比較で、この 2 欄とその path を除けば 10 場面とも変更前と一致することを確認した"
+        },
+        {
+          "date": "2026-12-12",
+          "sha256": "aa27fafcf8343f516c2d8b86f4baa2c0d9e82bde158a06ca0994ad16f2b4c081",
+          "commit_note": "ADR-0030 slice 2: status に M.I.O. 助言の節を足す",
+          "reason": "製品の意味を意図して変えた（ADR-0030 D9、オーナー承認 2026-12-12）。read model に mio_advice 節（助言ユニットの状態 snapshot azazel-nexus/mio-advice-status/v2 を厳格な読取器で読んだもの。label advice-only、authority none、インシデントごとの表示ラベル、経路、モデル名とダイジェスト、フォールバック理由、仮説、不足している根拠、推奨する確認、Knowledge の技法、入力に無いポートとアドレス）を足した。版は status-view/4 のまま（ADR-0007 D6 の追加）。loop の場面に 2 件の助言（決定論の案内 1 件、モデル 1 件）の snapshot を置き、ほかの 9 場面は snapshot が無いので unavailable になる。変更前（main c4488d0f）との --show 比較で、差は sections.mio_advice の追加と、loop の excluded_floats に増えた 2 つの path（sections.mio_advice.snapshot.written_at と source.written_at）だけであることを確認した。値は Linux コンテナ（python:3.12-slim 系、aarch64、非 root）で計算した"
         }
       ]
     }

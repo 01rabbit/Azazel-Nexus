@@ -1,7 +1,7 @@
 # M.I.O. advice and the linked loop's record protocol (ADR-0030)
 
 Status: **implemented, not verified.** ADR-0030 is accepted (2026-12-12). Code, a rendered unit and unit tests
-(`tests/unit/test_mio_advice.py`) only. Nothing here has run on a systemd host
+(`tests/unit/test_mio_advice.py`, `tests/unit/test_mio_advice_display.py`) only. Nothing here has run on a systemd host
 or on the target hardware, and no model has answered through the product unit.
 Not part of first light: the unit is off unless the signed lease names it, and
 no first-light step depends on it. Design and the owner's decisions:
@@ -80,8 +80,10 @@ the record's canonical digest (Fabric's `canonical_mio_json`).
 
 | Path | Owner | What |
 | --- | --- | --- |
-| `/var/lib/azazel/state/mio-advice/advice.jsonl` | `azmioadvice`, 0700 | hash chain (`audit.AuditLedger`): `loop.record`, `mio.advice`, `mio.advice.refused` |
-| `/var/lib/azazel/run/mio-advice-status/status.json` | `azmioadvice:azazel-operator`, 2750 | the latest eight advice summaries (`azazel-nexus/mio-advice-status/v1`) |
+| `/var/lib/azazel/state/mio-advice/segments/YYYY-MM-DD.jsonl` | `azmioadvice`, 0700 | daily segments of one hash chain: `loop.record`, `mio.advice`, `mio.advice.refused`; `retained-boundary.json` beside them once a segment is retired |
+| `/var/lib/azazel/state/mio-advice/advice.jsonl` | `azmioadvice`, 0700 | slice 1's single file, if that build ran: verified and read at start, never written again, never pruned |
+| `/var/lib/azazel/run/mio-advice-status/status.json` | `azmioadvice:azazel-operator`, 2750 | the latest advice for up to eight incidents (`azazel-nexus/mio-advice-status/v2`) |
+| `/var/lib/azazel/run/ui-read/mio-advice/status.json` | `azmioadvice:azui`, 2750 | the console's byte-identical copy ([ADR-0007](adr/0007-ui-read-leaves.md)) |
 | `/var/lib/azazel/run/incident-recent-advice/recent.json` | `azexplain:azincident-recent`, 2750 | the explainer's copy of its recent snapshot, written beside the operator's (0640) |
 | `/etc/azazel/mio-advice/` | root, 0755 | the pin file, when an operator places one |
 
@@ -95,13 +97,62 @@ authority, another label, an unknown fallback reason, or a model route without
 a pinned name and digest. The ledger is verified at start; the unit refuses to
 run on a broken chain.
 
+### The ledger's reader and retention (slice 2)
+
+`azazel_nexus.mio_advice_ledger.read_ledger` is the strict reader. It refuses
+a segment over 8 MiB or a retained total over 64 MiB before reading a line, a
+chain that does not verify across segments (a segment deleted from the middle
+is a break), a retained boundary in any shape but the one the writer writes,
+an event type other than the three above, and any event outside its closed
+shape (an advice event through `read_advice_event`, an unknown advice schema
+included).
+
+Retention is **30 days or 64 MiB, whichever comes first** (proposed, like the
+decoy's contact records; an owner question in the slice 2 pull request). Whole
+oldest segments are retired after their last link is written to
+`retained-boundary.json`; the newest and the one being written never are. A
+segment's age is held to the monotonic time this process saw pass, so a wall
+clock that jumps forward cannot age the ledger out. A day's segment that is
+full refuses the next append: nothing more is advised that day, and nothing
+written is dropped.
+
+## What status and the console show (slice 2)
+
+After every poll the unit writes `azazel-nexus/mio-advice-status/v2`: the
+fixed words `advice-only`, `authority: none` and the notice, whether the pin
+file is absent, refused or loaded, whether Fabric was available, the ledger's
+bounds and head, and for up to eight incidents the newest advice: its kind
+(`model` or `deterministic`) and display label, the route, the model and its
+digest or the fallback reason, what Edge would do, the Knowledge Lite
+techniques M.I.O. was given, the hypotheses, the evidence gaps, the
+recommended checks and the unverified values. `read_status_snapshot` refuses
+anything else (v1 included). The read model carries it as the section
+`mio_advice` of `status-view/4` (ADR-0007 D6, additive).
+
+- `azazel-nexus status` prints one line for the unit and one per advised
+  incident: label, kind, model or fallback reason, what Edge would do, how
+  many hypotheses, gaps and checks, the Knowledge techniques, and the
+  unverified values.
+- The console's incident card on the SOC screen shows the block
+  「◇ M.I.O. 助言（助言のみ・判断は Edge と運用者）」 with the same content and
+  M.I.O.'s sentences as display text.
+
+**Value check (ADR-0022).** Every port number and IP address in the advice's
+hypotheses, gaps or checks that its input (Edge's claim and the Knowledge
+Lite claims M.I.O. was given) does not carry is listed as
+`not_in_advice_input`; the advice text is not changed. The explainer's row
+carries no address and no port, so for a real incident every one the advice
+writes is listed.
+
+Nothing that reads the advice can act on it: only the advice unit, its store
+and the status read model import the advice modules
+(`tests/unit/test_mio_advice_display.py`), and no Edge, intake, explainer or
+enforcement module names them.
+
 ## Not in this build
 
-- Display in `azazel-nexus status` and the console (ADR-0030 slice 2). The
-  units-status snapshot does not list the unit yet, for the same reason as the
-  operations service: a new name would make the strict reader refuse earlier
-  snapshots.
+- The units-status snapshot does not list the unit yet, for the same reason
+  as the operations service: a new name would make the strict reader refuse
+  earlier snapshots.
 - The model host unit and its offline binary (slice 3).
 - Decoy contacts and Edge redirect decisions as routed classes (slice 4).
-- Retention of the advice ledger (one file, one event per admission).
-- The value check of ADR-0022 (flagging ports and addresses in model text).

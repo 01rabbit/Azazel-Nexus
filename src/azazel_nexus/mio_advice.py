@@ -14,7 +14,10 @@ comes back, and only that:
 - the ledger event (`advice_event`), labelled `advice-only` with
   `authority: none`, which names the route used, the model and its digest when
   one answered, and the fallback reason when none did;
-- the strict reader of that event and the status snapshot built from it.
+- the strict reader of that event and the status snapshot built from it
+  (`status_snapshot`, read back by `read_status_snapshot` for `status` and the
+  console, ADR-0030 D9), with ADR-0022's value check: every port and address
+  the advice writes that its input does not carry is listed as unverified.
 
 Nothing here can reach Edge, intake, the explainer or any enforcement path:
 the package imports no transport (`tests/unit/test_boundary_static.py`), and
@@ -24,12 +27,16 @@ stripped of control characters, never executed and never parsed for commands.
 
 from __future__ import annotations
 
+import ipaddress
+import json
+import math
 import re
 import unicodedata
 from typing import Any
 
 __all__ = [
     "ADVICE_EVENT",
+    "ADVICE_REFUSALS",
     "ADVICE_REFUSED_EVENT",
     "AUTHORITY",
     "DISPLAY_LABEL_MODEL",
@@ -41,7 +48,10 @@ __all__ = [
     "NODE_ID",
     "ROUTES",
     "SCHEMA",
+    "STATUS_BYTES",
+    "STATUS_LATEST",
     "STATUS_SCHEMA",
+    "STATUS_STALE_S",
     "AdviceRefused",
     "advice_event",
     "advisory_result",
@@ -50,16 +60,26 @@ __all__ = [
     "knowledge_claim",
     "project_assistance",
     "read_advice_event",
+    "read_status_snapshot",
     "situation_frame",
+    "status_entry",
     "status_snapshot",
+    "unverified_values",
+    "values_in",
 ]
 
 SCHEMA = "azazel-nexus/mio-advice/v1"
-STATUS_SCHEMA = "azazel-nexus/mio-advice-status/v1"
+#: v2 (ADR-0030 slice 2): the shape `status` and the console read. v1 was
+#: written by slice 1 only and never read by anything; `read_status_snapshot`
+#: refuses it, and the unit rewrites the file every poll.
+STATUS_SCHEMA = "azazel-nexus/mio-advice-status/v2"
 ADVICE_EVENT = "mio.advice"
 #: An incident the unit could not advise on (no Fabric, M.I.O. missing, the
 #: frame refused); recorded so that "no advice" is never silent.
 ADVICE_REFUSED_EVENT = "mio.advice.refused"
+#: Why an incident got no advice at all. Closed.
+ADVICE_REFUSALS = ("fabric_unavailable", "mio_unavailable", "frame_refused",
+                   "claims_refused", "advisory_refused", "advice_refused")
 LABEL = "advice-only"
 AUTHORITY = "none"
 DISPLAY_LABEL_MODEL = "AI 助言（M.I.O. 経由・端末内モデル・未検証）"
@@ -362,25 +382,260 @@ def read_advice_event(event: Any) -> dict:
     return event
 
 
-def status_snapshot(events: list, *, written_at: str, pins: str, fabric: str) -> dict:
+# -- ADR-0022's value check ---------------------------------------------------
+
+#: Port numbers as text writes them: "port 18080", "ポート 18080",
+#: "18080番ポート", "18080/tcp", "tcp/18080", "192.0.2.1:18080", "[::1]:18080".
+_PORT_FORMS = (
+    re.compile(r"(?i)(?<![a-z])ports?\s*(?:number|no\.?)?\s*[:=#]?\s*(\d{1,6})(?!\d)"),
+    re.compile(r"ポート(?:番号)?\s*[:=は]?\s*(\d{1,6})(?!\d)"),
+    re.compile(r"(?<![\d.])(\d{1,6})\s*番?ポート"),
+    re.compile(r"(?i)(?<![\d.])(\d{1,6})\s*/\s*(?:tcp|udp)(?![a-z])"),
+    re.compile(r"(?i)(?<![a-z])(?:tcp|udp)\s*/\s*(\d{1,6})(?!\d)"),
+    re.compile(r"(?<![0-9A-Za-z.])(?:\d{1,3}\.){3}\d{1,3}:(\d{1,6})(?!\d)"),
+    re.compile(r"\]:(\d{1,6})(?!\d)"),
+)
+#: At most this many values are listed per advice.
+MAX_UNVERIFIED = 16
+VALUE_KINDS = ("port", "address")
+UNVERIFIED_REASON = "not_in_advice_input"
+
+
+def values_in(text: str) -> list:
+    """`(kind, value)` for every IP address and port number written in `text`,
+    canonical, in order of first appearance (ADR-0022, value check)."""
+    from .handoff import _IPV4, _IPV6
+
+    text = unicodedata.normalize("NFKC", text if isinstance(text, str) else "")
+    found = []
+    for pattern in (_IPV4, _IPV6):
+        for match in pattern.finditer(text):
+            try:
+                value = str(ipaddress.ip_address(match.group(0).split("%", 1)[0]))
+            except ValueError:
+                continue
+            found.append((match.start(), "address", value))
+    for pattern in _PORT_FORMS:
+        found += [(m.start(1), "port", str(int(m.group(1)))) for m in pattern.finditer(text)]
+    out = []
+    for _, kind, value in sorted(found):
+        if (kind, value) not in out:
+            out.append((kind, value))
+    return out
+
+
+def _advice_texts(event: dict) -> list:
+    return ([h["statement"] for h in event["hypotheses"]] + list(event["evidence_gaps"])
+            + list(event["recommendations"]))
+
+
+def _input_texts(event: dict) -> list:
+    """What M.I.O. was given: Edge's claim and the Knowledge Lite claims."""
+    claims = event["fabric"]["advisory_result"]["record"].get("claim_set", {}).get("claims", [])
+    return [c.get("statement", "") for c in claims if isinstance(c, dict)
+            and c.get("source") in ("deterministic_core", "knowledge_advisory")
+            and isinstance(c.get("claim_id"), str)
+            and (c["claim_id"].endswith(":edge") or ":knowledge:" in c["claim_id"])]
+
+
+def unverified_values(event: dict) -> list:
+    """Flags, never fixes: each port or address in the advice's text that its
+    input (Edge's claim and the Knowledge Lite rows) does not carry.
+
+    The explainer's row carries no address and no port, so for a real
+    incident every port or address the advice writes is listed. The advice
+    text itself is unchanged.
+    """
+    allowed = {pair for text in _input_texts(event) for pair in values_in(text)}
+    seen = []
+    for text in _advice_texts(event):
+        for pair in values_in(text):
+            if pair not in allowed and pair not in seen:
+                seen.append(pair)
+    return [{"kind": kind, "value": value, "reason": UNVERIFIED_REASON}
+            for kind, value in seen[:MAX_UNVERIFIED]]
+
+
+def knowledge_techniques(event: dict) -> list:
+    """The Knowledge Lite techniques M.I.O. was given, from the admitted claims."""
+    from .lite_import import TECHNIQUE_ID
+
+    prefix = event["incident_id"] + ":knowledge:"
+    claims = event["fabric"]["advisory_result"]["record"].get("claim_set", {}).get("claims", [])
+    out = []
+    for claim in claims:
+        ident = claim.get("claim_id") if isinstance(claim, dict) else None
+        if (isinstance(ident, str) and ident.startswith(prefix)
+                and claim.get("source") == "knowledge_advisory"):
+            technique = ident[len(prefix):]
+            if TECHNIQUE_ID.fullmatch(technique) and technique not in out:
+                out.append(technique)
+    return out[:MAX_ITEMS]
+
+
+# -- the status snapshot (ADR-0030 D9) ------------------------------------------
+
+#: The newest advice records the snapshot keeps, newest first.
+STATUS_LATEST = 8
+#: The snapshot is rewritten every poll (15 s); older than this is stale.
+STATUS_STALE_S = 120
+#: Each entry is bounded by `read_advice_event`'s limits; eight of them,
+#: written with `ensure_ascii` (6 bytes per non-ASCII character), fit.
+STATUS_BYTES = 384 * 1024
+#: The kind of answer, apart from its display label.
+KINDS = {"local": "model", "none": "deterministic"}
+STATUS_ENTRY_KEYS = (
+    "incident_id", "kind", "display_label", "route_requested", "route_used", "model",
+    "model_digest", "fallback_reason", "edge_would", "knowledge_state",
+    "knowledge_techniques", "hypotheses", "evidence_gaps", "recommendations",
+    "unverified_values", "generated_at")
+_STATUS_KEYS = ("schema", "written_at", "label", "authority", "notice", "model_pins",
+                "fabric", "retention", "advice")
+PINS_STATES = ("absent", "refused", "loaded")
+#: `not_checked` until the unit has offered its first record to the loop.
+FABRIC_STATES = ("available", "unavailable", "not_checked")
+#: The ledger's bounds and head, under `retention` (not `ledger`, a key the
+#: UI's copies never carry, `tests/unit/test_ui_read_leaves.py`).
+LEDGER_KEYS = ("retention_days", "retention_bytes", "head_sequence", "segments")
+
+
+def status_entry(event: dict) -> dict:
+    """One read advice event as `status` and the console show it."""
+    route = event["route"]
+    return {
+        "incident_id": event["incident_id"],
+        "kind": KINDS[route["used"]],
+        "display_label": event["display_label"],
+        "route_requested": route["requested"],
+        "route_used": route["used"],
+        "model": route["model"],
+        "model_digest": route["model_digest"],
+        "fallback_reason": route["fallback_reason"],
+        "edge_would": event["edge_would"],
+        "knowledge_state": event["knowledge_state"],
+        "knowledge_techniques": knowledge_techniques(event),
+        # The hypotheses' missing evidence is already in `evidence_gaps`.
+        "hypotheses": [h["statement"] for h in event["hypotheses"]],
+        "evidence_gaps": list(event["evidence_gaps"]),
+        "recommendations": list(event["recommendations"]),
+        "unverified_values": unverified_values(event),
+        "generated_at": event["generated_at"],
+    }
+
+
+def status_snapshot(events: list, *, written_at: float, pins: str, fabric: str,
+                    ledger: dict) -> dict:
     """What `status` and the console show (ADR-0030 D9): the latest advice.
 
     `events` are read advice events, oldest first; the newest eight are kept,
-    newest first. `pins` is `absent`, `refused` or `loaded`; `fabric` is
-    `available` or `unavailable`.
+    newest first, one per incident. `pins` is one of `PINS_STATES`, `fabric`
+    one of `FABRIC_STATES`; `ledger` names the retention bounds and the
+    chain's head sequence (`LEDGER_KEYS`). `written_at` is epoch seconds, as
+    the other operator snapshots.
     """
-    latest = []
-    for event in reversed(events[-8:]):
-        latest.append({
-            "incident_id": event["incident_id"],
-            "display_label": event["display_label"],
-            "route_used": event["route"]["used"],
-            "model": event["route"]["model"],
-            "fallback_reason": event["route"]["fallback_reason"],
-            "edge_would": event["edge_would"],
-            "recommendations": event["recommendations"],
-            "generated_at": event["generated_at"],
-        })
-    return {"schema": STATUS_SCHEMA, "label": LABEL, "authority": AUTHORITY,
-            "notice": EDGE_NOTICE, "written_at": written_at, "model_pins": pins,
-            "fabric": fabric, "latest": latest}
+    latest, seen = [], set()
+    for event in reversed(events):
+        if event["incident_id"] in seen:
+            continue
+        seen.add(event["incident_id"])
+        latest.append(status_entry(event))
+        if len(latest) == STATUS_LATEST:
+            break
+    return {"schema": STATUS_SCHEMA, "written_at": float(written_at), "label": LABEL,
+            "authority": AUTHORITY, "notice": EDGE_NOTICE, "model_pins": pins,
+            "fabric": fabric, "retention": {key: ledger[key] for key in LEDGER_KEYS},
+            "advice": latest}
+
+
+def _text_ok(value, limit: int) -> bool:
+    return type(value) is str and 0 < len(value) <= limit and clean(value, limit) == value
+
+
+def _texts_ok(value, cap: int, limit: int) -> bool:
+    return type(value) is list and len(value) <= cap and all(_text_ok(v, limit) for v in value)
+
+
+def _check_entry(entry) -> None:
+    from .lite_import import TECHNIQUE_ID
+
+    if type(entry) is not dict or set(entry) != set(STATUS_ENTRY_KEYS):
+        raise ValueError("entry")
+    if type(entry["incident_id"]) is not str or not _INCIDENT.fullmatch(entry["incident_id"]):
+        raise ValueError("incident_id")
+    used = entry["route_used"]
+    if used not in ROUTES or entry["route_requested"] not in ROUTES or entry["kind"] != KINDS[used]:
+        raise ValueError("route")
+    if used == "local":
+        if (type(entry["model"]) is not str or not _MODEL.fullmatch(entry["model"])
+                or type(entry["model_digest"]) is not str
+                or not _DIGEST.fullmatch(entry["model_digest"])
+                or entry["fallback_reason"] is not None
+                or entry["display_label"] != DISPLAY_LABEL_MODEL):
+            raise ValueError("model route")
+    elif (entry["model"] is not None or entry["model_digest"] is not None
+          or entry["fallback_reason"] not in FALLBACK_REASONS
+          or entry["display_label"] != DISPLAY_LABEL_NONE):
+        raise ValueError("model-free route")
+    for key in ("edge_would", "knowledge_state", "generated_at"):
+        if type(entry[key]) is not str or not re.fullmatch(r"[A-Za-z0-9_:.+-]{1,64}", entry[key]):
+            raise ValueError(key)
+    techniques = entry["knowledge_techniques"]
+    if (type(techniques) is not list or len(techniques) > MAX_ITEMS
+            or any(type(t) is not str or not TECHNIQUE_ID.fullmatch(t) for t in techniques)):
+        raise ValueError("techniques")
+    if not (_texts_ok(entry["hypotheses"], 4, MAX_ITEM_CHARS)
+            and _texts_ok(entry["evidence_gaps"], 12, 160)
+            and _texts_ok(entry["recommendations"], 6, MAX_ITEM_CHARS)):
+        raise ValueError("texts")
+    flags = entry["unverified_values"]
+    if type(flags) is not list or len(flags) > MAX_UNVERIFIED:
+        raise ValueError("unverified")
+    for flag in flags:
+        if (type(flag) is not dict or set(flag) != {"kind", "value", "reason"}
+                or flag["kind"] not in VALUE_KINDS or flag["reason"] != UNVERIFIED_REASON
+                or type(flag["value"]) is not str or values_in(
+                    flag["value"] if flag["kind"] == "address" else f"port {flag['value']}")
+                != [(flag["kind"], flag["value"])]):
+            raise ValueError("unverified")
+
+
+def read_status_snapshot(raw) -> dict | None:
+    """Strictly read the advice unit's status snapshot; `None` outside its shape.
+
+    Refuses another schema (v1 included), an oversized body, any key this
+    build does not write, any authority other than `none`, any label other
+    than `advice-only`, a route or fallback reason outside the closed words,
+    text with control characters or over its bound, and a listed value that
+    is not a port or an address.
+    """
+    try:
+        if type(raw) is not bytes or len(raw) > STATUS_BYTES:
+            raise ValueError("size")
+        value = json.loads(raw.decode("utf-8"), parse_constant=_no_constant)
+        if type(value) is not dict or set(value) != set(_STATUS_KEYS):
+            raise ValueError("keys")
+        if (value["schema"] != STATUS_SCHEMA or value["label"] != LABEL
+                or value["authority"] != AUTHORITY or value["notice"] != EDGE_NOTICE
+                or value["model_pins"] not in PINS_STATES or value["fabric"] not in FABRIC_STATES):
+            raise ValueError("words")
+        written = value["written_at"]
+        if type(written) not in (int, float) or not math.isfinite(written) or written < 0:
+            raise ValueError("written_at")
+        ledger = value["retention"]
+        if (type(ledger) is not dict or set(ledger) != set(LEDGER_KEYS)
+                or any(type(ledger[k]) is not int or not 0 <= ledger[k] < 2**53 for k in LEDGER_KEYS)):
+            raise ValueError("ledger")
+        advice = value["advice"]
+        if type(advice) is not list or len(advice) > STATUS_LATEST:
+            raise ValueError("advice")
+        for entry in advice:
+            _check_entry(entry)
+        if len({entry["incident_id"] for entry in advice}) != len(advice):
+            raise ValueError("duplicate incident")
+    except (ValueError, TypeError, KeyError, UnicodeDecodeError, RecursionError):
+        return None
+    return value
+
+
+def _no_constant(name):
+    raise ValueError(name)

@@ -164,6 +164,8 @@ MIO_ADVICE_UNIT = "azazel-mio-advised.service"
 MIO_ADVICE_ACCOUNT = "azmioadvice"
 MIO_ADVICE_STATE = "/var/lib/azazel/state/mio-advice"
 MIO_ADVICE_STATUS = "/var/lib/azazel/run/mio-advice-status"
+#: The read-only UI's copy of the advice snapshot (ADR-0007, ADR-0030 D9).
+MIO_ADVICE_UI = "/var/lib/azazel/run/ui-read/mio-advice"
 #: ADR-0030 Q3 (owner, 2026-12-12): the explainer's copy of its recent
 #: snapshot for the advice unit, in a leaf whose setgid group only the advice
 #: unit carries. Not `azazel-operator`.
@@ -362,7 +364,7 @@ class ServiceProfile:
         group of the explainer's copy of its recent snapshot (ADR-0030 Q3;
         never `azazel-operator`), and `azknowledge-read` for the Lite read
         socket. It writes its ledger and, optionally, its
-        status leaf. Governed: grant marker, after and requiring the
+        status leaf and the read-only UI's copy of it. Governed: grant marker, after and requiring the
         controller.
         """
 
@@ -377,9 +379,9 @@ class ServiceProfile:
                 f"AF_UNIX AF_INET only, the groups {MIO_ADVICE_RECENT_GROUP} and "
                 "azknowledge-read, and the host's loopback; nothing else runs as it")
         if (self.read_write_paths != (MIO_ADVICE_STATE,)
-                or self.optional_read_write_paths != (MIO_ADVICE_STATUS,)
+                or self.optional_read_write_paths != (MIO_ADVICE_STATUS, MIO_ADVICE_UI)
                 or self.runtime_directory):
-            raise ValueError(f"{self.unit} writes only its ledger and its status leaf")
+            raise ValueError(f"{self.unit} writes only its ledger, its status leaf and the UI's copy")
         if (self.after != (ACTIVATION_CONTROLLER_UNIT,)
                 or self.requires != (ACTIVATION_CONTROLLER_UNIT,)
                 or self.conditions != _grant_condition(MIO_ADVICE_UNIT)
@@ -1154,9 +1156,10 @@ PROFILES: tuple[ServiceProfile, ...] = (
         address_families=("AF_UNIX", "AF_INET"),
         supplementary_groups=(MIO_ADVICE_RECENT_GROUP, "azknowledge-read"),
         read_write_paths=(MIO_ADVICE_STATE,),
-        # Its operator-readable status leaf, optional like every snapshot
-        # leaf: a node upgraded without re-running install.sh still starts.
-        optional_read_write_paths=(MIO_ADVICE_STATUS,),
+        # Its operator-readable status leaf and the UI's copy (ADR-0030 D9),
+        # optional like every snapshot leaf: a node upgraded without
+        # re-running install.sh still starts.
+        optional_read_write_paths=(MIO_ADVICE_STATUS, MIO_ADVICE_UI),
         after=(ACTIVATION_CONTROLLER_UNIT,),
         requires=(ACTIVATION_CONTROLLER_UNIT,),
         conditions=_grant_condition(MIO_ADVICE_UNIT),

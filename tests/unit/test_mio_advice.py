@@ -20,6 +20,7 @@ from azazel_nexus.handoff import contains_network_address
 from azazel_nexus.incident_explain import RECENT_SCHEMA, read_recent_incidents
 from azazel_nexus.lite_import import KnowledgeRef
 from azazel_nexus.loop_protocol import RECORD_CLASSES, admit
+from azazel_nexus.mio_advice_ledger import all_segments, read_ledger
 from azazel_nexus_runtime import mio_advised, mio_model_transport
 from azazel_nexus_runtime.mio_model_transport import (
     ALLOWED_MODELS, HOST, PinsRefused, read_model_pins,
@@ -174,8 +175,9 @@ def test_an_advisory_result_that_claims_to_act_is_refused(field, value):
 #: What the advice unit and its transport may import from this product.
 ALLOWED_PRODUCT_IMPORTS = {
     "azazel_nexus.audit", "azazel_nexus.incident_explain", "azazel_nexus.lite_import",
-    "azazel_nexus.loop_protocol", "azazel_nexus.mio_advice",
-    ".mio_model_transport", ".runtime_paths", ".knowledge_client",
+    "azazel_nexus.loop_protocol", "azazel_nexus.mio_advice", "azazel_nexus.mio_advice_ledger",
+    ".mio_model_transport", ".runtime_paths", ".knowledge_client", ".mio_advice_store",
+    ".status_snapshot",
 }
 
 
@@ -189,7 +191,8 @@ def _imports(path: Path) -> set:
     return found
 
 
-@pytest.mark.parametrize("name", ["mio_advised.py", "mio_model_transport.py"])
+@pytest.mark.parametrize("name", ["mio_advised.py", "mio_model_transport.py",
+                                  "mio_advice_store.py"])
 def test_the_advice_unit_reaches_no_edge_intake_ops_or_enforcement_module(name):
     imports = _imports(RUNTIME / name)
     product = {i for i in imports if i.startswith(("azazel_nexus", "."))}
@@ -380,7 +383,7 @@ def test_without_a_pin_file_mio_answers_without_a_model_and_says_why(tmp_path):
     record = event["fabric"]["advisory_result"]["record"]
     assert record["model_ref"] == mio_advice.MODEL_FREE_REF
     assert record["executable"] is False and record["authority"] == "advisory_only"
-    advisor.ledger.verify(require_terminated=True)
+    read_ledger(advisor.ledger.state_dir, require_terminated=True)
 
 
 @needs_fabric
@@ -451,9 +454,10 @@ def test_each_incident_is_advised_once_and_every_admission_is_recorded(tmp_path)
         "edge.incident_claim", "knowledge.lite_advisory", "mio.situation_frame",
         "mio.advisory_result"}
     assert all(e["admitted"] and e["destination"] == "mio_advice_ledger" for e in loop)
-    status = json.loads(advisor.status_path.read_text())
-    assert status["schema"] == mio_advice.STATUS_SCHEMA and len(status["latest"]) == 2
+    status = mio_advice.read_status_snapshot(advisor.status_path.read_bytes())
+    assert status["schema"] == mio_advice.STATUS_SCHEMA and len(status["advice"]) == 2
     assert status["authority"] == "none" and status["model_pins"] == "absent"
+    assert [a["incident_id"] for a in status["advice"]] == ["inc-" + "2" * 16, "inc-" + "1" * 16]
 
 
 def _advisor_reopen(advisor):
@@ -493,7 +497,8 @@ def test_the_advice_unit_writes_only_its_ledger_and_its_status(tmp_path):
     advisor.poll()
     written = {p.relative_to(advisor.root).as_posix() for p in set(tmp_path.rglob("*")) - before
                if p.is_file()}
-    assert written == {"var/lib/azazel/state/mio-advice/advice.jsonl",
+    day = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+    assert written == {f"var/lib/azazel/state/mio-advice/segments/{day}.jsonl",
                        "var/lib/azazel/run/mio-advice-status/status.json"}
 
 
@@ -503,7 +508,7 @@ def test_a_broken_ledger_is_refused_at_start(tmp_path):
     advisor = _advisor(tmp_path)
     advisor.open()
     advisor.advise(row())
-    path = advisor.ledger.path
+    (path,) = all_segments(advisor.ledger.state_dir)
     lines = path.read_text().splitlines()
     tampered = json.loads(lines[-1])
     tampered["event"]["authority"] = "edge"

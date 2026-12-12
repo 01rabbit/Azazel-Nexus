@@ -410,6 +410,7 @@ make_owned_dir 2750 azknowledge azui /var/lib/azazel/run/ui-read/knowledge
 make_owned_dir 2750 azmioentry azui /var/lib/azazel/run/ui-read/mio
 make_owned_dir 2750 azprobe azui /var/lib/azazel/run/ui-read/units
 make_owned_dir 2750 aznoc azui /var/lib/azazel/run/ui-read/noc
+make_owned_dir 2750 azmioadvice azui /var/lib/azazel/run/ui-read/mio-advice
 # The read-only UI's login code (U5): azui writes it, the operator group reads
 # it with `azazel-nexus ui-login`. azui itself is in no group but its own.
 make_owned_dir 2750 azui azazel-operator /var/lib/azazel/run/ui-login

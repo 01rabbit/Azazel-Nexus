@@ -1045,6 +1045,41 @@ def _mio_status(now, reader: str = "operator") -> dict:
     return section
 
 
+#: The advice snapshot's fields beside `schema` and `written_at`, as its
+#: strict reader checked them (`mio_advice.read_status_snapshot`).
+MIO_ADVICE_SNAPSHOT_FIELDS = ("label", "authority", "notice", "model_pins", "fabric",
+                              "retention", "advice")
+
+
+def _mio_advice(now, reader: str = "operator") -> dict:
+    """M.I.O. advice per incident (ADR-0030 D9): advice only, Edge decides.
+
+    The advice unit is off unless the signed lease names it, so an absent
+    snapshot is the usual answer and says `unavailable`. Nothing here is a
+    decision, and the section carries no word that says something happened.
+    """
+    from . import mio_advice as advice
+    from .runtime_paths import mio_advice_status_path
+
+    section = _snapshot_section(
+        mio_advice_status_path(reader=reader), advice.read_status_snapshot, advice.STATUS_BYTES,
+        now, advice.STATUS_STALE_S, MIO_ADVICE_SNAPSHOT_FIELDS, schema=advice.STATUS_SCHEMA,
+        writer="az-mio-advised", leaf=reader)
+    snapshot = section["snapshot"]
+    if _fresh(section):
+        if snapshot["fabric"] == "unavailable":
+            section["status"], section["reason_code"] = "degraded", "fabric_unavailable"
+        elif snapshot["model_pins"] == "refused":
+            section["status"], section["reason_code"] = "degraded", "model_pins_refused"
+        else:
+            section["status"], section["reason_code"] = "running", None
+    # Fixed words, never derived: what this advice is and who decides.
+    section["label"] = advice.LABEL
+    section["authority"] = advice.AUTHORITY
+    section["notice"] = advice.EDGE_NOTICE
+    return section
+
+
 #: The grantable unit that runs once and exits. Inactive after a successful
 #: run looks the same as inactive with no job, so its own result tells them
 #: apart: a probe result written in this boot means the boot started it.
@@ -1322,6 +1357,7 @@ def build(
         "health": _health(report, audit_seen, now, terminal),
         "knowledge_status": _guarded_section(_knowledge_status, now, reader),
         "mio_status": mio_status,
+        "mio_advice": _guarded_section(_mio_advice, now, reader),
         "services": _guarded_section(
             functools.partial(_services, ran_this_boot=_ran_this_boot(edge, current_boot)), now, reader),
         "storage": storage,
@@ -1559,6 +1595,7 @@ def _text_edge_loop(section, out) -> None:
 #: The text screen's names for the operator snapshot sections.
 _SNAPSHOT_LINES = (("knowledge_status", "Knowledge Lite (knowledge-lited)"),
                    ("mio_status", "M.I.O. (mio-entryd)"),
+                   ("mio_advice", "M.I.O. advice (mio-advised)"),
                    ("services", "unit states (units-observe)"),
                    ("noc", "passive NOC (noc-observe)"))
 
@@ -1582,12 +1619,50 @@ def _text_operator_snapshots(sections, out) -> None:
                   " Nexus starts nothing, see docs/operations.md)", file=out)
         if name == "services":
             _text_activation_pass(section, out)
+        if name == "mio_advice":
+            _text_mio_advice(section, out)
     storage = sections.get("storage") or {}
     print(f"    storage: {storage.get('status', 'unavailable')}"
           + (f" ({storage['reason_code']})" if storage.get("reason_code") else ""), file=out)
     _text_resources(sections.get("resources"), out)
     print("    an observer that is not enabled writes nothing: its line says never read "
           "(azazel-nexus setup, step operator-observers)", file=out)
+
+
+def _text_mio_advice(section, out) -> None:
+    """The advice per incident (ADR-0030 D9): one line each, advice only.
+
+    M.I.O.'s own sentences are shown on the console; this screen says how
+    many there are, the label, why no model answered, the Knowledge
+    techniques M.I.O. was given and every port or address it wrote that its
+    input does not carry.
+    """
+    snapshot = section.get("snapshot")
+    if snapshot is None:
+        print("        advice only; the unit is off unless it is granted (ADR-0030 D7);"
+              " nothing is shown", file=out)
+        return
+    ledger = snapshot["retention"]
+    print(f"        advice only; Edge decides and enforces, Nexus executes nothing."
+          f" model pins: {snapshot['model_pins']}; Fabric: {snapshot['fabric']};"
+          f" ledger kept {ledger['retention_days']} days or"
+          f" {ledger['retention_bytes'] // (1024 * 1024)} MiB, head {ledger['head_sequence']}",
+          file=out)
+    if not snapshot["advice"]:
+        print("        no advice recorded yet", file=out)
+    for entry in snapshot["advice"]:
+        route = (f"model {entry['model']} (sha256:{entry['model_digest'][:12]})"
+                 if entry["route_used"] == "local"
+                 else f"no model: {entry['fallback_reason']}")
+        techniques = ", ".join(entry["knowledge_techniques"]) or "none"
+        print(f"        {entry['incident_id']}: {entry['display_label']} [{entry['kind']}; {route}];"
+              f" Edge would {entry['edge_would']};"
+              f" {len(entry['hypotheses'])} hypotheses, {len(entry['evidence_gaps'])} evidence gaps,"
+              f" {len(entry['recommendations'])} recommended checks; Knowledge: {techniques}",
+              file=out)
+        if entry["unverified_values"]:
+            values = ", ".join(f"{flag['kind']} {flag['value']}" for flag in entry["unverified_values"])
+            print(f"            unverified (not in the advice's input): {values}", file=out)
 
 
 #: What the text screen says when there is no summary to show (ADR-0027).

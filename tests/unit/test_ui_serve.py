@@ -1269,7 +1269,7 @@ def test_the_live_source_reads_status_and_setup_as_their_commands_print_them(tmp
                                    "incident_recent", "audit_status", "edge_probe",
                                    "knowledge_lite", "mio_route_ledger", "knowledge_status",
                                    "mio_status", "units_status", "noc_status",
-                                   "model_store", "core_reserve"}
+                                   "mio_advice_status", "model_store", "core_reserve"}
     assert set(read["access"].values()) == {"absent"}
     ui_read = tmp_path / "var/lib/azazel/run/ui-read"
     from azazel_nexus import runtime_paths
@@ -1465,7 +1465,8 @@ def test_azui_is_created_without_shell_home_or_any_group_but_its_own():
     assert "make_dir 0710 azui /var/lib/azazel/run/ops" in installer
     assert [path for path, _, _ in ui_read] == [
         f"/var/lib/azazel/run/ui-read/{leaf}" for leaf in (
-            "audit", "edge-intake", "incident-explain", "knowledge", "mio", "units", "noc")]
+            "audit", "edge-intake", "incident-explain", "knowledge", "mio", "units", "noc",
+            "mio-advice")]
     assert all(owner != "azui" and mode == 0o2750 for _, owner, mode in ui_read)
     for path, owner, _ in ui_read:
         assert f"make_owned_dir 2750 {owner} azui {path}" in installer

@@ -30,6 +30,7 @@ CPUWeight=50
 RestrictAddressFamilies=AF_UNIX AF_INET
 ReadWritePaths=/var/lib/azazel/state/mio-advice
 ReadWritePaths=-/var/lib/azazel/run/mio-advice-status
+ReadWritePaths=-/var/lib/azazel/run/ui-read/mio-advice
 NoNewPrivileges=yes
 ProtectSystem=strict
 ProtectHome=yes
