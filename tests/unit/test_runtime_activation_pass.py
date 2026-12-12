@@ -149,7 +149,11 @@ class World:
     def __init__(self, root: Path, units=SCOPE, gateway_topology=None):
         self.root = root
         self.units = tuple(units)
-        self.manager = RecordingUnitManager(d.name for d in CORE_UNITS)
+        self.manager = RecordingUnitManager(
+            (d.name for d in CORE_UNITS),
+            # A pass starts nothing: as at boot, no governed unit is running.
+            # (A running grant is `test_runtime_activated_same_boot.py`.)
+            inactive=[d.name for d in CORE_UNITS])
         for definition in CORE_UNITS:  # the previous boot left everything wide
             self.manager.unmask_and_enable(definition.name)
         self.manager.calls.clear()
