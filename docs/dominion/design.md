@@ -1,7 +1,7 @@
-# OBSIDIAN — operator console design system (#523 UI-01)
+# DOMINION — operator console design system (#523 UI-01)
 
 Status: **implemented** in `runtime/src/azazel_nexus_runtime/ui_static/`
-([ADR-0019](../adr/0019-obsidian-operator-console.md), accepted 2026-12-09);
+([ADR-0019](../adr/0019-dominion-operator-console.md), accepted 2026-12-09);
 checked in a browser on macOS with fixtures only. It does not change the
 pinned First Light candidate (#478) or First Defense (#513). Nothing has run on
 the target hardware unless [migration.md](migration.md) records it.
@@ -140,7 +140,7 @@ From [operator-ui.md](../operator-ui.md): text only via `textContent`; no
 attributes, `role`, `href` and `download`; six static files (two of them the brand images); no external
 resource; no query string; the fixture banner on every screen in fixture mode;
 401 discards, 403/421 discard with a notice, other failures keep content under
-"更新停止". The design's own checks are `tests/unit/test_ui_obsidian.py`.
+"更新停止". The design's own checks are `tests/unit/test_ui_dominion.py`.
 
 ## 6. Not decided here
 

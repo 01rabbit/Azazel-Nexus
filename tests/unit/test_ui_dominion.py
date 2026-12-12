@@ -1,4 +1,4 @@
-"""The OBSIDIAN console (ADR-0019, #523): five screens, SOC and NOC coequal,
+"""The DOMINION console (ADR-0019, #523): five screens, SOC and NOC coequal,
 no invented state or value, every former detail card still placed.
 
 The page's browser rules (text only, CSP, labels, polling, handoff) are tested

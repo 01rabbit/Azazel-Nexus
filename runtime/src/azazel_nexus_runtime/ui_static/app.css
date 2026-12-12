@@ -1,5 +1,5 @@
-/* OBSIDIAN — Azazel-Nexus Operational Sustainment Console (ADR-0019, #523).
-   Tokens are specified in docs/obsidian/design.md. The brand (Indigo Navy ground,
+/* DOMINION — Azazel-Nexus Operational Sustainment Console (ADR-0019, #523).
+   Tokens are specified in docs/dominion/design.md. The brand (Indigo Navy ground,
    Cyan mark) marks identity, selection and focus only; state colours mark state
    only, and never alone: every tone keeps its word and symbol, and its edge keeps
    its own line style. No web font, no external resource, no inline style. */
@@ -289,7 +289,7 @@ input[type=text] { min-height: 48px; padding: .5rem .75rem; border: 1px solid va
 .track-card.wide .track { grid-template-columns: repeat(auto-fill, minmax(6.5rem, 1fr)); }
 .track-card.wide .seg-name { font-size: .74rem; }
 
-/* -- OBSIDIAN components --------------------------------------------------------- */
+/* -- DOMINION components --------------------------------------------------------- */
 [role=tabpanel] > h2 { font-size: 1.15rem; letter-spacing: .1em; padding-bottom: .6rem; border-bottom: 1px solid var(--line); }
 .kicker { font-family: var(--mono); font-size: .7rem; font-weight: 700; letter-spacing: .16em; color: var(--slate); }
 .dim { color: var(--slate); }

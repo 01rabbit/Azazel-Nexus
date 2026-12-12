@@ -2,12 +2,12 @@
 
 **Accepted** by the owner on 2026-12-09 for
 [#523](https://github.com/01rabbit/Azazel-Nexus/issues/523) (UI-04), after the
-design and its [security review](../obsidian/resource-telemetry-review.md).
+design and its [security review](../dominion/resource-telemetry-review.md).
 The acceptance check on the pilot is recorded [below](#acceptance-check-on-the-pilot).
 
 ## Context
 
-The SUSTAINMENT screen ([ADR-0019](0019-obsidian-operator-console.md)) shows
+The SUSTAINMENT screen ([ADR-0019](0019-dominion-operator-console.md)) shows
 power, CPU and memory pressure, I/O pressure and temperature as NOT MEASURED:
 the status read model does not carry them. [Operational sustainment](../operational-sustainment.md)
 asks for resource constraints to be observed separately from service outcomes,
@@ -16,7 +16,7 @@ parallel telemetry system or a sustainment daemon by default.
 
 What the pilot machine exposes was read on 2026-12-09 as an unprivileged account,
 read-only (kernel 6.12, Debian 13, systemd 257). Results and per-source read
-cost are in the [review](../obsidian/resource-telemetry-review.md#what-the-pilot-exposes).
+cost are in the [review](../dominion/resource-telemetry-review.md#what-the-pilot-exposes).
 
 ## Decision
 

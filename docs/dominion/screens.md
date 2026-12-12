@@ -1,6 +1,6 @@
-# OBSIDIAN — screens and data sources (#523 UI-01)
+# DOMINION — screens and data sources (#523 UI-01)
 
-Status: **implemented** ([ADR-0019](../adr/0019-obsidian-operator-console.md)).
+Status: **implemented** ([ADR-0019](../adr/0019-dominion-operator-console.md)).
 See [design.md](design.md) for tokens and components.
 
 Every field below already exists in `azazel-nexus/ui-model/1` (built by
