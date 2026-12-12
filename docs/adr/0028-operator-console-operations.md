@@ -1,8 +1,10 @@
 # ADR-0028 · Operations in the operator console
 
-Status: **proposed (2026-12-12).** Not accepted; nothing here is implemented.
-It answers the owner's direction of 2026-12-12: the operator console (8443)
-follows the field console prototype (8450), and is no longer read-only.
+Status: **accepted (2026-12-12), owner decision.** Nothing here is
+implemented; implementation is separate PRs. It answers the owner's direction
+of 2026-12-12: the operator console (8443) follows the field console
+prototype (8450), and is no longer read-only. The owner's answers are under
+"Owner decisions" below.
 
 ## Context
 
@@ -39,7 +41,7 @@ Each operation meets a rule that is in force now:
 | No model fetcher, host, AI route or slow lane (AGENTS.md, ADR-0016) | M.I.O. settings; ADR-0022 (#538) proposes the return and is not accepted |
 | Edge's arbiter is the only decision and enforcement authority; a change that moves any into Nexus is rejected regardless of merit (CONTRIBUTING.md, AGENTS.md) | per-user bandwidth, which enforces a policy on forwarded traffic |
 
-## Decision (proposed)
+## Decision
 
 D1. **The console may perform the operations listed in D6, and no other.**
 ADR-0019's and ADR-0021's "absence of any action" is superseded for those
@@ -61,10 +63,11 @@ implementation PR as a new `ROOT_UNITS` entry for the owner to accept, and is
 not added quietly.
 
 D4. **Who may operate.** The existing login (a one-time code from
-`azazel-nexus ui-login`, `azazel-operator` group) and CSRF token stay. An
-operation that changes the node also needs a second one-time code issued for
-that operation (step-up), valid for 60 seconds. The session alone never
-changes the node.
+`azazel-nexus ui-login`, `azazel-operator` group) and CSRF token stay.
+Network role assignment and re-commissioning also need a fresh login: one
+made in the last 15 minutes. An operator who has just logged in does
+nothing more; only an older session asks for a new code, on the same screen,
+before the operation. The other operations need the session only.
 
 D5. **Every operation is recorded.** `az-opsd` appends a hash-chained record
 before it acts (request, operator session, verb, arguments, plan) and after
@@ -79,34 +82,44 @@ D6. **The operations.**
   access point's joining details. The restart list is fixed in code.
 - c. M.I.O. settings. **Not implemented until ADR-0022 is accepted.** This
   ADR does not lift ADR-0016.
-- d. Per-user bandwidth. **Not implemented until the owner amends the
-  authority rule (Q2).** Without the amendment it is rejected by
-  CONTRIBUTING.md as written.
+- d. Per-user bandwidth, under the amended authority rule (D8).
 
-## Questions for the owner
+D7. **An operator who is not a specialist must be able to use every
+operation under stress, without extra steps.** Each operation is one press
+on the screen where its need is shown, plus at most one confirmation that
+says in plain Japanese what will change and how it is undone. Safety comes
+from automatic rollback and the record (D5), not from added steps: no typed
+confirmation word, no second screen, no code beyond D4. A refusal says what
+to do next in one sentence.
 
-- Q1. Privilege model: capabilities and polkit as in D3 (recommended), or a
-  second root unit?
-- Q2. Per-user bandwidth enforces a policy on traffic. Choose one:
-  (a) amend the rule so that Nexus may apply operator-set bandwidth limits
-  that make no security decision, while Edge stays the only security
-  decision and enforcement authority; (b) move bandwidth shaping to Edge, so
-  that Nexus only sends Edge the operator's settings; (c) leave it out of the
-  product.
-- Q3. M.I.O. settings wait for ADR-0022 (#538). Accept that order?
-- Q4. Step-up code (D4) for every node-changing operation, or only for
-  network roles and re-commissioning?
+D8. **Amended authority rule.** Edge's deterministic arbiter remains the only
+security decision and enforcement authority. Nexus may apply bandwidth
+limits that an operator set for a user role; such a limit makes no security
+decision, is never set or changed by Nexus itself, is never derived from an
+alert, and never stands in for Edge when Edge is degraded or absent.
+CONTRIBUTING.md and AGENTS.md carry this text.
+
+## Owner decisions (2026-12-12)
+
+- Q1. Privilege model: capabilities and polkit, as in D3.
+- Q2. Per-user bandwidth: amend the rule so that Nexus may apply
+  operator-set bandwidth limits that make no security decision (D8).
+- Q3. M.I.O. settings wait for ADR-0022 (#538).
+- Q4. Extra authentication only for network roles and re-commissioning. The
+  owner added: every operation must be easy for an operator who is not a
+  specialist, under stress, without added steps (D7). D4 therefore asks for
+  nothing more than a login made in the last 15 minutes.
 
 ## Consequences
 
-- AGENTS.md, CONTRIBUTING.md (if Q2 (a)), ADR-0019 and ADR-0021 are amended
-  in the same PR that accepts this ADR.
+- AGENTS.md, CONTRIBUTING.md, ADR-0019 and ADR-0021 are amended in the same
+  PR that accepts this ADR.
 - `hardening.py` gains the `az-opsd` profile and a check that pins it; the
   units are rendered by `tools/render_units.py`.
 - New attack surface: a local socket that changes the node. It is reachable
   only from `az-ui`, which itself accepts only loopback connections with a
-  logged-in session; a stolen session cannot change the node without the
-  step-up code.
+  logged-in session. A session older than 15 minutes cannot change the
+  network roles or re-commission without a new code.
 - The field console prototype stays a prototype (PR #540, not merged). It is
   retired from the pilot when the product covers its operations.
 
@@ -117,6 +130,6 @@ D6. **The operations.**
 | Cryptographic identity | — | the operator is identified by a one-time code and group membership, not a key |
 | No static key; short-lived tokens | one-time codes, 60 s | — |
 | Isolation per identity | `az-ui` and `az-opsd` separate accounts | — |
-| Deny by default, least agency | fixed verbs, fixed unit list, capabilities | per-user bandwidth (Q2) |
+| Deny by default, least agency | fixed verbs, fixed unit list, capabilities | per-user bandwidth is enforcement by Nexus, accepted by the owner (D8) |
 | Every operation recorded | D5 | — |
 | Automatic first triage of alerts | out of scope | — |

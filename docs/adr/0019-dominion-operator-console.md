@@ -9,6 +9,10 @@ OBSIDIAN when it was accepted and is now DOMINION, the codename in the
 README. The name, the file and the design documents' directory
 (`docs/obsidian/` to `docs/dominion/`) changed; the decision did not.
 
+Amended on 2026-12-12 by [ADR-0028](0028-operator-console-operations.md):
+the console may perform the operations that ADR lists, and no other. Its
+"no action" stands for everything else.
+
 ## Decision
 
 The read-only operator UI is replaced in presentation by DOMINION: five screens
