@@ -1,7 +1,7 @@
-# OBSIDIAN Field COP — design
+# DOMINION Field COP — design
 
 Status: **prototype** on the branch `design/523-field-cop`, proposed in
-[ADR-0021](../adr/0021-obsidian-field-cop.md). Not accepted, not deployed.
+[ADR-0021](../adr/0021-dominion-field-cop.md). Not accepted, not deployed.
 Nothing here has been evaluated with operators or on the pilot machine's
 touch screen.
 
@@ -32,7 +32,7 @@ nothing. An unknown is never shown as healthy, zero or available.
 | --- | --- | --- |
 | For | the operator on site | the analyst, or the operator working with one |
 | Language | plain Japanese sentences, state words; machine codes hidden | state words with codes, evidence, timestamps, reasons |
-| INTEGRATED | headline, four awareness tiles, service map, next step, what it touches, what is not known | the earlier OBSIDIAN screen (four questions, constraint strip, SOC and NOC digests, overlap table, map, throughput, storage, units, setup track, next steps) |
+| INTEGRATED | headline, four awareness tiles, service map, next step, what it touches, what is not known | the earlier DOMINION screen (four questions, constraint strip, SOC and NOC digests, overlap table, map, throughput, storage, units, setup track, next steps) |
 | Other screens | detail views (`details.detail-view`) folded away | everything |
 
 It is one page, not two applications. Switching the view changes presentation

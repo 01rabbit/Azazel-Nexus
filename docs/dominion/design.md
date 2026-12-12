@@ -1,7 +1,7 @@
-# OBSIDIAN — operator console design system (#523 UI-01)
+# DOMINION — operator console design system (#523 UI-01)
 
 Status: **implemented** in `runtime/src/azazel_nexus_runtime/ui_static/`
-([ADR-0019](../adr/0019-obsidian-operator-console.md), accepted 2026-12-09);
+([ADR-0019](../adr/0019-dominion-operator-console.md), accepted 2026-12-09);
 checked in a browser on macOS with fixtures only. It does not change the
 pinned First Light candidate (#478) or First Defense (#513). Nothing has run on
 the target hardware unless [migration.md](migration.md) records it.
@@ -31,7 +31,7 @@ and CSP.
 | --- | --- |
 | Audience | Field SOC/NOC operators on a rugged tablet of the pilot machine's class: technically literate, working long shifts, often degraded connectivity, sometimes in daylight. They want four answers fast (is communication kept, what is happening, what is Edge doing, what do I do next) and then evidence. They are poorly served by decoration and by numbers whose provenance they cannot check. |
 | Emotional objective | Calm control, with correct wariness of what is not known. The console must never offer reassurance the evidence does not support. |
-| Visual concept | A command post's common operational picture rendered as premium technical instrumentation: an obsidian work surface, graphite instrument panels, hairline rules, a precise grid. Restraint is the brand. |
+| Visual concept | A command post's common operational picture rendered as premium technical instrumentation: an dominion work surface, graphite instrument panels, hairline rules, a precise grid. Restraint is the brand. |
 | Metaphors | The situation map (nodes and observed paths: solid only where a passive observation saw the path, dashed elsewhere). The instrument panel with honest empty gauges ("NOT MEASURED" where the read model has no value). The constraint strip, a placard of what the console cannot tell. The stage track for setup and recovery. |
 | Rejected | World maps, simulated attack trails, invented radar charts, glow, permanent animation, a single "mission score" or "sustainment index". Each either shows something the read model does not carry or hides an unknown. |
 
@@ -57,19 +57,19 @@ a base colour fails a contrast requirement or a role needs a neutral.
 
 | Token | Value | Role | Contrast (measured, WCAG 2.x) |
 | --- | --- | --- | --- |
-| `--obsidian` / `--bg` | `#0B0D12` | Base background | — |
-| `--graphite` / `--card` | `#1B202B` | Panels | 1.19:1 to obsidian (separation by rule, not by fill) |
-| `--wisteria` / `--accent` | `#A18DCD` | Brand: identity mark, selected screen, focus, primary control. Never a state. | 5.60:1 on graphite, 6.67:1 on obsidian |
+| `--dominion` / `--bg` | `#0B0D12` | Base background | — |
+| `--graphite` / `--card` | `#1B202B` | Panels | 1.19:1 to dominion (separation by rule, not by fill) |
+| `--wisteria` / `--accent` | `#A18DCD` | Brand: identity mark, selected screen, focus, primary control. Never a state. | 5.60:1 on graphite, 6.67:1 on dominion |
 | `--crimson` / `--bad` | `#D74949` | Confirmed severe abnormality only: fills and edges | 3.83:1 on graphite (≥3:1 non-text) |
 | `--bad-ink` (derived) | `#E86A6A` | Crimson-family **text** on graphite | 5.20:1 |
-| bad badge | obsidian on crimson | Badge for a `bad` word | 4.57:1 |
+| bad badge | dominion on crimson | Badge for a `bad` word | 4.57:1 |
 | `--amber` / `--warn` | `#E3B66F` | Caution | 8.68:1 on graphite |
 | `--emerald` / `--ok` | `#4ADE80` | **Confirmed** normal only (the label table's `ok` words) | 9.36:1 on graphite |
 | `--silver` / `--fg` | `#E5E7EB` | Primary text | 13.17:1 on graphite |
 | `--slate` / `--muted` | `#9CA3AF` | Secondary text, provenance | 6.42:1 on graphite |
 | `--unknown` (derived) | `#C3C8D2` | Unknown, stale, not measured: always with a dashed edge and "？" | — |
 | `--info`, `--data` (derived) | `#9DB4CC` | Information words and measured quantities (bars, ring, observed path): a neutral steel, so a measurement never reads as a state or as the brand | — |
-| `--control` (derived) | `#647089` | Control edges | 3.28:1 on graphite, 3.91:1 on obsidian |
+| `--control` (derived) | `#647089` | Control edges | 3.28:1 on graphite, 3.91:1 on dominion |
 
 Rules:
 
@@ -131,7 +131,7 @@ From [operator-ui.md](../operator-ui.md): text only via `textContent`; no
 attributes, `role`, `href` and `download`; four static files; no external
 resource; no query string; the fixture banner on every screen in fixture mode;
 401 discards, 403/421 discard with a notice, other failures keep content under
-"更新停止". The design's own checks are `tests/unit/test_ui_obsidian.py`.
+"更新停止". The design's own checks are `tests/unit/test_ui_dominion.py`.
 
 ## 6. Not decided here
 

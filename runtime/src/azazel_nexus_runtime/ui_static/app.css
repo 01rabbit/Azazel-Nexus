@@ -1,5 +1,5 @@
-/* OBSIDIAN Field COP — Azazel-Nexus operator console (ADR-0019, ADR-0021 proposed, #523).
-   Tokens are specified in docs/obsidian/field-cop.md. Interactive blue marks what can be
+/* DOMINION Field COP — Azazel-Nexus operator console (ADR-0019, ADR-0021 proposed, #523).
+   Tokens are specified in docs/dominion/field-cop.md. Interactive blue marks what can be
    pressed, selection and focus; the brand violet marks identity and joint work only; state colours mark state only, and never alone: every
    tone keeps its word and symbol, and its edge keeps its own line style.
    No web font, no external resource, no inline style. */
@@ -285,7 +285,7 @@ input[type=text] { min-height: 48px; padding: .5rem .75rem; border: 1px solid va
 .track-card.wide .track { grid-template-columns: repeat(auto-fill, minmax(6.5rem, 1fr)); }
 .track-card.wide .seg-name { font-size: .74rem; }
 
-/* -- OBSIDIAN components --------------------------------------------------------- */
+/* -- DOMINION components --------------------------------------------------------- */
 [role=tabpanel] > h2 { font-size: 1.15rem; letter-spacing: .1em; padding-bottom: .6rem; border-bottom: 1px solid var(--line); }
 .kicker { font-family: var(--mono); font-size: .7rem; font-weight: 700; letter-spacing: .16em; color: var(--slate); }
 .dim { color: var(--slate); }
@@ -377,7 +377,7 @@ table.iface td.role { font-family: var(--mono); font-size: .78rem; color: var(--
 .badge .mark { margin-right: .35em; }
 .badge.tone-ok { color: var(--ok); background: var(--ok-bg); }
 .badge.tone-warn { color: var(--warn); background: var(--warn-bg); }
-.badge.tone-bad { color: var(--obsidian); background: var(--crimson); border-color: var(--crimson); } /* 4.57:1 */
+.badge.tone-bad { color: var(--dominion); background: var(--crimson); border-color: var(--crimson); } /* 4.57:1 */
 .badge.tone-unknown { color: var(--unknown); background: var(--unknown-bg); border-style: dashed; }
 .badge.tone-info { color: var(--info); background: var(--info-bg); }
 .badge .en { color: inherit; opacity: .8; font-weight: 500; font-size: .75rem; }

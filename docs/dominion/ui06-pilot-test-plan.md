@@ -7,7 +7,7 @@ are seen; a result outside a threshold is reported as a failure. Results go to
 
 ## Scope and authority
 
-The owner authorized (2026-12-09) placing the OBSIDIAN static files on the
+The owner authorized (2026-12-09) placing the DOMINION static files on the
 pilot machine by the same method as the earlier preview: the systemd drop-in
 `80-sustainment-preview.conf` bind-mounts `/opt/azazel-sustainment-preview`
 over the installed `ui_static/`. Only `azazel-ui.service` is restarted. Wi-Fi,
@@ -23,7 +23,7 @@ change to the pinned candidate.
 | | |
 | --- | --- |
 | Baseline | the preview "v2" currently served (index.html `971d488d…`, app.css `4b17cfd9…`, app.js `e47f1c6c…`, labels.json `c16d3ca4…`) |
-| Candidate | OBSIDIAN at the head of the UI-05 branch (`feat/523-ui05-sustainment-view`) |
+| Candidate | DOMINION at the head of the UI-05 branch (`feat/523-ui05-sustainment-view`) |
 | Server | unchanged: the installed `az-ui` of `a4f2249` |
 | Client | Chrome on the owner's Mac through the existing SSH tunnel to `127.0.0.1:8443`. **The browser does not run on the pilot machine**; browser CPU, RSS and power on the pilot machine are therefore not measured. |
 

@@ -1,12 +1,17 @@
-# ADR-0019 · OBSIDIAN operator console
+# ADR-0019 · DOMINION operator console
 
 Accepted by the owner on 2026-12-09 for [#523](https://github.com/01rabbit/Azazel-Nexus/issues/523)
-(UI-02), on the design and prototype of PR #527 ([design](../obsidian/design.md),
-[screens](../obsidian/screens.md), [migration](../obsidian/migration.md)).
+(UI-02), on the design and prototype of PR #527 ([design](../dominion/design.md),
+[screens](../dominion/screens.md), [migration](../dominion/migration.md)).
+
+Renamed on 2026-12-12 at the owner's direction: the console was named
+OBSIDIAN when it was accepted and is now DOMINION, the codename in the
+README. The name, the file and the design documents' directory
+(`docs/obsidian/` to `docs/dominion/`) changed; the decision did not.
 
 ## Decision
 
-The read-only operator UI is replaced in presentation by OBSIDIAN: five screens
+The read-only operator UI is replaced in presentation by DOMINION: five screens
 (INTEGRATED, SOC, NOC, SUSTAINMENT, RECOVERY), SOC and NOC adjacent and
 coequal, the owner's eight-colour palette with the derived tokens recorded in
 the design, the incident table as SOC's default, and the former Knowledge and

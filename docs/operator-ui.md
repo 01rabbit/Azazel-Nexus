@@ -21,8 +21,8 @@ its first screen answers four questions (below). The record of that change,
 with the installer's own uids, gids and modes, is
 [ui-read-2026-10-30.md](evidence/ui-read-2026-10-30.md).
 
-The page follows the OBSIDIAN design ([ADR-0019](adr/0019-obsidian-operator-console.md),
-[design](obsidian/design.md)): five screens, SOC and NOC coequal.
+The page follows the DOMINION design ([ADR-0019](adr/0019-dominion-operator-console.md),
+[design](dominion/design.md)): five screens, SOC and NOC coequal.
 
 The UI is a local web page that shows what `azazel-nexus status --json`
 (schema `azazel-nexus/status-view/4`) and `azazel-nexus setup --json` show,
@@ -44,7 +44,7 @@ Each of these is a default the owner can change later (see
 | Activation | Not governed by the activation controller (no grant marker, never masked or unmasked by a pass, in no lease). The preset says `disable`; an operator enables the socket explicitly. No unit requires, binds to or wants the UI. |
 | Account | `azui`, no shell, no home, **no supplementary group** (not `azazel-operator`, no daemon socket group). No new read group: `azui` is the setgid group of the UI read leaves (`run/ui-read/<leaf>`, `2750 <writer>:azui`, [ADR-0007](adr/0007-ui-read-leaves.md)), which it reads and never writes. |
 | Login | `azazel-nexus ui-login` (read-only, operator group) prints a one-use code valid for 60 seconds. |
-| Screens | INTEGRATED (the four answers), SOC, NOC, SUSTAINMENT and RECOVERY ([ADR-0019](adr/0019-obsidian-operator-console.md)). |
+| Screens | INTEGRATED (the four answers), SOC, NOC, SUSTAINMENT and RECOVERY ([ADR-0019](adr/0019-dominion-operator-console.md)). |
 
 ## How it runs
 

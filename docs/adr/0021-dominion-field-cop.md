@@ -1,12 +1,12 @@
-# ADR-0021 · OBSIDIAN Field COP
+# ADR-0021 · DOMINION Field COP
 
 **Proposed** for [#523](https://github.com/01rabbit/Azazel-Nexus/issues/523).
 Not accepted. The design and the prototype are in
-[field-cop.md](../obsidian/field-cop.md).
+[field-cop.md](../dominion/field-cop.md).
 
 ## Context
 
-OBSIDIAN ([ADR-0019](0019-obsidian-operator-console.md)) shows the evidence
+DOMINION ([ADR-0019](0019-dominion-operator-console.md)) shows the evidence
 and limits behind every state, so that nothing unknown reads as healthy. On
 the pilot machine this made the screens long and dense: 3,000 to 10,000
 characters per screen, mostly 11 to 13 CSS px text, and no layout for a

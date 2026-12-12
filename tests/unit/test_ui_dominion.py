@@ -1,4 +1,4 @@
-"""The OBSIDIAN console (ADR-0019, #523): five screens, SOC and NOC coequal,
+"""The DOMINION console (ADR-0019, #523): five screens, SOC and NOC coequal,
 no invented state or value, every former detail card still placed.
 
 The page's browser rules (text only, CSP, labels, polling, handoff) are tested
@@ -236,7 +236,7 @@ def test_the_field_view_invents_no_state_value_or_dependency():
 
 
 def test_touch_targets_and_modes_are_declared():
-    """Sizes from the 2026-12-09 measurement on the pilot (docs/obsidian/field-touch-measurement.md)."""
+    """Sizes from the 2026-12-09 measurement on the pilot (docs/dominion/field-touch-measurement.md)."""
     css = (STATIC / "app.css").read_text(encoding="utf-8")
     script = (STATIC / "app.js").read_text(encoding="utf-8")
     assert re.search(r"\.pointer-coarse button, \.pointer-coarse select, \.pointer-coarse summary \{ min-height: 60px; \}", css)

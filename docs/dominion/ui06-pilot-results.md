@@ -12,9 +12,9 @@ uncertainty estimate.
 | | Files (sha256, first 8) |
 | --- | --- |
 | Baseline (preview v2) | index.html `971d488d`, app.css `4b17cfd9`, app.js `e47f1c6c`, labels.json `c16d3ca4` |
-| Candidate (OBSIDIAN, UI-05 head) | index.html `4abf3260`, app.css `6e23d58b`, app.js `fe48ef5e`, labels.json `f14a8b78` |
+| Candidate (DOMINION, UI-05 head) | index.html `4abf3260`, app.css `6e23d58b`, app.js `fe48ef5e`, labels.json `f14a8b78` |
 
-Deployment: `deploy-ui-obsidian.sh` at 13:29 JST, `RESULT: OK` (served
+Deployment: `deploy-ui-dominion.sh` at 13:29 JST, `RESULT: OK` (served
 files equal the candidate; v2 kept at `/opt/azazel-sustainment-preview.v2-20261209132931`; the script's
 step-2 heading says "install v2" by a wording slip in the copied script, the
 hash check after it is what establishes the installed version).
@@ -57,10 +57,10 @@ resume); long endurance.
 
 ## Conclusion
 
-On this pilot, OBSIDIAN served by the unchanged server met every registered
+On this pilot, DOMINION served by the unchanged server met every registered
 threshold that was run: no render errors, latency, memory and CPU equal to
 the preview within noise, a clean 10-minute soak, other units unaffected by a UI
 restart or a 120 s stop, and the server's security responses unchanged.
 It does not show operator benefit, touch usability,
 on-device browser cost, or behaviour under node faults; those remain open.
-The pilot keeps OBSIDIAN in place; the v2 backup restores it if needed.
+The pilot keeps DOMINION in place; the v2 backup restores it if needed.
