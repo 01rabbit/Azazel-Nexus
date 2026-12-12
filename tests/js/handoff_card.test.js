@@ -127,7 +127,7 @@ const res = {};
   const ct = findAll(panel(), n => n.tag === "article" && n.textContent.includes("インシデント " + ID1))[0].textContent;
   assert.match(ct, /未確認事項（引継ぎ資料の unconfirmed）11 件/); assert.match(ct, /必須の確認（決定論案内）2 件/);
   assert.match(ct, /AI 助言の未確認／確認候補なし（AI 回答なし.*status unavailable/); assert.ok(!/0 件/.test(ct), "no misleading 0 件");
-  assert.match(ct, /binding 照合不可/); assert.match(ct, /保存物の hash 照合とは別/);
+  assert.match(ct, /binding 照合不可/); assert.match(ct, /保存物のハッシュ照合とは別/);
   res.card_counts_from_package = true;
   // 2. tampered / missing / size mismatch / manifest mismatch: no save buttons, createObjectURL never called.
   for (const [name, reason, tweak] of [["json", /handoff\.json の sha256 が一致しない/, b => ({ files: Object.assign({}, b.files, { "handoff.json": b.files["handoff.json"] + " " }) })],

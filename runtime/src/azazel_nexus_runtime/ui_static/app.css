@@ -96,8 +96,6 @@ code, .cmd { font-family: var(--mono); font-size: .88em; overflow-wrap: anywhere
 .topbar { position: sticky; top: 0; z-index: 5; display: flex; flex-wrap: wrap; align-items: center;
   gap: .5rem 1rem; padding: .7rem 1.75rem; background: var(--bg); border-bottom: 1px solid var(--line); }
 .topbar-main { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem .75rem; flex: 1 1 24rem; min-width: 0; }
-.ro { display: inline-flex; align-items: center; padding: .1rem .6rem; border: 1px solid var(--line-strong);
-  border-radius: 999px; font-size: .75rem; font-weight: 700; color: var(--muted); letter-spacing: .04em; white-space: nowrap; }
 .origin { min-width: 0; }
 .origin p { margin: 0; }
 .origin .small { font-size: .8rem; }
@@ -640,8 +638,8 @@ button.smap-group { display: flex; flex-direction: column; align-items: flex-sta
 /* Touch first. Sizes come from the 2026-12-09 measurement on the pilot machine
    (devicePixelRatio 1.76, so 1 mm is about 5 CSS px; with gloves the tap landed
    up to 8.8 mm from the centre): primary targets 20 mm (100 px), others 12 mm
-   (60 px) and 3 mm (15 px) apart, no text under 14 px. The five screens stay in
-   a left rail of 100 px rows: the viewport is only 563 px high, too little for a
+   (60 px) and 3 mm (15 px) apart, no text under 14 px. The screens stay in
+   a left rail (rows sized below): the viewport is only 563 px high, too little for a
    bottom bar of that height. The class is set from the touch points as well,
    because the pilot's Firefox does not report a coarse pointer. */
 .pointer-coarse { --target: 60px; }
@@ -651,17 +649,21 @@ button.smap-group { display: flex; flex-direction: column; align-items: flex-sta
 .pointer-coarse .small, .pointer-coarse .en, .pointer-coarse .fact-src, .pointer-coarse .aw-note, .pointer-coarse .aw-unit,
 .pointer-coarse .uchip, .pointer-coarse .cop-cap, .pointer-coarse .cop-kicker, .pointer-coarse .cop-line, .pointer-coarse .smap-title,
 .pointer-coarse .badge, .pointer-coarse .when, .pointer-coarse .chip { font-size: .875rem; }
-.pointer-coarse .app { grid-template-columns: 9rem minmax(0, 1fr); }
+.pointer-coarse .app { grid-template-columns: 9.5rem minmax(0, 1fr); }
 .pointer-coarse .sidebar { padding: .4rem .3rem; gap: .3rem; }
 .pointer-coarse .sidebar-foot .authority { display: none; }
 .pointer-coarse .sidebar .brand { justify-content: center; padding: .2rem 0 .5rem; }
 .pointer-coarse .sidebar .brand-text { display: none; }
-.pointer-coarse .tabs [role=tab] { min-height: 100px; flex-direction: column; justify-content: center; gap: .3rem; padding: .3rem;
+/* Six screens since 2026-12-12 (the field console's rail): six rows of 100 px no longer
+   fit the pilot's 563 px high screen, so each row is 60 px (about 12 mm at the pilot's
+   scale, the size asked for every other control) and the rail is a little wider so
+   「SOC セキュリティ」 stays on one line (field console, recommendation 4, 2026-12-10). */
+.pointer-coarse .tabs [role=tab] { min-height: 60px; flex-direction: column; justify-content: center; gap: .15rem; padding: .25rem .2rem;
   font-size: .875rem; text-align: center; line-height: 1.3; }
 .pointer-coarse #tab-soc, .pointer-coarse #tab-sustainment { margin-top: 0; }
 .pointer-coarse .sidebar-foot { padding: .3rem 0 0; }
 .pointer-coarse .topbar { padding: .4rem 1rem; }
-.pointer-coarse .topbar .ro, .pointer-coarse .view-field .origin .small { display: none; }
+.pointer-coarse .view-field .origin .small { display: none; }
 .pointer-coarse #panels { padding: .75rem 1rem; }
 .pointer-coarse [role=tabpanel] > h2 { font-size: 1.1rem; margin-bottom: .5rem; }
 /* The rail already names the screen; in the field view on touch its title gives its height to the content. */
@@ -795,10 +797,17 @@ button.aw.tone-bad { border: 2px solid var(--bad); }
 /* -- Colour by meaning (owner, 2026-12-09) -------------------------------------------
    green = checked and fine, yellow = attention, red = warning, grey = not checked.
    Every colour keeps its icon shape and word. Heat bars draw what is left. */
-.tchip.tone-ok { color: var(--bg); background: var(--ok); border-color: var(--ok); }
-button.aw.tone-ok { border: 2px solid var(--ok); }
+/* Normal is quiet: green ink on an outline, a thin edge. Only attention, warning
+   and not-checked are drawn loud (filled chip, thick edge, pale panel or dash),
+   so the eye lands on what differs (recommendation 3, 2026-12-10). */
+.tchip.tone-ok { color: var(--ok); background: transparent; border-color: var(--ok); font-weight: 600; }
+button.aw.tone-ok { border: 1px solid var(--line); border-top: 3px solid var(--ok); }
 .headline.tone-ok { border-left-color: var(--ok); }
-.headline.tone-ok .headline-mark { background: var(--ok); color: var(--bg); }
+.headline.tone-ok .headline-mark { color: var(--ok); }
+.tchip.tone-unknown { color: var(--fg); background: var(--card-2); border: 2px dashed var(--unknown); }
+button.aw.tone-unknown { border: 2px dashed var(--unknown); background: var(--card-2); }
+button.aw.tone-warn { border-width: 2px; border-top-width: 6px; background: var(--warn-bg); }
+button.aw.tone-bad { border-width: 2px; border-top-width: 6px; background: var(--bad-bg); }
 .heats { display: flex; flex-direction: column; gap: .3rem; margin-top: .2rem; }
 .heat { display: grid; grid-template-columns: 6.5rem minmax(0, 1fr) 3.2rem; align-items: center; gap: .5rem; font-size: .9rem; }
 .heat-name { color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -815,3 +824,138 @@ button.aw.tone-ok { border: 2px solid var(--ok); }
 .heat { grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "name val" "bar bar"; row-gap: .15rem; }
 .heat-name { grid-area: name; } .heat-val { grid-area: val; } .heat .hmeter { grid-area: bar; height: .5rem; }
 .gap .hmeter { height: .6rem; }
+
+/* -- the linked loop on the dashboard (from the field console, 2026-12-10) -------
+   A ring read clockwise: 1 → 2 → 3 on top, 4 ← 5 ← 6 below, 6 ↑ 1 closes it.
+   Normal is quiet (a thin edge and a small mark); warn, bad and unknown are
+   drawn louder, with their symbol and word as well as colour. */
+.lp-card { border-left-color: var(--data); }
+.lp-ring { display: grid; grid-template-columns: minmax(0, 1fr) 2rem minmax(0, 1fr) 2rem minmax(0, 1fr);
+  grid-template-areas: "n1 a12 n2 a23 n3" "a61 . . . a34" "n6 a56 n5 a45 n4"; align-items: stretch; margin-top: .5rem; }
+.lp-n1 { grid-area: n1; } .lp-n2 { grid-area: n2; } .lp-n3 { grid-area: n3; }
+.lp-n4 { grid-area: n4; } .lp-n5 { grid-area: n5; } .lp-n6 { grid-area: n6; }
+.lp-a12 { grid-area: a12; } .lp-a23 { grid-area: a23; } .lp-a34 { grid-area: a34; }
+.lp-a45 { grid-area: a45; } .lp-a56 { grid-area: a56; } .lp-a61 { grid-area: a61; }
+button.lp-node, button.lp-audit { display: flex; flex-direction: column; align-items: flex-start; gap: .2rem; min-height: 7rem;
+  padding: .6rem .75rem; text-align: left; background: var(--card); color: var(--fg); border: 1px solid var(--line);
+  border-top: 3px solid var(--line-strong); border-radius: var(--radius); font: inherit; cursor: pointer; }
+button.lp-node:hover, button.lp-audit:hover { border-color: var(--accent); }
+.lp-node.tone-warn, .lp-audit.tone-warn { border: 2px solid var(--warn); border-top-width: 5px; background: var(--warn-bg); }
+.lp-node.tone-bad, .lp-audit.tone-bad { border: 2px solid var(--bad); border-top-width: 5px; background: var(--bad-bg); }
+.lp-node.tone-unknown, .lp-audit.tone-unknown { border: 2px dashed var(--unknown); }
+.lp-node.tone-info { border-top-color: var(--info); }
+.lp-head { display: flex; align-items: baseline; gap: .4rem; }
+.lp-step { font-family: var(--mono); font-weight: 800; font-size: .9rem; color: var(--muted); }
+.lp-role { font-size: .8rem; font-weight: 700; color: var(--muted); letter-spacing: .04em; }
+.lp-name { font-size: 1.05rem; font-weight: 800; line-height: 1.25; }
+.lp-state { font-size: .85rem; font-weight: 700; }
+.lp-state.tone-ok { color: var(--ok); } .lp-state.tone-info { color: var(--info); } .lp-state.tone-unknown { color: var(--unknown); }
+.lp-state.tone-warn { color: var(--warn); } .lp-state.tone-bad { color: var(--bad-ink); }
+.lp-fact { font-size: .85rem; line-height: 1.35; overflow-wrap: anywhere; }
+.lp-arrow { display: flex; align-items: center; justify-content: center; font-size: 1.3rem; font-weight: 800; color: var(--control); }
+.lp-arrow.is-on { color: var(--data); }
+.lp-a34, .lp-a61 { min-height: 1.6rem; }
+.lp-band { display: flex; flex-wrap: wrap; gap: .5rem; margin-top: .6rem; }
+.lp-band .lp-audit { flex: 1 1 14rem; min-height: 0; flex-direction: row; flex-wrap: wrap; align-items: baseline; gap: .2rem .6rem; }
+
+/* A routine next step (setup, keep watching) is a short row, not the headline. */
+.field-next.is-routine button.field-go { min-height: 56px; padding: .5rem 1rem; }
+.field-next.is-routine button.field-go .field-step { font-size: 1rem; }
+.field-next.is-routine .go-kicker { font-size: .75rem; }
+
+@media (max-width: 40rem) {
+  .lp-ring { grid-template-columns: minmax(0, 1fr); grid-template-areas: "n1" "a12" "n2" "a23" "n3" "a34" "n4" "a45" "n5" "a56" "n6" "a61"; }
+  .lp-arrow { min-height: 1.4rem; font-size: 0; }
+  .lp-arrow::after { content: "↓"; font-size: 1.2rem; }
+  .lp-a61::after { content: "↺ 1 へ戻る"; font-size: .85rem; }
+}
+@media (forced-colors: active) { button.lp-node, button.lp-audit { border-color: CanvasText; } }
+article.field-next.is-routine > details.field-cmd > summary { min-height: 56px; }
+
+/* resource rings (sustainment, 2026-12-10): same ring as storage, coloured by level */
+.gauges { display: grid; grid-template-columns: repeat(auto-fill, minmax(7.5rem, 1fr)); gap: .75rem; margin: .25rem 0 .5rem; }
+.gauge { display: flex; flex-direction: column; align-items: center; gap: .35rem; text-align: center; }
+.gauge-name { font-weight: 700; font-size: .9rem; }
+.ring.r-ok { --data: var(--ok); } .ring.r-warn { --data: var(--warn); } .ring.r-bad { --data: var(--bad); }
+.ring.r-unknown { --data: var(--unknown); }
+.units-card .u-state { font-size: .8rem; }
+/* recovery: setup steps as a plain list (2026-12-10) */
+.step-list { list-style: none; margin: .25rem 0 .5rem; padding: 0; display: grid; gap: .35rem; }
+.step-row { display: grid; grid-template-columns: 1.6rem 1.8rem minmax(10rem, 16rem) 6rem minmax(0, 1fr); align-items: baseline; gap: .5rem;
+  padding: .45rem .6rem; border: 1px solid var(--line); border-left-width: 4px; border-radius: 6px; }
+.step-row.tone-ok { border-left-color: var(--ok); }
+.step-row.tone-warn { border-left-color: var(--warn); background: var(--warn-bg); }
+.step-row.tone-bad { border-left-color: var(--bad); background: var(--bad-bg); }
+.step-row.tone-info, .step-row.tone-unknown { border-left-color: var(--unknown); }
+.step-num { font-family: var(--mono); color: var(--muted); }
+.step-name { font-weight: 700; }
+.step-word { font-weight: 700; font-size: .9rem; }
+.step-what { font-size: .88rem; color: var(--muted); }
+@media (max-width: 760px) { .step-row { grid-template-columns: 1.6rem 1.8rem 1fr auto; } .step-what { grid-column: 3 / -1; } }
+
+/* -- from the field console's own sheet (2026-12-10/11) ------------------------------
+   In the field level every word is Japanese: the machine code beside a state word is
+   the analyst's and shows only in 詳細. */
+.view-field .en { display: none !important; }
+
+/* 連携ループ screen: the parts as a chain. A solid link joins two running parts; a
+   dashed one means one end is not running or not known. */
+.loop { display: flex; flex-wrap: wrap; align-items: stretch; gap: .75rem 0; padding: 1rem; margin: 1rem 0;
+  border: 1px solid var(--line); border-radius: var(--radius); background-color: var(--bg); }
+.node { display: flex; flex-direction: column; align-items: flex-start; gap: .3rem; width: 12.5rem; min-height: 9rem;
+  padding: .75rem .85rem; color: var(--fg); background: var(--card); border: 2px solid var(--line-strong);
+  border-radius: 14px; }
+.node.tone-ok { border-color: var(--ok); }
+.node.tone-warn { border-color: var(--warn); background: var(--warn-bg); }
+.node.tone-bad { border-color: var(--bad); background: var(--bad-bg); }
+.node.tone-unknown { border-style: dashed; border-color: var(--unknown); }
+.node.tone-info { border-color: var(--info); }
+.node-name { font-size: 1.05rem; font-weight: 800; }
+.node .badge { font-size: .8rem; }
+.node-line { font-size: .8rem; color: var(--muted); line-height: 1.45; overflow-wrap: anywhere; }
+.link { flex: 0 0 2.25rem; align-self: center; position: relative; height: 0; border-top: 3px dashed var(--control); }
+.link::after { content: ""; position: absolute; right: -2px; top: -8px; border: 6px solid transparent; border-left-color: var(--control); }
+.link.is-on { border-top-style: solid; border-top-color: var(--ok); }
+.link.is-on::after { border-left-color: var(--ok); }
+.legend { display: flex; flex-wrap: wrap; gap: 1rem; font-size: .8rem; color: var(--muted); margin: -.25rem 0 1rem; }
+.legend span::before { content: ""; display: inline-block; width: 1.6rem; margin-right: .4rem; vertical-align: middle; border-top: 3px dashed var(--control); }
+.legend .on::before { border-top: 3px solid var(--ok); }
+.pointer-coarse .node-line, .pointer-coarse .legend, .pointer-coarse .kicker { font-size: .875rem; }
+@media (max-width: 62rem) {
+  .loop { flex-direction: column; align-items: stretch; }
+  .node { width: 100%; }
+  .link { flex-basis: 1.75rem; height: 1.75rem; width: 0; border-top: 0; border-left: 3px dashed var(--control); align-self: center; }
+  .link.is-on { border-left: 3px solid var(--ok); }
+  .link::after { display: none; }
+}
+@media (forced-colors: active) { .node { border-color: CanvasText; } }
+.grid2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 26rem), 1fr)); gap: 1rem; margin-bottom: 1rem; }
+.grid2 > * { min-width: 0; }
+table.kv { border-collapse: collapse; width: 100%; }
+table.kv th, table.kv td { text-align: left; border-bottom: 1px solid var(--line); padding: .5rem .6rem; font-size: .88rem; vertical-align: top; overflow-wrap: anywhere; }
+table.kv th { color: var(--muted); font-size: .8rem; font-weight: 700; }
+.pointer-coarse table.kv th, .pointer-coarse table.kv td { font-size: .875rem; }
+
+/* At the pilot's 2x scale the longest card head (icon, 「サービス」, the state chip)
+   was 1 px wider than its card; a little less space keeps the chip inside the edge. */
+.pointer-coarse .aw-head { gap: .3rem; }
+.pointer-coarse .aw-head .tchip { padding-inline: .45rem; }
+
+/* recovery: what to fix, worst first (owner, 2026-12-10) */
+.recovery-top { display: flex; flex-direction: column; gap: .6rem; margin-bottom: 1rem; }
+.fix-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: .5rem; }
+.fix { display: grid; grid-template-columns: 1.6rem minmax(0, 1fr); grid-template-areas: "mark what" ". why" ". cmd";
+  gap: .1rem .4rem; padding: .6rem .8rem; border: 2px solid var(--line-strong); border-left-width: 8px; border-radius: var(--radius); background: var(--card); }
+.fix.tone-bad { border-color: var(--bad); background: var(--bad-bg); }
+.fix.tone-warn { border-color: var(--warn); background: var(--warn-bg); }
+.fix-mark { grid-area: mark; font-weight: 700; }
+.fix.tone-bad .fix-mark { color: var(--bad); } .fix.tone-warn .fix-mark { color: var(--warn); }
+.fix-what { grid-area: what; font-weight: 700; }
+.fix-why { grid-area: why; color: var(--fg); }
+.fix .cmd { grid-area: cmd; justify-self: start; }
+.chip-subject { font-weight: 400; color: var(--fg); margin-left: .25rem; }
+.fine-chips { display: flex; flex-wrap: wrap; gap: .4rem; }
+/* sustainment: the one word sits where the dashboard's verdict does */
+.sustain-verdict { margin-bottom: 1rem; }
+.pointer-coarse .tabs [role=tab] .tab-ja { font-size: .875rem; white-space: nowrap; letter-spacing: 0; }
+.pointer-coarse .tabs { gap: 2px; }

@@ -600,11 +600,12 @@
     "no_provider_in_build": "このビルドには AI の提供元が無い（ADR-0016）"
   },
   "sections": {
-    "integrated": "INTEGRATED 統合状況",
-    "soc": "SOC セキュリティ運用",
-    "noc": "NOC ネットワーク運用",
-    "sustainment": "SUSTAINMENT 作戦持続",
-    "recovery": "RECOVERY 復旧・証拠・引継ぎ"
+    "integrated": "ダッシュボード",
+    "soc": "SOC（セキュリティ運用）",
+    "noc": "NOC（ネットワーク運用）",
+    "loop": "連携ループ",
+    "sustainment": "持続（作戦の持続）",
+    "recovery": "復旧（証拠と引継ぎ）"
   },
   "keys": {
     "active_checks": "能動確認",

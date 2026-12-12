@@ -14,11 +14,17 @@ never ages a value by its own fetch time.
 
 | # | Screen (tab id) | Question it answers | Shipped screens it absorbs |
 | --- | --- | --- | --- |
-| 1 | INTEGRATED 統合状況 (`integrated`) | What is the state of the mission's support, and what do I do next? | 概況 |
-| 2 | SOC セキュリティ運用 (`soc`) | What has happened, what would Edge do, what was executed, what does the evidence say? | インシデント, Knowledge, parts of 専門情報 |
-| 3 | NOC ネットワーク運用 (`noc`) | What did the passive observation see of paths, links and configuration? | NOC, parts of 専門情報 |
-| 4 | SUSTAINMENT 作戦持続 (`sustainment`) | What resources and capabilities remain, and what is not measured? | parts of 専門情報 and セットアップ・復旧 |
-| 5 | RECOVERY 復旧・証拠・引継ぎ (`recovery`) | What is broken, which approved procedure applies, how is evidence handed off? | セットアップ・復旧, parts of 専門情報 |
+| 1 | ダッシュボード (`integrated`) | What is the state of the mission's support, and what do I do next? | 概況 |
+| 2 | SOC（セキュリティ運用） (`soc`) | What has happened, what would Edge do, what was executed, what does the evidence say? | インシデント, Knowledge, parts of 専門情報 |
+| 3 | NOC（ネットワーク運用） (`noc`) | What did the passive observation see of paths, links and configuration? | NOC, parts of 専門情報 |
+| 4 | 連携ループ (`loop`) | Is each part of the loop (Edge, intake, explainer, Knowledge Lite, M.I.O., audit) running, and what came through it lately? | new on 2026-12-12, from the field console |
+| 5 | 持続（作戦の持続） (`sustainment`) | What resources and capabilities remain, and what is not measured? | parts of 専門情報 and セットアップ・復旧 |
+| 6 | 復旧（証拠と引継ぎ） (`recovery`) | What is broken, which approved procedure applies, how is evidence handed off? | セットアップ・復旧, parts of 専門情報 |
+
+Names and order since 2026-12-12 follow the field console (owner's decision);
+the `READ-ONLY` badge in the top bar is gone, so the wireframes below that still
+show it are out of date on that point. See
+[operator-ui.md](../operator-ui.md#aligned-with-the-field-consoles-display-2026-12-12).
 
 SOC and NOC are adjacent and equal in the rail and in the integrated screen's
 digest row. Neither is a sub-view.
