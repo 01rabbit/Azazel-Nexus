@@ -1,7 +1,7 @@
 # ADR-0027 · Status shows why this boot's activation pass withheld
 
-Status: **proposed (2026-12-12).** Awaiting the owner's answers below.
-Nothing here is implemented. It answers item 2 of
+Status: **accepted (2026-12-12), owner decision.** Nothing here is
+implemented; implementation is a separate PR. It answers item 2 of
 [#553](https://github.com/01rabbit/Azazel-Nexus/issues/553).
 
 ## Context
@@ -39,8 +39,8 @@ The journal line names the reason class but not the failed check.
 **The pass writes a per-boot summary of its decision beside the grant
 markers.** After the pass has appended its `activation.inputs_incomplete`
 record, the controller writes one file, `/run/azazel-activation/last-pass`.
-It is written the way the markers are: root-owned, one link, through a
-temporary name and a rename, so a reader sees either the old file or the new
+It is written the way the markers are: root-owned, mode `0644`, one link,
+through a temporary name and a rename, so a reader sees either the old file or the new
 one. A later pass in the same boot replaces it. Because it lives under
 `/run`, no earlier boot's summary can be read as this boot's.
 
@@ -108,9 +108,10 @@ pass, or changes a unit.
 
 ## Risks
 
-- The summary is readable by every local account if its mode is `0644`,
-  like the markers. It reveals which health checks failed, for example
-  that retired residue is present. Answer 3 below decides this.
+- The summary is readable by every local account, because its mode is
+  `0644` like the markers (answer 3 below). It reveals which health checks
+  failed, for example that retired residue is present. The markers already
+  reveal which units were granted to the same readers.
 - Two copies of one decision can disagree if a write fails partway. The
   ledger sequence number in the summary lets an operator check the copy
   against the record, and status labels the summary as a copy.
@@ -119,16 +120,15 @@ pass, or changes a unit.
   implementation regenerates them and records the reason in the vectors'
   history.
 
-## Owner answers
+## Owner answers (2026-12-12)
 
-Not yet given. The questions:
+All three as proposed:
 
-1. Does the controller write the summary to `/run/azazel-activation/` as
-   above, with `az-units-observe` carrying it to status and the UI?
-2. Does status show the failed health check names and each withheld unit's
-   reason, or only the counts and the reason classes?
-3. The summary's mode: `0644` like the markers, or readable only by
-   `azazel-operator` (then `azprobe` needs that group to read it)?
+1. The controller **writes the summary to `/run/azazel-activation/`**, and
+   `az-units-observe` carries it to status and the UI.
+2. Status **shows the failed health check names and each withheld unit's
+   reason**, not only the counts.
+3. The summary's mode is **`0644`, like the markers**.
 
 ## Deferred to the implementation PR
 
