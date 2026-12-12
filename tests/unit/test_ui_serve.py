@@ -744,7 +744,9 @@ def test_the_page_script_writes_text_only():
     # anything is fetched from; it is the one full URL allowed.
     assert not re.search(r"https?://(?!127\.0\.0\.1\b)", script.replace('"http://www.w3.org/2000/svg"', '""'))
     assert set(re.findall(r"request\(\"(?:GET|POST)\", \"([^\"]+)\"", script)) == {
-        "/api/session", "/api/view", "/api/login", "/api/logout", "/static/labels.json"}
+        "/api/session", "/api/view", "/api/login", "/api/logout", "/static/labels.json",
+        # The operations ADR-0028 allows (test_ui_ops_buttons.py pins them to ops_contract).
+        "/api/ops/service-restart", "/api/ops/ap-details", "/api/ops/records"}
 
 
 def test_the_page_has_no_inline_code_style_or_outside_resource():

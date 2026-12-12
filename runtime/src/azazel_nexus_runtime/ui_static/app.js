@@ -1,11 +1,13 @@
 /*
- * Azazel-Nexus read-only UI.
+ * Azazel-Nexus operator console.
  *
  * Every string from the server is written with textContent. No innerHTML,
  * outerHTML, insertAdjacentHTML, document.write, eval or Function
  * constructor is used anywhere (tests/unit/test_ui_serve.py checks this
- * file). Nothing here performs an action on the node: the only requests
- * are GET of the read model and POST of login/logout.
+ * file). The requests are GET of the read model, POST of login/logout and
+ * the operations ADR-0028 allows (/api/ops/...): a restart of a unit from
+ * the fixed list, the access point's joining details and the operations
+ * record. The page itself performs nothing; az-opsd does, and decides.
  *
  * The console launcher (packaging/console/azazel-nexus-console) opens this
  * page at #login=<code>. The fragment is never sent to the server; the page
@@ -23,7 +25,14 @@
     lastOk: null, timer: null, announced: "", failing: false, open: {}, gen: 0, fail: null, epoch: 0, hseq: 0, handoff: null,
     observationWindows: {}, observationTimers: [],
     socLayout: true, incidentFilter: "all", incidentSort: "severity", selectedIncident: null,
-    tput: [], view: "field", mode: "day" };
+    tput: [], screen: "integrated", ops: freshOps(), view: "field", mode: "day" };
+
+  /* Operation state (ADR-0028). Kept out of the redrawn panels so the 5-second
+     repaint keeps an open confirmation or a result; dropped with the view. */
+  function freshOps() {
+    return { confirm: null, busy: {}, results: {}, ap: null, apBusy: false, apResult: null, apSeq: 0, apTimer: null,
+      records: null, recSeq: 0 };
+  }
 
   var LOGIN_ERRORS = {
     login_refused: "コードが違うか、使用済み・期限切れです。デスクトップの「Azazel-Nexus コンソール」をもう一度押すか、端末で azazel-nexus ui-login を実行して新しいコードを入力してください。",
@@ -906,11 +915,14 @@
     units.forEach(function (u) {
       var look = unitLook(u);
       tally[look[2]] = (tally[look[2]] || 0) + 1;
-      var li = el("li", "u " + look[0]);
+      var op = compact ? null : restartControl(u);
+      // An open confirmation or a result takes the whole row, so its sentence reads in one line.
+      var wide = op && (state.ops.confirm === u.unit || state.ops.busy[u.unit] || state.ops.results[u.unit]);
+      var li = el("li", "u " + look[0] + (wide ? " u-wide" : ""));
       var m = el("span", "u-mark", look[1]);
       m.setAttribute("aria-hidden", "true");
       add(li, m, el("span", "u-name", text(u.unit).replace(/^azazel-/, "").replace(/\.service$/, "")),
-        el("span", "u-state", look[2]));
+        el("span", "u-state", look[2]), op);
       map.appendChild(li);
     });
     add(box, map, el("p", "small", Object.keys(tally).map(function (k) { return k + " " + tally[k]; }).join("　") +
@@ -1219,8 +1231,8 @@
         facts: [guide.status === "read" ? "セットアップの未完了 " + pending.length + " 手順" : "セットアップ手順は未取得（" + reasonText(guide.reason_code) + "）",
           explainerBroken() ? "説明器のインシデントチェーンが壊れている（復旧の手掛かりを下に表示）" : null,
           failedUnits() ? "失敗しているユニット " + failedUnits() + " 件" : null],
-        limits: ["この画面は何も実行しない。コマンドは端末で内容を確かめてから実行する",
-          "再起動・隔離・設定変更は UI から行わない", "詳しい手順は docs/operations.md（端末側の文書）"]
+        limits: ["コマンドは表示するだけ。端末で内容を確かめてから実行する",
+          "この画面からできるのは、決まった一覧のサービスの再起動だけ。隔離・設定変更は UI から行わない", "詳しい手順は docs/operations.md（端末側の文書）"]
       };
     }
   };
@@ -2972,6 +2984,7 @@
       add(grid, box, dnsCard(snap));
       panel.appendChild(grid);
     }
+    panel.appendChild(apCard());
     var c = detailCards();
     detailView(panel, "noc-observation", "詳細ビュー：観測の許可・ゲートウェイ観測", [c.observation, c.gateway_observation, c.gateway_source, c.gateway_send]);
     detailView(panel, "noc-raw", "詳細ビュー：NOC 受動観測の全項目", [c.noc]);
@@ -3048,7 +3061,7 @@
       items.push({ tone: t, what: "健全性：" + text(h.subject), why: reasonText(h.reason_code) || word(h.status).ja, cmd: null });
     });
     unitsOf().filter(function (u) { return u.active_state === "failed"; }).forEach(function (u) {
-      items.push({ tone: "bad", what: "サービスの停止：" + plainUnit(u.unit), why: "起動に失敗しています", cmd: "sudo journalctl -u " + text(u.unit) + " -n 50" });
+      items.push({ tone: "bad", what: "サービスの停止：" + plainUnit(u.unit), why: "起動に失敗しています", cmd: "sudo journalctl -u " + text(u.unit) + " -n 50", unit: u });
     });
     var audit = (section("health") || []).filter(function (h) { return h.subject === "audit"; })[0];
     if (audit && audit.capacity && audit.capacity.warning) {
@@ -3090,10 +3103,10 @@
       items.forEach(function (it) {
         var li = el("li", "fix tone-" + it.tone);
         add(li, el("span", "fix-mark", it.tone === "bad" ? "■" : "▲"), el("span", "fix-what", it.what), el("span", "fix-why", it.why),
-          it.cmd ? el("code", "cmd", it.cmd) : null);
+          it.cmd ? el("code", "cmd", it.cmd) : null, it.unit ? restartControl(it.unit) : null);
         ol.appendChild(li);
       });
-      add(out, ol, el("p", "small", "コマンドは表示するだけです。この画面は何も実行しません。端末で内容を確認してから実行してください。"));
+      add(out, ol, el("p", "small", "コマンドは表示するだけで、端末で内容を確認してから実行してください。この画面が行うのは、押したボタンの操作だけです。"));
     }
     return out;
   }
@@ -3129,6 +3142,7 @@
         children: [el("p", null, "説明器のチェーンが壊れています。復旧の手掛かり："), el("code", "cmd", explainer.recovery_hint || "")] }));
     }
     grid.appendChild(auditCard());
+    grid.appendChild(opsRecordsCard());
     // Fine checks are one quiet chip each; only one that is not fine gets a card.
     var fine = el("article", "card");
     var fineRow = el("div", "fine-chips");
@@ -3238,6 +3252,268 @@
     if (said !== state.announced) { state.announced = said; $("live").textContent = said; }
   }
 
+  // -- operations (ADR-0028 D6 b, D7) ------------------------------------------
+
+  /* Each operation is one press on the screen where its need is shown, plus at
+     most one confirmation that says in plain words what changes and how it is
+     undone. The restart list in labels.json only decides where a button is
+     drawn; az-opsd decides what is allowed. A refusal shows the one sentence
+     its code maps to (ops_contract.RESULT_SENTENCES_JA, copied to labels.json). */
+  var OPS_TIMEOUT_MS = 15000;
+  var OPS_RESULT_MS = 120000;  // a restart's result stays beside its unit this long
+  var AP_SHOWN_MS = 120000;    // the joining details hide themselves after this
+  var RECORDS_SHOWN = 10;
+  var RECORDS_REFRESH_MS = 30000;
+  var OPS_DONE = { restart_requested: "ok", ap_details_shown: "ok", records_read: "ok", demo_no_operations: "info",
+    done_not_recorded: "warn" };
+  var OPS_NO_SERVER = "UI サーバーに接続できなかったので、少し待ってからもう一度押してください。";
+
+  function opsLabels() {
+    var o = state.labels && state.labels.ops;
+    return o && o.results && o.verbs && Array.isArray(o.restartable) ? o : { results: {}, verbs: {}, restartable: [] };
+  }
+
+  /* The page's word for an answer: the code's sentence, or a fixed one. Never
+     the body's own text: a code this page does not know is a refusal. */
+  function opsResult(r) {
+    var results = opsLabels().results;
+    var code = r && r.data && typeof r.data.code === "string" ? r.data.code : null;
+    if (code && Object.prototype.hasOwnProperty.call(results, code)) {
+      return { code: code, text: results[code], tone: OPS_DONE[code] || "bad", at: Date.now() };
+    }
+    return { code: "request_refused", text: results.request_refused || "この操作は受け付けられませんでした。", tone: "bad", at: Date.now() };
+  }
+
+  function opsNoServer() { return { code: null, text: OPS_NO_SERVER, tone: "bad", at: Date.now() }; }
+
+  function repaint() { if (state.model) { render(); } }
+
+  function opButton(caption, cls, key, onPress) {
+    var b = el("button", cls, caption);
+    b.type = "button";
+    b.dataset.focusKey = key;
+    b.addEventListener("click", onPress);
+    return b;
+  }
+
+  function opResultLine(res) {
+    return el("p", "op-result tone-" + res.tone, res.text);
+  }
+
+  /* A restart button is drawn only beside a unit from the fixed list that was
+     read as failed, or as stopped when it is not an idle-by-design helper.
+     A masked unit is withheld by this boot's activation pass: no button. */
+  function restartable(u) {
+    if (!u || u.status !== "read" || opsLabels().restartable.indexOf(u.unit) < 0) { return false; }
+    if (u.load_state === "not-found" || u.load_state === "not-loaded" || u.load_state === "masked") { return false; }
+    return u.active_state === "failed" || (u.active_state === "inactive" && !HELPER_UNITS[u.unit]);
+  }
+
+  function restartControl(u) {
+    var name = u && typeof u.unit === "string" ? u.unit : null;
+    if (!name) { return null; }
+    var ops = state.ops, res = ops.results[name];
+    if (res && Date.now() - res.at > OPS_RESULT_MS) { delete ops.results[name]; res = null; }
+    var can = restartable(u);
+    if (!can && !res && !ops.busy[name]) { return null; }
+    var box = el("div", "op op-restart");
+    if (ops.busy[name]) {
+      box.appendChild(el("p", "op-busy", "再起動を依頼しています…"));
+    } else if (can && ops.confirm === name) {
+      var ask = el("div", "op-confirm");
+      add(ask, el("p", "op-ask", plainUnit(name) + " を止めて、すぐに起動し直します。設定やほかのサービスは変わりません。元に戻す操作はいりません。"),
+        opButton("再起動する", "primary", "restart-yes-" + name, function () { doRestart(name); }),
+        opButton("やめる", null, "restart-no-" + name, function () { state.ops.confirm = null; repaint(); }));
+      box.appendChild(ask);
+    } else if (can) {
+      box.appendChild(opButton("再起動", "op-press", "restart-" + name, function () { state.ops.confirm = name; repaint(); }));
+    }
+    if (res) { box.appendChild(opResultLine(res)); }
+    return box;
+  }
+
+  function doRestart(name) {
+    var ops = state.ops;
+    if (ops.busy[name]) { return; }
+    var epoch = state.epoch;
+    ops.confirm = null;
+    ops.busy[name] = true;
+    delete ops.results[name];
+    repaint();
+    request("POST", "/api/ops/service-restart", { unit: name }, state.csrf, OPS_TIMEOUT_MS).then(function (r) {
+      if (epoch !== state.epoch) { return; }
+      delete state.ops.busy[name];
+      if (r.status === 401) { showLogin(SESSION_ENDED); return; }
+      var res = state.ops.results[name] = opsResult(r);
+      repaint();
+      // The state after the restart, and the record it left. A demonstration
+      // asked nothing of the node, so there is nothing to read again.
+      if (res.code === "demo_no_operations") { return; }
+      if (state.model) { poll(); }
+      loadRecords();
+    }, function () {
+      if (epoch !== state.epoch) { return; }
+      delete state.ops.busy[name];
+      state.ops.results[name] = opsNoServer();
+      repaint();
+    });
+  }
+
+  /* The access point's joining details (NOC). Showing them changes nothing on
+     the node, so there is no confirmation: one press. The passphrase is kept
+     only in state.ops.ap, which leaving the screen, hiding the page, the
+     timer, logout and every refusal drop. It is never written anywhere else. */
+  function hideAp() {
+    var ops = state.ops;
+    ops.apSeq++;  // an answer still in flight is dropped
+    if (ops.apTimer) { clearTimeout(ops.apTimer); ops.apTimer = null; }
+    var had = ops.ap !== null || ops.apBusy || ops.apResult !== null;
+    ops.ap = null; ops.apBusy = false; ops.apResult = null;
+    if (had) { repaint(); }
+  }
+
+  function showAp() {
+    var ops = state.ops;
+    if (ops.apBusy) { return; }
+    var epoch = state.epoch, seq = ++ops.apSeq;
+    ops.apBusy = true; ops.apResult = null; ops.ap = null;
+    repaint();
+    request("POST", "/api/ops/ap-details", {}, state.csrf, OPS_TIMEOUT_MS).then(function (r) {
+      if (epoch !== state.epoch || seq !== state.ops.apSeq) { return; }
+      state.ops.apBusy = false;
+      if (r.status === 401) { showLogin(SESSION_ENDED); return; }
+      var res = opsResult(r), d = r.data && r.data.data;
+      state.ops.apResult = res;
+      if (res.code === "ap_details_shown" && d && typeof d.ssid === "string" && typeof d.passphrase === "string") {
+        state.ops.ap = { ssid: d.ssid, passphrase: d.passphrase, security: typeof d.security === "string" ? d.security : null,
+          rows: d.qr_rows };
+        state.ops.apTimer = setTimeout(hideAp, AP_SHOWN_MS);
+      }
+      repaint();
+      if (res.code !== "demo_no_operations") { loadRecords(); }
+    }, function () {
+      if (epoch !== state.epoch || seq !== state.ops.apSeq) { return; }
+      state.ops.apBusy = false;
+      state.ops.apResult = opsNoServer();
+      repaint();
+    });
+  }
+
+  /* The joining QR code as DOM cells (rows of "0"/"1", 1 = dark), so the CSP
+     needs no image source. A malformed matrix is not drawn. */
+  function qrGrid(rows) {
+    if (!Array.isArray(rows) || rows.length < 21 || rows.length > 177) { return null; }
+    var n = rows.length;
+    for (var i = 0; i < n; i++) {
+      if (typeof rows[i] !== "string" || rows[i].length !== n || !/^[01]+$/.test(rows[i])) { return null; }
+    }
+    var grid = el("div", "qr");
+    grid.setAttribute("aria-hidden", "true");
+    rows.forEach(function (row) {
+      var line = el("div", "qr-row");
+      for (var j = 0; j < n; j++) { line.appendChild(el("span", row.charAt(j) === "1" ? "qr-d" : "qr-l")); }
+      grid.appendChild(line);
+    });
+    return grid;
+  }
+
+  function apCard() {
+    var ops = state.ops, ap = ops.ap;
+    var box = el("article", "card wide ap-card tone-info");
+    add(box, el("h3", null, "Wi-Fi アクセスポイント"),
+      el("p", "small", "スマートフォンなどをこのノードの Wi-Fi につなぐための名前（SSID）、パスワードと QR コードを表示します。押したときだけ表示し、ほかの画面へ移るか 2 分たつと隠します。"));
+    if (ops.apBusy) {
+      box.appendChild(el("p", "op-busy", "接続情報を読み込んでいます…"));
+    } else if (ap) {
+      var join = el("div", "ap-join");
+      var qr = qrGrid(ap.rows);
+      var facts = el("div", "join-facts");
+      add(facts, kv([["SSID", el("code", "join-secret", ap.ssid)], ["パスワード", el("code", "join-secret", ap.passphrase)],
+          ["暗号化", ap.security || "不明"]]),
+        el("p", "small", qr ? "スマートフォンのカメラで QR コードを読み取ると、そのまま接続できます。"
+          : "QR コードを作れなかったので、SSID とパスワードを手で入力してください。"),
+        opButton("隠す", null, "ap-hide", hideAp));
+      if (qr) {
+        var figure = el("div", "qr-box");
+        add(figure, qr, el("span", "sr-only", "SSID " + ap.ssid + " に接続する QR コード"));
+        join.appendChild(figure);
+      }
+      join.appendChild(facts);
+      box.appendChild(join);
+    } else {
+      box.appendChild(opButton("接続情報を表示", "primary op-press", "ap-show", showAp));
+    }
+    if (ops.apResult) { box.appendChild(opResultLine(ops.apResult)); }
+    return box;
+  }
+
+  /* The operations record (D5), newest first, from az-opsd's ledger. A request
+     whose result is not among the rows read is shown as such, not as done. */
+  function loadRecords() {
+    var epoch = state.epoch, seq = ++state.ops.recSeq;
+    request("GET", "/api/ops/records", null, null, OPS_TIMEOUT_MS).then(function (r) {
+      if (epoch !== state.epoch || seq !== state.ops.recSeq) { return; }
+      if (r.status === 401) { showLogin(SESSION_ENDED); return; }
+      var d = r.data && r.data.data;
+      state.ops.records = { at: Date.now(), result: opsResult(r),
+        rows: r.status === 200 && d && Array.isArray(d.records) ? d.records : null };
+      repaint();
+    }, function () {
+      if (epoch !== state.epoch || seq !== state.ops.recSeq) { return; }
+      state.ops.records = { at: Date.now(), result: opsNoServer(), rows: null };
+      repaint();
+    });
+  }
+
+  function recordTime(at) {
+    var t = typeof at === "string" ? Date.parse(at) : NaN;
+    return isNaN(t) ? "時刻不明" : new Date(t).toLocaleString("ja-JP");
+  }
+
+  function recordItems(rows) {
+    var resulted = {};
+    rows.forEach(function (row) {
+      if (row && row.event_type === "ops.result" && typeof row.request_id === "string") { resulted[row.request_id] = true; }
+    });
+    return rows.filter(function (row) {
+      return row && (row.event_type === "ops.result" || (row.event_type === "ops.request" && !resulted[row.request_id]));
+    }).slice(0, RECORDS_SHOWN);
+  }
+
+  function opsRecordsCard() {
+    var box = el("article", "card wide ops-records tone-info");
+    box.appendChild(el("h3", null, "操作の記録（最近）"));
+    var rec = state.ops.records, o = opsLabels();
+    if (!rec) {
+      box.appendChild(el("p", "small", "読み込んでいます…"));
+      return box;
+    }
+    if (!rec.rows) {
+      box.appendChild(opResultLine(rec.result));
+      return box;
+    }
+    var items = recordItems(rec.rows);
+    if (!items.length) {
+      box.appendChild(el("p", null, "この画面から行った操作の記録はまだありません。"));
+    } else {
+      var ol = el("ol", "op-records");
+      items.forEach(function (row) {
+        var li = el("li", "op-record");
+        var verb = Object.prototype.hasOwnProperty.call(o.verbs, row.verb) ? o.verbs[row.verb] : "不明な操作";
+        var said = row.event_type === "ops.request" ? "結果の記録がありません（実行中か、結果を記録できませんでした）。"
+          : Object.prototype.hasOwnProperty.call(o.results, row.result) ? o.results[row.result] : "結果を読めませんでした。";
+        add(li, el("span", "op-when", recordTime(row.at)),
+          el("span", "op-verb", verb + (typeof row.unit === "string" ? "：" + plainUnit(row.unit) : "")),
+          el("span", "op-said", said));
+        ol.appendChild(li);
+      });
+      box.appendChild(ol);
+    }
+    box.appendChild(el("p", "small", "操作サービスは、操作の前と後に記録を残します（新しい順・最大 " + RECORDS_SHOWN + " 件・読込 " +
+      new Date(rec.at).toLocaleTimeString("ja-JP") + "）。"));
+    return box;
+  }
+
   // -- connection, login, polling ---------------------------------------------
 
   // Fixed wording only: neither the response body nor an exception text is ever shown.
@@ -3312,6 +3588,8 @@
     state.tput = [];
     // Selection, filters and layout belong to the view that was just discarded (logout, 401, 403, 421).
     state.selectedIncident = null; state.incidentFilter = "all"; state.incidentSort = "severity"; state.socLayout = true;
+    if (state.ops.apTimer) { clearTimeout(state.ops.apTimer); }
+    state.ops = freshOps();
     Object.keys(SCREENS).forEach(function (n) { clear($("panel-" + n)); });
     clear($("conn"));
     state.announced = "";
@@ -3425,6 +3703,7 @@
           $("panels").hidden = false;
           render();
           showConn();
+          if (state.screen === "recovery" && (!state.ops.records || Date.now() - state.ops.records.at > RECORDS_REFRESH_MS)) { loadRecords(); }
           state.timer = setTimeout(poll, POLL_MS);
           return;
         }
@@ -3441,6 +3720,14 @@
     // A different screen starts at its top; the periodic re-render keeps the position.
     var current = $("panel-" + name);
     if (current && current.hidden) { window.scrollTo(0, 0); }
+    var left = state.screen;
+    state.screen = name;
+    if (left !== name) {
+      state.ops.confirm = null;
+      if (name !== "noc") { hideAp(); }
+      if (name === "recovery" && state.model) { loadRecords(); }
+      repaint();
+    }
     // The address follows the screen, so a reload stays where the operator is.
     if (window.history && window.location && window.location.hash !== "#" + name) { window.history.replaceState(null, "", "#" + name); }
     Object.keys(SCREENS).forEach(function (n) {
@@ -3490,6 +3777,7 @@
         return;
       }
       clearObservationFreshness();
+      if (document.hidden) { hideAp(); }
       render();
       if (!document.hidden) { poll(); }
     });

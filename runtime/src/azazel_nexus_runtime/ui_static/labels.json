@@ -926,5 +926,40 @@
   "denied_words": [
     "permission_denied",
     "not_read"
-  ]
+  ],
+  "ops": {
+    "note": "ADR-0028 operations. results equals ops_contract.RESULT_SENTENCES_JA and restartable equals ops_contract.RESTARTABLE_UNITS (tests compare). The list only decides where a restart button is drawn; az-opsd decides what is allowed.",
+    "verbs": {
+      "service.restart": "サービスの再起動",
+      "ap.details": "Wi-Fi 接続情報の表示",
+      "records.recent": "操作の記録の表示"
+    },
+    "results": {
+      "restart_requested": "再起動を依頼したので、1分ほど待って状態の画面で動いているか確かめてください。",
+      "ap_details_shown": "表示した接続情報は、つなぐ必要のある人にだけ見せてください。",
+      "records_read": "最近の操作の記録を表示しています。",
+      "login_again": "安全のため、もう一度ログインしてから同じボタンを押してください。",
+      "unit_not_allowed": "このサービスはこの画面からは再起動できないので、管理者に連絡してください。",
+      "not_granted": "このサービスは今回の起動で動かす許可が出ていないので、状態の画面で理由を確かめてください。",
+      "request_refused": "この操作は受け付けられなかったので、画面を読み込み直してからもう一度押してください。",
+      "ledger_unavailable": "操作を記録できないため何もしなかったので、管理者に連絡してください。",
+      "ops_unavailable": "操作サービスが動いていないので、管理者に連絡してください。",
+      "demo_no_operations": "これは保存した表示の実演なので、操作はできません。",
+      "restart_refused": "システムが再起動を受け付けなかったので、管理者に連絡してください。",
+      "bus_unavailable": "サービスの管理に接続できなかったので、少し待ってからもう一度押してください。",
+      "ap_not_configured": "アクセスポイントが設定されていないので、先にネットワークの役割を設定してください。",
+      "ap_unreadable": "アクセスポイントの設定を読めなかったので、管理者に連絡してください。",
+      "ap_no_passphrase": "パスフレーズが保存されていない設定なので、管理者に連絡してください。",
+      "done_not_recorded": "操作は実行しましたが記録に失敗したので、管理者に連絡してください。"
+    },
+    "restartable": [
+      "azazel-edge-intaked.service",
+      "azazel-incident-explaind.service",
+      "azazel-knowledge-lited.service",
+      "azazel-mio-entryd.service",
+      "azazel-mio-referenced.service",
+      "azazel-units-observe.service",
+      "azazel-noc-observe.service"
+    ]
+  }
 }

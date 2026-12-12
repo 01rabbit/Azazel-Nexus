@@ -721,7 +721,7 @@ two of them; network roles and re-commissioning come in later PRs.
   `hardening._check_ops_unit`). It is not governed and not enabled by the
   installer; `systemctl enable --now azazel-opsd.socket` makes it available,
   and systemd starts it on the UI's first request. Only `az-ui` can reach the
-  socket ([operator UI](operator-ui.md#operations-adr-0028-backend-only)).
+  socket ([operator UI](operator-ui.md#operations-adr-0028)).
 - **Verbs.** A fixed table: `service.restart`, `ap.details` and the read-only
   `records.recent`. Each validates its arguments; there is no shell and no
   free-form command or path.
