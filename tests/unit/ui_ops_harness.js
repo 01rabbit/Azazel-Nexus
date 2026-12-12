@@ -5,20 +5,30 @@ const fs = require("fs"), vm = require("vm");
 const [,, jsPath, labelsPath, modelPath] = process.argv;
 const BASE = JSON.parse(fs.readFileSync(modelPath, "utf8")), LABELS = JSON.parse(fs.readFileSync(labelsPath, "utf8"));
 class N {
-  constructor(tag) { this.tag = tag; this.children = []; this._t = ""; this.hidden = false; this.className = ""; this.attrs = {};
-    this.ls = {}; this.value = ""; this.dataset = {}; this.disabled = false; this.type = ""; this.tabIndex = 0; }
+  constructor(tag) { this.tag = tag; this.children = []; this.hidden = false; this.className = ""; this.attrs = {};
+    this.ls = {}; this.value = ""; this.dataset = {}; this.disabled = false; this.type = ""; this.tabIndex = 0;
+    this.parentNode = null; this.nodeValue = null; }
+  get nodeType() { return this.tag === "#t" ? 3 : 1; }
+  get nodeName() { return this.tag === "#t" ? "#text" : this.tag.toUpperCase(); }
+  get childNodes() { return this.children; }
   get firstChild() { return this.children[0] || null; }
   get lastChild() { return this.children[this.children.length - 1] || null; }
-  appendChild(c) { this.children.push(c); return c; }
-  removeChild(c) { this.children = this.children.filter(x => x !== c); }
-  set textContent(v) { this.children = []; this._t = String(v); }
-  get textContent() { return this._t + this.children.map(c => c.textContent).join(""); }
-  setAttribute(k, v) { this.attrs[k] = v; } getAttribute(k) { return this.attrs[k]; }
-  addEventListener(t, f) { this.ls[t] = f; } focus() {} closest() { return null; } querySelectorAll() { return []; }
+  get isConnected() { let n = this; while (n.parentNode) { n = n.parentNode; } return Object.values(nodes).indexOf(n) >= 0; }
+  detach(c) { if (c.parentNode) { c.parentNode.children = c.parentNode.children.filter(x => x !== c); } c.parentNode = null; }
+  appendChild(c) { this.detach(c); this.children.push(c); c.parentNode = this; return c; }
+  removeChild(c) { this.children = this.children.filter(x => x !== c); c.parentNode = null; }
+  replaceChild(n, o) { this.detach(n); const i = this.children.indexOf(o); this.children[i] = n; n.parentNode = this; o.parentNode = null; return o; }
+  set textContent(v) { this.children.forEach(c => { c.parentNode = null; }); this.children = [];
+    if (this.tag === "#t") { this.nodeValue = String(v); return; }
+    if (String(v) !== "") { const t = new N("#t"); t.nodeValue = String(v); this.appendChild(t); } }
+  get textContent() { return this.tag === "#t" ? this.nodeValue : this.children.map(c => c.textContent).join(""); }
+  get attributes() { return Object.keys(this.attrs).map(name => ({ name, value: this.attrs[name] })); }
+  setAttribute(k, v) { this.attrs[k] = String(v); } getAttribute(k) { return this.attrs[k]; } removeAttribute(k) { delete this.attrs[k]; }
+  addEventListener(t, f) { this.ls[t] = f; } focus() { doc.activeElement = this; } closest() { return null; } querySelectorAll() { return []; }
 }
 const nodes = {}, listeners = {};
 const doc = { hidden: false, getElementById: id => nodes[id] || (nodes[id] = new N(id)), createElement: t => new N(t),
-  createTextNode: s => { const n = new N("#t"); n._t = String(s); return n; },
+  createTextNode: s => { const n = new N("#t"); n.nodeValue = String(s); return n; }, activeElement: null,
   addEventListener: (t, f) => { listeners[t] = f; } };
 let clock = 1e12, timers = [], seqT = 0;
 const said = [];  // everything the page passes to console.*
@@ -44,8 +54,9 @@ const advance = async ms => { clock += ms; const due = timers.filter(t => t.at <
 const panel = n => doc.getElementById("panel-" + n);
 const findAll = (n, f, out = []) => { if (f(n)) out.push(n); n.children.forEach(c => findAll(c, f, out)); return out; };
 const buttons = (n, caption) => findAll(panel(n), x => x.tag === "button" && x.textContent === caption);
-const press = b => b.ls.click();
+const press = b => { b.focus(); b.ls.click(); };
 const opsCalls = () => calls.filter(c => c.path.indexOf("/api/ops/") === 0);
+const connText = () => doc.getElementById("conn").textContent;
 const allText = () => ["integrated", "soc", "noc", "loop", "sustainment", "recovery", "mio"].map(n => panel(n).textContent).join("\n");
 const ok = b => ({ status: 200, body: b });
 const SENT = LABELS.ops.results;
@@ -91,6 +102,20 @@ const res = {};
       .map(t => findAll(t, x => x.className === "u-name")[0].textContent).sort();
     res.only_listed_units_get_a_button = JSON.stringify(withButton) === JSON.stringify(["edge-intaked", "knowledge-lited"]);
     res.recovery_offers_restart_for_the_failed_listed_unit = buttons("recovery", "再起動").length === 1;
+    // The 5-second redraw patches the screen (owner, 2026-12-12): a button whose data did not change is the same node.
+    const firstRestart = buttons("sustainment", "再起動")[0];
+    firstRestart.focus();
+    await advance(5000);
+    res.button_same_node_across_a_tick = buttons("sustainment", "再起動")[0] === firstRestart && firstRestart.isConnected &&
+      doc.activeElement === firstRestart;
+    // A read-only part still updates: a unit read as running loses its button, the other keeps its node.
+    const running = JSON.parse(JSON.stringify(MODEL));
+    running.sections.services.snapshot.units[1] = unit("azazel-knowledge-lited.service", "active");
+    routes["/api/view"] = () => ok(running);
+    await advance(5000);
+    res.read_only_parts_still_update = buttons("sustainment", "再起動").length === 1 && buttons("sustainment", "再起動")[0] === firstRestart;
+    routes["/api/view"] = () => ok(MODEL);
+    await advance(5000);
     // One press opens one confirmation and sends nothing.
     let answer = () => ok({ code: "restart_requested", message: SENT.restart_requested, request_id: "r9" });
     routes["/api/ops/service-restart"] = () => answer();
@@ -102,8 +127,10 @@ const res = {};
     const ask = findAll(panel("sustainment"), x => x.className === "op-ask")[0];
     res.confirmation_says_what_changes_and_how_undone = !!ask && /edge-intaked/.test(ask.textContent) && /起動し直します/.test(ask.textContent) && /元に戻す/.test(ask.textContent);
     res.no_typed_word = findAll(panel("sustainment"), x => x.tag === "input").length === 0;
+    const askNode = ask, yesNode = buttons("sustainment", "再起動する")[0];
     await advance(5000);  // the periodic repaint keeps the confirmation open
-    res.confirmation_survives_repaint = buttons("sustainment", "再起動する").length === 1;
+    res.confirmation_survives_repaint = buttons("sustainment", "再起動する").length === 1 &&
+      buttons("sustainment", "再起動する")[0] === yesNode && findAll(panel("sustainment"), x => x.className === "op-ask")[0] === askNode;
     press(buttons("sustainment", "再起動する")[0]);
     await flush();
     const posts = opsCalls().filter(c => c.method === "POST");
@@ -138,7 +165,7 @@ const res = {};
       ok({ code: "ap_details_shown", message: SENT.ap_details_shown, request_id: "r11",
         data: { ssid: "azazel-field", passphrase: PASS, security: "WPA2-PSK", qr_rows: QR } }));
     const apBefore = opsCalls().filter(c => c.path === "/api/ops/ap-details").length;
-    press(buttons("noc", "接続情報を表示")[0]); await flush();
+    press(buttons("noc", "接続用のパスワードを表示")[0]); await flush();
     const apPosts = opsCalls().filter(c => c.path === "/api/ops/ap-details");
     res.ap_one_press = apPosts.length === apBefore + 1 && apPosts[apPosts.length - 1].method === "POST" && apPosts[apPosts.length - 1].csrf === "c";
     res.ap_shows_ssid_passphrase_sentence = panel("noc").textContent.indexOf(PASS) >= 0 && /azazel-field/.test(panel("noc").textContent) &&
@@ -152,22 +179,22 @@ const res = {};
     doc.getElementById("tab-soc").ls.click(); await flush();
     res.passphrase_gone_after_leaving = allText().indexOf(PASS) < 0;
     doc.getElementById("tab-noc").ls.click(); await flush(); await advance(5000);
-    res.passphrase_not_kept_on_return = allText().indexOf(PASS) < 0 && buttons("noc", "接続情報を表示").length === 1;
+    res.passphrase_not_kept_on_return = allText().indexOf(PASS) < 0 && buttons("noc", "接続用のパスワードを表示").length === 1;
     // An answer that arrives after the operator left is dropped.
     hold = { answer: ok({ code: "ap_details_shown", message: SENT.ap_details_shown, data: { ssid: "s", passphrase: PASS, security: null, qr_rows: QR } }) };
-    press(buttons("noc", "接続情報を表示")[0]); await flush();
+    press(buttons("noc", "接続用のパスワードを表示")[0]); await flush();
     doc.getElementById("tab-sustainment").ls.click(); await flush();
     hold.release(); await flush();
     doc.getElementById("tab-noc").ls.click(); await flush();
     res.late_answer_after_leaving_dropped = allText().indexOf(PASS) < 0;
     // The details hide themselves after two minutes on the screen.
     hold = null;
-    press(buttons("noc", "接続情報を表示")[0]); await flush();
+    press(buttons("noc", "接続用のパスワードを表示")[0]); await flush();
     const shown = allText().indexOf(PASS) >= 0;
     await advance(120000);
     res.ap_hides_itself = shown && allText().indexOf(PASS) < 0;
     // Logout drops it too.
-    press(buttons("noc", "接続情報を表示")[0]); await flush();
+    press(buttons("noc", "接続用のパスワードを表示")[0]); await flush();
     routes["/api/session"] = () => ok({ authenticated: false, login_token: "t" });
     doc.getElementById("logout").ls.click(); await flush();
     res.logout_drops_passphrase = allText().indexOf(PASS) < 0;
@@ -184,8 +211,10 @@ const res = {};
     const srv = { current: { eth0: "external", eth1: "internal", wlan0: "internal", wlan1: "unused" }, pending: null, appliedAt: 0 };
     const left = () => Math.max(0, 180 - Math.floor((clock - srv.appliedAt) / 1000));
     let fresh = true;
+    srv.ap = { state: "read", kind: "usb-wifi", ssid: "azazel-field", security: "WPA2", broadcasting: true, channel: 36,
+      band: "5 GHz", width_mhz: 80, txpower_dbm: 20, stations: 0 };
     routes["/api/ops/net-state"] = () => ok({ code: "net_state_read", message: SENT.net_state_read, data: {
-      devices: DEVICES, current_roles: Object.assign({}, srv.current), ap_interface: "wlan0",
+      devices: DEVICES, current_roles: Object.assign({}, srv.current), ap_interface: "wlan0", ap: srv.ap,
       bridge: { name: "br0", exists: true, address: "198.51.100.1/24" }, edge_gateway_rules: true,
       role_labels: LABELS.ops.net_roles, rollback_seconds: 180,
       pending: srv.pending ? { applied_at: "t", deadline_at: "t", remaining_seconds: left(), roles: srv.pending } : null } });
@@ -215,6 +244,31 @@ const res = {};
     const posts = path => calls.filter(c => c.path === path && c.method === "POST");
     const netButtons = caption => findAll(card(), x => x.tag === "button" && x.textContent === caption);
     res.state_read_on_entering_noc = calls.some(c => c.path === "/api/ops/net-state" && c.method === "GET");
+    // The access point card (owner, 2026-12-12): one bold state line, a short table, one button, one note.
+    const apc = () => findAll(panel("noc"), x => x.tag === "article" && /\bap-card\b/.test(x.className))[0];
+    const apRow = name => { const dl = findAll(apc(), x => x.tag === "dl")[0]; const i = dl.children.findIndex(x => x.tag === "dt" && x.textContent === name);
+      return i >= 0 ? dl.children[i + 1].textContent : null; };
+    const head = () => (findAll(apc(), x => x.className === "ap-head")[0] || { textContent: "" }).textContent;
+    res.ap_headline_state_ssid_count = /^電波を出しています/.test(head()) && /SSID azazel-field/.test(head()) &&
+      /つながっている端末 0 台/.test(head()) && /\btone-ok\b/.test(apc().className);
+    res.ap_table_channel_encryption_power_device = apRow("チャンネル") === "36（5 GHz・幅 80 MHz）" && apRow("暗号化") === "WPA2" &&
+      apRow("送信出力") === "20 dBm" && apRow("使っている機器") === "USB の Wi-Fi アダプター";
+    res.ap_empty_line_one_button_one_note = /いまつながっている端末はありません。/.test(apc().textContent) &&
+      findAll(apc(), x => x.tag === "button").length === 1 && findAll(apc(), x => x.tag === "button")[0].textContent === "接続用のパスワードを表示" &&
+      /端末の MAC アドレスは表示しません/.test(apc().textContent) && /30 秒/.test(apc().textContent);
+    res.ap_no_interface_name_or_address = !/wlan\d|eth\d|\b[a-z]{2,4}[0-9a-f]{12}\b/.test(apc().textContent) &&
+      !/([0-9a-f]{2}[:-]){5}[0-9a-f]{2}/i.test(apc().textContent) && apc().textContent.indexOf("HW-SENTINEL") < 0;
+    srv.ap = Object.assign({}, srv.ap, { broadcasting: false, stations: 3, kind: "builtin-wifi", txpower_dbm: null });
+    await advance(30001);
+    res.ap_stopped_said_and_count_shown = /^止まっています/.test(head()) && /つながっている端末 3 台/.test(head()) &&
+      !/いまつながっている端末はありません/.test(apc().textContent) && apRow("使っている機器") === "内蔵の Wi-Fi" &&
+      apRow("送信出力") === "不明" && /\btone-bad\b/.test(apc().className);
+    srv.ap = { state: "ap_not_configured" };
+    await advance(30001);
+    res.ap_not_configured_one_line = /アクセスポイントは設定されていません/.test(apc().textContent) && findAll(apc(), x => x.tag === "button").length === 0;
+    srv.ap = { state: "read", kind: "usb-wifi", ssid: "azazel-field", security: "WPA2", broadcasting: true, channel: 36,
+      band: "5 GHz", width_mhz: 80, txpower_dbm: 20, stations: 0 };
+    await advance(30001);
     res.selectors_preset_to_current_roles = sel("本体 LAN").value === "external" && sel("USB LAN").value === "internal" &&
       sel("本体 Wi-Fi").value === "internal" && sel("USB Wi-Fi").value === "unused";
     res.labels_kind_and_small_interface_shown = /本体・有線/.test(card().textContent) && findAll(card(), x => x.className === "net-if" && x.textContent === "eth1").length === 1;
@@ -477,11 +531,20 @@ const res = {};
     press(rcButtons("進める：下書きの署名を確かめ、構成の提案を作る（署名が要ります）")[0]); await flush();
     press(rcButtons("進める")[0]); await flush();
     res.bad_signature_not_sent = posts("/api/ops/recommission-next").length === 0 && /128 桁の 16 進数/.test(card().textContent);
+    // A value typed but not yet seen by the page, in the focused field, survives a tick in the same field.
+    const field = input(), saveButton = rcButtons("署名用データを保存")[0];
+    field.focus(); field.value = "typed-before-the-event";
+    await advance(5000);
+    res.typed_signature_survives_a_tick_in_the_same_field = input() === field && field.value === "typed-before-the-event" &&
+      doc.activeElement === field && rcButtons("署名用データを保存")[0] === saveButton;
     input().value = SIGN.toUpperCase().replace(/(.{32})/g, "$1 "); input().ls.input();
     await advance(5000);
     res.pasted_signature_survives_repaint = input().value === SIGN.toUpperCase().replace(/(.{32})/g, "$1 ");
     press(rcButtons("進める：下書きの署名を確かめ、構成の提案を作る（署名が要ります）")[0]); await flush();
-    const ask = findAll(card(), x => x.className === "op-ask")[0];
+    const ask = findAll(card(), x => x.className === "op-ask")[0], goNode = rcButtons("進める")[0];
+    await advance(5000);
+    res.open_confirmation_survives_a_tick_as_the_same_nodes = findAll(card(), x => x.className === "op-ask")[0] === ask &&
+      rcButtons("進める")[0] === goNode && input().value === SIGN.toUpperCase().replace(/(.{32})/g, "$1 ");
     res.stage_confirmation_says_what_changes = !!ask && /署名が合わなければ何も変えません/.test(ask.textContent) && posts("/api/ops/recommission-next").length === 0;
     press(rcButtons("進める")[0]); await flush();
     const nexts = posts("/api/ops/recommission-next");
@@ -522,6 +585,49 @@ const res = {};
     await advance(30001);
     res.helper_absent_said_when_not_needed = card().textContent.indexOf(SENT.recommission_helper_absent) >= 0 &&
       rcButtons("承認を更新").length === 0;
+    // A reboot stage with the automatic reboot (owner, 2026-12-12): the connection lost after it is the reboot,
+    // said as such, never as "press again".
+    const NO_SERVER = "UI サーバーに接続できなかったので";
+    const REBOOTING = "再起動しています。起動したらログインし直してください。";
+    const up = Object.assign({}, routes);
+    const down = () => ["/api/view", "/api/ops/recommission-state", "/api/ops/records", "/api/ops/net-state", "/api/ops/bw-state"]
+      .forEach(p => { routes[p] = () => ({ reject: true }); });
+    const rebootStage = () => rcButtons("進める：" + LABELS.ops.recommission_stages.reboot_1)[0];
+    srv.needed = true; srv.helper = "available"; srv.reboot = "automatic";
+    srv.run = runOf("reboot_1", null, { cancellable: false });
+    await advance(30001);
+    press(rebootStage()); await flush();
+    routes["/api/ops/recommission-next"] = () => { down(); return ok({ code: "recommission_reboot_soon", message: SENT.recommission_reboot_soon, request_id: "r35" }); };
+    press(rcButtons("進める")[0]); await flush();
+    await advance(5000); await advance(30001);
+    res.reboot_answer_then_lost_connection_is_the_reboot = card().textContent.indexOf(SENT.recommission_reboot_soon) >= 0 &&
+      /起動したらログインし直す/.test(card().textContent) && card().textContent.indexOf(NO_SERVER) < 0 && !rebootStage() &&
+      connText().indexOf(REBOOTING) >= 0 && !/UI サーバーに接続できません/.test(connText());
+    // Back up, nothing waiting: the flag is dropped, and a failure is said as before.
+    Object.assign(routes, up);
+    srv.run = runOf("reboot_1", null, { cancellable: false });
+    srv.reboot = "by_hand";
+    await advance(5000); await advance(30001);
+    routes["/api/ops/recommission-next"] = () => ({ reject: true });
+    press(rebootStage()); await flush();
+    press(rcButtons("進める")[0]); await flush();
+    res.other_failures_still_ask_to_press_again = card().textContent.indexOf(NO_SERVER) >= 0;
+    // The request itself lost with the automatic reboot: the reboot again, not an error.
+    srv.reboot = "automatic";
+    await advance(30001);
+    press(rebootStage()); await flush();
+    press(rcButtons("進める")[0]); await flush();
+    res.reboot_request_lost_is_the_reboot = /起動したらログインし直/.test(card().textContent) && card().textContent.indexOf(NO_SERVER) < 0 &&
+      !rebootStage();
+    // Waiting for a boot: a lost state read is not said again under the banner.
+    srv.run = runOf("reboot_1", null, { waiting_for_boot: true, cancellable: false });
+    srv.reboot = "by_hand";
+    await advance(30001);
+    down();
+    await advance(30001);
+    res.waiting_for_boot_suppresses_the_connection_error = /起動したらログインし直すと/.test(card().textContent) &&
+      card().textContent.indexOf(NO_SERVER) < 0 && connText().indexOf(REBOOTING) >= 0 && !/UI サーバーに接続できません/.test(connText());
+    Object.assign(routes, up);
     res.never_logged = said.length === 0 && !/[0-9a-f]{128}/.test(allText());
   } else if (mode === "mio") {
     // M.I.O. settings (D6 c, D7) against a scripted az-opsd: one press and one confirmation.
@@ -621,9 +727,9 @@ const res = {};
     res.demo_restart_does_nothing_else = calls.filter(c => c.path === "/api/view").length === viewsBefore &&
       calls.filter(c => c.path === "/api/ops/records").length === 0;
     doc.getElementById("tab-noc").ls.click(); await flush();
-    press(buttons("noc", "接続情報を表示")[0]); await flush();
+    press(buttons("noc", "接続用のパスワードを表示")[0]); await flush();
     res.demo_ap_sentence_only = panel("noc").textContent.indexOf(SENT.demo_no_operations) >= 0 &&
-      findAll(panel("noc"), x => x.className === "qr-d").length === 0 && buttons("noc", "接続情報を表示").length === 1 &&
+      findAll(panel("noc"), x => x.className === "qr-d").length === 0 && buttons("noc", "接続用のパスワードを表示").length === 1 &&
       calls.filter(c => c.path === "/api/ops/records").length === 0;
     const netCard = findAll(panel("noc"), x => x.tag === "article" && /\bnet-card\b/.test(x.className))[0];
     res.demo_net_sentence_only = !!netCard && netCard.textContent.indexOf(SENT.demo_no_operations) >= 0 &&

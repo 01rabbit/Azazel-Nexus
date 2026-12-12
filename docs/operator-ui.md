@@ -305,7 +305,9 @@ The page refreshes `/api/view` every 5 seconds (a request that has not answered 
 | 200 with an invalid body | Not used; the previous content stays under the "応答の形式が不正" notice. |
 | Failure before the first valid answer | "表示できる前回データはありません". |
 
-The last-fetch time moves only on a valid 200. The notice names the cause with fixed wording; response bodies and exception text are never shown. A response that arrives after logout or a refusal is ignored. Server-side authentication, authorization and the allowlist are unchanged.
+The last-fetch time moves only on a valid 200. The notice names the cause with fixed wording; response bodies and exception text are never shown. While a reboot is expected (a re-commissioning reboot stage was pressed with the automatic reboot, or the run waits for a boot), a timeout or a lost connection is said as 再起動しています。起動したらログインし直してください。 instead of the 更新停止 cause, with the same note that the content below is the last one fetched.
+
+Each refresh rebuilds the screens and then patches them into the page (owner, 2026-12-12): an element of the same kind with the same focus key and the same other attributes (ARIA state, a link) is kept, and only its text, its class, `hidden`, `disabled`, `checked`, `open` and value, and its handlers are brought up to date; anything else is replaced. The patch writes no attribute by name. A button whose data did not change, an open confirmation, a field being typed in (its value is not overwritten while it has the focus) and the focus itself stay the same elements across a refresh, so a press is not lost to a redraw; a read-only part still changes on the next refresh. Handlers are attached through one dispatcher that runs the newest handler with the live element. Tested in the stub DOM only (`ui_ops_harness.js`); not in a browser. A response that arrives after logout or a refusal is ignored. Server-side authentication, authorization and the allowlist are unchanged.
 
 ### The operator snapshot and NOC sections
 
@@ -338,7 +340,7 @@ equal to `ops_contract.RESULT_SENTENCES_JA`), beside the button.
 | Operation | Where | Presses |
 | --- | --- | --- |
 | Restart a unit | 持続 (サービスの稼働状況, and the map on 連携ループ) beside a unit that is failed, or stopped and not idle by design; 復旧 beside a failed unit in the list of what to fix | **再起動**, then **再起動する** in the confirmation, which says the unit is stopped and started again, nothing else changes and nothing needs undoing (やめる closes it). The state and the record are read again afterwards. |
-| Joining details | NOC, card Wi-Fi アクセスポイント | **接続情報を表示**: SSID, passphrase and a QR code drawn with DOM cells from `qr_rows` (no image, no `data:` URL). No confirmation, since nothing on the node changes. |
+| Joining details | NOC, card Wi-Fi アクセスポイント | **接続用のパスワードを表示**: SSID, passphrase and a QR code drawn with DOM cells from `qr_rows` (no image, no `data:` URL), hidden again after 30 s, on leaving NOC or with **隠す**. No confirmation, since nothing on the node changes. See below for the rest of the card. |
 | Network roles | NOC, card ネットワークの役割 | Picking a role is checked at once (no press); **確認** checks again. **反映**, then **反映する** in the confirmation. While unconfirmed, **確定** or **元に戻す**, one press each. See below. |
 | Bandwidth limits | NOC, card 帯域の上限（端末と役割） | A device's role or name: pick or type, **変更**, then **変更する**. A registered device: **登録を外す**, then **登録を外す** in the confirmation. The roles' ceilings and the role of unregistered devices: pick, **上限を反映**, then **反映する**. **上限をすべて止める** / **上限を再開**, each with one confirmation. See below. |
 | Re-commissioning | NOC, card 守りの組み直し, below the network roles, whenever its state was read | When the roles confirmed there need it: **組み直す**, then **始める**. Otherwise: **承認を更新**, then **更新を始める** (mode `renew`). Each later stage **進める：…**, then **進める**; **取りやめる** before the approval is replaced. Root steps by the helper of [ADR-0031](adr/0031-console-recommissioning-signing.md); see below. |
@@ -413,6 +415,35 @@ run, and `rollback_seconds` (180). Apply sends the roles and that digest
 back; if the node changed in between it answers `net_plan_changed` and
 changes nothing. After `net_applied` the page has 180 s to send
 `net-confirm`; otherwise `az-opsd` undoes the change by itself.
+
+`net-state` also carries `ap`, the access point as the NOC card shows it:
+`state` (`read`, `ap_not_configured` or `ap_unreadable`), and when read the
+radio's `kind` (`usb-wifi` / `builtin-wifi`), `ssid`, `security`,
+`broadcasting` (the radio is in AP mode on a channel), `channel`, `band`,
+`width_mhz`, `txpower_dbm` and `stations` (a count). They come from the
+hostapd configuration and from nl80211 get requests and one station dump
+(`wireless_mode.read_ap_radio`) with the netlink family `az-opsd` already
+has; a station's address is in the kernel's dump and is never read. The
+passphrase is not in `net-state`; it stays behind `ap-details`, which is
+recorded. A value that could not be read is `null`.
+
+### The Wi-Fi access point card on NOC
+
+Status: **implemented, not verified** (stub DOM, `ui_ops_harness.js` mode
+`net`, and in-process tests with a synthetic sysfs; the nl80211 reads have
+not run on hardware). The shape follows the field console prototype (owner,
+2026-12-12): one bold line, 電波を出しています or 止まっています (or that
+the state could not be read), with the SSID and つながっている端末 N 台 beside
+it; a short table of チャンネル (number, band and width), 暗号化, 送信出力
+and 使っている機器; いまつながっている端末はありません。 when the radio is
+up with nobody on it; the one button **接続用のパスワードを表示**; and one
+note that device MAC addresses are not shown and that the password is shown
+only on a press, for 30 s. The radio is named by its kind (USB の Wi-Fi
+アダプター, 内蔵の Wi-Fi), never by its interface name, which can embed a
+hardware address. Without a hostapd configuration the card says so in one
+line and offers no button. The card does not list the devices on the access
+point; the bandwidth card lists the protected LAN's devices by name and
+address.
 
 ### Network roles on NOC (D6 a, D7)
 
@@ -558,7 +589,11 @@ offers no press, and reads the state every 3 s. While the node waits for a
 reboot, the card says the machine is being restarted (with the helper,
 `az-opsd` asks login1) or, without it, to restart the machine, and to log in
 again; it offers no press: `az-opsd` continues by itself once the new boot's
-activation pass has run.
+activation pass has run. From the press of a reboot stage with the automatic
+reboot until a state read shows no wait for a boot, and while the run waits
+for one, a request that reaches no server is said as 再起動しています。起動したらログインし直してください。
+(on every card), not as the error that asks to press again; under the
+card's own restart banner it is not repeated.
 
 ### M.I.O. settings (D6 c, D7)
 

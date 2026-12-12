@@ -977,6 +977,12 @@ table.kv th { color: var(--muted); font-size: .8rem; font-weight: 700; }
 .op-result.tone-ok { border-left-color: var(--ok); }
 .op-result.tone-warn { border-left-color: var(--warn); }
 .op-result.tone-bad { border-left-color: var(--bad); }
+/* The access point card (owner, 2026-12-12): one bold state line, then the facts. */
+.ap-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: .4rem 1.25rem; margin: .1rem 0 .5rem; }
+.ap-big { font-size: 1.35rem; font-weight: 800; }
+.ap-ssid { font-family: var(--mono); font-weight: 700; }
+.ap-count { font-weight: 700; }
+.join-btn { min-height: 56px; padding: 0 1.5rem; font-size: 1.05rem; font-weight: 700; }
 .ap-join { display: flex; flex-wrap: wrap; gap: 1rem; align-items: flex-start; margin: .5rem 0; }
 .join-facts { flex: 1 1 16rem; min-width: 0; }
 .join-secret { font-size: 1.15rem; font-weight: 700; letter-spacing: .04em; }

@@ -222,13 +222,15 @@ class Host:
     def __init__(self, *, sys_net: str = _SYS_NET, proc_route: str = _PROC_ROUTE,
                  proc_tcp: Sequence[str] = _PROC_TCP, boot_id_path: str = _BOOT_ID,
                  runner: Callable[..., tuple[int, str]] = _run,
-                 ap_interface: Callable[[], Optional[str]] = lambda: None):
+                 ap_interface: Callable[[], Optional[str]] = lambda: None,
+                 ap_status: Callable[[], Optional[dict]] = lambda: None):
         self.sys_net = sys_net
         self.proc_route = proc_route
         self.proc_tcp = tuple(proc_tcp)
         self.boot_id_path = boot_id_path
         self.runner = runner
         self.ap_interface = ap_interface
+        self.ap_status = ap_status
 
     def run(self, argv: Sequence[str], stdin: Optional[str] = None) -> tuple[int, str]:
         if argv[0] not in (IP, NFT):
@@ -378,6 +380,34 @@ def _labelled(devices: list[Device]) -> list[Device]:
         label = base[device.kind] if len(same) == 1 else (
             f"{base[device.kind]} {same.index(device) + 1}")
         out.append(replace(device, label=label))
+    return out
+
+
+_AP_STATES = ("read", "ap_not_configured", "ap_unreadable")
+
+
+def ap_public(status: Optional[dict], snapshot: Snapshot) -> dict:
+    """The access point as the console's card shows it (owner, 2026-12-12). Pure.
+
+    The radio is named by its kind (built in or USB), never by its interface
+    name, which can embed a hardware address; no address is passed on. The
+    passphrase is not here: it is `ap.details`, recorded, on a press.
+    """
+
+    if not isinstance(status, dict) or status.get("state") not in _AP_STATES:
+        return {"state": "ap_unreadable"}
+    if status["state"] != "read":
+        return {"state": status["state"]}
+    device = next((d for d in snapshot.devices if d.name == status.get("interface")), None)
+    radio = status.get("radio") if isinstance(status.get("radio"), dict) else None
+    out = {"state": "read", "kind": device.kind if device and device.wireless else None,
+           "ssid": status.get("ssid"), "security": status.get("security"),
+           "broadcasting": None, "channel": None, "band": None, "width_mhz": None,
+           "txpower_dbm": None, "stations": None}
+    if radio is not None:
+        out["broadcasting"] = radio.get("mode") == "ap" and radio.get("freq_mhz") is not None
+        for key in ("channel", "band", "width_mhz", "txpower_dbm", "stations"):
+            out[key] = radio.get(key)
     return out
 
 
@@ -681,6 +711,7 @@ class NetRoles:
             "devices": [d.public() for d in snapshot.devices],
             "current_roles": snapshot.current_roles(),
             "ap_interface": snapshot.ap,
+            "ap": ap_public(self.host.ap_status(), snapshot),
             "bridge": {"name": BRIDGE, "exists": snapshot.bridge_exists,
                        "address": snapshot.bridge_ipv4},
             "edge_gateway_rules": snapshot.edge_gateway_rules,

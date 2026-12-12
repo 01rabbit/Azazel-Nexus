@@ -3,18 +3,29 @@ const fs = require("fs"), vm = require("vm"), assert = require("node:assert/stri
 const [,, jsPath, labelsPath, modelPath] = process.argv;
 const MODEL = JSON.parse(fs.readFileSync(modelPath, "utf8")), LABELS = JSON.parse(fs.readFileSync(labelsPath, "utf8"));
 class N {
-  constructor(tag) { this.tag = tag; this.children = []; this._t = ""; this.hidden = false; this.className = ""; this.attrs = {}; this.ls = {}; this.value = ""; this.dataset = {}; this.disabled = false; }
+  constructor(tag) { this.tag = tag; this.children = []; this.hidden = false; this.className = ""; this.attrs = {}; this.ls = {}; this.value = ""; this.dataset = {}; this.disabled = false;
+    this.parentNode = null; this.nodeValue = null; }
+  // Enough of the DOM for the page's patching redraw: node types, text nodes as children, attributes, replaceChild.
+  get nodeType() { return this.tag === "#t" ? 3 : 1; }
+  get nodeName() { return this.tag === "#t" ? "#text" : this.tag.toUpperCase(); }
+  get childNodes() { return this.children; }
   get firstChild() { return this.children[0] || null; }
-  appendChild(c) { if (gate.hold && c.tag === "button" && /を保存$/.test(c.textContent)) gate.leaks.push(c.textContent); this.children.push(c); return c; }
-  removeChild(c) { this.children = this.children.filter(x => x !== c); }
-  set textContent(v) { this.children = []; this._t = String(v); }
-  get textContent() { return this._t + this.children.map(c => c.textContent).join(""); }
-  setAttribute(k, v) { this.attrs[k] = v; } getAttribute(k) { return this.attrs[k]; }
+  leak(c) { if (gate.hold && c.tag === "button" && /を保存$/.test(c.textContent)) gate.leaks.push(c.textContent); }
+  detach(c) { if (c.parentNode) { c.parentNode.children = c.parentNode.children.filter(x => x !== c); } c.parentNode = null; }
+  appendChild(c) { this.leak(c); this.detach(c); this.children.push(c); c.parentNode = this; return c; }
+  removeChild(c) { this.children = this.children.filter(x => x !== c); c.parentNode = null; }
+  replaceChild(n, o) { this.leak(n); this.detach(n); const i = this.children.indexOf(o); this.children[i] = n; n.parentNode = this; o.parentNode = null; return o; }
+  set textContent(v) { this.children.forEach(c => { c.parentNode = null; }); this.children = [];
+    if (this.tag === "#t") { this.nodeValue = String(v); return; }
+    if (String(v) !== "") { const t = new N("#t"); t.nodeValue = String(v); this.children.push(t); t.parentNode = this; } }
+  get textContent() { return this.tag === "#t" ? this.nodeValue : this.children.map(c => c.textContent).join(""); }
+  get attributes() { return Object.keys(this.attrs).map(name => ({ name, value: this.attrs[name] })); }
+  setAttribute(k, v) { this.attrs[k] = String(v); } getAttribute(k) { return this.attrs[k]; } removeAttribute(k) { delete this.attrs[k]; }
   addEventListener(t, f) { this.ls[t] = f; } focus() {} click() {} closest() { return null; } querySelectorAll() { return []; }
 }
 const nodes = {};
 const doc = { body: new N("body"), getElementById: id => nodes[id] || (nodes[id] = new N(id)), createElement: t => new N(t),
-  createTextNode: s => { const n = new N("#t"); n._t = String(s); return n; }, addEventListener() {} };
+  createTextNode: s => { const n = new N("#t"); n.nodeValue = String(s); return n; }, addEventListener() {} };
 let clock = 1e12, timers = [], saved = [], timerSeq = 0;
 // The real digest is used. Only the hand-over of its result can be held, so a test can look at the "verifying" state and then let it finish.
 const gate = { hold: false, pending: [], leaks: [], // leaks: save buttons created (even if replaced in the same tick) while the digest result is held

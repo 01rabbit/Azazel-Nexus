@@ -20,6 +20,15 @@ selectable; the pinned models' order; 今の設定に戻す; 反映 with one
 confirmation that says what changes and how to undo it; the session alone
 is enough, with no login step; a demonstration shows the sentence only). The static checks pin the
 labels to the contract the server uses.
+
+Owner, 2026-12-12: the 5-second redraw patches the screen, so a button whose
+data did not change, an open confirmation and a value typed in the focused
+field are the same nodes after a tick, and a read-only part still changes;
+after a reboot stage with the automatic reboot (or while the run waits for
+a boot) a lost connection is said as the reboot, never as "press again";
+the access point card is one state line with the SSID and the device count,
+a table (channel, encryption, power, the radio by its kind), the empty-case
+line, one password button and one note, with no interface name or address.
 """
 
 from __future__ import annotations
@@ -93,7 +102,7 @@ def _model(tmp_path: Path) -> Path:
 
 
 @pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
-@pytest.mark.parametrize("mode,expected", [("live", 24), ("demo", 8), ("net", 32), ("recommission", 24),
+@pytest.mark.parametrize("mode,expected", [("live", 26), ("demo", 8), ("net", 38), ("recommission", 30),
                                            ("bw", 25), ("mio", 25)])
 def test_operation_buttons_against_a_stub_dom(tmp_path, mode, expected):
     out = subprocess.run(

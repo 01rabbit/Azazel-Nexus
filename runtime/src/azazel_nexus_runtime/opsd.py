@@ -105,7 +105,7 @@ from .ops_contract import (
 )
 
 __all__ = ["HOSTAPD_CONF", "OpsService", "OpsVerb", "bw_verbs", "main", "mio_verbs", "net_verbs",
-           "peer_allowed", "read_ap_details", "read_ap_interface", "recommission_verbs"]
+           "peer_allowed", "read_ap_details", "read_ap_interface", "read_ap_status", "recommission_verbs"]
 
 LISTEN_FD = 3
 LEDGER_SCHEMA = "azazel-ops/v1"
@@ -455,6 +455,40 @@ def read_ap_interface(path: str = HOSTAPD_CONF) -> Optional[str]:
     return name if re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.\-]{0,14}", name) else None
 
 
+def read_ap_status(path: str = HOSTAPD_CONF, sys_net: str = "/sys/class/net",
+                   radio: Optional[Callable[[int], dict]] = None) -> dict:
+    """What the console's access point card shows, for `net.state` (read-only).
+
+    The SSID, the encryption from the hostapd configuration and the radio's
+    mode, channel, width, power and station count from nl80211. Never the
+    passphrase: that stays behind `ap.details`, which is recorded. The
+    interface name is returned for `net.state` to match a device; it is not
+    shown.
+    """
+
+    code, conf = _read_hostapd(path)
+    if code != "ok":
+        return {"state": code}
+    if not conf.get("ssid") and not conf.get("interface"):
+        return {"state": "ap_not_configured"}
+    ssid = conf.get("ssid") or None
+    if ssid is not None and (not 1 <= len(ssid.encode("utf-8")) <= 32 or any(ord(c) < 32 for c in ssid)):
+        ssid = None
+    name = conf.get("interface", "")
+    name = name if re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.\-]{0,14}", name) else None
+    shown: Optional[dict] = None
+    if name is not None:
+        try:
+            with open(os.path.join(sys_net, name, "ifindex"), "rb") as handle:
+                index = int(handle.read(16).decode("ascii").strip())
+            if radio is None:
+                from .wireless_mode import read_ap_radio as radio
+            shown = radio(index)
+        except (OSError, ValueError):
+            shown = None
+    return {"state": "read", "interface": name, "ssid": ssid, "security": _security(conf), "radio": shown}
+
+
 def read_ap_details(path: str = HOSTAPD_CONF) -> tuple[str, Optional[dict]]:
     """`(code, data)` from the access point's hostapd configuration.
 
@@ -603,7 +637,7 @@ class OpsService:
 
 
 def production_net_roles() -> "ops_netroles.NetRoles":
-    return ops_netroles.NetRoles(ops_netroles.Host(ap_interface=read_ap_interface))
+    return ops_netroles.NetRoles(ops_netroles.Host(ap_interface=read_ap_interface, ap_status=read_ap_status))
 
 
 def production_bandwidth() -> "ops_bandwidth.Bandwidth":

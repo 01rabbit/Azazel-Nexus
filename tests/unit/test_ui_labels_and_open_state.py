@@ -31,7 +31,7 @@ def test_names_are_distinct():
 
 def test_open_state_kept_and_dropped():
     js = _t("app.js")
-    assert 'addEventListener("toggle"' in js and "state.open[okey]" in js
+    assert 'listen(gDetail, "toggle"' in js and "state.open[okey]" in js
     assert "gDetail.open = state.open[okey] === true" in js
     login = js[js.index("function showLogin"):]
     assert "discardView();" in login[:login.index("request(")]

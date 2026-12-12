@@ -104,6 +104,89 @@
 
   function clear(node) { while (node.firstChild) { node.removeChild(node.firstChild); } }
 
+  /* The screens are rebuilt every 5 seconds, then patched into the page
+     (owner, 2026-12-12): a node whose kind, class and focus key match is
+     kept and only its words, attributes and handlers are brought up to
+     date, so a button the operator is about to press, an open confirmation,
+     a field being typed in and the focus stay the same elements. Handlers
+     go through listen(), which reads the handler at the time of the event, so
+     a kept node runs the newest one; a handler is given the live node.
+     A builder that keeps a reference to a node it drew uses kept(), which
+     is told the node actually on the page. */
+  function listen(node, type, fn) {
+    if (!node._on) { node._on = {}; }
+    if (!node._on[type]) {
+      node.addEventListener(type, function (event) {
+        var f = node._on && node._on[type];
+        if (f) { f(node, event); }
+      });
+    }
+    node._on[type] = fn;
+  }
+
+  function kept(node, fn) { node._kept = fn; fn(node); return node; }
+
+  /* Brought up to date as properties. Any other attribute (aria-*, role, a
+     link's href, a meter's value …) must already be equal, or the node is
+     replaced: the patch never writes an attribute by name. */
+  var PATCHED_PROPS = ["className", "id", "hidden", "disabled", "type", "tabIndex", "open", "checked"];
+  var PATCHED_ATTRS = { "class": true, "id": true, "hidden": true, "disabled": true, "type": true, "tabindex": true, "open": true };
+
+  function focusKeyOf(n) { return n.dataset ? n.dataset.focusKey : undefined; }
+
+  function samePlace(a, b) {
+    return a.nodeType === b.nodeType && a.nodeName === b.nodeName &&
+      (a.nodeType !== 1 || (focusKeyOf(a) === focusKeyOf(b) && otherAttributes(a) === otherAttributes(b)));
+  }
+
+  function otherAttributes(n) {
+    var out = [];
+    var list = n.attributes || [];
+    for (var i = 0; i < list.length; i++) {
+      var name = list[i].name;
+      if (!PATCHED_ATTRS[name] && name.indexOf("data-") !== 0) { out.push(name + "=" + list[i].value); }
+    }
+    return out.sort().join("\n");
+  }
+
+  /* Brings `old` to look like `neu` and returns true, or returns false when
+     it is another kind of node and must be replaced. */
+  function patchNode(old, neu) {
+    if (!samePlace(old, neu)) { return false; }
+    if (old.nodeType === 3) {
+      if (old.nodeValue !== neu.nodeValue) { old.nodeValue = neu.nodeValue; }
+      return true;
+    }
+    if (old.nodeType !== 1) { return false; }
+    var value = neu.value, typing = old === document.activeElement;
+    if (old.dataset && neu.dataset) {
+      Object.keys(old.dataset).forEach(function (k) { if (!(k in neu.dataset)) { delete old.dataset[k]; } });
+      Object.keys(neu.dataset).forEach(function (k) { if (old.dataset[k] !== neu.dataset[k]) { old.dataset[k] = neu.dataset[k]; } });
+    }
+    PATCHED_PROPS.forEach(function (p) {
+      var v = neu[p];
+      if (v !== undefined && typeof v !== "object" && typeof v === typeof old[p] && old[p] !== v) { old[p] = v; }
+    });
+    patchChildren(old, neu);
+    // A field being typed in keeps what is in it; a select is set after its options.
+    if (!typing && typeof value === "string" && typeof old.value === "string" && old.value !== value) { old.value = value; }
+    var handlers = neu._on || {}, mine = old._on || {};
+    Object.keys(mine).forEach(function (t) { if (!handlers[t]) { mine[t] = null; } });
+    Object.keys(handlers).forEach(function (t) { listen(old, t, handlers[t]); });
+    if (neu._kept) { old._kept = neu._kept; neu._kept(old); }
+    return true;
+  }
+
+  function patchChildren(parent, fresh) {
+    var olds = Array.prototype.slice.call(parent.childNodes), news = Array.prototype.slice.call(fresh.childNodes);
+    news.forEach(function (n, i) {
+      var o = olds[i];
+      if (o && patchNode(o, n)) { return; }
+      if (o) { parent.replaceChild(n, o); } else { parent.appendChild(n); }
+    });
+    for (var i = news.length; i < olds.length; i++) { parent.removeChild(olds[i]); }
+  }
+
   // -- vocabulary ------------------------------------------------------------
 
   function word(value) {
@@ -577,7 +660,7 @@
     toggle.type = "button";
     toggle.dataset.focusKey = "layout";
     toggle.setAttribute("aria-pressed", String(!state.socLayout));
-    toggle.addEventListener("click", function () { state.socLayout = !state.socLayout; render(); });
+    listen(toggle, "click", function (toggle) { state.socLayout = !state.socLayout; render(); });
     panel.appendChild(toggle);
   }
 
@@ -608,7 +691,7 @@
       select.dataset.focusKey = spec[1];
       spec[2].forEach(function (pair) { var option = el("option", null, pair[1]); option.value = pair[0]; select.appendChild(option); });
       select.value = spec[1] === "filter" ? state.incidentFilter : state.incidentSort;
-      select.addEventListener("change", function () {
+      listen(select, "change", function (select) {
         if (spec[1] === "filter") state.incidentFilter = select.value; else state.incidentSort = select.value;
         render();
       });
@@ -628,7 +711,7 @@
       var td=el("td"), button=el("button", null, "根拠を見る"); button.type="button";
       button.dataset.focusKey="incident:" + row.incident_id;
       button.setAttribute("aria-pressed", String(state.selectedIncident === row.incident_id));
-      button.addEventListener("click", function () { if (state.selectedIncident !== row.incident_id) { state.hseq++; state.handoff = null; } state.selectedIncident=row.incident_id; render(); var box=$("soc-incident-detail"); if(box)box.focus(); });
+      listen(button, "click", function (button) { if (state.selectedIncident !== row.incident_id) { state.hseq++; state.handoff = null; } state.selectedIncident=row.incident_id; render(); var box=$("soc-incident-detail"); if(box)box.focus(); });
       add(td,button); add(tr,td); tbody.appendChild(tr);
     });
     add(table,caption,head,tbody); add(wrap,table); add(panel,controls,wrap);
@@ -647,7 +730,7 @@
   function goButton(cls, screen) {
     var b = el("button", cls);
     b.type = "button";
-    b.addEventListener("click", function () { selectTab(screen, true); });
+    listen(b, "click", function (b) { selectTab(screen, true); });
     return b;
   }
 
@@ -1603,7 +1686,7 @@
     add(words, el("span", "go-kicker", "次にすること"), el("span", "field-step", NEXT_SHORT[item.code] || label("next", item.code)),
       el("span", "go-sub", (g.who ? "誰が：" + g.who.replace(/が$/, "") : "") + (more > 0 ? (g.who ? "・" : "") + "ほかに " + more + " 件" : "")));
     add(act, icon(NEXT_ICON[item.code] || "chevron-right", "ic-lg"), words, icon("chevron-right"));
-    if (!to) { act.addEventListener("click", function () { state.open[okey] = true; render(); }); }
+    if (!to) { listen(act, "click", function (act) { state.open[okey] = true; render(); }); }
     box.appendChild(act);
     var guide = el("details", "field-cmd");
     // A help or read-only command changes nothing, whatever the step's kind.
@@ -1618,7 +1701,7 @@
       g.otherwise ? el("p", "small", (item.command ? "違ったら：" : "") + g.otherwise) : null);
     // Kept open across the 5-second repaint, like the detail views.
     guide.open = state.open[okey] === true;
-    guide.addEventListener("toggle", function () { state.open[okey] = guide.open; });
+    listen(guide, "toggle", function (guide) { state.open[okey] = guide.open; });
     box.appendChild(guide);
     return box;
   }
@@ -1912,7 +1995,7 @@
     var more = el("button", "field-more");
     more.type = "button";
     more.textContent = "詳細表示（分析者向け）に切り替える";
-    more.addEventListener("click", function () { setView("analyst"); });
+    listen(more, "click", function (more) { setView("analyst"); });
     // Read order for a glance on a 563 px high screen (owner, 2026-12-10): the
     // verdict, then the four areas (is my network working right now), then the
     // loop that explains how the parts hand over. An urgent step goes right
@@ -2402,7 +2485,7 @@
   function detailView(panel, key, title, nodes) {
     var d = el("details", "detail-view");
     d.open = !!state.open["dv-" + key];
-    d.addEventListener("toggle", function () { state.open["dv-" + key] = d.open; });
+    listen(d, "toggle", function (d) { state.open["dv-" + key] = d.open; });
     var s = el("summary", null, title);
     s.dataset.focusKey = "dv-" + key;
     var grid = el("div", "grid");
@@ -2577,7 +2660,7 @@
     var button = el("button", "primary", hl("fetch"));
     button.type = "button"; button.dataset.focusKey = "handoff-fetch:" + id;
     if (h && h.status === "busy") { button.disabled = true; }
-    button.addEventListener("click", function () { fetchHandoff(id); });
+    listen(button, "click", function (button) { fetchHandoff(id); });
     add(node, button);
     var status = el("p", "small", "状態：" + (!h ? hl("idle") : h.status === "busy" ? "◆ " + hl("busy") :
       h.status === "ok" ? "● " + hl("ok") : h.status === "not_found" ? "？ " + hl("not_found") : h.status === "busy429" ? "◆ " + hl("busy_retry") : "■ " + hl("failed")));
@@ -2628,7 +2711,7 @@
       ["manifest.json", ".manifest.json", "application/json", "save_manifest"]].forEach(function (spec) {
       var b = el("button", null, hl(spec[3])); b.type = "button";
       b.dataset.focusKey = "handoff-save:" + id + ":" + spec[0];
-      b.addEventListener("click", function () { saveBlob(base + spec[1], d.files[spec[0]], spec[2]); });
+      listen(b, "click", function (b) { saveBlob(base + spec[1], d.files[spec[0]], spec[2]); });
       buttons.appendChild(b);
     });
     if (matchKey === "match_diff") { add(node, el("p", "small warn", "▲ " + hl("match_diff"))); }
@@ -2773,7 +2856,7 @@
       if (gs.edge_relation) { add(gNode, el("p", "small", text(gs.edge_relation))); }
       var okey = text(row.incident_id) + "|guidance";
       gDetail.open = state.open[okey] === true;
-      gDetail.addEventListener("toggle", function () { state.open[okey] = gDetail.open; });
+      listen(gDetail, "toggle", function (gDetail) { state.open[okey] = gDetail.open; });
       add(gNode, gDetail);
       add(node, gNode);
     }
@@ -3293,14 +3376,15 @@
     netBar();
     recordThroughput();
     Object.keys(SCREENS).forEach(function (name) {
-      var panel = $("panel-" + name);
-      clear(panel);
-      add(panel, el("h2", null, state.labels.sections[name]));
-      try { SCREENS[name](panel); } catch (e) {
-        panel.appendChild(el("p", "banner bad", "この画面を表示できません（表示側の内部エラー）。"));
+      var fresh = el("div");
+      add(fresh, el("h2", null, state.labels.sections[name]));
+      try { SCREENS[name](fresh); } catch (e) {
+        fresh.appendChild(el("p", "banner bad", "この画面を表示できません（表示側の内部エラー）。"));
       }
+      patchChildren($("panel-" + name), fresh);
     });
-    if (focusKey && focusPanelId) {
+    // Only when the focused element itself had to be replaced.
+    if (focusKey && focusPanelId && active.isConnected === false) {
       Array.prototype.some.call($(focusPanelId).querySelectorAll("[data-focus-key]"), function (n) { if (n.dataset.focusKey === focusKey) { n.focus({preventScroll:true}); if (caret && n.setSelectionRange) { n.setSelectionRange(caret[0], caret[1]); } return true; } return false; });
     }
     if (window.scrollY !== keepY) { window.scrollTo(0, keepY); }
@@ -3317,7 +3401,7 @@
      its code maps to (ops_contract.RESULT_SENTENCES_JA, copied to labels.json). */
   var OPS_TIMEOUT_MS = 15000;
   var OPS_RESULT_MS = 120000;  // a restart's result stays beside its unit this long
-  var AP_SHOWN_MS = 120000;    // the joining details hide themselves after this
+  var AP_SHOWN_MS = 30000;     // the joining details hide themselves after this (owner, 2026-12-12)
   var RECORDS_SHOWN = 10;
   var RECORDS_REFRESH_MS = 30000;
   var OPS_DONE = { restart_requested: "ok", ap_details_shown: "ok", records_read: "ok", demo_no_operations: "info",
@@ -3342,7 +3426,21 @@
     return { code: "request_refused", text: results.request_refused || "この操作は受け付けられませんでした。", tone: "bad", at: Date.now() };
   }
 
-  function opsNoServer() { return { code: null, text: OPS_NO_SERVER, tone: "bad", at: Date.now() }; }
+  /* While the node is expected to restart (a reboot stage of re-commissioning
+     was pressed with the automatic reboot, or the run waits for a boot), a
+     request that reaches no server is the reboot, not an error to press
+     again (owner, 2026-12-12). */
+  var REBOOT_EXPECTED = "再起動しています。起動したらログインし直してください。";
+
+  function rebootExpected() {
+    var run = rcRun();
+    return !!state.ops.rc.rebootAsked || (!!run && run.status === "running" && !!run.waiting_for_boot);
+  }
+
+  function opsNoServer() {
+    if (rebootExpected()) { return { code: null, text: REBOOT_EXPECTED, tone: "info", at: Date.now(), expected: true }; }
+    return { code: null, text: OPS_NO_SERVER, tone: "bad", at: Date.now() };
+  }
 
   function repaint() { if (state.model) { render(); } }
 
@@ -3350,7 +3448,7 @@
     var b = el("button", cls, caption);
     b.type = "button";
     b.dataset.focusKey = key;
-    b.addEventListener("click", onPress);
+    listen(b, "click", function () { onPress(); });
     return b;
   }
 
@@ -3475,33 +3573,80 @@
     return grid;
   }
 
-  function apCard() {
+  /* The access point card (owner, 2026-12-12, from the field console
+     prototype): one bold line for the state with the SSID and the number of
+     devices on it, a short table, the one button for the password, one note.
+     The facts come from net-state (read-only, not recorded); the radio is
+     named by its kind, never by its interface name, and no hardware address
+     is shown. The password stays behind ap-details, which is recorded. */
+  var AP_KIND_JA = { "usb-wifi": "USB の Wi-Fi アダプター", "builtin-wifi": "内蔵の Wi-Fi" };
+  var AP_SECURITY_JA = { open: "なし（暗号化していません）" };
+
+  function apStatus() {
+    var d = state.ops.net.data;
+    return d && d.ap && typeof d.ap === "object" && typeof d.ap.state === "string" ? d.ap : null;
+  }
+
+  function apChannelWords(a) {
+    if (typeof a.channel !== "number") { return "不明"; }
+    var extra = [a.band, typeof a.width_mhz === "number" ? "幅 " + a.width_mhz + " MHz" : null].filter(Boolean);
+    return a.channel + (extra.length ? "（" + extra.join("・") + "）" : "");
+  }
+
+  function apPowerWords(dbm) {
+    if (typeof dbm !== "number") { return "不明"; }
+    return (Math.round(dbm * 10) / 10) + " dBm";
+  }
+
+  function apJoin() {
     var ops = state.ops, ap = ops.ap;
-    var box = el("article", "card wide ap-card tone-info");
-    add(box, el("h3", null, "Wi-Fi アクセスポイント"),
-      el("p", "small", "スマートフォンなどをこのノードの Wi-Fi につなぐための名前（SSID）、パスワードと QR コードを表示します。押したときだけ表示し、ほかの画面へ移るか 2 分たつと隠します。"));
-    if (ops.apBusy) {
-      box.appendChild(el("p", "op-busy", "接続情報を読み込んでいます…"));
-    } else if (ap) {
-      var join = el("div", "ap-join");
-      var qr = qrGrid(ap.rows);
-      var facts = el("div", "join-facts");
-      add(facts, kv([["SSID", el("code", "join-secret", ap.ssid)], ["パスワード", el("code", "join-secret", ap.passphrase)],
-          ["暗号化", ap.security || "不明"]]),
-        el("p", "small", qr ? "スマートフォンのカメラで QR コードを読み取ると、そのまま接続できます。"
-          : "QR コードを作れなかったので、SSID とパスワードを手で入力してください。"),
-        opButton("隠す", null, "ap-hide", hideAp));
-      if (qr) {
-        var figure = el("div", "qr-box");
-        add(figure, qr, el("span", "sr-only", "SSID " + ap.ssid + " に接続する QR コード"));
-        join.appendChild(figure);
-      }
-      join.appendChild(facts);
-      box.appendChild(join);
-    } else {
-      box.appendChild(opButton("接続情報を表示", "primary op-press", "ap-show", showAp));
+    if (ops.apBusy) { return el("p", "op-busy", "接続情報を読み込んでいます…"); }
+    if (!ap) { return opButton("接続用のパスワードを表示", "primary op-press join-btn", "ap-show", showAp); }
+    var join = el("div", "ap-join");
+    var qr = qrGrid(ap.rows);
+    var facts = el("div", "join-facts");
+    add(facts, kv([["SSID", el("code", "join-secret", ap.ssid)], ["パスワード", el("code", "join-secret", ap.passphrase)]]),
+      el("p", "small", qr ? "スマートフォンのカメラで QR コードを読み取ると、そのまま接続できます。"
+        : "QR コードを作れなかったので、SSID とパスワードを手で入力してください。"),
+      opButton("隠す", null, "ap-hide", hideAp));
+    if (qr) {
+      var figure = el("div", "qr-box");
+      add(figure, qr, el("span", "sr-only", "SSID " + ap.ssid + " に接続する QR コード"));
+      join.appendChild(figure);
     }
+    join.appendChild(facts);
+    return join;
+  }
+
+  function apCard() {
+    var ops = state.ops, a = apStatus();
+    var read = a && a.state === "read";
+    var up = read ? a.broadcasting : null;
+    var box = el("article", "card wide ap-card tone-" + (up === true ? "ok" : up === false ? "bad" : "unknown"));
+    box.appendChild(el("h3", null, "Wi-Fi アクセスポイント"));
+    if (a && a.state === "ap_not_configured") {
+      box.appendChild(el("p", null, "アクセスポイントは設定されていません。"));
+      if (ops.apResult) { box.appendChild(opResultLine(ops.apResult)); }
+      return box;
+    }
+    if (!read) {
+      box.appendChild(el("p", null, a ? "アクセスポイントの状態を読めませんでした。" : "アクセスポイントの状態をまだ読み込んでいません。"));
+    } else {
+      var count = typeof a.stations === "number" ? a.stations : null;
+      add(box, add(el("div", "ap-head"),
+          el("span", "ap-big", up === true ? "電波を出しています" : up === false ? "止まっています" : "電波の状態を読めません"),
+          el("span", "ap-ssid", "SSID " + (typeof a.ssid === "string" ? a.ssid : "不明")),
+          el("span", "ap-count", "つながっている端末 " + (count === null ? "不明" : count + " 台"))),
+        kv([["チャンネル", apChannelWords(a)],
+          ["暗号化", typeof a.security === "string" ? AP_SECURITY_JA[a.security] || a.security : "不明"],
+          ["送信出力", apPowerWords(a.txpower_dbm)],
+          ["使っている機器", AP_KIND_JA[a.kind] || "不明"]]));
+      if (up === true && count === 0) { box.appendChild(el("p", "small", "いまつながっている端末はありません。")); }
+    }
+    box.appendChild(apJoin());
     if (ops.apResult) { box.appendChild(opResultLine(ops.apResult)); }
+    box.appendChild(el("p", "small", "端末の MAC アドレスは表示しません。パスワードはボタンを押したときだけ、この画面に " +
+      (AP_SHOWN_MS / 1000) + " 秒出します。"));
     return box;
   }
 
@@ -3838,7 +3983,7 @@
       });
       sel.value = chosen;
       sel.disabled = !!n.busy || name === ap;
-      sel.addEventListener("change", function () { pickRole(name, sel.value); });
+      listen(sel, "change", function (sel) { pickRole(name, sel.value); });
       add(pick, el("span", "sr-only", deviceLabel(dev) + " の"), el("span", "small", "役割"), sel);
       add(li, who, pick, changed ? el("span", "net-change", netRoleWord(now[name]) + " → " + netRoleWord(chosen)) : null);
       ul.appendChild(li);
@@ -3883,7 +4028,7 @@
       if (steps.length) {
         var more = el("details", "net-steps analyst-only");
         more.open = !!state.open["net-steps"];
-        more.addEventListener("toggle", function () { state.open["net-steps"] = more.open; });
+        listen(more, "toggle", function (more) { state.open["net-steps"] = more.open; });
         add(more, el("summary", null, "詳細：反映で実行する命令"), el("pre", "net-steps-list", steps.join("\n")));
         box.appendChild(more);
       }
@@ -3930,8 +4075,7 @@
       if (left === 0) {
         box.appendChild(el("p", "net-countdown tone-warn", "時間切れのため、自動で元の割り当てに戻しています…"));
       } else {
-        var clock = el("strong", "net-clock", countdownText(left));
-        n.clock = clock;
+        var clock = kept(el("strong", "net-clock", countdownText(left)), function (live) { state.ops.net.clock = live; });
         add(box, add(el("p", "net-countdown"), document.createTextNode("自動で元に戻るまで "), clock),
           el("p", "small", "通信を確かめて、よければ「確定」を押してください。確定しても、装置を再起動すると前の割り当てに戻ります。"));
       }
@@ -3954,18 +4098,17 @@
      the NOC card. Drawn from the last net-state, so a reload restores it and
      a saved fixture (no net-state) never shows it. */
   function netBar() {
-    var bar = $("net-bar"), n = state.ops.net, p = netPending();
-    clear(bar);
+    var page = $("net-bar"), bar = el("div"), n = state.ops.net, p = netPending();
     n.barClock = null;
-    bar.hidden = !p;
-    if (!p) { return; }
+    page.hidden = !p;
+    if (!p) { clear(page); return; }
     var line = el("p", "net-bar-text");
     if (p.unreadable) {
       line.textContent = NET_UNREADABLE;
     } else {
       var left = netLeft();
       var clock = el("strong", "net-bar-clock", left === 0 ? "元に戻しています…" : countdownText(left));
-      if (left !== 0) { n.barClock = clock; }
+      if (left !== 0) { kept(clock, function (live) { state.ops.net.barClock = live; }); }
       add(line, document.createTextNode("ネットワークの割り当てを確定待ち　"), clock);
     }
     bar.appendChild(line);
@@ -3979,6 +4122,7 @@
     if (state.screen !== "noc") {
       bar.appendChild(opButton("NOC で確かめる", null, "net-bar-noc", function () { selectTab("noc", true); }));
     }
+    patchChildren(page, bar);
   }
 
   function netRolesCard() {
@@ -4044,7 +4188,8 @@
   var RC_WAIT_BOOT = "装置を再起動してください。起動したらログインし直すと、この画面が続きから進めます。";
 
   function freshRc() {
-    return { data: null, at: 0, loadResult: null, loadSeq: 0, busy: null, asking: null, result: null, sig: "", payload: null };
+    return { data: null, at: 0, loadResult: null, loadSeq: 0, busy: null, asking: null, result: null, sig: "", payload: null,
+      rebootAsked: false };
   }
 
   function rcStale() {
@@ -4068,6 +4213,8 @@
       if (res.code !== "recommission_state_read" || !d || typeof d !== "object") { rc.data = null; rc.loadResult = res; repaint(); return; }
       rc.data = d; rc.loadResult = null;
       var run = rcRun();
+      // az-opsd marks the wait before it answers a reboot stage: a state without it means no reboot is coming.
+      if (!run || run.status !== "running" || !run.waiting_for_boot) { rc.rebootAsked = false; }
       if (!run || !run.awaiting || !rc.payload || rc.payload.sha256 !== run.awaiting.sha256) { rc.payload = null; }
       repaint();
     }, function () {
@@ -4104,6 +4251,7 @@
     }
     var epoch = state.epoch;
     rc.busy = kind; rc.asking = null; rc.result = null;
+    if (kind === "next" && /^reboot/.test(String(stage)) && state.ops.rc.data && state.ops.rc.data.reboot === "automatic") { rc.rebootAsked = true; }
     repaint();
     var call = kind === "start" ? request("POST", "/api/ops/recommission-start", body, state.csrf, OPS_TIMEOUT_MS)
       : kind === "cancel" ? request("POST", "/api/ops/recommission-cancel", body, state.csrf, OPS_TIMEOUT_MS)
@@ -4114,7 +4262,8 @@
       m.busy = null;
       if (r.status === 401) { showLogin(SESSION_ENDED); return; }
       m.result = opsResult(r);
-      if (m.result.code === "demo_no_operations") { repaint(); return; }
+      if (m.result.code === "recommission_reboot_soon" || m.result.code === "recommission_reboot_requested") { m.rebootAsked = true; }
+      if (m.result.code === "demo_no_operations") { m.rebootAsked = false; repaint(); return; }
       if (m.result.code !== "login_again" && m.result.code !== "recommission_signature_refused" &&
           m.result.code !== "recommission_payload_changed") { m.sig = ""; }
       repaint();
@@ -4188,7 +4337,7 @@
     input.type = "text";
     input.value = rc.sig || "";
     input.dataset.focusKey = "rc-signature";
-    input.addEventListener("input", function () { state.ops.rc.sig = input.value; });
+    listen(input, "input", function (input) { state.ops.rc.sig = input.value; });
     add(label, el("span", "small", "署名（16 進数）"), input);
     box.appendChild(label);
     return box;
@@ -4210,8 +4359,8 @@
       box.appendChild(rcStageList(run));
       var stage = run.current;
       var actions = el("div", "op rc-actions");
-      if (run.waiting_for_boot) {
-        box.appendChild(el("p", "banner", d.reboot === "automatic" ? RC_REBOOTING : RC_WAIT_BOOT));
+      if (run.waiting_for_boot || rc.rebootAsked) {
+        box.appendChild(el("p", "banner", d.reboot === "automatic" || rc.rebootAsked ? RC_REBOOTING : RC_WAIT_BOOT));
       } else if (run.working) {
         box.appendChild(el("p", "op-busy", RC_WORKING));
       } else if (stage) {
@@ -4277,8 +4426,11 @@
         box.appendChild(opButton("組み直す", "primary op-press", "rc-start", function () { state.ops.rc.asking = "start"; state.ops.rc.result = null; repaint(); }));
       }
     }
-    if (rc.result) { box.appendChild(opResultLine(rc.result)); }
-    if (rc.loadResult) { box.appendChild(opResultLine(rc.loadResult)); }
+    // The banner already says the node is restarting; the lost connection is not said again.
+    var said = running && (run.waiting_for_boot || rc.rebootAsked);
+    if (rc.result && !(said && rc.result.expected)) { box.appendChild(opResultLine(rc.result)); }
+    if (rc.loadResult && !(said && rc.loadResult.expected) &&
+        !(rc.result && rc.result.expected && rc.loadResult.expected)) { box.appendChild(opResultLine(rc.loadResult)); }
     return box;
   }
 
@@ -4476,7 +4628,7 @@
     });
     sel.value = String(value);
     sel.disabled = !!state.ops.bw.busy;
-    sel.addEventListener("change", function () { onPick(Number(sel.value)); });
+    listen(sel, "change", function (sel) { onPick(Number(sel.value)); });
     return add(el("label", "bw-field"), el("span", "sr-only", label), sel);
   }
 
@@ -4491,7 +4643,7 @@
     });
     sel.value = value || "";
     sel.disabled = !!state.ops.bw.busy;
-    sel.addEventListener("change", function () { onPick(sel.value); });
+    listen(sel, "change", function (sel) { onPick(sel.value); });
     return add(el("label", "bw-field"), el("span", "sr-only", label), sel);
   }
 
@@ -4567,12 +4719,12 @@
       name.placeholder = "名前（例：受付の PC）";
       name.dataset.focusKey = "bw-name-" + id;
       name.disabled = !!b.busy;
-      name.addEventListener("input", function () {
+      listen(name, "input", function (name) {
         var x = state.ops.bw.edits[id] || (state.ops.bw.edits[id] = {});
         x.name = name.value;
         if (!has(x, "role")) { x.role = bwDeviceEdit(dev).role; }
       });
-      name.addEventListener("change", function () { repaint(); });
+      listen(name, "change", function (name) { repaint(); });
       add(pick, add(el("label", "bw-field"), el("span", "sr-only", bwDeviceWord(dev) + " の名前"), name), roleSelect("bw-dev-" + id, e.role, bwDeviceWord(dev) + " の役割", dev.registered ? false : "役割を選ぶ", function (v) {
         var x = state.ops.bw.edits[id] || (state.ops.bw.edits[id] = {});
         x.role = v; if (!has(x, "name")) { x.name = bwDeviceEdit(dev).name; }
@@ -4828,7 +4980,7 @@
     input.checked = m.route === value;
     input.disabled = !enabled || m.busy;
     input.dataset.focusKey = "mio-route-" + value;
-    input.addEventListener("change", function () { mioPick(value); });
+    listen(input, "change", function (input) { mioPick(value); });
     add(label, input, el("span", null, caption));
     return label;
   }
@@ -4838,19 +4990,19 @@
     var order = m.models.concat(mioAllowed().filter(function (n) { return m.models.indexOf(n) < 0; }));
     var ol = el("ol", "mio-models");
     order.forEach(function (name) {
-      var on = m.route === "local" && m.models.indexOf(name) >= 0, pos = m.models.indexOf(name), pinned = names.indexOf(name) >= 0;
-      var li = el("li", "mio-model" + (on ? " is-on" : ""));
+      var ticked = m.route === "local" && m.models.indexOf(name) >= 0, pos = m.models.indexOf(name), pinned = names.indexOf(name) >= 0;
+      var li = el("li", "mio-model" + (ticked ? " is-on" : ""));
       var box = el("input");
       box.type = "checkbox";
-      box.checked = on;
+      box.checked = ticked;
       box.disabled = m.route !== "local" || !pinned || m.busy;
       box.dataset.focusKey = "mio-model-" + name;
-      box.addEventListener("change", function () { mioToggle(name); });
+      listen(box, "change", function (box) { mioToggle(name); });
       var label = el("label", "choice");
       add(label, box, el("code", "mio-name", name));
       var up = opButton("先に試す", null, "mio-up-" + name, function () { mioEarlier(name); });
-      up.disabled = !on || pos === 0 || m.busy;
-      add(li, el("span", "mio-order", on ? (pos + 1) + "." : "－"), label,
+      up.disabled = !ticked || pos === 0 || m.busy;
+      add(li, el("span", "mio-order", ticked ? (pos + 1) + "." : "－"), label,
         el("span", "small", pinned ? "使ってよい一覧にあります" : "使ってよい一覧にないので選べません"), up);
       ol.appendChild(li);
     });
@@ -4939,7 +5091,8 @@
     clear(box);
     if (state.fail) {
       var f = state.fail;
-      var text = "更新停止：" + failReason(f) + "。";
+      var rebooting = (f.kind === "network" || f.kind === "timeout") && rebootExpected();
+      var text = rebooting ? REBOOT_EXPECTED + "更新は止まっています。" : "更新停止：" + failReason(f) + "。";
       if (f.kind === "refused") {
         text += "前回の内容は破棄しました。";
       } else if (state.model && state.lastOk) {
@@ -4949,7 +5102,7 @@
       } else {
         text += "表示できる前回データはありません。自動で再試行しています。";
       }
-      add(box, el("p", "banner bad", text));
+      add(box, el("p", rebooting ? "banner" : "banner bad", text));
       return text;
     } else if (state.lastOk) {
       add(box, el("span", "small", "最終取得：" + new Date(state.lastOk).toLocaleTimeString("ja-JP")));
