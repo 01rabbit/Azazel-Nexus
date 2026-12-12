@@ -725,7 +725,7 @@ assignment; re-commissioning comes in a later PR.
   `hardening._check_ops_unit`; no other unit may hold `CAP_NET_ADMIN`). It is not governed and not enabled by the
   installer; `systemctl enable --now azazel-opsd.socket` makes it available,
   and systemd starts it on the UI's first request. Only `az-ui` can reach the
-  socket ([operator UI](operator-ui.md#operations-adr-0028-backend-only)).
+  socket ([operator UI](operator-ui.md#operations-adr-0028)).
 - **Verbs.** A fixed table: `service.restart`, `ap.details`, the read-only
   `records.recent`, and `net.state`, `net.plan`, `net.apply`, `net.confirm`,
   `net.rollback`. Each validates its arguments; there is no shell and no

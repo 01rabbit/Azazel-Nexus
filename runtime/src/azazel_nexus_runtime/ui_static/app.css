@@ -944,7 +944,7 @@ table.kv th { color: var(--muted); font-size: .8rem; font-weight: 700; }
 /* recovery: what to fix, worst first (owner, 2026-12-10) */
 .recovery-top { display: flex; flex-direction: column; gap: .6rem; margin-bottom: 1rem; }
 .fix-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: .5rem; }
-.fix { display: grid; grid-template-columns: 1.6rem minmax(0, 1fr); grid-template-areas: "mark what" ". why" ". cmd";
+.fix { display: grid; grid-template-columns: 1.6rem minmax(0, 1fr); grid-template-areas: "mark what" ". why" ". cmd" ". op";
   gap: .1rem .4rem; padding: .6rem .8rem; border: 2px solid var(--line-strong); border-left-width: 8px; border-radius: var(--radius); background: var(--card); }
 .fix.tone-bad { border-color: var(--bad); background: var(--bad-bg); }
 .fix.tone-warn { border-color: var(--warn); background: var(--warn-bg); }
@@ -959,3 +959,32 @@ table.kv th { color: var(--muted); font-size: .8rem; font-weight: 700; }
 .sustain-verdict { margin-bottom: 1rem; }
 .pointer-coarse .tabs [role=tab] .tab-ja { font-size: .875rem; white-space: nowrap; letter-spacing: 0; }
 .pointer-coarse .tabs { gap: 2px; }
+/* Operations (ADR-0028 D7): one press where the need is shown, one confirmation at most. */
+.op { display: flex; flex-direction: column; align-items: flex-start; gap: .35rem; margin-top: .35rem; }
+.u .op { grid-column: 1 / -1; }
+.umap .u-wide { grid-column: 1 / -1; }
+.fix .op { grid-area: op; }
+.op-confirm { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem; padding: .5rem .6rem;
+  border: 2px solid var(--accent); border-radius: var(--radius); background: var(--card); }
+.op-ask { flex-basis: 100%; margin: 0; color: var(--fg); }
+.op-busy { margin: 0; color: var(--muted); }
+.op-result { margin: 0; padding-left: .5rem; border-left: 4px solid var(--info); color: var(--fg); }
+.op-result.tone-ok { border-left-color: var(--ok); }
+.op-result.tone-warn { border-left-color: var(--warn); }
+.op-result.tone-bad { border-left-color: var(--bad); }
+.ap-join { display: flex; flex-wrap: wrap; gap: 1rem; align-items: flex-start; margin: .5rem 0; }
+.join-facts { flex: 1 1 16rem; min-width: 0; }
+.join-secret { font-size: 1.15rem; font-weight: 700; letter-spacing: .04em; }
+/* The QR code stays dark on white in every mode: a phone camera reads it. */
+.qr-box { padding: 16px; background: #FFFFFF; border-radius: var(--radius); line-height: 0; }
+.qr { display: inline-flex; flex-direction: column; }
+.qr-row { display: flex; }
+.qr-row span { display: block; width: 6px; height: 6px; }
+.qr-d { background: #000000; }
+.qr-l { background: #FFFFFF; }
+.op-records { list-style: none; margin: .25rem 0 .5rem; padding: 0; display: grid; gap: .35rem; }
+.op-record { display: grid; grid-template-columns: minmax(9rem, auto) minmax(0, 1fr); grid-template-areas: "when verb" ". said";
+  gap: .1rem .6rem; padding: .35rem .5rem; border: 1px solid var(--line); border-radius: var(--radius); }
+.op-when { grid-area: when; color: var(--muted); font-family: var(--mono); font-size: .82rem; }
+.op-verb { grid-area: verb; font-weight: 700; }
+.op-said { grid-area: said; }

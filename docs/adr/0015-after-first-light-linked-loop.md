@@ -4,6 +4,9 @@ Status: **accepted as direction (2026-12-03), owner decision. The design is
 not decided.** Nothing in this ADR is implemented, and it changes nothing in
 the [first light](../first-light.md) scope
 ([#478](https://github.com/01rabbit/Azazel-Nexus/issues/478)).
+Note (2026-12-12): the Deception part has its design ADR,
+[ADR-0029](0029-edge-directed-decoy.md) (accepted, owner decision), which the
+owner allowed to be built before first light, off by default.
 
 ## Decision
 

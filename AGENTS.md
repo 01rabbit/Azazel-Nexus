@@ -62,7 +62,12 @@ account, the exposure tier and approval v3) and the external AZ-06 module.
 With it went loop stage I4 (redirect to a decoy) and hardware gate HG-06.
 
 - Do not add decoy, deception, exposure-tier or redirect code, units, accounts
-  or documents.
+  or documents, except the Edge-directed decoy of
+  [ADR-0029](docs/adr/0029-edge-directed-decoy.md) (accepted 2026-12-12):
+  Edge alone decides each redirect, the decoy holds no privilege and no
+  network, no part runs as root, and the removed design's namespace helper,
+  `azdecoy`, AppArmor, exposure tier, approval v3 and HG-06 stay retired.
+  Anything beyond ADR-0029 needs its own ADR.
 - No unit may hold `CAP_SYS_ADMIN`, run as root beyond the activation
   controller, or name an AppArmor profile; `ServiceProfile` refuses each.
 - Some older documents (notably `docs/IMPLEMENTATION_SPEC.md`) still describe

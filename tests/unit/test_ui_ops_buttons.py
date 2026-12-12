@@ -1,0 +1,73 @@
+"""The console's buttons for the ADR-0028 operations (D6 b, D7).
+
+Runs the real `app.js` in a stub DOM (`ui_ops_harness.js`): one press plus at
+most one confirmation, the refusal sentence, the saved-fixture demonstration,
+the passphrase dropped when the operator leaves the screen, and a restart
+button only beside a unit from `ops_contract.RESTARTABLE_UNITS`. The static
+checks pin the labels to the contract the server uses.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import re
+import shutil
+import subprocess
+from pathlib import Path
+
+import pytest
+
+from azazel_nexus_runtime import ops_contract
+
+STATIC = Path(__file__).resolve().parents[2] / "runtime" / "src" / "azazel_nexus_runtime" / "ui_static"
+
+
+def _labels() -> dict:
+    return json.loads((STATIC / "labels.json").read_text(encoding="utf-8"))
+
+
+def test_labels_carry_the_contract_s_sentences_and_restart_list():
+    ops = _labels()["ops"]
+    assert ops["results"] == ops_contract.RESULT_SENTENCES_JA
+    assert ops["restartable"] == list(ops_contract.RESTARTABLE_UNITS)
+    assert set(ops["verbs"]) == set(ops_contract.VERBS)
+    assert all(re.search(r"[぀-ヿ]", v) for v in ops["verbs"].values())
+
+
+def test_the_page_asks_only_the_console_s_operation_routes():
+    script = (STATIC / "app.js").read_text(encoding="utf-8")
+    posts = set(re.findall(r'request\("POST", "(/api/ops/[^"]+)"', script))
+    # The network role routes (PR B) have no button yet; a later PR adds them.
+    net_routes = {r for r in ops_contract.UI_ROUTES if r.startswith("/api/ops/net-")}
+    assert posts == set(ops_contract.UI_ROUTES) - net_routes
+    assert set(re.findall(r'request\("GET", "(/api/ops/[^"]+)"', script)) == {"/api/ops/records"}
+    # Every operation POST carries the session's CSRF token, as logout does.
+    for route in posts:
+        assert f'request("POST", "{route}", ' in script
+        call = script[script.index(f'request("POST", "{route}"'):]
+        assert call.split("\n")[0].count("state.csrf") == 1, route
+
+
+def _model(tmp_path: Path) -> Path:
+    from azazel_nexus.ui_model import project
+    from azazel_nexus_runtime.ui_serve import browser_json
+
+    model = tmp_path / "model.json"
+    model.write_bytes(browser_json(project(None, origin={"kind": "fixture", "notice": "n"},
+                                           served_at="2026-12-12T00:00:00Z",
+                                           read_reason="status_read_failed")))
+    return model
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
+@pytest.mark.parametrize("mode,expected", [("live", 24), ("demo", 4)])
+def test_operation_buttons_against_a_stub_dom(tmp_path, mode, expected):
+    out = subprocess.run(
+        ["node", str(Path(__file__).with_name("ui_ops_harness.js")), str(STATIC / "app.js"),
+         str(STATIC / "labels.json"), str(_model(tmp_path))],
+        capture_output=True, text=True, timeout=60, env={**os.environ, "MODE": mode}, check=True)
+    result = json.loads(out.stdout.strip().splitlines()[-1])
+    assert "harness_error" not in result, result
+    failed = [k for k, v in result.items() if v is not True]
+    assert not failed and len(result) == expected, result

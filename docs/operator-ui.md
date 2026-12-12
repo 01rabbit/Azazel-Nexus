@@ -69,11 +69,12 @@ with operators.
 
 The UI is a local web page that shows what `azazel-nexus status --json`
 (schema `azazel-nexus/status-view/4`) and `azazel-nexus setup --json` show,
-on five screens. It has **no button yet** that confirms, approves, starts or
-stops anything. Since [ADR-0028](adr/0028-operator-console-operations.md) its
-server has the backend routes for the first operations, which it passes to
-the operations service `az-opsd` ([below](#operations-adr-0028-backend-only));
-the page gets its buttons in a later PR. Edge decides and enforces security;
+on six screens. Since [ADR-0028](adr/0028-operator-console-operations.md) it
+has buttons for three operations only: restarting a unit from a fixed list,
+showing the access point's joining details, and the record of those
+operations. The server passes each to the operations service `az-opsd`
+([below](#operations-adr-0028)); the page itself performs nothing. It has no
+button that confirms, approves or stops anything. Edge decides and enforces security;
 Nexus observes, explains and advises. Edge's decisions reach this node only as
 `would` (observe-only, not executed), and the page says so on every incident.
 
@@ -302,12 +303,42 @@ sections (an older one, or a fixture saved before them) lists it under
 **未取得**. Any other new section is not passed through until it is listed
 in `ui_model.UI_SECTIONS`.
 
-## Operations (ADR-0028, backend only)
+## Operations (ADR-0028)
 
 Status: **implemented, not verified.** Unit tests only
-(`tests/unit/test_opsd.py`, `tests/unit/test_opsd_netroles.py`); nothing has
-run on a systemd host with polkit, with `CAP_NET_ADMIN` as `azops`, or on
-hardware, and the page has no button for these routes yet.
+(`tests/unit/test_opsd.py`, `tests/unit/test_opsd_netroles.py`, and
+`tests/unit/test_ui_ops_buttons.py` with `ui_ops_harness.js` for the page in a
+stub DOM); nothing has run on a systemd host with polkit, with `CAP_NET_ADMIN`
+as `azops`, on hardware, or with an operator. The network role routes have no
+button yet.
+
+### What the operator sees (D7)
+
+Each operation is one press on the screen where its need is shown, plus at
+most one confirmation; nothing is typed and no other screen opens. Every
+answer is shown as the one sentence of its result code (labels.json `ops`,
+equal to `ops_contract.RESULT_SENTENCES_JA`), beside the button.
+
+| Operation | Where | Presses |
+| --- | --- | --- |
+| Restart a unit | 持続 (サービスの稼働状況, and the map on 連携ループ) beside a unit that is failed, or stopped and not idle by design; 復旧 beside a failed unit in the list of what to fix | **再起動**, then **再起動する** in the confirmation, which says the unit is stopped and started again, nothing else changes and nothing needs undoing (やめる closes it). The state and the record are read again afterwards. |
+| Joining details | NOC, card Wi-Fi アクセスポイント | **接続情報を表示**: SSID, passphrase and a QR code drawn with DOM cells from `qr_rows` (no image, no `data:` URL). No confirmation, since nothing on the node changes. |
+| Operations record | 復旧, card 操作の記録（最近） | none: read when the screen opens and every 30 s while it is shown; the newest 10, each with time, the operation in Japanese and its result sentence. A request with no result among the rows says so. |
+
+A restart button is drawn only for a unit in `ops_contract.RESTARTABLE_UNITS`
+(copied to labels.json `ops.restartable`, a test compares) whose state was
+read as failed, or as inactive when it is not a helper that is idle by design.
+A masked unit (withheld by this boot's activation pass) gets none. The list
+only decides where a button is drawn; `az-opsd` decides what is allowed.
+
+The passphrase is kept only in the page's memory while the NOC screen is
+shown. Leaving the screen, hiding the page, logging out, any refusal of the
+view and two minutes on the screen drop it; an answer that arrives after the
+operator left is dropped too. The page writes nothing to the console. In a
+saved fixture every press shows 「これは保存した表示の実演なので、操作はできません。」
+and nothing else happens.
+
+### Routes
 
 `az-ui` performs no operation itself. For a logged-in operator it passes a
 request to `az-opsd` (account `azops`) over `/var/lib/azazel/run/ops/ops.sock`.
