@@ -171,11 +171,12 @@ Sizes and layout come from the [measurement on the pilot machine](field-touch-me
 (devicePixelRatio 1.76, viewport 1087 × 563 CSS px, gloved taps up to 8.8 mm off
 centre):
 
-- primary targets (area tiles, the next step's button, the five screens) 20 mm,
-  100 CSS px; other controls 12 mm, 60 CSS px, 15 CSS px apart;
+- primary targets (area tiles, the next step's button) 20 mm, 100 CSS px; other
+  controls, and since 2026-12-12 the rail's rows, 12 mm, 60 CSS px, 15 CSS px apart;
 - no text under 14 CSS px;
-- the five screens in a left rail of 100 px rows; a bottom bar of that height
-  would leave too little of a 563 px viewport;
+- the six screens in a left rail; six rows of 100 px no longer fit a 563 px
+  viewport, so the rows are 60 px (as on the field console); a bottom bar would
+  leave too little;
 - the touch layout applies when the browser reports a coarse pointer **or** the
   device has touch points: the pilot's Firefox reports no coarse pointer;
 - nothing depends on hover: hover only changes an edge colour.
@@ -223,3 +224,14 @@ measured.
   detail views away.
 - Touch, gloves, outdoor light and the night mode on the pilot machine.
 - Operator evaluation against the targets above.
+
+## Since 2026-12-12: the field console's display
+
+The INTEGRATED screen is now called ダッシュボード and is the first of six
+screens (ダッシュボード, SOC, NOC, 連携ループ, 持続, 復旧). Its field view reads:
+the verdict, an urgent next step (a routine one moves below the details), the
+four areas, and the linked-loop picture whose parts are counted in the verdict.
+The service map moved to the detail view. The page no longer carries a
+read-only badge. What was ported and what was left out, with reasons, is in
+[operator-ui.md](../operator-ui.md#aligned-with-the-field-consoles-display-2026-12-12).
+

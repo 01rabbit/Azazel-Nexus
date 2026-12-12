@@ -22,7 +22,50 @@ with the installer's own uids, gids and modes, is
 [ui-read-2026-10-30.md](evidence/ui-read-2026-10-30.md).
 
 The page follows the DOMINION design ([ADR-0019](adr/0019-dominion-operator-console.md),
-[design](dominion/design.md)): five screens, SOC and NOC coequal.
+[design](dominion/design.md)): SOC and NOC coequal. Since 2026-12-12 it has six
+screens and no read-only badge ([below](#aligned-with-the-field-consoles-display-2026-12-12)).
+
+## Aligned with the field console's display (2026-12-12)
+
+The owner decided on 2026-12-12 to bring this page to the display of the field
+console prototype (branch `proto/field-console-netroles`, port 8450), display
+first; operations follow only after their own ADR (ADR-0028). What changed on
+this page, all from the same `ui-model/1` document and with no new request:
+
+- The rail has six screens in this order: ダッシュボード (`integrated`, the
+  first screen), SOC セキュリティ, NOC ネットワーク, 連携ループ (`loop`), 持続,
+  復旧. The address follows the screen (`#loop` and so on), so a reload stays on
+  it. Touch rows are 60 px so the six fit the pilot's 563 px high screen.
+- The `READ-ONLY 読取専用` badge is gone. The sidebar note now says only that
+  Edge alone decides and blocks and that Nexus observes, explains and advises.
+  The notes beside commands ("shown only; this page runs nothing") stay, since
+  they are still true.
+- ダッシュボード: the verdict, then an urgent next step right under it (a
+  routine one, continue setup or keep watching, comes after the details), the
+  four areas, and the linked-loop picture (Edge → Nexus → Knowledge Lite →
+  M.I.O. → operator → Edge, with the audit band), each part drawn from the
+  units snapshot and the sections. The next step stays one press away.
+- 連携ループ: the same parts as a chain (upstream, Edge gateway, intake,
+  explainer, Knowledge Lite, M.I.O., Edge's decision, audit), the recent
+  incidents with Edge's decision as not executed, the node's own state and the
+  unit map.
+- Wording is Japanese in the field view (`NOT MEASURED` is 未測定, machine codes
+  show only in 詳細); normal is drawn quietly, warn, bad and unknown loudly.
+- 持続 starts with one word on whether the operation can go on, then resource
+  rings (same thresholds), the unit map (idle helper units are shown as waiting
+  and not counted), usable capabilities and the seven separate axes.
+- 復旧 starts with what is broken, worst first, then the setup steps as one
+  plain Japanese list; each step's detail and command, the provider notice and
+  the unit map are in 詳細.
+
+Left out because the read model does not carry them (each needs a read-model
+addition through an ADR): the newest M.I.O. advice record and its route,
+Edge's upstream redirect and cooldown records, the Wi-Fi access point card and
+the per-service memory table. Left out by rule: every operation (network
+assignment, re-commissioning, service restart, M.I.O. settings and trial,
+per-user bandwidth, showing the Wi-Fi passphrase) and everything of Deception
+(AGENTS.md, ADR-0012). Nothing here has been checked on the target hardware or
+with operators.
 
 The UI is a local web page that shows what `azazel-nexus status --json`
 (schema `azazel-nexus/status-view/4`) and `azazel-nexus setup --json` show,
@@ -44,7 +87,7 @@ Each of these is a default the owner can change later (see
 | Activation | Not governed by the activation controller (no grant marker, never masked or unmasked by a pass, in no lease). The preset says `disable`; an operator enables the socket explicitly. No unit requires, binds to or wants the UI. |
 | Account | `azui`, no shell, no home, **no supplementary group** (not `azazel-operator`, no daemon socket group). No new read group: `azui` is the setgid group of the UI read leaves (`run/ui-read/<leaf>`, `2750 <writer>:azui`, [ADR-0007](adr/0007-ui-read-leaves.md)), which it reads and never writes. |
 | Login | `azazel-nexus ui-login` (read-only, operator group) prints a one-use code valid for 60 seconds. |
-| Screens | INTEGRATED (the four answers), SOC, NOC, SUSTAINMENT and RECOVERY ([ADR-0019](adr/0019-dominion-operator-console.md)). |
+| Screens | ダッシュボード (`integrated`, the four answers), SOC, NOC, 連携ループ (`loop`), 持続 and 復旧 ([ADR-0019](adr/0019-dominion-operator-console.md); order and names since 2026-12-12, [below](#aligned-with-the-field-consoles-display-2026-12-12)). |
 
 ## How it runs
 

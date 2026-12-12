@@ -15,16 +15,18 @@ REPO = Path(__file__).resolve().parents[2]
 STATIC = REPO / "runtime" / "src" / "azazel_nexus_runtime" / "ui_static"
 
 
-def test_five_screens_with_soc_and_noc_side_by_side():
+def test_six_screens_with_soc_and_noc_side_by_side():
+    """The rail of the field console (owner, 2026-12-12): ダッシュボード first, then SOC,
+    NOC, 連携ループ, 持続 and 復旧. The dashboard keeps the id `integrated`."""
     page = (STATIC / "index.html").read_text(encoding="utf-8")
     tabs = re.findall(r'role="tab" id="tab-([a-z]+)"', page)
-    assert tabs == ["integrated", "soc", "noc", "sustainment", "recovery"]
+    assert tabs == ["integrated", "soc", "noc", "loop", "sustainment", "recovery"]
     panels = re.findall(r'role="tabpanel" id="panel-([a-z]+)"', page)
     assert panels == tabs
     labels = json.loads((STATIC / "labels.json").read_text(encoding="utf-8"))
     assert list(labels["sections"]) == tabs
     script = (STATIC / "app.js").read_text(encoding="utf-8")
-    assert "var SCREENS = { integrated: integrated, soc: soc, noc: noc, sustainment: sustainment, recovery: recovery };" in script
+    assert "var SCREENS = { integrated: integrated, soc: soc, noc: noc, loop: loopScreen, sustainment: sustainment, recovery: recovery };" in script
     # SOC and NOC digests share one two-column row on the integrated screen.
     assert "add(twin, socDigest(), nocDigest());" in script
     css = (STATIC / "app.css").read_text(encoding="utf-8")
@@ -87,7 +89,7 @@ def test_measured_marks_are_not_drawn_in_brand_or_state_colour():
 def test_no_value_is_invented_for_what_the_read_model_lacks():
     script = (STATIC / "app.js").read_text(encoding="utf-8")
     # Resource telemetry and reachability are written as not measured, not as numbers.
-    assert '"NOT MEASURED"' in script
+    assert '"未測定"' in script and '"NOT MEASURED"' not in script
     for forbidden in ("Math.random", "remaining_time", "mission_score", "sustainment_index", "battery_percent"):
         assert forbidden not in script
 
@@ -108,7 +110,7 @@ def test_every_screen_has_deterministic_guidance_that_commands_nothing():
         assert f'guidance("{screen}")' in script, screen
     body = script[script.index("function guidance(screen)"):script.index("function auditCard()")]
     assert "運用ガイダンス（決定論・助言のみ）" in body
-    assert '"MODEL NOT PROVIDED"' in body and "AI の推論ではありません" in body
+    assert '"決定論の案内（AI ではない）"' in body and "AI の推論ではありません" in body
     assert "これは実行の命令ではありません" in body
     # The guidance reads the model; it sends nothing and adds no control.
     for forbidden in ("request(", "fetch(", "addEventListener"):
@@ -181,7 +183,7 @@ def test_resources_are_coloured_by_the_owners_thresholds_and_never_estimated():
     assert "100 - g.some.avg60" in rules  # pressure read as headroom
     assert "th.crit_celsius" in rules and "th.high_celsius" in rules and "tr.core_events > 0" in rules
     body = _body(script, "function resourceGroup(g)", "  function chips(items, cls)")
-    assert 'var v = resourceGroup(g) ? value : "NOT MEASURED";' in body
+    assert 'var v = resourceGroup(g) ? value : "未測定";' in body
     assert "reasonText(g && g.reason_code)" in body
     for forbidden in ("score", "remaining_time", "残り時間を", "正常"):
         assert forbidden not in body, forbidden
@@ -228,8 +230,8 @@ def test_field_and_detail_views_are_one_page_over_one_read_model():
 def test_the_field_view_invents_no_state_value_or_dependency():
     script = (STATIC / "app.js").read_text(encoding="utf-8")
     body = _body(script, "var TONE_RANK", "  function integrated(panel)")
-    # A missing count is written as NOT MEASURED, and the unknowns stay listed.
-    assert 'known ? String(a.value) : "NOT MEASURED"' in body
+    # A missing count is written as 未測定, and the unknowns stay listed.
+    assert 'known ? String(a.value) : "未測定"' in body
     assert "まだ分かっていないこと" in body and "正常とも異常とも扱いません" in body
     assert 'unknown: "確かめられていないことがあります"' in body
     # The map's lines are the product's structure, and it says so; mission services are unobserved.
@@ -247,7 +249,8 @@ def test_touch_targets_and_modes_are_declared():
     css = (STATIC / "app.css").read_text(encoding="utf-8")
     script = (STATIC / "app.js").read_text(encoding="utf-8")
     assert re.search(r"\.pointer-coarse button, \.pointer-coarse select, \.pointer-coarse summary \{ min-height: 60px; \}", css)
-    assert re.search(r"\.pointer-coarse \.tabs \[role=tab\] \{[^}]*min-height: 100px", css)
+    # Six rail rows fit the 563 px high screen only at 60 px (field console, 2026-12-10).
+    assert re.search(r"\.pointer-coarse \.tabs \[role=tab\] \{[^}]*min-height: 60px", css)
     assert re.search(r"button\.field-go \{[^}]*min-height: 100px", css)
     assert re.search(r"button\.aw \{[^}]*min-height: 100px", css)
     # The pilot's Firefox reports no coarse pointer: touch points count as well.
@@ -295,7 +298,7 @@ def test_icons_are_decorative_and_always_sit_beside_a_word():
     assert 'svg.setAttribute("aria-hidden", "true")' in body
     assert "use.href.baseVal" in body and "return null" in body
     page = (STATIC / "index.html").read_text(encoding="utf-8")
-    for tab in ("integrated", "soc", "noc", "sustainment", "recovery"):
+    for tab in ("integrated", "soc", "noc", "loop", "sustainment", "recovery"):
         start = page.index(f'id="tab-{tab}"')
         assert 'class="tab-label"' in page[start:page.index("</button>", start)], tab
 
