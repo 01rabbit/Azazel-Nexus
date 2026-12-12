@@ -1,9 +1,10 @@
 # ADR-0033 · Gateway observation and an uplink that comes up late
 
-Status: **proposed (2026-12-12)**. Part 1 is implemented in the same pull
+Status: **accepted (2026-12-13)**. Part 1 is implemented in the same pull
 request because it stays inside [ADR-0017](0017-live-observation-withdrawal.md)
-and [ADR-0018](0018-gateway-observation.md). Part 2 changes a rule of those
-ADRs and waits for the owner. Nothing here has run on the pilot yet.
+and [ADR-0018](0018-gateway-observation.md). For Part 2 the owner kept
+today's rule (option A); see [Owner decisions](#owner-decisions-2026-12-13).
+Nothing here has run on the pilot yet.
 
 ## Context
 
@@ -107,3 +108,17 @@ observation off by flapping the uplink (with A they keep it).
 4. Is a reboot the intended recovery after a withdrawal? If not, a
    recorded, operator-approved way back in the same boot would need its own
    decision; this proposal does not add one.
+
+## Owner decisions (2026-12-13)
+
+The owner accepted every recommendation.
+
+1. Part 2: **A**. A WAN carrier drop after READY still withdraws gateway
+   observation for the boot. B or C may be reconsidered after first light,
+   with measurements of real uplink drops on the pilot.
+2. The pre-READY wait does **not** require an IPv4 address or a default
+   route on the WAN. The startup budget stays as it is.
+3. A signed WAN that is not enumerated at boot is **not** waited for. An
+   absent signed identity still refuses at once.
+4. A reboot **is** the intended recovery after a withdrawal. No same-boot way
+   back is added.
