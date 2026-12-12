@@ -294,6 +294,9 @@ measurements to the independently checked update and follow §6.1 before
 enrolling them. It is expected that a changed policy will leave the
 commissioning volume locked until the operator re-enrolls it. If the new boot
 cannot be verified, select the known-good entry or recover offline.
+The operator steps for fwupd-applied firmware and Secure Boot database
+updates, and the prevention options, are in
+[operations](operations.md#firmware-and-secure-boot-updates-on-a-tpm-bound-node).
 
 Once the activation pass has finished with zero grants on a locked boot, the
 operator may use the local trusted console to unlock for inspection or

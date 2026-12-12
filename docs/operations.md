@@ -1750,6 +1750,136 @@ is auditd's answer from an existing line (below). What each case allows:
   one: an operation repeated on purpose looks the same. Count raw records and
   aggregated ones separately.
 
+### Firmware and Secure Boot updates on a TPM-bound node
+
+The commissioning volume is unlocked at boot by the TPM, sealed to SHA-256
+PCR 4, 7, 8 and 9
+([commissioning storage at boot §6.2](commissioning-storage-at-boot.md#62-enroll-and-install-the-mount-entries)).
+Any update that changes what those PCRs measure leaves the volume locked on
+the next boot. PCR 7 covers the Secure Boot variables, so a signature
+database (`db`), forbidden database (`dbx`), `KEK` or `PK` update changes it
+even when no boot binary changes. A UEFI firmware (capsule) update can change
+PCR 4 or 7 as well.
+
+On the pilot (2026-12-12), fwupd had written a Secure Boot `db` update
+("UEFI CA", 2011 to 2023) that waited for a reboot. The next boot measured
+the new database into PCR 7, the TPM refused to unseal the volume, and the
+activation pass granted nothing (every unit withheld for
+`health_not_established`). The node was safe, but the defence was off until
+the owner re-enrolled the TPM.
+
+#### Symptom
+
+- The activation pass grants nothing. `azazel-nexus status` shows
+  `granted 0` under *activation pass*, and the commissioning record is
+  `inaccessible`.
+- Status and the UI show this next action first, whenever `/etc/fstab` names
+  the commissioning mount and nothing is mounted there:
+
+  > コミッショニングの暗号化領域が開いていません。ファームウェアや Secure Boot の更新のあとなら、TPM の測定値が変わった可能性があります。管理者がローカルのコンソールでパスフレーズを入力し、TPM を結び付け直してください（運用手順書「Firmware and Secure Boot updates on a TPM-bound node」）。
+
+  The line is a hint from two `stat` calls and `/etc/fstab`. It feeds no
+  decision and does not say why the volume is locked; the checks below do.
+
+#### Confirm the cause
+
+Set `device` to the verified `/dev/disk/by-uuid/<commissioning-LUKS-UUID>`
+path, as in §6.2. Keep the output of these commands off shared evidence:
+it can carry storage and TPM identifiers.
+
+1. The unseal failure in this boot's journal:
+
+   ```sh
+   sudo journalctl -b -u 'systemd-cryptsetup@azn\x2dcommissioning.service'
+   ```
+
+   A changed measurement shows `Failed to unseal secret using TPM2:
+   Operation not permitted`, followed by the unit failing after
+   `token-timeout`. A missing or disabled TPM reads differently; treat that
+   as the "TPM missing or disabled" case of
+   [HG-08](commissioning-storage-at-boot.md#64-hg-08-acceptance), not as this one.
+2. What fwupd changed:
+
+   ```sh
+   sudo fwupdmgr get-history
+   ```
+
+   Look for a UEFI firmware, `db`, `dbx` or `KEK` entry whose time falls
+   before this boot, in the state *needs reboot* or *success*.
+3. The policy the volume is sealed to:
+
+   ```sh
+   sudo cryptsetup luksDump "$device"
+   ```
+
+   The `systemd-tpm2` token lists `tpm2-pcrs: 4+7+8+9` in the `sha256` bank.
+   The sealed values are not shown (only a policy hash), so compare the
+   event log instead: `sudo tpm2_eventlog
+   /sys/kernel/security/tpm0/binary_bios_measurements` shows the PCR 7
+   `EV_EFI_VARIABLE_DRIVER_CONFIG` entry for `db` (or `dbx`, `KEK`) with
+   the new content. It must match the update fwupd reported.
+
+If the journal shows the unseal failure but no authorized update explains
+the change, do not re-enrol. Follow
+[§6.3](commissioning-storage-at-boot.md#63-recovery-and-authorized-updates):
+keep the node locked and inspect offline.
+
+#### Recover
+
+Only the owner (or the operator holding the recovery passphrase) does this,
+at the local trusted console. It is never automated: no Nexus unit, script
+or installer step re-enrols the TPM, and none stores the passphrase.
+
+1. Confirm the cause as above. The measurement change must be the
+   authorized update.
+2. Replace the TPM2 enrolment on the current boot, keeping the passphrase
+   slot. The command prompts for the passphrase:
+
+   ```sh
+   sudo systemd-cryptenroll "$device" --tpm2-device=auto \
+     --tpm2-pcrs=4:sha256+7:sha256+8:sha256+9:sha256 --wipe-slot=tpm2
+   ```
+
+3. Check `cryptsetup luksDump "$device"` again: exactly one `systemd-tpm2`
+   token, PCRs `4+7+8+9`, `sha256`.
+4. Reboot normally. The TPM unlocks the volume without input, and the
+   fresh activation pass grants the approved units. On the pilot that was
+   11. The boot where the volume was locked grants nothing even if the
+   volume is opened by hand afterwards
+   ([§6.3](commissioning-storage-at-boot.md#63-recovery-and-authorized-updates)).
+
+Re-enrolling binds the volume to whatever this boot measured. That is why
+step 1 comes first.
+
+#### Prevent it
+
+`packaging/install.sh` warns when a crypttab entry unlocks with the TPM and
+`fwupdmgr get-history --json` reports a device in the *needs reboot* state
+(or when that history cannot be read). The installer continues. Nothing
+stops, disables or reconfigures fwupd. The same check runs by hand at any
+time:
+
+```sh
+sudo python3 -IS tools/firmware_update_check.py check /
+```
+
+It prints `tpm_bound fwupd_needs_reboot <count>` and exits 1 when a reboot
+would apply a pending update. Run it before any planned reboot.
+
+Before a firmware, `db`, `dbx`, `KEK` or `PK` update on a TPM-bound node,
+pick one of these. The choice is the owner's; this document does not
+make it.
+
+| Option | What happens | Cost |
+| --- | --- | --- |
+| A. Stage, then re-enrol after the first boot | Confirm the recovery passphrase first. Apply the update in a maintenance window. The first boot stays locked and grants nothing. Re-enrol as in *Recover*, then reboot. This is the procedure in [§6.3](commissioning-storage-at-boot.md#63-recovery-and-authorized-updates). | Defence off from the first boot after the update until the reboot after re-enrolment. Needs a person at the console. Works with the boot chain and PCR policy as they are. |
+| B. Predicted policy with `systemd-pcrlock` | Enrol with `systemd-cryptenroll --tpm2-pcrlock=` against a policy that `systemd-pcrlock` builds from the event log and recorded components. Lock the new Secure Boot state (`systemd-pcrlock lock-secureboot-policy`) after fwupd writes the variable and before the reboot, so the next boot is already allowed. | Not rehearsed. Whether pcrlock covers the GRUB measurements in PCR 8 and 9 this policy relies on has not been checked, and the tool's maturity on Debian 13's systemd must be confirmed. A new enrolment procedure and HG-08 cases are needed. |
+| C. Signed PCR policy | Enrol with `--tpm2-public-key=` and `--tpm2-public-key-pcrs=`, so any boot whose measurements carry a signature from the owner's key unlocks. | Needs a unified kernel image measured by `systemd-stub`, which replaces the Debian shim, GRUB, kernel and initrd chain the pilot uses. A boot-chain change and a signing-key custody decision. Binding PCR 7 beside the signed policy brings back the problem above. |
+
+Not listed as options: changing the PCR selection (for example dropping
+PCR 7) and turning fwupd off. Both are owner decisions about the security
+of the node, not procedures.
+
 ### Retiring a pre-first-light Deception Lite install
 
 Deception Lite was removed on 2026-12-02
