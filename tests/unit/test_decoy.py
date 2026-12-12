@@ -1087,3 +1087,61 @@ def test_the_contract_module_uses_the_standard_library_only():
                 for alias in node.names}
     imported |= {node.module for node in ast.walk(tree) if isinstance(node, ast.ImportFrom)}
     assert imported <= {"json", "__future__"}
+
+
+class _BootClock:
+    def __init__(self):
+        self.now = 0.0
+        self.sleeps = []
+
+    def __call__(self):
+        return self.now
+
+    def sleep(self, seconds):
+        self.sleeps.append(seconds)
+        self.now += seconds
+
+
+def test_a_default_route_that_arrives_late_at_boot_is_waited_for(tmp_path):
+    route = tmp_path / "route"
+    route.write_text(ROUTE.splitlines()[0] + "\n")
+    clock = _BootClock()
+
+    def sleep(seconds):
+        clock.sleep(seconds)
+        if clock.now >= 4.0:
+            route.write_text(ROUTE)
+
+    host = FakeHost()
+    (tmp_path / "rt").mkdir()
+    events = []
+    code = decoy_shape.main([], run=host, route_file=route, wan_file=tmp_path / "rt" / "wan.json",
+                            ready=lambda: events.append("ready"),
+                            wait=lambda: events.append("wait"), clock=clock, sleep=sleep)
+    assert code == 0 and events == ["ready", "wait"]
+    assert clock.now == 4.0
+    assert json.loads((tmp_path / "rt" / "wan.json").read_text())["interface"] == "wan0"
+
+
+def test_no_default_route_is_refused_after_the_bounded_wait(tmp_path, capsys):
+    route = tmp_path / "route"
+    route.write_text(ROUTE.splitlines()[0] + "\n")
+    clock = _BootClock()
+    host = FakeHost()
+    (tmp_path / "rt").mkdir()
+    code = decoy_shape.main([], run=host, route_file=route, wan_file=tmp_path / "rt" / "wan.json",
+                            ready=lambda: pytest.fail("ready"), wait=lambda: None,
+                            clock=clock, sleep=clock.sleep)
+    assert code == 1
+    assert "refused: no_default_route" in capsys.readouterr().err
+    assert clock.now == decoy_shape.DISCOVER_DEADLINE < 30
+    assert host.calls == []
+
+
+def test_a_refusal_that_is_not_about_a_late_uplink_is_not_retried(tmp_path):
+    route = tmp_path / "route"
+    route.write_text(ROUTE.replace("wan0", "bad;name"))
+    clock = _BootClock()
+    with pytest.raises(decoy_shape.ShapeRefused, match="interface_name_refused"):
+        decoy_shape.discover_waiting(FakeHost(), route, clock=clock, sleep=clock.sleep)
+    assert clock.sleeps == []

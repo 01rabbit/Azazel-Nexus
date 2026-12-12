@@ -249,3 +249,112 @@ def test_gateway_watch_withdraws_its_capture_handoff_before_returning(tmp_path, 
     with pytest.raises(FileExistsError):
         watch._watch("boot", path=path, gateway=True)
     assert source.read_text() == "other owner"
+
+
+# -- settling before the first READY (late uplink at boot) -------------------
+
+_SIGNED = [("wan", 6), ("wired", 4), ("ap", 5)]
+_SETTLED = watch.GatewayLinks(wan=6, wired=4, ap=5, bridge=7)
+
+
+def _settle(monkeypatch, topology, *, links=None, events=None):
+    """Drive settle_gateway one poll per step of 0.5 s of boottime.
+
+    ``topology`` yields per poll either GatewayLinks or None (not yet up).
+    """
+    polls = iter(topology)
+    resolved = iter(links) if links is not None else None
+    now = [0]
+
+    def resolved_links(_ticket):
+        return (list(next(resolved)) if resolved is not None else list(_SIGNED)), {}
+
+    def gateway_links(_ticket, _links, _snapshot):
+        current = next(polls)
+        if current is None:
+            raise watch.WatchRefused("observation_identity_changed")
+        return current
+
+    def check(_connection, selected, timeout, **_kwargs):
+        assert selected == frozenset({4, 5, 6}) and timeout == watch.INTERVAL
+        if events is not None:
+            events(now[0])
+        now[0] += 500_000_000
+
+    monkeypatch.setattr(watch, "_resolved_links", resolved_links)
+    monkeypatch.setattr(watch, "_gateway_links", gateway_links)
+    monkeypatch.setattr(watch, "check_events", check)
+    return watch.settle_gateway(object(), object(), clock=lambda: now[0]), now[0]
+
+
+def test_a_late_uplink_settles_without_withdrawal(monkeypatch):
+    # Upstream not associated for 3 s, then steady.
+    steps = [None] * 6 + [_SETTLED] * 40
+    links, elapsed = _settle(monkeypatch, steps)
+    assert links == _SETTLED
+    assert elapsed == 3_000_000_000 + watch.SETTLE_NS
+
+
+def test_a_transient_drop_and_return_to_the_signed_path_restarts_the_count(monkeypatch):
+    # Up for 2 s, one failed lease drops the station, back on the same path.
+    steps = [_SETTLED] * 4 + [None] * 3 + [_SETTLED] * 40
+    links, elapsed = _settle(monkeypatch, steps)
+    assert links == _SETTLED
+    assert elapsed == 3_500_000_000 + watch.SETTLE_NS
+
+
+def test_a_different_link_instance_before_ready_still_refuses_at_once(monkeypatch):
+    moved = [("wan", 9), ("wired", 4), ("ap", 5)]
+    with pytest.raises(watch.WatchRefused, match="observation_identity_changed"):
+        _settle(monkeypatch, [None] * 10, links=[_SIGNED, _SIGNED, moved])
+
+
+def test_an_identity_mismatch_before_ready_still_refuses_at_once(monkeypatch):
+    calls = []
+
+    def resolved_links(_ticket):
+        calls.append(1)
+        if len(calls) > 2:
+            raise watch.WatchRefused("observation_identity_changed")
+        return list(_SIGNED), {}
+
+    monkeypatch.setattr(watch, "_resolved_links", resolved_links)
+    monkeypatch.setattr(watch, "_gateway_links", lambda *_args: _SETTLED)
+    monkeypatch.setattr(watch, "check_events", lambda *_args, **_kw: None)
+    with pytest.raises(watch.WatchRefused, match="observation_identity_changed"):
+        watch.settle_gateway(object(), object(), clock=lambda: 0)
+
+
+def test_a_deleted_signed_link_before_ready_still_refuses(monkeypatch):
+    def events(at):
+        if at >= 1_000_000_000:
+            raise watch.WatchRefused("observation_identity_changed")
+
+    with pytest.raises(watch.WatchRefused, match="observation_identity_changed"):
+        _settle(monkeypatch, [None] * 10, events=events)
+
+
+def test_a_path_that_never_settles_refuses_at_the_deadline(monkeypatch):
+    flapping = [_SETTLED, None] * 100
+    with pytest.raises(watch.WatchRefused, match="observation_identity_changed"):
+        _settle(monkeypatch, flapping)
+    assert watch.SETTLE_DEADLINE_NS + watch.SETTLE_NS < 30_000_000_000
+
+
+def test_after_ready_a_wan_carrier_drop_still_withdraws(monkeypatch):
+    # The settle window does not reach past READY (ADR-0017, ADR-0018).
+    event = gateway_event(6, carrier=False) + gateway_event(6)
+    connection = SimpleNamespace(recvmsg=lambda _size: (event, [], 0, (0, 1)))
+    monkeypatch.setattr(watch.select, "select", lambda *_args: ([connection], [], []))
+    with pytest.raises(watch.WatchRefused, match="observation_identity_changed"):
+        watch.check_events(connection, _SETTLED.selected(), 0, gateway=_SETTLED)
+
+
+def test_a_same_boot_restart_after_a_real_withdrawal_is_still_refused(monkeypatch, tmp_path):
+    status = tmp_path / "status.json"
+    (tmp_path / "started").write_text("1 1\n")
+    monkeypatch.setattr(watch, "GATEWAY_STATUS", status)
+    monkeypatch.setattr(watch, "read_current_boot_id", lambda: "a" * 32)
+    monkeypatch.setattr(watch, "read_ticket", lambda *_a, **_k: pytest.fail("ticket read"))
+    assert watch.gateway_main([]) == 1
+    assert not status.exists()

@@ -147,6 +147,8 @@ persists it.
   intake still refuses Edge events that are not observe-only.
 - Binding the WAN interface to the commissioned upstream role. The shaping
   unit takes the interface of the IPv4 default route, as the prototype did.
+  At boot it waits up to 15 seconds for that route and the WAN's address
+  before it refuses ([ADR-0033](adr/0033-gateway-observation-late-uplink.md)).
 - Edge's enforcing unit and protected flows (#513).
 - Retiring `tools/edge_decoy` from the pilot machine (the ADR's consequence),
   which happens once this build's decoy runs there.
