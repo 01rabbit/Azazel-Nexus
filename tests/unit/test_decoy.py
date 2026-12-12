@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import ast
 import asyncio
+import errno
 import json
 import os
 import socket
@@ -767,6 +768,9 @@ TCP6 = ("  sl  local_address rem_address   st\n"
         "   1: 00000000000000000000000000000000:0016 00000000000000000000000000000000:0000 01 x\n")
 
 
+BOOT = "0f1e2d3c-4b5a-6978-8796-a5b4c3d2e1f0"
+
+
 def _proc(tmp_path, *, decoy_dev=NET_DEV, tcp=TCP, tcp6=TCP6, decoy_uid=990, running=True):
     proc = tmp_path / "proc"
     (proc / "1" / "net").mkdir(parents=True)
@@ -786,12 +790,12 @@ def _proc(tmp_path, *, decoy_dev=NET_DEV, tcp=TCP, tcp6=TCP6, decoy_uid=990, run
 def test_evidence_is_written_only_when_separation_and_listeners_hold(tmp_path):
     args = _proc(tmp_path)
     out = tmp_path / "evidence.json"
-    reason = decoy_evidence.refresh(out=out, clock=lambda: 1000.0, boot_id=lambda: "b" * 32,
+    reason = decoy_evidence.refresh(out=out, clock=lambda: 1000.0, boot_id=lambda: BOOT,
                                     **args)
     assert reason == "holds"
     record = json.loads(out.read_text())
     assert record["schema"] == "azazel-edge/decoy-separation/v1"
-    assert record["boot_id"] == "b" * 32 and record["decoy_ports"] == [12222, 18080]
+    assert record["boot_id"] == BOOT and record["decoy_ports"] == [12222, 18080]
     assert record["separation"] == "network_namespace"
     assert oct(out.stat().st_mode & 0o777) == "0o644"
 
@@ -806,7 +810,7 @@ def test_evidence_is_withdrawn_when_anything_fails(tmp_path, change, reason):
     args = _proc(tmp_path, **change)
     out = tmp_path / "evidence.json"
     out.write_text("{}")
-    assert decoy_evidence.refresh(out=out, boot_id=lambda: "b" * 32, **args) == reason
+    assert decoy_evidence.refresh(out=out, boot_id=lambda: BOOT, **args) == reason
     assert not out.exists()
 
 
@@ -817,6 +821,77 @@ def test_evidence_without_the_shaping_unit_is_withdrawn(tmp_path):
     out.write_text("{}")
     assert decoy_evidence.refresh(out=out, **args) == "shape_not_ready"
     assert not out.exists()
+
+
+class _Sysctl:
+    """A procfs sysctl file: like the kernel, a large read count is ENOMEM."""
+
+    def __init__(self, content: bytes):
+        self.content = content
+        self.counts = []
+
+    def __call__(self, path, mode):
+        assert mode == "rb"
+        return self
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        return False
+
+    def read(self, n=-1):
+        self.counts.append(n)
+        if n < 0 or n > 4096:
+            raise OSError(errno.ENOMEM, "Cannot allocate memory")
+        return self.content[:n]
+
+
+def test_the_boot_id_is_read_with_a_small_count():
+    sysctl = _Sysctl(BOOT.encode() + b"\n")
+    assert decoy_evidence._boot_id(opener=sysctl) == BOOT
+    assert sysctl.counts and all(0 < n <= 4096 for n in sysctl.counts)
+
+
+def test_the_large_procfs_reader_fails_on_a_sysctl_as_on_the_pilot():
+    with pytest.raises(OSError):
+        _Sysctl(BOOT.encode())(None, "rb").read(decoy_evidence._READ_LIMIT + 1)
+
+
+@pytest.mark.parametrize("content", [
+    b"", b"not-a-boot-id\n", BOOT.upper().encode() + b"\n", b"b" * 32 + b"\n",
+    BOOT.encode() + b"\n" + b"x" * 64, b"\xff" * 37,
+], ids=["empty", "garbage", "uppercase", "no-dashes", "too-long", "not-ascii"])
+def test_a_boot_id_that_is_not_one_is_none(content):
+    assert decoy_evidence._boot_id(opener=_Sysctl(content)) is None
+
+
+def test_an_unreadable_boot_id_is_none(tmp_path):
+    def refuse(path, mode):
+        raise OSError(errno.ENOMEM, "Cannot allocate memory")
+    assert decoy_evidence._boot_id(opener=refuse) is None
+    assert decoy_evidence._boot_id(tmp_path / "absent") is None
+
+
+@pytest.mark.parametrize("boot_id", [lambda: None, lambda: "b" * 32],
+                         ids=["unreadable", "not-a-uuid"])
+def test_evidence_without_this_boots_id_is_withdrawn_with_its_own_reason(tmp_path, boot_id):
+    args = _proc(tmp_path)
+    out = tmp_path / "evidence.json"
+    out.write_text("{}")
+    assert decoy_evidence.refresh(out=out, boot_id=boot_id, **args) == "boot_id_unreadable"
+    assert not out.exists()
+
+
+def test_evidence_is_written_when_the_boot_id_file_answers_only_small_reads(
+        tmp_path, monkeypatch):
+    sysctl = _Sysctl(BOOT.encode() + b"\n")
+    real = decoy_evidence._boot_id
+    monkeypatch.setattr(decoy_evidence, "_boot_id", lambda: real(opener=sysctl))
+    args = _proc(tmp_path)
+    out = tmp_path / "evidence.json"
+    assert decoy_evidence.refresh(out=out, clock=lambda: 1000.0, **args) == "holds"
+    assert json.loads(out.read_text())["boot_id"] == BOOT
 
 
 def test_the_evidence_check_opens_no_socket_and_runs_nothing():
