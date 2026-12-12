@@ -26,6 +26,12 @@
 # refused unless it reproduces this hash (Fabric's tag is also checked per
 # ADR-0004).
 #
+# paramiko and its closure (bcrypt, cffi, cryptography, invoke, pycparser,
+# pynacl) are declared exact in runtime/pyproject.toml for the decoy's SSH
+# (ADR-0029, owner decision 2026-12-12). Each wheel is the one pip selects in
+# a Debian 13 CPython 3.13 container of this architecture, and its hash was
+# checked against PyPI's published digest, 2026-12-12.
+#
 # annotated_types-0.8.0-py3-none-any.whl
 annotated-types==0.8.0 \
     --hash=sha256:f072f4d804ea359e4eaf198b1af7a8b0943881a87f31bb764f8bf219bb9419e0
@@ -38,15 +44,36 @@ azazel-fabric==0.10.0 \
 # reproduced from exact source archive on CPython 3.12.16, setuptools 84.0.0, SOURCE_DATE_EPOCH=1794147123, umask 022 (linux/arm64); wheel is platform independent
 azazel-mio==0.1.0.dev20261108+gitguidance8 \
     --hash=sha256:9268474f1504d709b489fc3bd697ca62f7d867da7f1cd5bb586459272ff47188
+# bcrypt-5.1.0-cp39-abi3-manylinux_2_34_aarch64.whl
+bcrypt==5.1.0 \
+    --hash=sha256:14a693a7c6923afb74ace3a41e248bc4df472e89bd84008cd5e8f97f2bfd0138
+# cffi-2.1.1-cp313-cp313-manylinux2014_aarch64.manylinux_2_17_aarch64.whl
+cffi==2.1.1 \
+    --hash=sha256:f16c709686a78c727bbbf059f92b0bf41c6fc60deec706d2dc19f529175a6125
+# cryptography-51.0.1-cp311-abi3-manylinux_2_34_aarch64.whl
+cryptography==51.0.1 \
+    --hash=sha256:5aab91224c3816f77309554a2ffa0d00df12c335fee028e17d448678a2bd71c3
 # dbus_next-0.2.3-py3-none-any.whl
 dbus-next==0.2.3 \
     --hash=sha256:58948f9aff9db08316734c0be2a120f6dc502124d9642f55e90ac82ffb16a18b
+# invoke-3.0.3-py3-none-any.whl
+invoke==3.0.3 \
+    --hash=sha256:f11327165e5cbb89b2ad1d88d3292b5113332c43b8553b494da435d6ec6f5053
+# paramiko-5.1.0-py3-none-any.whl
+paramiko==5.1.0 \
+    --hash=sha256:d9fe6d67a9d0bbf3eb85b051d26ab850b678c02d060f32915b944e5ca6d0d9e1
+# pycparser-3.0-py3-none-any.whl
+pycparser==3.0 \
+    --hash=sha256:b727414169a36b7d524c1c3e31839a521725078d7b2ff038656844266160a992
 # pydantic-2.13.5-py3-none-any.whl
 pydantic==2.13.5 \
     --hash=sha256:346a034f080da3755d8e9cb5e00e8b07de1d39e4f6e2c87d8ab7cafa0b269a73
 # pydantic_core-2.46.5-cp313-cp313-manylinux_2_17_aarch64.manylinux2014_aarch64.whl
 pydantic-core==2.46.5 \
     --hash=sha256:193375f3548919d3f0b60936ca113ada3e38f264f91b9b8e0508efaad57be931
+# pynacl-1.6.2-cp38-abi3-manylinux_2_34_aarch64.whl
+pynacl==1.6.2 \
+    --hash=sha256:26bfcd00dcf2cf160f122186af731ae30ab120c18e8375684ec2670dccd28130
 # pyyaml-6.0.3-cp313-cp313-manylinux2014_aarch64.manylinux_2_17_aarch64.manylinux_2_28_aarch64.whl
 PyYAML==6.0.3 \
     --hash=sha256:ee2922902c45ae8ccada2c5b501ab86c36525b883eff4255313a253a3160861c

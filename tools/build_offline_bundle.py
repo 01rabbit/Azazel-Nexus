@@ -168,6 +168,9 @@ def _inputs(root: Path) -> list[tuple[Path, str]]:
          "packaging/console/azazel-nexus-console.desktop"),
         (root / "packaging" / "console" / "azazel-nexus-console.png",
          "packaging/console/azazel-nexus-console.png"),
+        # Edge's redirect policy for the Edge-directed decoy (ADR-0029).
+        (root / "packaging" / "decoy" / "edge-redirect-policy.yaml",
+         "packaging/decoy/edge-redirect-policy.yaml"),
         (
             root / "tools" / "stage_runtime_entrypoints.py",
             "tools/stage_runtime_entrypoints.py",

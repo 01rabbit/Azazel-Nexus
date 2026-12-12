@@ -1,0 +1,49 @@
+# Generated from azazel_nexus_runtime.hardening. Do not edit by hand:
+# tests/unit/test_runtime_hardening.py compares this file against what
+# the declaration renders, and a hand edit is a difference.
+#
+# Holds the decoy's nft table and the delay of the decoy's replies on the WAN egress while it runs, and removes both when it stops.
+# CAP_NET_ADMIN only, never root (ADR-0029 D4).
+# It marks only replies from a decoy port on flows that were NATed there, so a flow Edge did not redirect is never slowed (D5).
+# It decides nothing about any source and creates no interface, namespace or Edge table.
+
+[Unit]
+Description=Azazel-Nexus decoy reply mark and delay (Edge-directed decoy)
+Documentation=https://github.com/01rabbit/Azazel-Nexus/blob/main/docs/deception.md
+After=azazel-activated.service
+ConditionPathExists=/run/azazel-activation/granted/azazel-decoy-shape.service
+Requires=azazel-activated.service
+
+[Service]
+Type=notify
+User=azdecoyshape
+ExecStart=/usr/libexec/azazel/az-decoy-shape
+RuntimeDirectory=azazel-decoy-shape
+RuntimeDirectoryMode=0755
+TimeoutStartSec=30s
+TimeoutStopSec=30s
+MemoryMax=64M
+TasksMax=8
+LimitNOFILE=64
+RestrictAddressFamilies=AF_UNIX AF_NETLINK
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictNamespaces=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+CapabilityBoundingSet=CAP_NET_ADMIN
+AmbientCapabilities=CAP_NET_ADMIN
+IPAddressDeny=any
+UMask=0027
+
+[Install]
+WantedBy=multi-user.target

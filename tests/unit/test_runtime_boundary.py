@@ -76,7 +76,10 @@ def test_the_runtime_exists_as_its_own_distribution():
 
     manifest = (REPO_ROOT / "runtime" / "pyproject.toml").read_text(encoding="utf-8")
     assert 'name = "azazel-nexus-runtime"' in manifest
-    assert 'dependencies = ["azazel-nexus", "dbus-next==0.2.3", "PyYAML==6.0.3"]' in manifest
+    assert '"azazel-nexus", "dbus-next==0.2.3", "PyYAML==6.0.3",' in manifest
+    # ADR-0029 (owner decision 2026-12-12): the decoy's SSH and its closure.
+    assert ('"paramiko==5.1.0", "bcrypt==5.1.0", "cryptography==51.0.1", "cffi==2.1.1",\n'
+            '    "pycparser==3.0", "pynacl==1.6.2", "invoke==3.0.3",') in manifest
 
     library = (REPO_ROOT / "pyproject.toml").read_text(encoding="utf-8")
     assert "azazel-nexus-runtime" not in library, (
@@ -127,6 +130,11 @@ LISTENER_FORBIDDEN = {
 #: from the descriptor, not from the call). Everything else stays refused,
 #: and more: `ADOPTED_FORBIDDEN` below. Matched by full path.
 ADOPTED_LISTENER = "ui_serve.py"
+#: The second (ADR-0029 D3): the decoy, which adopts the two listeners
+#: systemd binds on the redirect targets and passes it, under the same rules
+#: (`ADOPTED_FORBIDDEN`): it makes, binds and connects no socket of its own.
+DECOY_ADOPTED_LISTENER = "decoy.py"
+ADOPTED_LISTENERS = {ADOPTED_LISTENER, DECOY_ADOPTED_LISTENER}
 
 #: What the adopting module may not name: every way to initiate traffic
 #: (`LISTENER_FORBIDDEN`), and every way to make or bind a listener of its
@@ -174,7 +182,7 @@ def _internet_offenders(root: Path) -> dict[str, list[str]]:
     for path in sorted(root.rglob("*.py")):
         if _exempt(path, EGRESS_EXEMPT, root) or _exempt(path, LISTENER_EXEMPT, root):
             continue
-        adopted = _exempt(path, {ADOPTED_LISTENER}, root)
+        adopted = _exempt(path, ADOPTED_LISTENERS, root)
         found = _attributes(path, INTERNET_FORBIDDEN) + _family_violations(
             path, allow_adoption=adopted)
         if found:
@@ -233,6 +241,28 @@ def test_the_ui_only_adopts_its_inherited_loopback_socket():
     assert len(constructors) == 1 and _is_adoption(constructors[0])
     assert constructors[0].keywords[0].value.id == "LISTEN_FD"
     assert _bound_once_at_module_level(tree, "LISTEN_FD", lambda node: _integer(node) == 3)
+    assert _family_violations(path) == ["socket family defaulted (AF_INET)"]
+    assert _family_violations(path, allow_adoption=True) == []
+
+
+def test_the_decoy_only_adopts_its_inherited_listeners():
+    """The decoy makes no socket of its own (ADR-0029 D3).
+
+    One constructor, `socket.socket(fileno=descriptor)`, with no family;
+    nothing that builds, binds or connects a socket; not a listener or
+    egress exemption.
+    """
+
+    path = RUNTIME / DECOY_ADOPTED_LISTENER
+    assert path.is_file()
+    assert DECOY_ADOPTED_LISTENER not in LISTENER_EXEMPT | EGRESS_EXEMPT
+    assert _attributes(path, ADOPTED_FORBIDDEN) == []
+    assert _names(path, {"TCPServer", "HTTPServer", "ThreadingHTTPServer",
+                         "create_server", "getaddrinfo"}) == []
+    tree = ast.parse(path.read_text(encoding="utf-8"))
+    constructors = [node for node in ast.walk(tree) if isinstance(node, ast.Call)
+                    and isinstance(node.func, ast.Attribute) and node.func.attr in _CONSTRUCTORS]
+    assert len(constructors) == 1 and _is_adoption(constructors[0])
     assert _family_violations(path) == ["socket family defaulted (AF_INET)"]
     assert _family_violations(path, allow_adoption=True) == []
 
@@ -552,6 +582,8 @@ EXPECTED_SCRIPTS = (
     "az-mio-referenced",
     "az-knowledge-lited",
     "az-watchdog",
+    # The Edge-directed decoy's four governed parts (ADR-0029).
+    "az-decoy", "az-decoy-shape", "az-wan-suricata", "az-decoy-evidence",
 )
 
 #: Console scripts an **operator** runs on a host, which correspond to no

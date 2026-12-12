@@ -232,10 +232,13 @@ def test_the_observed_units_are_exactly_the_packaged_services():
     # existing units-status/1 inventory and its old readers compatible. The
     # console's operations service (ADR-0028) is not in it yet either: adding
     # a name makes the strict reader refuse every snapshot written before.
+    from azazel_nexus_runtime.decoy_contract import DECOY_UNITS
+
+    # Nor are the Edge-directed decoy's units (ADR-0029), for the same reason.
     assert snap.OBSERVED_UNITS == tuple(sorted(
         p.unit for p in ALL_PROFILES if p.unit not in {
             "azazel-observation-watch.service", "azazel-gateway-observation-watch.service",
-            "azazel-opsd.service"}))
+            "azazel-opsd.service", *DECOY_UNITS}))
 
 
 def test_the_core_vocabulary_matches_the_bus_reader():
@@ -902,7 +905,12 @@ def test_status_reads_every_new_section_through_json(root, monkeypatch, capsys):
 def test_the_observed_grantable_units_are_the_controllers():
     from azazel_nexus_runtime.activation_markers import GRANTABLE_UNITS
 
-    assert set(snap.GRANTABLE_OBSERVED_UNITS) == GRANTABLE_UNITS
+    from azazel_nexus_runtime.decoy_contract import DECOY_UNITS
+
+    # The decoy's units (ADR-0029) are not observed yet: a new name would make
+    # the strict reader refuse every snapshot written before. Their display
+    # is a follow-up (docs/deception.md).
+    assert set(snap.GRANTABLE_OBSERVED_UNITS) == GRANTABLE_UNITS - set(DECOY_UNITS)
     assert snap.GRANTABLE_OBSERVED_UNITS == tuple(
         u for u in snap.OBSERVED_UNITS if u in GRANTABLE_UNITS)
 
