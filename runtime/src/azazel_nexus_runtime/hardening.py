@@ -409,7 +409,8 @@ class ServiceProfile:
 
         - `azazel-decoy.service` (`azlure`): no capability, `AF_UNIX` only,
           `PrivateNetwork=yes`. It accepts on the two sockets systemd passes
-          (`Sockets=`) and can open nothing. It writes only its records.
+          (`Sockets=`) and can open nothing. It writes only its records and
+          its state leaf (the SSH host key).
         - `azazel-decoy-shape.service` (`azdecoyshape`): `CAP_NET_ADMIN` only,
           bounding and ambient, `AF_UNIX AF_NETLINK`, in the host's network
           namespace (it changes the host's ruleset and the WAN qdisc). It
@@ -430,7 +431,7 @@ class ServiceProfile:
         settings = dict(self.extra)
         pins = {
             decoy.DECOY_UNIT: (decoy.DECOY_ACCOUNT, (), ("AF_UNIX",), True,
-                               (decoy.RECORDS_DIRECTORY,), ""),
+                               (decoy.RECORDS_DIRECTORY, decoy.STATE_DIRECTORY), ""),
             decoy.SHAPE_UNIT: (decoy.SHAPE_ACCOUNT, ("CAP_NET_ADMIN",),
                                ("AF_UNIX", "AF_NETLINK"), False, (), "azazel-decoy-shape"),
             decoy.SURICATA_UNIT: (decoy.SURICATA_ACCOUNT, ("CAP_NET_RAW", "CAP_NET_ADMIN"),
@@ -1115,7 +1116,7 @@ PROFILES: tuple[ServiceProfile, ...] = (
         description="Azazel-Nexus decoy (answers flows Edge redirected; records only)",
         documentation="https://github.com/01rabbit/Azazel-Nexus/blob/main/docs/deception.md",
         address_families=("AF_UNIX",),
-        read_write_paths=(decoy.RECORDS_DIRECTORY,),
+        read_write_paths=(decoy.RECORDS_DIRECTORY, decoy.STATE_DIRECTORY),
         after=(ACTIVATION_CONTROLLER_UNIT, decoy.SHAPE_UNIT, *decoy.DECOY_SOCKETS),
         requires=(ACTIVATION_CONTROLLER_UNIT, decoy.SHAPE_UNIT, *decoy.DECOY_SOCKETS),
         conditions=_grant_condition(decoy.DECOY_UNIT),
@@ -1129,9 +1130,10 @@ PROFILES: tuple[ServiceProfile, ...] = (
             "Answers only the two listeners systemd passes it and can open no "
             "socket of its own: no capability, AF_UNIX only and "
             "PrivateNetwork=yes (ADR-0029 D3). It runs no command and relays "
-            "nothing. It records the time, port, username and password length "
-            "of each contact, never a password, and removes its records after "
-            "30 days"
+            "nothing. Its SSH completes a real handshake with its own host key "
+            "and refuses every password. It records the time, port, username "
+            "and password length of each contact, never a password or a "
+            "source address, and removes its records after 30 days"
         ),
     ),
     ServiceProfile(

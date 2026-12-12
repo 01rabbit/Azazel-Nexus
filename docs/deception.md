@@ -3,7 +3,10 @@
 Status: **implemented, not verified.** Code, rendered units and unit tests
 (`tests/unit/test_decoy.py`) only. Nothing here has run on a systemd host or
 on the target hardware, and Edge's acceptance of the separation evidence
-written here has not been checked against Edge's source. Not part of first
+written here has not been checked against Edge's source. The owner decided
+on 2026-12-12 that both, and the WAN Suricata running without root, are
+tested on the pilot after merge; until then they stay not verified. Not
+part of first
 light: no first-light step depends on it, and it stays off unless the signed
 lease names its units.
 
@@ -38,7 +41,7 @@ before a unit file can be rendered.
 | Unit | Account | Privilege | Why |
 | --- | --- | --- | --- |
 | `azazel-decoy-shape.service` | `azdecoyshape` | `CAP_NET_ADMIN` (bounding and ambient), `AF_UNIX AF_NETLINK` | loads the nft table and the WAN qdisc through `nft`, `tc` and `ip`; removes both when it stops |
-| `azazel-decoy.service` | `azlure` | none, `AF_UNIX` only, `PrivateNetwork=yes` | accepts on the two listeners systemd passes it; can open nothing |
+| `azazel-decoy.service` | `azlure` | none, `AF_UNIX` only, `PrivateNetwork=yes` | accepts on the two listeners systemd passes it; can open nothing; writes its records and its host key |
 | `azazel-wan-suricata.service` | `azwanids` | `CAP_NET_RAW CAP_NET_ADMIN` (bounding and ambient), `AF_UNIX AF_NETLINK AF_PACKET` | an `AF_PACKET` ring on the WAN; no internet family |
 | `azazel-decoy-evidence.service` | `azdecoyproof` | none, `AF_UNIX` only, `PrivateNetwork=yes` | reads world-readable procfs: `/proc/<pid>/status`, `/proc/<pid>/net/dev`, `/proc/1/net/tcp{,6}` |
 
@@ -53,9 +56,33 @@ TCP connection. The record keeps the prototype's schema
 `reachable` when the decoy ports listen on the host; whether Edge 0.2.0
 accepts it unchanged is not verified.
 
+## The decoy's answers
+
+- SSH (12222): a real SSH handshake through paramiko (owner decision
+  2026-12-12, ADR-0029 Q6), with Debian 13's OpenSSH identification
+  (`SSH-2.0-OpenSSH_10.0p2 Debian-7`) and the decoy's own ECDSA P-256 host
+  key. The decoy generates the key on its first start into
+  `/var/lib/azazel/decoy-state/ssh_host_ecdsa_key` (`azlure`, directory
+  0700, file 0600) and refuses to start on a key file that is a link, is
+  not its own or is readable by others. Only `password` is offered, every
+  password fails, and no channel is ever opened, so nothing runs and
+  nothing is relayed. One connection keeps one username, as with OpenSSH;
+  at most six passwords per connection and eight SSH connections at once.
+  paramiko's log is discarded. Under a `PR_SET_MDWE` restriction like
+  `MemoryDenyWriteExecute=yes` the handshake ran in a container; it has not
+  run under the rendered unit on a systemd host.
+- HTTP (18080): a router login page on GET; a POST or a Basic
+  authorization is refused with 401.
+
+paramiko, with its closure (bcrypt, cryptography, cffi, pycparser, PyNaCl,
+invoke), is pinned exact in `runtime/pyproject.toml` and hash-pinned in both
+offline locks. Each wheel is the one pip picks in a Debian 13 CPython 3.13
+container of that architecture, and each hash matches PyPI's.
+
 ## Governance (D8)
 
-The four services are governed units (`CORE_UNITS`, tier `EDGE_BASELINE`):
+The four services are governed units (`CORE_UNITS`, tier `EDGE_BASELINE`;
+accepted by the owner on 2026-12-12, ADR-0029 Q7):
 in the activation policy allowlist, grantable, guarded by this boot's grant
 marker and `Requires=`/`After=` the controller. The library withholds them
 unless the node has a signed gateway path (the same check as the gateway
@@ -73,8 +100,9 @@ One JSON line per connection (`azazel-nexus/decoy-record/v1`) in a daily
 segment under `/var/lib/azazel/decoy-records` (`azlure`, 2750): the time, the
 service, the decoy port, the port the attacker was going to when conntrack
 still knows it, the outcome, the username (escaped printable ASCII, at most
-64 characters) and the password's length. Never the password, a request
-body or the source address. The decoy removes segments older than 30 days
+64 characters) and the password's length in bytes; for SSH also each
+attempt's username and password length (`attempts`). Never the password, a
+request body or the source address. The decoy removes segments older than 30 days
 at start and at each new day.
 
 ## Edge's configuration
@@ -106,10 +134,6 @@ persists it.
 - Intake of the decoy's records and of Edge's redirect decisions as their own
   record classes, and their display in status and the console (D6). The
   intake still refuses Edge events that are not observe-only.
-- The SSH password prompt. The prototype completed the SSH handshake with
-  paramiko; the runtime ships no SSH library, so the decoy sends a banner,
-  reads the client's identification and first packet, and closes. Adding one
-  is an owner decision (a new runtime dependency).
 - Binding the WAN interface to the commissioned upstream role. The shaping
   unit takes the interface of the IPv4 default route, as the prototype did.
 - Edge's enforcing unit and protected flows (#513).

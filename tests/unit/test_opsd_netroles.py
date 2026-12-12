@@ -697,8 +697,18 @@ def test_the_privilege_is_pinned(change):
 def test_no_other_unit_may_take_cap_net_admin():
     from azazel_nexus_runtime.hardening import ALL_PROFILES
 
+    # ADR-0029 D4: the decoy's table and delay, and the WAN Suricata's packet
+    # ring, each pinned to exactly its set in `_check_decoy_unit`.
+    decoy_pins = {"azazel-decoy-shape.service": ("CAP_NET_ADMIN",),
+                  "azazel-wan-suricata.service": ("CAP_NET_RAW", "CAP_NET_ADMIN")}
     for profile in ALL_PROFILES:
         if profile.unit == "azazel-opsd.service":
+            continue
+        if profile.unit in decoy_pins:
+            assert profile.capability_bounding_set == decoy_pins[profile.unit]
+            with pytest.raises(ValueError):
+                replace(profile, capability_bounding_set=(
+                    *decoy_pins[profile.unit], "CAP_SYS_ADMIN"))
             continue
         assert "CAP_NET_ADMIN" not in profile.capability_bounding_set
         with pytest.raises(ValueError):

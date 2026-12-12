@@ -68,7 +68,7 @@ def test_no_name_is_one_the_residue_check_still_refuses():
     executables = {Path(_profile(u).executable).name for u in contract.DECOY_UNITS}
     assert not {f"usr/libexec/azazel/{name}" for name in executables} & set(
         retired_residue.DECEPTION.paths)
-    for path in (contract.RECORDS_DIRECTORY, contract.SURICATA_STATE):
+    for path in (contract.RECORDS_DIRECTORY, contract.STATE_DIRECTORY, contract.SURICATA_STATE):
         assert path.lstrip("/") not in retired_residue.DECEPTION.paths
 
 
@@ -321,11 +321,179 @@ def test_the_username_is_escaped_and_bounded(tmp_path):
     assert username.startswith("\\x0a\\x1b") and len(username) <= decoy.USERNAME_MAX
 
 
-def test_ssh_sends_a_banner_and_never_reaches_a_password(tmp_path):
-    writer, records = _run_decoy(tmp_path, "ssh", 12222, b"SSH-2.0-scanner\r\n\x00\x00")
-    assert writer.data == decoy.SSH_BANNER
-    assert records[0]["outcome"] == "handshake_dropped"
+def _ssh_decoy(tmp_path, client, *, connection_seconds=5.0):
+    """Serve the SSH listener on loopback, run `client(port)` on a thread, return the records."""
+
+    import threading
+    records_dir = tmp_path / "records"
+    state = tmp_path / "state"
+    records_dir.mkdir()
+    state.mkdir(mode=0o700)
+    host_key = decoy.load_host_key(state)
+    instance = decoy.Decoy(decoy.Recorder(records_dir), host_key,
+                           connection_seconds=connection_seconds)
+    listener = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    listener.bind(("127.0.0.1", 0))
+    listener.listen(8)
+    port = listener.getsockname()[1]
+    outcome = {}
+
+    async def go():
+        stop = asyncio.Event()
+        server = asyncio.ensure_future(instance.serve([(listener, "ssh")], stop))
+
+        def run():
+            try:
+                outcome["value"] = client(port)
+            except BaseException as exc:  # surfaced below
+                outcome["error"] = exc
+        thread = threading.Thread(target=run)
+        thread.start()
+        while thread.is_alive():
+            await asyncio.sleep(0.05)
+        for _ in range(200):
+            if list(records_dir.glob("*.jsonl")):
+                break
+            await asyncio.sleep(0.05)
+        stop.set()
+        await server
+
+    asyncio.run(go())
+    listener.close()
+    if "error" in outcome:
+        raise outcome["error"]
+    lines = []
+    for path in sorted(records_dir.glob("*.jsonl")):
+        lines += [json.loads(line) for line in path.read_text().splitlines()]
+    raw = b"".join(path.read_bytes() for path in records_dir.glob("*.jsonl"))
+    return outcome.get("value"), lines, raw, host_key
+
+
+def test_ssh_completes_a_real_handshake_and_refuses_every_password(tmp_path):
+    import paramiko
+
+    def client(port):
+        transport = paramiko.Transport(("127.0.0.1", port))
+        try:
+            transport.start_client(timeout=5)
+            seen = (transport.remote_version, transport.get_remote_server_key().asbytes())
+            refused = []
+            # Like OpenSSH, one connection keeps one username; a scanner
+            # trying another opens another connection.
+            for user, password in (("root", "hunter2secret"), ("root", "pässwörd")):
+                try:
+                    transport.auth_password(user, password)
+                except paramiko.AuthenticationException:
+                    refused.append(user)
+            assert not transport.is_authenticated()
+            return seen, refused
+        finally:
+            transport.close()
+
+    value, records, raw, host_key = _ssh_decoy(tmp_path, client)
+    (banner, server_key), refused = value
+    assert banner == decoy.SSH_BANNER == "SSH-2.0-OpenSSH_10.0p2 Debian-7"
+    assert server_key == host_key.asbytes()
+    assert refused == ["root", "root"]
+    assert len(records) == 1
+    record = records[0]
+    assert record["service"] == "ssh" and record["outcome"] == "login_refused"
+    assert record["attempts"] == [{"username": "root", "password_len": 13},
+                                  {"username": "root", "password_len": len("pässwörd".encode())}]
+    assert record["username"] == "root" and record["password_len"] == 10
+    assert b"hunter2secret" not in raw and "pässwörd".encode() not in raw
+    assert b"127.0.0.1" not in raw
+
+
+def test_an_ssh_client_that_never_speaks_ssh_is_recorded_without_credentials(tmp_path):
+    def client(port):
+        with socket.create_connection(("127.0.0.1", port), timeout=5) as conn:
+            banner = conn.recv(256)
+            conn.sendall(b"GET / HTTP/1.0\r\n\r\n")
+            try:
+                conn.recv(256)
+            except OSError:
+                pass
+            return banner
+
+    banner, records, raw, _ = _ssh_decoy(tmp_path, client)
+    assert banner.startswith(decoy.SSH_BANNER.encode() + b"\r\n")
+    assert records[0]["outcome"] in ("handshake_failed", "handshake_dropped", "closed")
     assert records[0]["username"] is None and records[0]["password_len"] is None
+    assert "attempts" not in records[0]
+
+
+def test_the_ssh_refuser_opens_no_channel_and_keeps_no_password():
+    import paramiko
+    attempts = []
+    refuser = decoy._Refuser(attempts)
+    assert refuser.get_allowed_auths("root") == "password"
+    assert refuser.check_auth_none("root") == paramiko.AUTH_FAILED
+    assert refuser.check_auth_publickey("root", None) == paramiko.AUTH_FAILED
+    for _ in range(decoy.SSH_MAX_TRIES + 3):
+        assert refuser.check_auth_password("ro\not", b"\xff\xfe") == paramiko.AUTH_FAILED
+    assert attempts[0] == {"username": "ro\\x0aot", "password_len": 2}
+    assert len(attempts) == decoy.SSH_MAX_TRIES
+    for kind in ("session", "direct-tcpip", "x11", "forwarded-tcpip"):
+        assert refuser.check_channel_request(kind, 1) == (
+            paramiko.OPEN_FAILED_ADMINISTRATIVELY_PROHIBITED)
+    assert not hasattr(refuser, "password")
+
+
+def test_the_host_key_is_made_once_and_kept_private(tmp_path):
+    state = tmp_path / "state"
+    state.mkdir(mode=0o700)
+    first = decoy.load_host_key(state)
+    path = state / contract.HOST_KEY_NAME
+    assert path.stat().st_mode & 0o777 == 0o600
+    assert not (state / (contract.HOST_KEY_NAME + ".new")).exists()
+    assert decoy.load_host_key(state).asbytes() == first.asbytes()
+    assert first.get_name() == "ecdsa-sha2-nistp256"
+
+
+def test_a_host_key_others_can_read_is_refused(tmp_path):
+    state = tmp_path / "state"
+    state.mkdir(mode=0o700)
+    decoy.load_host_key(state)
+    (state / contract.HOST_KEY_NAME).chmod(0o640)
+    with pytest.raises(ValueError):
+        decoy.load_host_key(state)
+
+
+def test_a_host_key_symlink_is_refused(tmp_path):
+    state = tmp_path / "state"
+    state.mkdir(mode=0o700)
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir(mode=0o700)
+    decoy.load_host_key(elsewhere)
+    (state / contract.HOST_KEY_NAME).symlink_to(elsewhere / contract.HOST_KEY_NAME)
+    with pytest.raises(OSError):
+        decoy.load_host_key(state)
+
+
+def test_ssh_over_its_concurrency_is_answered_with_nothing(tmp_path):
+    instance = decoy.Decoy(decoy.Recorder(tmp_path), object())
+    instance.ssh_active = decoy.SSH_MAX_CONCURRENT
+    left, right = socket.socketpair()
+
+    async def go():
+        await instance.handle_ssh(left, ("198.51.100.7", 40000))
+
+    asyncio.run(go())
+    right.settimeout(1)
+    assert right.recv(64) == b""
+    right.close()
+    record = json.loads(next(tmp_path.glob("*.jsonl")).read_text())
+    assert record["outcome"] == "rate_limited"
+    assert decoy.SSH_MAX_CONCURRENT + 1 < 16  # TasksMax
+
+
+def test_paramiko_never_logs_to_the_journal():
+    import logging
+    decoy._quiet_paramiko()
+    log = logging.getLogger("paramiko")
+    assert log.propagate is False
+    assert any(isinstance(h, logging.NullHandler) for h in log.handlers)
 
 
 def test_an_oversized_request_is_cut(tmp_path):
@@ -731,7 +899,8 @@ def test_this_products_installed_decoy_is_not_residue(tmp_path):
         _touch(tmp_path, f"sys/fs/cgroup/system.slice/{unit}")
     for name in ("az-decoy", "az-decoy-shape", "az-wan-suricata", "az-decoy-evidence"):
         _touch(tmp_path, f"usr/libexec/azazel/{name}")
-    for path in (contract.RECORDS_DIRECTORY, contract.SURICATA_STATE, contract.SHAPE_RUNTIME,
+    for path in (contract.RECORDS_DIRECTORY, contract.STATE_DIRECTORY, contract.SURICATA_STATE,
+                 contract.SHAPE_RUNTIME,
                  contract.EVIDENCE_RUNTIME, "/etc/azazel/decoy"):
         (tmp_path / path.lstrip("/")).mkdir(parents=True, exist_ok=True)
     (tmp_path / "etc").mkdir(exist_ok=True)

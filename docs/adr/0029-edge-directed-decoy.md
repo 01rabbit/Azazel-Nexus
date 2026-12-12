@@ -119,6 +119,20 @@ enforcing.
   passwords) are kept **30 days**, then removed by the product.
 - Q5. ADR-0023's contact port is **closed**; this ADR replaces it.
 
+### On the implementation (2026-12-12, PR #567)
+
+- Q6. paramiko becomes a runtime dependency, pinned exact with its closure
+  in `runtime/pyproject.toml` and hash-pinned in both offline locks, so the
+  decoy's SSH completes a real handshake with its own host key and refuses
+  every password, as the prototype did: **yes**.
+- Q7. The four services are governed at tier `EDGE_BASELINE` (approval v2;
+  v3 stays retired) and are withheld unless the node has a signed gateway
+  path and a launchable Edge: **accepted**.
+- Q8, Q9. Whether the WAN Suricata runs without root, and whether Edge
+  accepts the separation evidence as written, are tested on the pilot after
+  merge and stay **not verified** until then. If Suricata needs root, root
+  is not added; that part stops and returns to the owner (D4).
+
 ## Consequences
 
 - AGENTS.md "Removed: do not rebuild" gains an exception for this decoy;

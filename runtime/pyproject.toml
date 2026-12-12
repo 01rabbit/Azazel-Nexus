@@ -27,7 +27,16 @@ requires-python = ">=3.11"
 # privileged dependency direction one-way.
 # The protected node.yaml reader uses SafeLoader with bounded/no-alias input,
 # rather than a hand-written YAML parser. This stays out of the CORE library.
-dependencies = ["azazel-nexus", "dbus-next==0.2.3", "PyYAML==6.0.3"]
+#
+# The Edge-directed decoy's SSH (ADR-0029, owner decision 2026-12-12) speaks
+# the real protocol through paramiko, and only `decoy.py` imports it. Its
+# whole closure is pinned here, exact, because the offline wheelhouse carries
+# exactly what these lines declare (packaging/offline/requirements-*.lock).
+dependencies = [
+    "azazel-nexus", "dbus-next==0.2.3", "PyYAML==6.0.3",
+    "paramiko==5.1.0", "bcrypt==5.1.0", "cryptography==51.0.1", "cffi==2.1.1",
+    "pycparser==3.0", "pynacl==1.6.2", "invoke==3.0.3",
+]
 
 [project.scripts]
 az-nexus-commission = "azazel_nexus_runtime.commission_cli:main"

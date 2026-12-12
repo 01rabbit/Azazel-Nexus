@@ -76,7 +76,10 @@ def test_the_runtime_exists_as_its_own_distribution():
 
     manifest = (REPO_ROOT / "runtime" / "pyproject.toml").read_text(encoding="utf-8")
     assert 'name = "azazel-nexus-runtime"' in manifest
-    assert 'dependencies = ["azazel-nexus", "dbus-next==0.2.3", "PyYAML==6.0.3"]' in manifest
+    assert '"azazel-nexus", "dbus-next==0.2.3", "PyYAML==6.0.3",' in manifest
+    # ADR-0029 (owner decision 2026-12-12): the decoy's SSH and its closure.
+    assert ('"paramiko==5.1.0", "bcrypt==5.1.0", "cryptography==51.0.1", "cffi==2.1.1",\n'
+            '    "pycparser==3.0", "pynacl==1.6.2", "invoke==3.0.3",') in manifest
 
     library = (REPO_ROOT / "pyproject.toml").read_text(encoding="utf-8")
     assert "azazel-nexus-runtime" not in library, (

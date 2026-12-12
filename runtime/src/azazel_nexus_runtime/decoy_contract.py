@@ -31,7 +31,7 @@ __all__ = [
     "DECOY_ACCOUNTS", "SSH_PORT", "HTTP_PORT", "DECOY_PORTS",
     "REDIRECT_PORTS", "NFT_FAMILY", "NFT_TABLE", "NFT_TABLE_COMMENT",
     "NFT_CHAINS", "REPLY_MARK", "DELAY_RATE", "DELAY_MS", "DELAY_JITTER_MS",
-    "CONTACT_POLICE_BYTES_PER_SECOND", "RECORDS_DIRECTORY",
+    "CONTACT_POLICE_BYTES_PER_SECOND", "RECORDS_DIRECTORY", "STATE_DIRECTORY", "HOST_KEY_NAME",
     "RECORD_RETENTION_DAYS", "SHAPE_RUNTIME", "WAN_FILE", "EVIDENCE_RUNTIME",
     "EVIDENCE_FILE", "EVIDENCE_SCHEMA", "SURICATA_RUNTIME", "SURICATA_STATE",
     "WAN_RULE_SIDS", "table_listed", "is_own_table",
@@ -86,6 +86,11 @@ CONTACT_POLICE_BYTES_PER_SECOND = 8 * 1024
 #: product (the decoy prunes its own segments).
 RECORDS_DIRECTORY = "/var/lib/azazel/decoy-records"
 RECORD_RETENTION_DAYS = 30
+
+#: The decoy's own state: the SSH host key it generates on first start
+#: (owner decision 2026-12-12). `azlure` only, 0700; the key file is 0600.
+STATE_DIRECTORY = "/var/lib/azazel/decoy-state"
+HOST_KEY_NAME = "ssh_host_ecdsa_key"
 
 #: What the shaping unit found and set up, for the other parts to read.
 #: A `RuntimeDirectory`: systemd removes it when the unit stops.

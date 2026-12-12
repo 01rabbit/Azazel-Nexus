@@ -830,7 +830,9 @@ activation policy and the signed approval name them, on a node with a signed
 gateway path and a launchable Edge. Edge alone redirects; Nexus ships Edge's
 redirect policy as a file (`/etc/azazel/decoy/edge-redirect-policy.yaml`)
 and never asks Edge for anything. The decoy's records are under
-`/var/lib/azazel/decoy-records` and are removed after 30 days. Parts,
+`/var/lib/azazel/decoy-records` and are removed after 30 days; its SSH
+host key is generated on first start under `/var/lib/azazel/decoy-state`.
+Parts,
 privileges and what is left for later PRs: [deception](deception.md).
 
 To see what a running decoy holds on the host:

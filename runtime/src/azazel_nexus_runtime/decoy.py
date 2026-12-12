@@ -8,11 +8,12 @@ namespace and passes the listeners; this process only accepts on them.
 It can open no connection, runs no command, relays nothing and changes
 nothing on the host.
 
-- SSH (`ssh` descriptor): the decoy sends an OpenSSH identification line,
-  reads the client's and its first packet, and closes. The handshake never
-  completes, so no username or password reaches it. The prototype's full
-  handshake with a failing password prompt needs an SSH library that the
-  runtime does not ship; that is an owner decision (docs/deception.md).
+- SSH (`ssh` descriptor): a real SSH handshake (paramiko, owner decision
+  2026-12-12) with Debian 13's OpenSSH identification line and the decoy's
+  own host key, then password prompts that always fail. The key is generated
+  on first start into `decoy_contract.STATE_DIRECTORY` and kept there. Only
+  `password` is offered; no channel is ever opened, so nothing runs and
+  nothing is relayed. At most `SSH_MAX_TRIES` passwords per connection.
 - HTTP (`http` descriptor): a router login page on GET; a POST is refused
   with 401 after its username and the length of its password are read.
 
@@ -20,8 +21,10 @@ Records (D6, owner Q4): one JSON line per connection in a daily segment
 under `decoy_contract.RECORDS_DIRECTORY`: the time, the service, the decoy
 port, the port the attacker was going to before Edge's redirect when the
 kernel still knows it, the outcome, the username (printable ASCII,
-escaped, at most 64 characters) and the password's length. Never the
-password, never a body, never the source address. Segments older than
+escaped, at most 64 characters) and the password's length in bytes; for
+SSH also each attempt's username and password length. Never the password,
+never a body, never the source address. paramiko's log is discarded, so no
+address reaches the journal through it either. Segments older than
 `RECORD_RETENTION_DAYS` days are removed by this process at start and at
 each new day.
 """
@@ -33,23 +36,28 @@ import base64
 import collections
 import errno
 import json
+import logging
 import os
 import re
 import signal
 import socket
+import stat
 import struct
 import sys
+import threading
 import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Callable, Optional
 from urllib.parse import parse_qs
 
+import paramiko
+
 from . import decoy_contract as contract
 
 __all__ = [
     "RECORD_SCHEMA", "SERVICES", "Recorder", "RateLimit", "Decoy", "escape",
-    "inherited_listeners", "prune", "main",
+    "inherited_listeners", "prune", "load_host_key", "main",
 ]
 
 RECORD_SCHEMA = "azazel-nexus/decoy-record/v1"
@@ -64,9 +72,16 @@ USERNAME_MAX = 64
 SEGMENT_LIMIT = 16 * 1024 * 1024
 SO_ORIGINAL_DST = 80
 OUTCOMES = frozenset({"closed", "timeout", "oversize", "rate_limited", "login_refused",
-                      "page_served", "handshake_dropped"})
+                      "page_served", "handshake_dropped", "handshake_failed"})
 
-SSH_BANNER = b"SSH-2.0-OpenSSH_10.0p2 Debian-7\r\n"
+#: Debian 13's OpenSSH identification, the host's own (without CRLF:
+#: paramiko adds it).
+SSH_BANNER = "SSH-2.0-OpenSSH_10.0p2 Debian-7"
+#: paramiko runs one thread per SSH connection; with the main thread this
+#: stays well inside the unit's `TasksMax=16`.
+SSH_MAX_CONCURRENT = 8
+SSH_MAX_TRIES = 6
+SSH_POLL_SECONDS = 0.2
 LOGIN_PAGE = (
     b"<!DOCTYPE html><html><head><meta charset=\"utf-8\"><title>Router Admin</title></head>"
     b"<body><h1>Router Admin</h1><form method=\"post\" action=\"/login\">"
@@ -247,34 +262,121 @@ def _basic(value: bytes) -> tuple[Optional[bytes], Optional[bytes]]:
     return user, password
 
 
+def load_host_key(directory: Path) -> paramiko.PKey:
+    """The decoy's SSH host key: read from `directory`, or made there once.
+
+    An ECDSA P-256 key, generated on first start and written 0600 through a
+    new file that is renamed into place, so a crash leaves no half key. An
+    existing key must be a regular file owned by this account with no
+    group or other access, or it is refused rather than used.
+    """
+
+    directory = Path(directory)
+    path = directory / contract.HOST_KEY_NAME
+    try:
+        fd = os.open(path, os.O_RDONLY | os.O_CLOEXEC | os.O_NOFOLLOW)
+    except FileNotFoundError:
+        return _new_host_key(directory, path)
+    with os.fdopen(fd, "r", encoding="ascii") as handle:
+        info = os.fstat(handle.fileno())
+        if (not stat.S_ISREG(info.st_mode) or info.st_uid != os.geteuid()
+                or info.st_mode & 0o077):
+            raise ValueError("the host key is not this account's private file")
+        return paramiko.ECDSAKey.from_private_key(handle)
+
+
+def _new_host_key(directory: Path, path: Path) -> paramiko.PKey:
+    key = paramiko.ECDSAKey.generate(bits=256)
+    partial = directory / (contract.HOST_KEY_NAME + ".new")
+    try:
+        os.unlink(partial)
+    except FileNotFoundError:
+        pass
+    fd = os.open(partial, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_CLOEXEC | os.O_NOFOLLOW,
+                 0o600)
+    with os.fdopen(fd, "w", encoding="ascii") as handle:
+        key.write_private_key(handle)
+        handle.flush()
+        os.fsync(handle.fileno())
+    os.replace(partial, path)
+    directory_fd = os.open(directory, os.O_RDONLY | os.O_DIRECTORY | os.O_CLOEXEC)
+    try:
+        os.fsync(directory_fd)
+    finally:
+        os.close(directory_fd)
+    return key
+
+
+def _password_len(password) -> int:
+    if isinstance(password, str):
+        return len(password.encode("utf-8", "surrogateescape"))
+    return len(password)
+
+
+class _Refuser(paramiko.ServerInterface):
+    """Offers password authentication, refuses every attempt, opens nothing.
+
+    Keeps each attempt's username and password length; the password itself
+    is measured and dropped here, on paramiko's thread.
+    """
+
+    def __init__(self, attempts: list):
+        self.attempts = attempts
+
+    def get_allowed_auths(self, username):
+        return "password"
+
+    def check_auth_none(self, username):
+        return paramiko.AUTH_FAILED
+
+    def check_auth_publickey(self, username, key):
+        return paramiko.AUTH_FAILED
+
+    def check_auth_password(self, username, password):
+        if len(self.attempts) < SSH_MAX_TRIES:
+            self.attempts.append({
+                "username": escape(str(username).encode("utf-8", "replace"), USERNAME_MAX),
+                "password_len": _password_len(password),
+            })
+        return paramiko.AUTH_FAILED
+
+    def check_channel_request(self, kind, chanid):
+        return paramiko.OPEN_FAILED_ADMINISTRATIVELY_PROHIBITED
+
+
 class Decoy:
     """Accepts on the inherited listeners; `serve()` runs until `stop` is set."""
 
-    def __init__(self, recorder: Recorder, *, connection_seconds: float = CONNECTION_SECONDS,
+    def __init__(self, recorder: Recorder, host_key: Optional[paramiko.PKey] = None, *,
+                 connection_seconds: float = CONNECTION_SECONDS,
                  max_concurrent: int = MAX_CONCURRENT, rate: Optional[RateLimit] = None,
                  clock: Callable[[], float] = time.time):
         self.recorder = recorder
+        self.host_key = host_key
         self.connection_seconds = connection_seconds
         self.max_concurrent = max_concurrent
         self.rate = rate or RateLimit()
         self.clock = clock
         self.active = 0
+        self.ssh_active = 0
 
     async def serve(self, listeners: list, stop: asyncio.Event) -> None:
-        servers = []
+        servers, accepting = [], []
         for sock, service in listeners:
+            if service == "ssh":
+                accepting.append(asyncio.ensure_future(self._accept_ssh(sock)))
+                continue
             servers.append(await asyncio.start_server(
                 lambda r, w, s=service: self.handle(r, w, s), sock=sock))
         await stop.wait()
+        for task in accepting:
+            task.cancel()
         for server in servers:
             server.close()
         for server in servers:
             await server.wait_closed()
 
-    async def handle(self, reader, writer, service: str) -> None:
-        local = writer.get_extra_info("sockname") or ("", 0)
-        peer = writer.get_extra_info("peername") or ("", 0)
-        started = time.monotonic()
+    def _record(self, service: str, local, sock) -> dict:
         record = {
             "schema": RECORD_SCHEMA,
             "at": datetime.fromtimestamp(self.clock(), timezone.utc).strftime(
@@ -282,9 +384,90 @@ class Decoy:
             "service": service, "port": int(local[1]) if len(local) > 1 else 0,
             "outcome": "closed", "username": None, "password_len": None,
         }
-        original = _original_port(writer.get_extra_info("socket"))
+        original = _original_port(sock)
         if original is not None and original != record["port"]:
             record["redirected_from_port"] = original
+        return record
+
+    def _write(self, record: dict) -> None:
+        try:
+            self.recorder.write(record)
+        except OSError:
+            print("az-decoy: record not written", file=sys.stderr)
+
+    async def _accept_ssh(self, listener) -> None:
+        """paramiko needs the connection's socket itself, so SSH is accepted here."""
+
+        loop = asyncio.get_running_loop()
+        listener.setblocking(False)
+        while True:
+            try:
+                conn, peer = await loop.sock_accept(listener)
+            except OSError:
+                await asyncio.sleep(SSH_POLL_SECONDS)
+                continue
+            asyncio.ensure_future(self.handle_ssh(conn, peer))
+
+    async def handle_ssh(self, conn, peer) -> None:
+        """One SSH connection: handshake, failing password prompts, one record."""
+
+        started = time.monotonic()
+        try:
+            local = conn.getsockname()
+        except OSError:
+            local = ("", 0)
+        record = self._record("ssh", local, conn)
+        attempts: list = []
+        transport = None
+        counted = False
+        try:
+            if (self.host_key is None or self.active >= self.max_concurrent
+                    or self.ssh_active >= SSH_MAX_CONCURRENT
+                    or not self.rate.allow(str(peer[0]))):
+                record["outcome"] = "rate_limited"
+                return
+            self.active += 1
+            self.ssh_active += 1
+            counted = True
+            conn.setblocking(True)
+            conn.settimeout(self.connection_seconds)
+            transport = paramiko.Transport(conn)
+            transport.local_version = SSH_BANNER
+            transport.add_server_key(self.host_key)
+            transport.start_server(event=threading.Event(), server=_Refuser(attempts))
+            deadline = started + self.connection_seconds
+            while (transport.is_active() and time.monotonic() < deadline
+                   and len(attempts) < SSH_MAX_TRIES):
+                await asyncio.sleep(SSH_POLL_SECONDS)
+            if attempts:
+                record["outcome"] = "login_refused"
+            elif transport.is_active():
+                record["outcome"] = "timeout"
+            elif transport.remote_version:
+                record["outcome"] = "handshake_dropped"
+        except (paramiko.SSHException, EOFError, OSError):
+            record["outcome"] = "handshake_failed"
+        finally:
+            if transport is not None:
+                transport.close()
+            try:
+                conn.close()
+            except OSError:  # pragma: no cover - already closed
+                pass
+            if counted:
+                self.active -= 1
+                self.ssh_active -= 1
+            if attempts:
+                record["attempts"] = list(attempts)
+                record["username"] = attempts[-1]["username"]
+                record["password_len"] = attempts[-1]["password_len"]
+            self._write(record)
+
+    async def handle(self, reader, writer, service: str) -> None:
+        peer = writer.get_extra_info("peername") or ("", 0)
+        started = time.monotonic()
+        record = self._record(service, writer.get_extra_info("sockname") or ("", 0),
+                              writer.get_extra_info("socket"))
         connection = _Connection(reader, started + self.connection_seconds)
         counted = False
         try:
@@ -293,10 +476,7 @@ class Decoy:
                 return
             self.active += 1
             counted = True
-            if service == "ssh":
-                await self._ssh(connection, writer, record)
-            else:
-                await self._http(connection, writer, record)
+            await self._http(connection, writer, record)
         except asyncio.TimeoutError:
             record["outcome"] = "timeout"
         except Oversize:
@@ -310,22 +490,7 @@ class Decoy:
                 writer.close()
             except Exception:  # pragma: no cover - a closed transport
                 pass
-            try:
-                self.recorder.write(record)
-            except OSError:
-                print("az-decoy: record not written", file=sys.stderr)
-
-    async def _ssh(self, connection: _Connection, writer, record: dict) -> None:
-        writer.write(SSH_BANNER)
-        await writer.drain()
-        line = await connection.until(b"\n")
-        if line is None:
-            return
-        try:
-            await asyncio.wait_for(connection.more(), timeout=2)
-        except asyncio.TimeoutError:
-            pass
-        record["outcome"] = "handshake_dropped"
+            self._write(record)
 
     async def _http(self, connection: _Connection, writer, record: dict) -> None:
         head = await connection.until(b"\r\n\r\n")
@@ -411,7 +576,21 @@ def main(argv: Optional[list[str]] = None) -> int:
     except OSError:
         print("az-decoy: refused: records directory", file=sys.stderr)
         return 1
-    return asyncio.run(_serve(Decoy(Recorder(directory)), listeners))
+    try:
+        host_key = load_host_key(Path(contract.STATE_DIRECTORY))
+    except (OSError, ValueError, paramiko.SSHException):
+        print("az-decoy: refused: host key", file=sys.stderr)
+        return 1
+    _quiet_paramiko()
+    return asyncio.run(_serve(Decoy(Recorder(directory), host_key), listeners))
+
+
+def _quiet_paramiko() -> None:
+    """paramiko's log can name a peer; none of it reaches the journal."""
+
+    log = logging.getLogger("paramiko")
+    log.addHandler(logging.NullHandler())
+    log.propagate = False
 
 
 async def _serve(decoy: Decoy, listeners: list) -> int:
