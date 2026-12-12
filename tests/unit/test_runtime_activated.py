@@ -675,17 +675,23 @@ def test_a_mask_reply_that_did_not_take_effect_is_a_manager_failure():
 #: property this scan exists for -- that you can name the places that execute
 #: -- instead of trading it away. `tests/unit/test_edge_probed.py` holds the
 #: narrower rules that apply inside it.
-EXECUTING_MODULES = {"edge_probed.py", "debian_packages.py"}
+#:
+#: The third (ADR-0028 D2, D6 a) is `ops_netroles.py`, the operations
+#: service's network roles: it runs only `/usr/sbin/ip` and `/usr/sbin/nft`
+#: (`Host.run` refuses anything else) with argument vectors built from
+#: validated interface names, no shell. `tests/unit/test_opsd_netroles.py`
+#: holds its narrower rules.
+EXECUTING_MODULES = {"edge_probed.py", "debian_packages.py", "ops_netroles.py"}
 
 #: Kept as the old name so that a reader of the history sees the boundary
 #: move rather than a rename.
 EXECUTING_MODULE = "edge_probed.py"
 
 
-def test_only_two_named_modules_may_execute():
+def test_only_three_named_modules_may_execute():
     """A new executor requires a deliberate change to this exact allowlist."""
 
-    assert EXECUTING_MODULES == {"edge_probed.py", "debian_packages.py"}
+    assert EXECUTING_MODULES == {"edge_probed.py", "debian_packages.py", "ops_netroles.py"}
     for name in sorted(EXECUTING_MODULES):
         path = RUNTIME / name
         assert path.exists(), f"{name} is exempt and does not exist"
