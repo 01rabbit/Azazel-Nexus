@@ -103,6 +103,11 @@ health:
 operator snapshots (each written by its own daemon or observer):
     Knowledge Lite (knowledge-lited): unavailable (snapshot_absent_or_refused); never read
     M.I.O. (mio-entryd): unavailable (snapshot_absent_or_refused); never read
+    M.I.O. advice (mio-advised): running; written 4 s before as-of
+        advice only; Edge decides and enforces, Nexus executes nothing. model pins: absent; Fabric: available; ledger kept 30 days or 64 MiB, head 7
+        inc-00000000000000a1: 決定論の案内（M.I.O.・モデルなし） [deterministic; no model: no_model_pins]; Edge would isolate; 1 hypotheses, 2 evidence gaps, 1 recommended checks; Knowledge: T1059
+        inc-00000000000000b2: AI 助言（M.I.O. 経由・端末内モデル・未検証） [model; model qwen3.5:2b (sha256:dddddddddddd)]; Edge would notify; 1 hypotheses, 2 evidence gaps, 1 recommended checks; Knowledge: T1059
+            unverified (not in the advice's input): port 8443
     unit states (units-observe): unavailable (snapshot_absent_or_refused); never read
     passive NOC (noc-observe): unavailable (snapshot_absent_or_refused); never read
     storage: measured

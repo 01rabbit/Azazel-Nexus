@@ -403,6 +403,11 @@ dl.kv dl.kv dd { padding-left: .85em; border-left: 2px solid var(--line); border
 ul.plain { margin: .35rem 0 0; padding-left: 1.2em; }
 ul.plain li { margin: .2rem 0; }
 .block { border-top: 1px dashed var(--line); margin-top: .75rem; padding-top: .5rem; }
+/* M.I.O. advice (ADR-0030 D9): a model's answer is marked apart from the
+   deterministic path's; neither is a decision. */
+.mio-advice .advice-label { font-size: .8rem; }
+.mio-advice .advice-model { border-color: var(--warn); }
+.mio-advice .advice-unverified { border-left: 3px solid var(--warn); padding-left: .5rem; }
 .summary { white-space: pre-wrap; background: var(--card-2); border: 1px solid var(--line); padding: .5rem .75rem; border-radius: var(--radius); margin: .35rem 0; }
 .banner { border: 1px solid var(--warn); border-left-width: 4px; background: var(--warn-bg); color: var(--fg);
   padding: .6rem .9rem; border-radius: var(--radius); margin: .5rem 0; }

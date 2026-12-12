@@ -42,6 +42,7 @@ WRITERS = {
     "mio_status": ("azazel-mio-entryd.service", "azmioentry"),
     "units_status": ("azazel-units-observe.service", "azprobe"),
     "noc_status": ("azazel-noc-observe.service", "aznoc"),
+    "mio_advice_status": ("azazel-mio-advised.service", "azmioadvice"),
 }
 
 #: Items only the operator's terminal shows (M22, inventory-confidentiality).
@@ -197,6 +198,7 @@ def test_each_writer_is_given_its_ui_copy_path():
         "mio_entryd.py": ['ui_copy_path("mio_status")'],
         "units_observe.py": ['ui_copy_path("units_status")'],
         "noc_snapshot.py": ['ui_copy_path("noc_status")'],
+        "mio_advised.py": ['ui_copy_path("mio_advice_status")'],
     }
     for module, calls in expected.items():
         text = (runtime / module).read_text(encoding="utf-8")
@@ -218,6 +220,14 @@ def _keys(value, found):
     return found
 
 
+def _mio_advice_example(now):
+    from test_mio_advice_display import advice_event, snapshot_bytes
+
+    events = [advice_event(checks=["Check whether port 8443 is expected here."]),
+              advice_event("inc-00000000000000b2", model=True)]
+    return json.loads(snapshot_bytes(events, written_at=now))
+
+
 def test_no_copied_snapshot_shape_holds_a_terminal_only_item(tmp_path, host):  # noqa: F811
     import test_noc_status as tns
     import test_operator_snapshots as tos
@@ -234,6 +244,7 @@ def test_no_copied_snapshot_shape_holds_a_terminal_only_item(tmp_path, host):  #
         "mio_status": tos._mio(),
         "units_status": tos._units(),
         "noc_status": tns._observed(host),
+        "mio_advice_status": _mio_advice_example(NOW),
     }
     assert set(examples) == set(runtime_paths.UI_COPIES)
     for name, value in examples.items():
