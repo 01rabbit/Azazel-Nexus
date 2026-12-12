@@ -962,7 +962,10 @@ nothing latches.
   listed under `next:`. `FAILED` is reserved for a chain that is not verified:
   it did not verify at auditd's start, or auditd found it broken while
   running. `unknown` when the snapshot is absent or refused (auditd not running,
-  or install.sh not re-run after an upgrade) or stale (older than 300 s,
+  or install.sh not re-run after an upgrade), not readable by this account
+  (the open refused by permission: the detail says `not readable by this
+  account; add it to the azazel-operator group` and the read model carries
+  `snapshot_not_readable`, #553), or stale (older than 300 s,
   `STATUS_STALE_S`, or dated in the future; the last values, including a
   warning, are shown labelled as such and are not listed under `next:`).
   `--ledger PATH` still verifies a ledger file directly and prints `audit chain:` instead. `chain_verified` starts as the result of the

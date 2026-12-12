@@ -965,9 +965,9 @@ def _audit_source(audit_seen, now) -> tuple[dict, Optional[dict]]:
 
     if not audit_seen:
         return ({**_absent_source(), "reason_code": "internal_error"}, None)
-    value = audit_seen[-1]
+    value, why = audit_seen[-1]
     if value is None:
-        return _absent_source(), None
+        return _absent_source(why or "snapshot_absent_or_refused"), None
     capacity = _pick(value, AUDIT_CAPACITY_FIELDS)
     _require(all(code in WARNING_REASONS for code in value["warning_reasons"]))
     capacity["rate_limited_total"] = _plain(sum(value["rate_limited"].values()))
@@ -1328,8 +1328,8 @@ def build(
     `as_of` is the instant the screen is evaluated at (`--as-of`, or the wall
     clock the command line read); `wall_now` is the wall clock, which the
     integration broker has always been asked at. `audit_seen` is the list
-    `cli._health_reports` appended auditd's snapshot to, so the `audit` line
-    and its source come from one read. `probe` and `boot_id` are fixed codes
+    `cli._health_reports` appended auditd's snapshot to, as `(value, why)`,
+    so the `audit` line and its source come from one read. `probe` and `boot_id` are fixed codes
     for what reading the probe result and this boot's id came to, and
     `current_boot` is that id itself (`None` when not read); `preamble`
     is the text the command printed about them, which only a terminal shows.

@@ -145,19 +145,22 @@ def _audit_snapshot_report(now: Optional[float], seen: Optional[list] = None,
     """auditd's capacity snapshot (#211), when no ledger path was supplied.
 
     Read from its operator-readable leaf; never from the `0700` ledger and
-    never over auditd's socket. Absent, refused or stale is said as such.
-    What was read is appended to `seen`, so the read model can name the
-    snapshot this line came from without reading it a second time.
+    never over auditd's socket. Absent, refused, not readable by this account
+    or stale is said as such. What was read, and why nothing was when the
+    open was refused by permission, is appended to `seen` as `(value, why)`,
+    so the read model can name the snapshot this line came from without
+    reading it a second time (#553).
     """
 
     from .audit_status import STATUS_BYTES, audit_health, read_audit_status
-    from .edge_loop_status import read_snapshot
+    from .edge_loop_status import NOT_READABLE, read_snapshot_or_reason
     from .runtime_paths import audit_status_path
 
-    value = read_snapshot(audit_status_path(reader=reader), read_audit_status, STATUS_BYTES)
+    value, why = read_snapshot_or_reason(audit_status_path(reader=reader), read_audit_status,
+                                         STATUS_BYTES)
     if seen is not None:
-        seen.append(value)
-    healthy, detail, advisory = audit_health(value, now)
+        seen.append((value, why))
+    healthy, detail, advisory = audit_health(value, now, not_readable=why == NOT_READABLE)
     return HealthReport("audit", healthy, detail, advisory)
 
 
