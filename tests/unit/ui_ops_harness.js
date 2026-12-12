@@ -428,15 +428,16 @@ const res = {};
     sandbox.atob = s => Buffer.from(s, "base64").toString("binary");
     const STAGES = ["draft", "proposal", "activation", "install", "reboot_1", "reboot_2", "knowledge", "verify"];
     const SHA = "c".repeat(64), SIGN = "ab".repeat(64);
-    const srv = { helper: "absent", needed: true, run: null };
+    const srv = { helper: "absent", needed: true, run: null, completed: null, reboot: "by_hand" };
     const runOf = (current, awaiting, extra) => Object.assign({ mode: "full", status: "running", current: current,
       stages: STAGES.map(n => ({ name: n, status: STAGES.indexOf(n) < STAGES.indexOf(current) ? "done" : "todo", at: null })),
       awaiting: awaiting, waiting_for_boot: false, cancellable: true, last: null, result: null }, extra || {});
     routes["/api/ops/recommission-state"] = () => ok({ code: "recommission_state_read", message: SENT.recommission_state_read, data: {
       run: srv.run, needed: srv.needed, roles_confirmed_at: "2026-12-12T01:00:00Z", confirmed_roles: { eth0: "external" },
-      last_completed_at: null, helper: srv.helper, reboot: "by_hand", net_pending: false } });
+      last_completed_at: srv.completed, helper: srv.helper, reboot: srv.reboot, net_pending: false } });
     routes["/api/ops/records"] = () => ok(RECORDS);
-    routes["/api/ops/recommission-start"] = () => { srv.run = runOf("proposal", { purpose: "commissioning", sha256: SHA, size: 9 });
+    routes["/api/ops/recommission-start"] = o => { if (JSON.parse(o.body).mode === "renew") { srv.run = null; return ok({ code: "recommission_sign_needed", message: SENT.recommission_sign_needed, request_id: "r34" }); }
+      srv.run = runOf("proposal", { purpose: "commissioning", sha256: SHA, size: 9 });
       return ok({ code: "recommission_sign_needed", message: SENT.recommission_sign_needed, request_id: "r30" }); };
     routes["/api/ops/recommission-payload"] = () => ok({ code: "recommission_payload_ready", message: SENT.recommission_payload_ready,
       request_id: "r31", data: { purpose: "commissioning", payload_sha256: SHA, size: 9, file_name: "commissioning-cccc.json",
@@ -455,6 +456,7 @@ const res = {};
     res.helper_absent_said_no_button = /仕組みが入っていません/.test(card().textContent) && findAll(card(), x => x.tag === "button").length === 0;
     srv.helper = "available";
     await advance(30001);
+    res.no_renew_button_when_needed = rcButtons("組み直す").length === 1 && rcButtons("承認を更新").length === 0;
     res.one_press_opens_one_confirmation = (press(rcButtons("組み直す")[0]), await flush(),
       posts("/api/ops/recommission-start").length === 0 && /署名が 3 回/.test(card().textContent) && /再起動が 2 回/.test(card().textContent) &&
       /取りやめる/.test(card().textContent));
@@ -500,11 +502,26 @@ const res = {};
     press(rcButtons("取りやめる")[0]); await flush();
     res.cancel_one_post = posts("/api/ops/recommission-cancel").length === 1 && posts("/api/ops/recommission-cancel")[0].csrf === "c" &&
       card().textContent.indexOf(SENT.recommission_cancelled) >= 0;
-    // Nothing needed and no run: no card.
-    srv.needed = false; srv.run = null;
+    // Nothing needed and no run: the card stays, says so, and offers renewing the approval alone.
+    srv.needed = false; srv.run = null; srv.completed = "2026-12-12T03:00:00Z"; srv.reboot = "automatic";
     doc.getElementById("tab-soc").ls.click(); await flush();
     doc.getElementById("tab-noc").ls.click(); await flush();
-    res.no_card_when_nothing_needed = !card();
+    res.card_shown_when_nothing_needed = !!card() && /署名済みのコミッショニングに反映済みです/.test(card().textContent) &&
+      /前回の組み直しの完了/.test(card().textContent);
+    res.no_full_button_when_not_needed = rcButtons("組み直す").length === 0 && rcButtons("承認を更新").length === 1;
+    const before = posts("/api/ops/recommission-start").length;
+    press(rcButtons("承認を更新")[0]); await flush();
+    const renewAsk = findAll(card(), x => x.className === "op-ask")[0];
+    res.renew_confirmation_says_what_happens = !!renewAsk && /今の承認と入れ替えます/.test(renewAsk.textContent) &&
+      /署名が 1 回/.test(renewAsk.textContent) && /再起動が 2 回/.test(renewAsk.textContent) && /自動で/.test(renewAsk.textContent) &&
+      /取りやめる/.test(renewAsk.textContent) && posts("/api/ops/recommission-start").length === before;
+    press(rcButtons("更新を始める")[0]); await flush();
+    const renews = posts("/api/ops/recommission-start").slice(before);
+    res.renew_one_post_with_mode_renew = renews.length === 1 && renews[0].csrf === "c" && renews[0].body === JSON.stringify({ mode: "renew" });
+    srv.helper = "absent";
+    await advance(30001);
+    res.helper_absent_said_when_not_needed = card().textContent.indexOf(SENT.recommission_helper_absent) >= 0 &&
+      rcButtons("承認を更新").length === 0;
     res.never_logged = said.length === 0 && !/[0-9a-f]{128}/.test(allText());
   } else if (mode === "mio") {
     // M.I.O. settings (D6 c, D7) against a scripted az-opsd: one press and one confirmation.

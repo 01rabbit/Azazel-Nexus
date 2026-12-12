@@ -4006,9 +4006,10 @@
   }
 
   /* Re-commissioning (ADR-0028 D6 b, D7; ADR-0031 accepted), a card on NOC
-     below the network roles. It is drawn when the roles confirmed here no
-     longer match the signed commissioning (az-opsd's "needed") or a run is in
-     progress. Each stage is one press and one confirmation that says what
+     below the network roles. It is drawn whenever its state was read. When
+     the roles confirmed here no longer match the signed commissioning
+     (az-opsd's "needed") it offers the full run; otherwise it says so and
+     offers renewing the activation approval alone (mode "renew"). Each stage is one press and one confirmation that says what
      changes and how it is undone. A signature stage offers the payload as a
      download with its SHA-256, and one field for the signature the operator
      made on the workstation (tools/operator_sign.py); the node holds no key.
@@ -4029,6 +4030,12 @@
     knowledge: "知識（Knowledge Lite）の信頼を新しい構成に合わせて登録し直します。前の登録は消さずに残します。",
     verify: "今回の起動で動かす許可が出たサービスを確かめて、組み直しを終えます。何も変えません。"
   };
+  function rcRenewAsk(reboot) {
+    return "守りの承認を作り直し、今の承認と入れ替えます。ネットワークの役割と署名済みのコミッショニングは変えません。" +
+      "管理用の端末での署名が 1 回と、装置の再起動が 2 回あります（" +
+      (reboot === "automatic" ? "再起動は装置が自動で行います" : "再起動はこの画面の案内に従って手で行います") +
+      "）。承認を入れ替える前なら「取りやめる」で今の承認のまま元に戻せます。";
+  }
   var RC_CANCEL_ASK = "組み直しを取りやめ、作りかけの構成を捨てて元の構成に戻します。今の承認はそのままです。";
   var RC_HELPER_ABSENT = "この装置には組み直しの処理を実行する仕組みが入っていません。組み直しが必要なことを管理者に伝えてください。";
   var RC_WORKING = "この段を処理しています。終わるまでこの画面のまま待ってください（数分かかることがあります）。";
@@ -4086,7 +4093,7 @@
     if (rc.busy) { return; }
     var body = {};
     if (kind === "start") {
-      body = { mode: "full" };
+      body = { mode: stage === "renew" ? "renew" : "full" };
     } else if (kind === "next") {
       body = { stage: stage };
       if (RC_SIGNED_BY[stage] && run && run.awaiting && run.awaiting.purpose === RC_SIGNED_BY[stage]) {
@@ -4191,7 +4198,6 @@
     var rc = state.ops.rc, d = rc.data, run = rcRun();
     if (!d) { return null; }  // a load failure is said once, on the network roles card
     var running = rcRunning();
-    if (!d.needed && !running && !(run && run.unreadable) && !rc.result) { return null; }
     var box = el("article", "card wide rc-card tone-" + (running || d.needed ? "warn" : "info"));
     box.appendChild(el("h3", null, "守りの組み直し（再コミッショニング）"));
     if (d.needed && typeof d.roles_confirmed_at === "string") {
@@ -4231,7 +4237,30 @@
         }
       }
       box.appendChild(actions);
-    } else if (d.needed) {
+    } else if (!d.needed) {
+      box.appendChild(el("p", null, d.needed === false
+        ? (typeof d.roles_confirmed_at === "string"
+          ? "ネットワークの役割は " + recordTime(d.roles_confirmed_at) + " に確定したものが、署名済みのコミッショニングに反映済みです。"
+          : "この画面ではネットワークの役割を変えていないので、署名済みのコミッショニングを組み直す必要はありません。")
+        : "役割の変更の記録を読めなかったので、組み直しが必要かどうかはわかりません。"));
+      if (typeof d.last_completed_at === "string") { box.appendChild(el("p", "small", "前回の組み直しの完了：" + recordTime(d.last_completed_at))); }
+      if (d.helper !== "available") {
+        box.appendChild(el("p", "banner", rcResultText("recommission_helper_absent")));
+      } else if (d.net_pending) {
+        box.appendChild(el("p", null, rcResultText("net_pending")));
+      } else if (rc.busy) {
+        box.appendChild(el("p", "op-busy", "始めています…"));
+      } else if (rc.asking === "renew") {
+        var renew = el("div", "op-confirm");
+        add(renew, el("p", "op-ask", rcRenewAsk(d.reboot)),
+          opButton("更新を始める", "primary", "rc-renew-yes", function () { rcAct("start", "renew"); }),
+          opButton("やめる", null, "rc-renew-no", function () { state.ops.rc.asking = null; repaint(); }));
+        box.appendChild(renew);
+      } else {
+        box.appendChild(el("p", "small", "守りの承認だけを作り直すときは「承認を更新」を押します。"));
+        box.appendChild(opButton("承認を更新", "op-press", "rc-renew", function () { state.ops.rc.asking = "renew"; state.ops.rc.result = null; repaint(); }));
+      }
+    } else {
       if (d.helper !== "available") {
         box.appendChild(el("p", "banner", RC_HELPER_ABSENT));
       } else if (d.net_pending) {

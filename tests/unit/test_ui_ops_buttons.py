@@ -93,7 +93,7 @@ def _model(tmp_path: Path) -> Path:
 
 
 @pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
-@pytest.mark.parametrize("mode,expected", [("live", 24), ("demo", 8), ("net", 32), ("recommission", 19),
+@pytest.mark.parametrize("mode,expected", [("live", 24), ("demo", 8), ("net", 32), ("recommission", 24),
                                            ("bw", 25), ("mio", 25)])
 def test_operation_buttons_against_a_stub_dom(tmp_path, mode, expected):
     out = subprocess.run(
