@@ -179,10 +179,11 @@ D6. **Privileges.** No unit runs as root, none holds a capability.
 | `azazel-mio-advised.service` | `azmioadvice` | `AF_UNIX AF_INET` | `IPAddressDeny=any`, `IPAddressAllow=localhost`; connects to `127.0.0.1:11434` only (an IP literal, no name resolution, no proxy, no redirect) | `azincident-recent` (read the recent snapshot only; Q3), `azknowledge-read` (Lite read socket) | its ledger and its status snapshot |
 | `azazel-mio-modeld.service` (slice 3) | `azmiomodel` | `AF_UNIX AF_INET` (`AF_NETLINK` only if the runtime needs it; decided on measurement) | `IPAddressDeny=any`, `IPAddressAllow=localhost`; listens on `127.0.0.1:11434` | none | its model directory |
 
-`azmioadvice` is not a member of `azazel-operator` (Q3). The explainer's
-recent-snapshot directory is group `azincident-recent`, a read-only group
-whose only member is `azmioadvice`; the operator snapshots keep reaching the
-UI through `azazel-operator` as before. `azmioadvice` is also added to the
+`azmioadvice` is not a member of `azazel-operator` (Q3). The explainer
+writes a byte-identical copy of its recent snapshot into
+`/var/lib/azazel/run/incident-recent-advice` (`azexplain:azincident-recent`,
+2750; the file 0640), a leaf whose read-only group only the advice unit
+carries; the operator snapshot and its group are unchanged. `azmioadvice` is also added to the
 daemon accounts every operator socket refuses (`principal.DAEMON_ACCOUNTS`).
 
 D7. **Off by default, and apart from first light.** Both units are governed:
