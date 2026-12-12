@@ -164,6 +164,11 @@ DAEMON_ACCOUNTS = tuple(dict.fromkeys((
     # The operations service (ADR-0028): neither a service nor an operator
     # at any daemon.
     "azops",
+    # The Edge-directed decoy's parts (ADR-0029): never an operator.
+    "azdecoyshape",
+    "azlure",
+    "azwanids",
+    "azdecoyproof",
 )))
 
 #: Who may reach a daemon socket at all.
