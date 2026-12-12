@@ -9,7 +9,11 @@
 [Unit]
 Description=Azazel-Nexus decoy listener (http, port 18080)
 Documentation=https://github.com/01rabbit/Azazel-Nexus/blob/main/docs/deception.md
+DefaultDependencies=no
+After=azazel-activated.service
 ConditionPathExists=/run/azazel-activation/granted/azazel-decoy.service
+Before=shutdown.target
+Conflicts=shutdown.target
 
 [Socket]
 ListenStream=18080

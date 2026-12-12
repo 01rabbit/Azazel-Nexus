@@ -1418,6 +1418,28 @@ units, and neither file is one of them.
   free exception text in `still_unreachable` and `could_not_mask`. A VM
   rehearsal without a grant (2026-10-22) showed that path; it is not
   hardware evidence.
+
+  *Changed (2026-12-12, after the pilot machine hit it: an operator's
+  `systemctl start` after a `granted=11` pass; ADR-0028's
+  `service.restart` takes the same path).* One pass per boot: before
+  removing anything, the pass checks, read-only, whether this boot's grant
+  is in force. That holds when the pass summary is the controller's own
+  file of this boot id and names at least one unit, the markers present are
+  exactly those units, the activation ledger verifies whole and the record
+  the summary names is that pass's `activation.inputs_incomplete` with the
+  same markers, every governed unit without a marker is positively
+  inactive, and at least one marked unit is active. Then it appends
+  `activation.earlier_pass_in_force` (markers, active units, the earlier
+  record's sequence), sends READY and exits 0 without masking, unmasking,
+  reloading or removing anything; a record that cannot be appended fails
+  the start without READY and still changes nothing. Any doubt runs the
+  full pass above, unchanged (a running unit without a marker still ends
+  in `RollbackFailed`). A soft-reboot stops every unit, so no marked unit
+  is active when the controller runs and L-7 is unaffected.
+  `RemainAfterExit=yes` was not used: the owner-adopted controller
+  lifetime excludes it (`test_runtime_bootstrap_lifetime.py`). Pinned by
+  `tests/unit/test_runtime_activated_same_boot.py`; *implemented*, not
+  yet run on the target hardware.
 - **M-6: Edge health is trust in `azprobe`** (§8.1). The probe result is
   accepted when it is owned by `azprobe` (or root) and not group or world
   writable, so
