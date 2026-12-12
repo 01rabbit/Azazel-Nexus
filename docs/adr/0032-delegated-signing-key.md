@@ -1,8 +1,9 @@
 # ADR-0032 · A delegated, scoped, short-lived signing key for console re-commissioning
 
-Status: **proposed (2026-12-12).** Design only; nothing in it is built, and
-nothing may be built before the owner accepts it. The owner's questions are
-at the end.
+Status: **accepted (2026-12-12), to be built after first light (#478).**
+Design only; nothing in it is built. The owner's decisions are under
+"Owner decisions"; where they narrow the proposal below, the decisions win.
+Until it is built, ADR-0031 D1 (a) stays the only way to sign.
 
 ## Context
 
@@ -223,3 +224,30 @@ using a delegation elsewhere. The honest statement is that (c1) turns
 5. Order: build this after first light (#478), or the `activation`-only
    slice before it?
 6. Later: hold the node key in the TPM once the pilot's TPM use is designed?
+
+## Owner decisions (2026-12-12)
+
+The owner accepted the recommendation on each question.
+
+1. **Purposes: `activation` only.** `commissioning` and
+   `commissioning-proposal` stay signed off the node with the enrolled key
+   (ADR-0031 D1 (a)). A renewal needs no round trip; a full run needs two.
+2. **Window and uses:** at most 2 hours for a per-run delegation and 24 hours
+   for a standing one; each may be used once per purpose.
+3. **Both kinds**, the standing (S) delegation limited to `activation`.
+   (With decision 1 both kinds carry `activation` only.)
+4. **Visibility: display and record only.** Every delegated use is shown in
+   status and the console (D5) and recorded in the ops ledger; no
+   acknowledgement step after a use.
+5. **Order: after first light.** First light uses ADR-0031 D1 (a) only; this
+   ADR does not widen it, and no slice is built before #478 closes.
+6. **TPM:** hold the node key in the TPM, after the pilot's TPM use is
+   designed. The 2026-12-12 incident (a Secure Boot database update changed
+   PCR 7 and the commissioning volume did not unlock; see
+   [operations](../operations.md#firmware-and-secure-boot-updates-on-a-tpm-bound-node))
+   is an input to that design.
+
+What this trades, restated for the decided scope: inside a delegation's
+window, an attacker with root on the node can produce one activation
+approval for this node; it cannot produce a commissioning or a proposal, and
+outside the window it cannot produce anything.
