@@ -48,6 +48,7 @@ process or writes a file, and nothing here decides anything.
 
 from __future__ import annotations
 
+import functools
 import json
 import math
 import re
@@ -1044,7 +1045,20 @@ def _mio_status(now, reader: str = "operator") -> dict:
     return section
 
 
-def _services(now, reader: str = "operator") -> dict:
+#: The grantable unit that runs once and exits. Inactive after a successful
+#: run looks the same as inactive with no job, so its own result tells them
+#: apart: a probe result written in this boot means the boot started it.
+PROBE_UNIT = "azazel-edge-probed.service"
+
+
+def _ran_this_boot(edge, current_boot: Optional[str]) -> frozenset:
+    probe = getattr(edge, "probe", None) if edge is not None else None
+    if probe is None or not probe.from_boot(current_boot):
+        return frozenset()
+    return frozenset({PROBE_UNIT})
+
+
+def _services(now, reader: str = "operator", ran_this_boot: frozenset = frozenset()) -> dict:
     from . import operator_snapshots as snap
     from .runtime_paths import units_status_path
 
@@ -1060,9 +1074,10 @@ def _services(now, reader: str = "operator") -> dict:
     section["source"]["reader"] = "systemd_bus.UnitStatesReader (read-only)"
     # Granted by this boot's pass, read, and inactive: the boot queued no
     # start job, or the unit stopped. An observation only; nothing starts it.
+    # A one-shot unit whose result shows it ran in this boot is not counted.
     section["granted_not_started"] = None
     if _fresh(section) and section["snapshot"]["granted"] is not None:
-        granted = set(section["snapshot"]["granted"])
+        granted = set(section["snapshot"]["granted"]) - ran_this_boot
         section["granted_not_started"] = [
             u["unit"] for u in section["snapshot"]["units"]
             if u["unit"] in granted and u["status"] == "read" and u["active_state"] == "inactive"]
@@ -1214,6 +1229,7 @@ def build(
     audit_seen: Optional[list] = None,
     probe: str = "not_read",
     boot_id: str = "not_read",
+    current_boot: Optional[str] = None,
     preamble: str = "",
     reader: str = "operator",
 ) -> StatusView:
@@ -1224,7 +1240,8 @@ def build(
     integration broker has always been asked at. `audit_seen` is the list
     `cli._health_reports` appended auditd's snapshot to, so the `audit` line
     and its source come from one read. `probe` and `boot_id` are fixed codes
-    for what reading the probe result and this boot's id came to; `preamble`
+    for what reading the probe result and this boot's id came to, and
+    `current_boot` is that id itself (`None` when not read); `preamble`
     is the text the command printed about them, which only a terminal shows.
     `reader` picks which copy of the operator snapshots is read: the operator
     group's leaves, or the read-only UI's copies (ADR-0007).
@@ -1278,7 +1295,8 @@ def build(
         "health": _health(report, audit_seen, now, terminal),
         "knowledge_status": _guarded_section(_knowledge_status, now, reader),
         "mio_status": mio_status,
-        "services": _guarded_section(_services, now, reader),
+        "services": _guarded_section(
+            functools.partial(_services, ran_this_boot=_ran_this_boot(edge, current_boot)), now, reader),
         "storage": storage,
         "noc": _guarded_section(_noc, now, reader),
         "resources": _guarded_section(_resources, now),
