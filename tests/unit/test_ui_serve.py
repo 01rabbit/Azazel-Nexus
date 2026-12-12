@@ -746,7 +746,9 @@ def test_the_page_script_writes_text_only():
     assert set(re.findall(r"request\(\"(?:GET|POST)\", \"([^\"]+)\"", script)) == {
         "/api/session", "/api/view", "/api/login", "/api/logout", "/static/labels.json",
         # The operations ADR-0028 allows (test_ui_ops_buttons.py pins them to ops_contract).
-        "/api/ops/service-restart", "/api/ops/ap-details", "/api/ops/records"}
+        "/api/ops/service-restart", "/api/ops/ap-details", "/api/ops/records",
+        "/api/ops/net-state", "/api/ops/net-plan", "/api/ops/net-apply", "/api/ops/net-confirm",
+        "/api/ops/net-rollback"}
 
 
 def test_the_page_has_no_inline_code_style_or_outside_resource():

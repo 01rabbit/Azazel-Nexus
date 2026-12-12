@@ -1,4 +1,4 @@
-// Drives the real app.js through the console's operations (ADR-0028 D6 b, D7) against a
+// Drives the real app.js through the console's operations (ADR-0028 D6 a, D6 b, D7) against a
 // stub DOM and a scripted fetch. Prints one JSON object of named checks (true = held).
 // Usage: node ui_ops_harness.js app.js labels.json model.json
 const fs = require("fs"), vm = require("vm");
@@ -97,7 +97,8 @@ const res = {};
     routes["/api/ops/records"] = () => ok(RECORDS);
     press(buttons("sustainment", "再起動")[0]);
     await flush();
-    res.first_press_sends_nothing = opsCalls().length === 0;
+    // (The network state is read with the view on every screen; that GET is not an operation.)
+    res.first_press_sends_nothing = opsCalls().filter(c => c.method === "POST").length === 0;
     const ask = findAll(panel("sustainment"), x => x.className === "op-ask")[0];
     res.confirmation_says_what_changes_and_how_undone = !!ask && /edge-intaked/.test(ask.textContent) && /起動し直します/.test(ask.textContent) && /元に戻す/.test(ask.textContent);
     res.no_typed_word = findAll(panel("sustainment"), x => x.tag === "input").length === 0;
@@ -171,10 +172,154 @@ const res = {};
     doc.getElementById("logout").ls.click(); await flush();
     res.logout_drops_passphrase = allText().indexOf(PASS) < 0;
     res.never_logged = said.every(s => s.indexOf(PASS) < 0) && said.length === 0;
+  } else if (mode === "net") {
+    // Network roles (D6 a, D7) against a scripted az-opsd that keeps a pending apply.
+    await boot("live");
+    const NOTES = LABELS.ops.net_notes;
+    const dev = (name, label, kind, extra) => Object.assign({ interface: name, label: label, kind: kind, carrier: true,
+      operstate: "up", bridge_port: false, ipv4: [], management: false, permaddr: "HW-SENTINEL" }, extra || {});
+    const DEVICES = [dev("eth0", "本体 LAN", "builtin-wired", { management: true, ipv4: ["192.0.2.10/24"] }),
+      dev("eth1", "USB LAN", "usb-wired", { bridge_port: true }), dev("wlan0", "本体 Wi-Fi", "builtin-wifi"),
+      dev("wlan1", "USB Wi-Fi", "usb-wifi", { carrier: null })];
+    const srv = { current: { eth0: "external", eth1: "internal", wlan0: "internal", wlan1: "unused" }, pending: null, appliedAt: 0 };
+    const left = () => Math.max(0, 180 - Math.floor((clock - srv.appliedAt) / 1000));
+    let fresh = true;
+    routes["/api/ops/net-state"] = () => ok({ code: "net_state_read", message: SENT.net_state_read, data: {
+      devices: DEVICES, current_roles: Object.assign({}, srv.current), ap_interface: "wlan0",
+      bridge: { name: "br0", exists: true, address: "198.51.100.1/24" }, edge_gateway_rules: true,
+      role_labels: LABELS.ops.net_roles, rollback_seconds: 180,
+      pending: srv.pending ? { applied_at: "t", deadline_at: "t", remaining_seconds: left(), roles: srv.pending } : null } });
+    const planFor = roles => {
+      const ext = Object.keys(roles).filter(k => roles[k] === "external");
+      const errors = ext.length === 1 ? [] : [{ code: "external_count", interface: null, message: "x" }];
+      const warnings = roles.eth0 !== "external" ? [{ code: "management_cut", interface: "eth0", message: "x" }] : [];
+      warnings.push({ code: "edge_gateway_rules", interface: null, message: "x" }, { code: "until_reboot", interface: null, message: "x" });
+      return { plan: "digest-" + ext.join("+"), roles: [], errors: errors, warnings: warnings,
+        steps: ["/usr/sbin/nft -f -"], ruleset: "", rollback_seconds: 180 };
+    };
+    routes["/api/ops/net-plan"] = o => { const p = planFor(JSON.parse(o.body).roles);
+      return ok({ code: p.errors.length ? "net_plan_blocked" : "net_plan_ready", message: "x", data: p }); };
+    routes["/api/ops/net-apply"] = o => {
+      if (!fresh) { return { status: 403, body: { code: "login_again", message: SENT.login_again } }; }
+      const b = JSON.parse(o.body); srv.pending = b.roles; srv.appliedAt = clock;
+      return ok({ code: "net_applied", message: SENT.net_applied, request_id: "r20", data: { remaining_seconds: 180, deadline_at: "t", plan: b.plan } }); };
+    routes["/api/ops/net-confirm"] = () => { srv.current = srv.pending; srv.pending = null;
+      return ok({ code: "net_confirmed", message: SENT.net_confirmed, request_id: "r21" }); };
+    routes["/api/ops/net-rollback"] = () => { srv.pending = null; return ok({ code: "net_rolled_back", message: SENT.net_rolled_back, request_id: "r22" }); };
+    routes["/api/ops/records"] = () => ok(RECORDS);
+    doc.getElementById("tab-noc").ls.click(); await flush();
+    const card = () => findAll(panel("noc"), x => x.tag === "article" && /\bnet-card\b/.test(x.className))[0];
+    const row = label => findAll(card(), x => x.tag === "li" && /\bnet-device\b/.test(x.className) && x.children[0].children[0].textContent === label)[0];
+    const sel = label => findAll(row(label), x => x.tag === "select")[0];
+    const pick = async (label, role) => { const s = sel(label); s.value = role; s.ls.change(); await flush(); };
+    const posts = path => calls.filter(c => c.path === path && c.method === "POST");
+    const netButtons = caption => findAll(card(), x => x.tag === "button" && x.textContent === caption);
+    res.state_read_on_entering_noc = calls.some(c => c.path === "/api/ops/net-state" && c.method === "GET");
+    res.selectors_preset_to_current_roles = sel("本体 LAN").value === "external" && sel("USB LAN").value === "internal" &&
+      sel("本体 Wi-Fi").value === "internal" && sel("USB Wi-Fi").value === "unused";
+    res.labels_kind_and_small_interface_shown = /本体・有線/.test(card().textContent) && findAll(card(), x => x.className === "net-if" && x.textContent === "eth1").length === 1;
+    res.ap_radio_not_changeable = sel("本体 Wi-Fi").disabled === true && sel("USB LAN").disabled === false;
+    res.edge_gateway_warning_plain = card().textContent.indexOf(NOTES.edge_gateway_rules) >= 0;
+    res.no_plan_without_a_change = posts("/api/ops/net-plan").length === 0 && netButtons("反映").length === 0;
+    // A change is checked at once: one plan POST, with the session's token, nothing applied.
+    await pick("本体 LAN", "internal");
+    const p1 = posts("/api/ops/net-plan");
+    res.plan_on_change = p1.length === 1 && p1[0].csrf === "c" &&
+      JSON.stringify(JSON.parse(p1[0].body)) === JSON.stringify({ roles: { eth0: "internal", eth1: "internal", wlan0: "internal", wlan1: "unused" } });
+    res.blocked_plan_shows_error_and_no_apply = card().textContent.indexOf(NOTES.external_count) >= 0 && netButtons("反映").length === 0;
+    await pick("USB LAN", "external");
+    res.ready_plan_notes_name_the_device = posts("/api/ops/net-plan").length === 2 &&
+      card().textContent.indexOf("本体 LAN：" + NOTES.management_cut) >= 0 && card().textContent.indexOf(NOTES.until_reboot) >= 0 &&
+      netButtons("反映").length === 1;
+    res.one_press_rechecks = (press(netButtons("確認")[0]), await flush(), posts("/api/ops/net-plan").length === 3);
+    // 反映: one press opens one confirmation and sends nothing.
+    press(netButtons("反映")[0]); await flush();
+    const ask = findAll(card(), x => x.className === "op-ask")[0];
+    res.apply_first_press_sends_nothing = posts("/api/ops/net-apply").length === 0;
+    res.apply_confirmation_says_change_timeout_and_restart = !!ask && /本体 LAN を「外部（上流）」から「内部」に/.test(ask.textContent) &&
+      /USB LAN を「内部」から「外部（上流）」に/.test(ask.textContent) && /3 分以内/.test(ask.textContent) &&
+      /自動で元の割り当てに戻ります/.test(ask.textContent) && /再起動すると前の割り当てに戻ります/.test(ask.textContent);
+    await advance(5000);
+    res.apply_confirmation_survives_repaint = netButtons("反映する").length === 1;
+    // An old login: the one sentence, nothing pending, the same button again.
+    fresh = false;
+    press(netButtons("反映する")[0]); await flush();
+    res.login_again_sentence = card().textContent.indexOf(SENT.login_again) >= 0 && netButtons("確定").length === 0 && netButtons("反映").length === 1;
+    fresh = true;
+    press(netButtons("反映")[0]); await flush();
+    press(netButtons("反映する")[0]); await flush();
+    const applies = posts("/api/ops/net-apply");
+    res.apply_one_post_with_roles_and_digest = applies.length === 2 && applies[1].csrf === "c" &&
+      JSON.stringify(JSON.parse(applies[1].body)) === JSON.stringify({ roles: { eth0: "internal", eth1: "external", wlan0: "internal", wlan1: "unused" }, plan: "digest-eth1" });
+    res.applied_sentence_and_countdown = card().textContent.indexOf(SENT.net_applied) >= 0 &&
+      findAll(card(), x => x.className === "net-clock")[0].textContent === "残り 3分00秒";
+    res.pending_hides_selectors = findAll(card(), x => x.tag === "select").length === 0 && netButtons("確定").length === 1 && netButtons("元に戻す").length === 1;
+    await advance(1000);
+    res.countdown_ticks = findAll(card(), x => x.className === "net-clock")[0].textContent === "残り 2分59秒";
+    // The bar above every screen (owner, 2026-12-12): another screen shows it, with 確定 and a way to NOC.
+    const bar = () => doc.getElementById("net-bar");
+    const barButtons = caption => findAll(bar(), x => x.tag === "button" && x.textContent === caption);
+    doc.getElementById("tab-soc").ls.click(); await flush();
+    res.bar_visible_on_another_screen = bar().hidden === false && /ネットワークの割り当てを確定待ち/.test(bar().textContent) &&
+      /残り 2分5\d秒/.test(bar().textContent) && barButtons("確定").length === 1 && barButtons("NOC で確かめる").length === 1;
+    await advance(1000);
+    res.bar_counts_down = /残り 2分5[0-8]秒/.test(bar().textContent);
+    press(barButtons("NOC で確かめる")[0]); await flush();
+    res.bar_leads_to_noc = !panel("noc").hidden && netButtons("確定").length === 1;
+    // 確定: one press, no confirmation.
+    press(netButtons("確定")[0]); await flush();
+    const confirms = posts("/api/ops/net-confirm");
+    res.confirm_one_press = confirms.length === 1 && confirms[0].csrf === "c" && confirms[0].body === "{}";
+    res.confirmed_sentence_and_new_roles = card().textContent.indexOf(SENT.net_confirmed) >= 0 &&
+      sel("USB LAN").value === "external" && sel("本体 LAN").value === "internal" && netButtons("確定").length === 0;
+    res.bar_gone_after_confirm = bar().hidden === true && bar().textContent === "";
+    // Another apply, confirmed from the bar on another screen with one press.
+    await pick("USB Wi-Fi", "external"); await pick("USB LAN", "unused");
+    press(netButtons("反映")[0]); await flush(); press(netButtons("反映する")[0]); await flush();
+    doc.getElementById("tab-sustainment").ls.click(); await flush();
+    press(barButtons("確定")[0]); await flush();
+    res.confirm_from_bar_one_press = posts("/api/ops/net-confirm").length === 2 && posts("/api/ops/net-confirm")[1].csrf === "c" &&
+      bar().hidden === true && srv.pending === null;
+    // Back to the earlier roles for the rest.
+    doc.getElementById("tab-noc").ls.click(); await flush();
+    await pick("USB LAN", "external"); await pick("USB Wi-Fi", "unused");
+    press(netButtons("反映")[0]); await flush(); press(netButtons("反映する")[0]); await flush();
+    press(netButtons("確定")[0]); await flush();
+    // Another apply, undone with one press.
+    await pick("USB Wi-Fi", "external"); await pick("USB LAN", "unused");
+    press(netButtons("反映")[0]); await flush(); press(netButtons("反映する")[0]); await flush();
+    press(netButtons("元に戻す")[0]); await flush();
+    const rollbacks = posts("/api/ops/net-rollback");
+    res.rollback_one_press = rollbacks.length === 1 && rollbacks[0].csrf === "c" && card().textContent.indexOf(SENT.net_rolled_back) >= 0 &&
+      sel("USB LAN").value === "external" && sel("USB Wi-Fi").value === "unused";
+    // No confirmation: the countdown ends, the page says so and reads the state again.
+    await pick("USB Wi-Fi", "external"); await pick("USB LAN", "unused");
+    press(netButtons("反映")[0]); await flush(); press(netButtons("反映する")[0]); await flush();
+    await advance(180000);
+    res.countdown_end_said = /時間切れのため、自動で元の割り当てに戻しています/.test(card().textContent);
+    srv.pending = null;  // az-opsd reverted it by itself
+    await advance(5000); await advance(5000);  // the next tick, then the read 5 s after it
+    res.revert_seen_after_reload = /確定を待っていた変更はなくなりました/.test(card().textContent) && sel("USB LAN").value === "external";
+    res.bar_gone_after_revert = bar().hidden === true;
+    // A reload restores the bar from net-state, with the server's remaining time.
+    await pick("USB Wi-Fi", "external"); await pick("USB LAN", "unused");
+    press(netButtons("反映")[0]); await flush(); press(netButtons("反映する")[0]); await flush();
+    doc.getElementById("tab-loop").ls.click(); await flush();
+    await advance(30000);
+    timers = [];
+    Object.keys(nodes).forEach(k => { delete nodes[k]; });
+    ["integrated", "soc", "noc", "loop", "sustainment", "recovery"].forEach(n => { doc.getElementById("tab-" + n); doc.getElementById("panel-" + n); });
+    vm.runInContext(fs.readFileSync(jsPath, "utf8"), sandbox);
+    listeners.DOMContentLoaded(); await flush();
+    res.reload_restores_bar = !panel("loop").hidden && bar().hidden === false && /残り 2分(2[5-9]|30)秒/.test(bar().textContent) &&
+      barButtons("確定").length === 1;
+    res.no_hardware_address_in_dom = !/HW-SENTINEL/.test(allText()) && !/([0-9a-f]{2}[:-]){5}[0-9a-f]{2}/i.test(allText());
+    res.never_logged = said.length === 0;
   } else if (mode === "demo") {
     await boot("fixture");
     const demo = () => ({ status: 409, body: { code: "demo_no_operations", message: SENT.demo_no_operations } });
     routes["/api/ops/service-restart"] = demo; routes["/api/ops/ap-details"] = demo; routes["/api/ops/records"] = demo;
+    routes["/api/ops/net-state"] = demo;
     press(buttons("sustainment", "再起動")[0]); await flush();
     press(buttons("sustainment", "再起動する")[0]); await flush();
     const viewsBefore = calls.filter(c => c.path === "/api/view").length;
@@ -186,6 +331,11 @@ const res = {};
     res.demo_ap_sentence_only = panel("noc").textContent.indexOf(SENT.demo_no_operations) >= 0 &&
       findAll(panel("noc"), x => x.className === "qr-d").length === 0 && buttons("noc", "接続情報を表示").length === 1 &&
       calls.filter(c => c.path === "/api/ops/records").length === 0;
+    const netCard = findAll(panel("noc"), x => x.tag === "article" && /\bnet-card\b/.test(x.className))[0];
+    res.demo_net_sentence_only = !!netCard && netCard.textContent.indexOf(SENT.demo_no_operations) >= 0 &&
+      findAll(netCard, x => x.tag === "select" || x.tag === "button").length === 0 &&
+      calls.filter(c => c.path.indexOf("/api/ops/net-") === 0 && c.method === "POST").length === 0;
+    res.demo_never_shows_the_bar = doc.getElementById("net-bar").hidden !== false && doc.getElementById("net-bar").textContent === "";
     doc.getElementById("tab-recovery").ls.click(); await flush();
     res.demo_records_sentence = panel("recovery").textContent.indexOf(SENT.demo_no_operations) >= 0;
   }
