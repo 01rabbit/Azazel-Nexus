@@ -32,7 +32,7 @@ const T = id => doc.getElementById(id).textContent;
 // The page's screens (ADR-0019). The environment may name others; the checks
 // themselves do not change.
 const env = process.env;
-const PANELS = (env.UI_PANELS || "integrated,soc,noc,loop,sustainment,recovery").split(",");
+const PANELS = (env.UI_PANELS || "integrated,soc,noc,loop,sustainment,recovery,mio").split(",");
 const OBS_PANELS = (env.UI_OBSERVATION_PANELS || "soc,noc").split(",");
 const SOC_PANEL = env.UI_SOC_PANEL || "soc";
 const LAYOUT_ON = env.UI_LAYOUT_ON || "全件をカードで表示";   // shown while the incident table is on

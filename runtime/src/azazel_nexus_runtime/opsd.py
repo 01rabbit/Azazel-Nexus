@@ -16,6 +16,11 @@ no unit name or path taken from a request beyond a member of a fixed list;
 the network verbs run `/usr/sbin/ip` and `/usr/sbin/nft` with argument
 vectors built from validated interface names.
 
+It writes one file outside its state leaf: the operator's M.I.O. settings
+(`ops_mio`, ADR-0028 D6 c), in a setgid `azops:azmioadvice` directory the
+advice unit reads. Those settings only narrow the root-owned model pins; this
+service cannot write the pins, a digest or an external route.
+
 Who may ask
 -----------
 `azazel-opsd.socket` (systemd) creates the socket `azops:azui 0660` in a
@@ -87,7 +92,7 @@ from typing import Callable, Mapping, Optional
 
 from azazel_nexus.audit import AuditChainBroken, AuditLedger, AuditUnavailable
 
-from . import ops_bandwidth, ops_netroles, ops_recommission
+from . import ops_bandwidth, ops_mio, ops_netroles, ops_recommission
 from .ops_contract import (
     FRESH_LOGIN_S,
     GOVERNED_RESTARTABLE_UNITS,
@@ -99,8 +104,8 @@ from .ops_contract import (
     VERBS as VERB_FRESHNESS,
 )
 
-__all__ = ["HOSTAPD_CONF", "OpsService", "OpsVerb", "bw_verbs", "main", "net_verbs", "peer_allowed",
-           "read_ap_details", "read_ap_interface", "recommission_verbs"]
+__all__ = ["HOSTAPD_CONF", "OpsService", "OpsVerb", "bw_verbs", "main", "mio_verbs", "net_verbs",
+           "peer_allowed", "read_ap_details", "read_ap_interface", "recommission_verbs"]
 
 LISTEN_FD = 3
 LEDGER_SCHEMA = "azazel-ops/v1"
@@ -376,6 +381,24 @@ def recommission_verbs(run: "ops_recommission.Recommission") -> list[OpsVerb]:
     ]
 
 
+def _mio_set_arguments(arguments: Mapping) -> dict:
+    try:
+        return ops_mio.validate_set(arguments)
+    except ops_mio.MioInvalid:
+        raise Invalid("arguments") from None
+
+
+def mio_verbs(settings: "ops_mio.MioSettings") -> list[OpsVerb]:
+    """`mio.settings.state`, `mio.settings.set` (D6 c, ADR-0030)."""
+
+    return [
+        OpsVerb("mio.settings.state", VERB_FRESHNESS["mio.settings.state"], _no_arguments,
+                lambda arguments: _outcome(settings.state(arguments)), recorded=False),
+        OpsVerb("mio.settings.set", VERB_FRESHNESS["mio.settings.set"], _mio_set_arguments,
+                lambda arguments: _outcome(settings.set(arguments))),
+    ]
+
+
 # -- the access point ----------------------------------------------------------
 
 
@@ -606,6 +629,10 @@ def production_recommission(ledger: AuditLedger) -> "ops_recommission.Recommissi
         reboot=production_reboot if installed else None)
 
 
+def production_mio_settings() -> "ops_mio.MioSettings":
+    return ops_mio.MioSettings(advice_granted=lambda: marker_present(ops_mio.ADVICE_UNIT))
+
+
 def production_verbs(ledger: AuditLedger,
                      net: Optional["ops_netroles.NetRoles"] = None,
                      recommission: Optional["ops_recommission.Recommission"] = None,
@@ -616,7 +643,8 @@ def production_verbs(ledger: AuditLedger,
     verbs = (restart_verb(UnitRestarter(), marker_present), ap_verb(read_ap_details),
              records_verb(ledger), *net_verbs(net or production_net_roles()),
              *recommission_verbs(recommission or production_recommission(ledger)),
-             *bw_verbs(bw or production_bandwidth()))
+             *bw_verbs(bw or production_bandwidth()),
+             *mio_verbs(production_mio_settings()))
     return {verb.name: verb for verb in verbs}
 
 

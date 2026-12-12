@@ -15,18 +15,20 @@ REPO = Path(__file__).resolve().parents[2]
 STATIC = REPO / "runtime" / "src" / "azazel_nexus_runtime" / "ui_static"
 
 
-def test_six_screens_with_soc_and_noc_side_by_side():
+def test_seven_screens_with_soc_and_noc_side_by_side():
     """The rail of the field console (owner, 2026-12-12): ダッシュボード first, then SOC,
-    NOC, 連携ループ, 持続 and 復旧. The dashboard keeps the id `integrated`."""
+    NOC, 連携ループ, 持続 and 復旧, and M.I.O. 設定 last, its own screen as on the field
+    console (ADR-0028 D6 c). The dashboard keeps the id `integrated`."""
     page = (STATIC / "index.html").read_text(encoding="utf-8")
     tabs = re.findall(r'role="tab" id="tab-([a-z]+)"', page)
-    assert tabs == ["integrated", "soc", "noc", "loop", "sustainment", "recovery"]
+    assert tabs == ["integrated", "soc", "noc", "loop", "sustainment", "recovery", "mio"]
     panels = re.findall(r'role="tabpanel" id="panel-([a-z]+)"', page)
     assert panels == tabs
     labels = json.loads((STATIC / "labels.json").read_text(encoding="utf-8"))
     assert list(labels["sections"]) == tabs
     script = (STATIC / "app.js").read_text(encoding="utf-8")
-    assert "var SCREENS = { integrated: integrated, soc: soc, noc: noc, loop: loopScreen, sustainment: sustainment, recovery: recovery };" in script
+    assert ("var SCREENS = { integrated: integrated, soc: soc, noc: noc, loop: loopScreen, sustainment: sustainment, recovery: recovery,\n"
+            "    mio: mioScreen };") in script
     # SOC and NOC digests share one two-column row on the integrated screen.
     assert "add(twin, socDigest(), nocDigest());" in script
     css = (STATIC / "app.css").read_text(encoding="utf-8")
@@ -298,7 +300,7 @@ def test_icons_are_decorative_and_always_sit_beside_a_word():
     assert 'svg.setAttribute("aria-hidden", "true")' in body
     assert "use.href.baseVal" in body and "return null" in body
     page = (STATIC / "index.html").read_text(encoding="utf-8")
-    for tab in ("integrated", "soc", "noc", "loop", "sustainment", "recovery"):
+    for tab in ("integrated", "soc", "noc", "loop", "sustainment", "recovery", "mio"):
         start = page.index(f'id="tab-{tab}"')
         assert 'class="tab-label"' in page[start:page.index("</button>", start)], tab
 

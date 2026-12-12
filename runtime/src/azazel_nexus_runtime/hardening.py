@@ -163,6 +163,10 @@ UI_LOGIN_DIRECTORY = "/var/lib/azazel/run/ui-login"
 #: enabled by the installer (`disable` in the preset).
 OPS_UNIT = "azazel-opsd.service"
 OPS_SOCKET = "azazel-opsd.socket"
+#: The operator's M.I.O. settings (ADR-0028 D6 c): az-opsd writes, the advice
+#: unit reads through its own group; the settings only narrow the root-owned
+#: pins (`mio_model_settings`).
+OPS_MIO_SETTINGS = "/var/lib/azazel/state/mio-settings"
 
 #: M.I.O. advice (ADR-0030 D3, D6): the one unit allowed an internet address
 #: family, `AF_INET` only, and only towards the model host on `127.0.0.1`
@@ -450,7 +454,9 @@ class ServiceProfile:
         has `AF_UNIX AF_NETLINK` and no `PrivateNetwork=` (a private
         namespace would hide the interfaces); `IPAddressDeny=any` still
         stands and no internet family is allowed. It writes only its state
-        leaf (the ledger and the pending network apply). It requires only
+        leaf (the ledger and the pending network apply) and, optionally, the
+        operator's M.I.O. settings leaf (`OPS_MIO_SETTINGS`, read by the
+        advice unit; the settings only narrow the root-owned pins). It requires only
         its own socket (`OPS_SOCKET`), is not governed (no grant marker),
         and has no `[Install]` section.
         """
@@ -465,8 +471,10 @@ class ServiceProfile:
                 "only, AF_UNIX AF_NETLINK only and the host's network namespace; "
                 "azops runs nothing else")
         if (self.read_write_paths != (OPS_STATE_DIRECTORY,)
-                or self.optional_read_write_paths or self.runtime_directory):
-            raise ValueError(f"{self.unit} writes only {OPS_STATE_DIRECTORY}")
+                or self.optional_read_write_paths != (OPS_MIO_SETTINGS,)
+                or self.runtime_directory):
+            raise ValueError(
+                f"{self.unit} writes only {OPS_STATE_DIRECTORY} and {OPS_MIO_SETTINGS}")
         if (self.after != (OPS_SOCKET,) or self.requires != (OPS_SOCKET,)
                 or self.binds_to or self.before or self.conflicts or self.conditions
                 or self.wanted_by or not self.default_dependencies):
@@ -1593,6 +1601,10 @@ OPS_PROFILES: tuple[ServiceProfile, ...] = (
         address_families=("AF_UNIX", "AF_NETLINK"),
         capability_bounding_set=("CAP_NET_ADMIN",),
         read_write_paths=(OPS_STATE_DIRECTORY,),
+        # The operator's M.I.O. settings (ADR-0028 D6 c), optional like a
+        # snapshot leaf: a node upgraded without re-running install.sh still
+        # starts, and saving the settings is refused there.
+        optional_read_write_paths=(OPS_MIO_SETTINGS,),
         after=(OPS_SOCKET,),
         requires=(OPS_SOCKET,),
         unit_type="simple",
@@ -1626,7 +1638,8 @@ OPS_PROFILES: tuple[ServiceProfile, ...] = (
             "through systemd's D-Bus, where a polkit rule allows azops exactly "
             "those restarts. It records every operation in a hash chain before "
             "and after it acts and refuses when it cannot. It writes only its "
-            "state leaf. Not governed and required by no unit: stopping it "
+            "state leaf and the operator's settings for the advice model, which "
+            "only narrow the root-owned model pins. Not governed and required by no unit: stopping it "
             "stops nothing else"
         ),
     ),

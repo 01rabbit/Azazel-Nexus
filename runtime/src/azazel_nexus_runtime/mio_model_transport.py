@@ -13,9 +13,11 @@ This module only carries M.I.O.'s compiled prompt to the model and its reply
 back, and authorizes the model:
 
 - **Deny by default.** A model is used only when the root-owned pin file
-  names it with its exact digest (`read_model_pins`). No file, a file that is
-  not root-owned or is a link, a malformed one, or a model outside
-  `ALLOWED_MODELS` means no model and M.I.O.'s model-free path.
+  names it with its exact digest (`read_model_pins`, in
+  `mio_model_settings`), and the operator's settings, if any, leave it in
+  (`mio_model_settings.narrow`). No file, a file that is not root-owned or is
+  a link, a malformed one, or a model outside `ALLOWED_MODELS` means no
+  model and M.I.O.'s model-free path.
 - **The digest is checked before and after each call**, against the host's
   own inventory, so a replaced model is refused even under the same name. A
   model the host marks remote (an Ollama cloud model) is never used.
@@ -32,13 +34,16 @@ from __future__ import annotations
 
 import http.client
 import json
-import os
 import re
-import stat
 import time
-from pathlib import Path
 
 from azazel_nexus.mio_advice import FALLBACK_REASONS
+
+# The pins are read by `mio_model_settings`, which the operations service
+# shares without this transport; they are named here as before.
+from .mio_model_settings import (
+    ALLOWED_MODELS, PIN_FILE, PINS_SCHEMA, ModelPins, PinsRefused, read_model_pins,
+)
 
 __all__ = [
     "ALLOWED_MODELS",
@@ -58,13 +63,6 @@ __all__ = [
 HOST = "127.0.0.1"
 PORT = 11434
 
-#: The root-owned pin file (ADR-0030 D4).
-PIN_FILE = "/etc/azazel/mio-advice/model-pins.json"
-PINS_SCHEMA = "azazel-nexus/mio-model-pins/v1"
-PINS_BYTES = 4096
-
-#: ADR-0022's allowlist. `qwen3.5:0.8b` stays out (its pilot observation).
-ALLOWED_MODELS = frozenset({"qwen3.5:2b", "qwen3:1.7b"})
 _REMOTE_WORDS = frozenset({"cloud", "remote"})
 _DIGEST = re.compile(r"[0-9a-f]{64}")
 
@@ -79,62 +77,6 @@ MAX_RESPONSE_BYTES = 256 * 1024
 NUM_PREDICT = 1536
 NUM_CTX = 6144
 KEEP_ALIVE = "30m"
-
-
-class PinsRefused(Exception):
-    """The pin file exists and is not acceptable."""
-
-
-class ModelPins:
-    """The models the pin file allows, in order, each with its digest."""
-
-    def __init__(self, models: tuple[tuple[str, str], ...]):
-        self.models = models
-
-
-def _root_owned(info: os.stat_result) -> bool:
-    return info.st_uid == 0 and not info.st_mode & (stat.S_IWGRP | stat.S_IWOTH)
-
-
-def read_model_pins(path: str | Path = PIN_FILE, *, owner_ok=_root_owned) -> ModelPins | None:
-    """The pinned models, None when the file is absent, `PinsRefused` otherwise.
-
-    `{"schema": PINS_SCHEMA, "models": [{"name": "qwen3.5:2b", "digest":
-    "<64 hex>"}]}`: one to two models from `ALLOWED_MODELS`, each once.
-    """
-    try:
-        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
-    except FileNotFoundError:
-        return None
-    except OSError:
-        raise PinsRefused("model_pins_refused") from None
-    try:
-        info = os.fstat(fd)
-        if not stat.S_ISREG(info.st_mode) or not owner_ok(info):
-            raise PinsRefused("model_pins_refused")
-        raw = os.read(fd, PINS_BYTES + 1)
-    finally:
-        os.close(fd)
-    try:
-        if len(raw) > PINS_BYTES:
-            raise ValueError
-        value = json.loads(raw.decode("utf-8"))
-        if type(value) is not dict or set(value) != {"schema", "models"} or value["schema"] != PINS_SCHEMA:
-            raise ValueError
-        models = value["models"]
-        if type(models) is not list or not 1 <= len(models) <= len(ALLOWED_MODELS):
-            raise ValueError
-        out = []
-        for item in models:
-            if (type(item) is not dict or set(item) != {"name", "digest"}
-                    or item["name"] not in ALLOWED_MODELS
-                    or type(item["digest"]) is not str or not _DIGEST.fullmatch(item["digest"])
-                    or any(item["name"] == name for name, _ in out)):
-                raise ValueError
-            out.append((item["name"], item["digest"]))
-    except (ValueError, UnicodeDecodeError, RecursionError):
-        raise PinsRefused("model_pins_refused") from None
-    return ModelPins(tuple(out))
 
 
 def _reject_constant(_value):

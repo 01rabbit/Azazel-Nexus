@@ -224,7 +224,10 @@ nothing wider:
   `IPAddressDeny=any`, for the model host on `127.0.0.1`; the runtime's one
   egress module is its transport (`mio_model_transport.py`). A model is used
   only when the root-owned pin file names it with its exact digest; otherwise
-  M.I.O.'s model-free path answers. It reads the explainer's recent
+  M.I.O.'s model-free path answers. The console's M.I.O. settings
+  (ADR-0028 D6 c, written by `az-opsd` as `azops`) may only narrow the pins:
+  fewer models, another order or none; never a model, a digest or a route
+  the pins do not allow. It reads the explainer's recent
   snapshot from its own copy (`/var/lib/azazel/run/incident-recent-advice`)
   through the read-only group `azincident-recent`; it is never a member of
   `azazel-operator`.

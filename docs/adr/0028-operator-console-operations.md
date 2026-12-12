@@ -158,6 +158,32 @@ registered defaults to 利用者 (`user`), not unlimited. Q5 the five fixed
 roles, accepted. Q6 the field console prototype's shaping on the pilot's
 `br0` is stopped at deployment (no code).
 
+### Implementation decisions (2026-12-12, M.I.O. settings, D6 c)
+
+D6 c is unblocked: ADR-0030 (accepted 2026-12-12) superseded ADR-0022 and
+brought M.I.O. advice into the product. The implementation PR follows the
+field console prototype's M.I.O. tab as its own screen.
+
+- The root-owned pin file (ADR-0030 D4) stays the allowlist and the digest
+  authority, and `az-opsd` stays `azops`. The operator's choice (route
+  `local` or `none`, and the order of the pinned models) is a separate file
+  `az-opsd` writes in a setgid `azops:azmioadvice` directory; the advice unit
+  intersects it with the pins and refuses it whole when it is not
+  `azops`-owned and private, a link, malformed, or names a model the pins do
+  not. The settings can never add a model, a digest or the external route.
+- The prototype's 「反映した設定で試す」 (a trial run on the demo incident) is
+  not carried over: it needs a way to start advice outside the governed unit.
+
+オーナーの決定（2026-12-12, PR #580）:
+
+- Q1. `mio.settings.set` needs the logged-in session only, not a fresh
+  login, as D4: advice cannot reach enforcement, and the settings only
+  narrow the pins.
+- Q2. No 「反映した設定で試す」 button now; a trial is designed anew with the
+  model host in ADR-0030 slice 3.
+- Q3. A settings file naming a model outside the pins stays refused whole
+  (no model), never partly used.
+
 ## Consequences
 
 - AGENTS.md, CONTRIBUTING.md, ADR-0019 and ADR-0021 are amended in the same

@@ -607,7 +607,8 @@
     "noc": "NOC（ネットワーク運用）",
     "loop": "連携ループ",
     "sustainment": "持続（作戦の持続）",
-    "recovery": "復旧（証拠と引継ぎ）"
+    "recovery": "復旧（証拠と引継ぎ）",
+    "mio": "M.I.O. 設定（助言に使うモデル）"
   },
   "keys": {
     "active_checks": "能動確認",
@@ -906,7 +907,9 @@
       "model_timeout": "モデルが時間内に答えなかった",
       "model_reply_refused": "モデルの返答の形が正しくない",
       "model_answer_rejected": "M.I.O. がモデルの答えを退けた",
-      "model_call_budget": "モデル呼び出しの回数の上限を超えた"
+      "model_call_budget": "モデル呼び出しの回数の上限を超えた",
+      "model_off_by_operator": "運用者が「モデルなし」を選んでいる",
+      "model_settings_refused": "運用者の設定ファイルを拒否した（モデルを使わない）"
     }
   },
   "basis_titles": {
@@ -960,7 +963,9 @@
       "recommission.start": "組み直しの開始",
       "recommission.next": "組み直しの段の実行",
       "recommission.payload": "署名用データの保存",
-      "recommission.cancel": "組み直しの取りやめ"
+      "recommission.cancel": "組み直しの取りやめ",
+      "mio.settings.state": "M.I.O. 設定の表示",
+      "mio.settings.set": "M.I.O. 設定の反映"
     },
     "results": {
       "restart_requested": "再起動を依頼したので、1分ほど待って状態の画面で動いているか確かめてください。",
@@ -1034,7 +1039,14 @@
       "recommission_cancel_failed": "取りやめの途中で失敗したので、すぐに管理者に連絡してください。",
       "recommission_not_running": "進めている組み直しはないので、画面を読み込み直してください。",
       "recommission_state_unreadable": "組み直しの記録を読めないので、管理者に連絡してください。",
-      "recommission_not_saved": "組み直しの状態を保存できず何も変えなかったので、管理者に連絡してください。"
+      "recommission_not_saved": "組み直しの状態を保存できず何も変えなかったので、管理者に連絡してください。",
+      "mio_settings_read": "助言に使うモデルの今の設定を表示しています。",
+      "mio_settings_saved": "反映したので、次のインシデントの助言からこの設定を使います（戻すときは前の設定を選んでもう一度反映してください）。",
+      "mio_external_not_available": "外部のモデルは使う許可の仕組みができるまで選べないので、端末内モデルかモデルなしを選んでください。",
+      "mio_no_pins": "使ってよいモデルの一覧（ピンのファイル）が置かれていないので、端末内モデルを使うには管理者に配置を頼んでください。",
+      "mio_pins_refused": "使ってよいモデルの一覧（ピンのファイル）を読めないので、管理者に確かめてもらってください。",
+      "mio_model_not_pinned": "選んだモデルは使ってよいモデルの一覧にないので、画面を読み込み直して一覧にあるモデルから選んでください。",
+      "mio_settings_not_saved": "設定を保存できず何も変えなかったので、管理者に連絡してください。"
     },
     "restartable": [
       "azazel-edge-intaked.service",

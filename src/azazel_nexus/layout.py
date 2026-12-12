@@ -358,6 +358,11 @@ LAYOUT = (
              owner="azexplain", group="azincident-recent"),
     PathSpec("/etc/azazel/mio-advice", 0o755,
              "root-owned M.I.O. model pins: allowed model names and exact digests"),
+    # The operator's M.I.O. settings (ADR-0028 D6 c): az-opsd writes them, the
+    # advice unit reads them through its own group. They only narrow the pins.
+    PathSpec("/var/lib/azazel/state/mio-settings", 0o2750,
+             "operator's M.I.O. settings: route and model order, never a digest",
+             owner="azops", group="azmioadvice"),
     PathSpec(
         "/var/lib/azazel/state/knowledge", 0o700,
         "Knowledge Lite daemon refusal records", owner="azknowledge",

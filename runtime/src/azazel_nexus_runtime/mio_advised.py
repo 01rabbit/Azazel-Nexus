@@ -10,8 +10,10 @@ names, and asks M.I.O.'s `AssistantCore` for advice. M.I.O. compiles every
 prompt, validates every model answer and falls back to its model-free path
 (ADR-0022 Decision 0). A model is used only through the pinned loopback
 transport (`mio_model_transport`) and only when the root-owned pin file names
-it with its digest; otherwise M.I.O. answers without one, and the record says
-why.
+it with its digest and the operator's settings, written by the operations
+service, leave it in (`mio_model_settings.narrow`: settings only narrow, and
+refused settings mean no model); otherwise M.I.O. answers without one, and
+the record says why.
 
 Every record that crosses between the loop's parts is offered to the loop
 protocol (`azazel_nexus.loop_protocol.admit`), which validates it with the
@@ -58,6 +60,7 @@ from azazel_nexus.mio_advice_ledger import RETENTION_BYTES, RETENTION_DAYS
 
 from .mio_advice_store import AdviceLedgerFull, AdviceStore
 
+from .mio_model_settings import SETTINGS_FILE, SettingsRefused, narrow, read_settings
 from .mio_model_transport import PIN_FILE, PinsRefused, TIMEOUT_S, open_transport, read_model_pins
 from .runtime_paths import ROOT, incident_recent_advice_path, ui_copy_path
 from .status_snapshot import UiCopy
@@ -137,7 +140,8 @@ class Advisor:
     """One advice ledger and the incidents it has already advised."""
 
     def __init__(self, root: Path = ROOT, *, mio=None, knowledge_lookup=None,
-                 pins_reader=read_model_pins, connection_factory=None,
+                 pins_reader=read_model_pins, settings_reader=read_settings,
+                 connection_factory=None,
                  now=_now, recent_path: Path | None = None, clock=time.time,
                  monotonic=time.monotonic, ui_path: Path | None = None):
         self.root = Path(root)
@@ -150,6 +154,7 @@ class Advisor:
         self.mio = mio
         self.knowledge_lookup = knowledge_lookup
         self.pins_reader = pins_reader
+        self.settings_reader = settings_reader
         self.connection_factory = connection_factory
         self.now = now
         self.seen: set[str] = set()
@@ -206,6 +211,14 @@ class Advisor:
             self.pins_state = "absent"
             return "none", None, "no_model_pins"
         self.pins_state = "loaded"
+        # The operator's settings (az-opsd) may only narrow the pins: fewer
+        # models, another order, or none. Refused settings mean no model.
+        try:
+            pins = narrow(pins, self.settings_reader(self.root / SETTINGS_FILE.lstrip("/")))
+        except SettingsRefused:
+            return "none", None, "model_settings_refused"
+        if pins is None:
+            return "none", None, "model_off_by_operator"
         transport, reason = open_transport(
             pins, unavailable=self.mio.MioModelUnavailable, schema_for=self.mio.schema_for,
             connection_factory=self.connection_factory)
