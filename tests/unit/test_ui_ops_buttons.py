@@ -5,7 +5,9 @@ most one confirmation, the refusal sentence, the saved-fixture demonstration,
 the passphrase dropped when the operator leaves the screen, a restart button
 only beside a unit from `ops_contract.RESTARTABLE_UNITS`, and the network role
 card on NOC (a plan on each change, apply with one confirmation, the countdown
-with confirm and undo, the fresh-login refusal, no hardware address). The
+with confirm and undo, the fresh-login refusal, no hardware address) with the
+pending bar above every screen (on another screen, after a reload, never in a
+demonstration). The
 static checks pin the labels to the contract the server uses.
 """
 
@@ -67,7 +69,7 @@ def _model(tmp_path: Path) -> Path:
 
 
 @pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
-@pytest.mark.parametrize("mode,expected", [("live", 24), ("demo", 5), ("net", 25)])
+@pytest.mark.parametrize("mode,expected", [("live", 24), ("demo", 6), ("net", 32)])
 def test_operation_buttons_against_a_stub_dom(tmp_path, mode, expected):
     out = subprocess.run(
         ["node", str(Path(__file__).with_name("ui_ops_harness.js")), str(STATIC / "app.js"),

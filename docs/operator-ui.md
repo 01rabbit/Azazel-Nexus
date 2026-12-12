@@ -388,10 +388,11 @@ changes nothing. After `net_applied` the page has 180 s to send
 ### Network roles on NOC (D6 a, D7)
 
 Status: **implemented, not verified** (stub DOM only, `ui_ops_harness.js`
-mode `net`). It is a card on NOC, not a seventh screen; the field console
-prototype had its own tab for it.
+mode `net`). It is a card on NOC, not a seventh screen (owner decision
+2026-12-12); the field console prototype had its own tab for it.
 
-The card reads `net-state` when NOC opens and every 30 s while it is shown.
+The card reads `net-state` when NOC opens; the page also reads it with the
+first view and every 30 s on any screen (for the bar below).
 Each physical device is one row: its Japanese label (本体 LAN, USB Wi-Fi …),
 its kind, its interface name in small type, whether a cable is in, whether it
 carries the management connection now, and a selector preset to the role the
@@ -418,6 +419,20 @@ pending apply is gone and this page did not confirm or undo it, it says so. A
 `login_again` refusal shows its sentence and leaves the chosen roles and the
 反映 button as they were. In a saved fixture the card shows only
 `demo_no_operations`.
+
+While an apply waits for 確定, a bar above the screen content shows on all
+six screens (owner decision 2026-12-12): 「ネットワークの割り当てを確定待ち　残り
+M分SS秒」, **確定** (one press, the same `net-confirm`) and, off NOC,
+**NOC で確かめる**. It is drawn from the last `net-state`, which the page
+reads with the first view and every 30 s on any screen, so it survives moving
+between screens and a reload, and az-opsd's pending apply decides when it
+goes (confirm, undo, automatic return, or none pending in `net-state`), not
+the page's own timer. A saved fixture has no `net-state` and never shows it.
+
+The uplink shown after a confirmed change of uplink is read back from the
+default route and the SSH peers, so it may still name the previous uplink
+while the default route does; this is to be checked on the pilot (not
+verified).
 
 ## Enabling it on a node
 

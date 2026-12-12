@@ -3237,6 +3237,7 @@
     var focusPanel = active && active.closest ? active.closest("[role=tabpanel]") : null;
     var focusPanelId = focusPanel && focusPanel.id;
     originBanner();
+    netBar();
     recordThroughput();
     Object.keys(SCREENS).forEach(function (name) {
       var panel = $("panel-" + name);
@@ -3537,7 +3538,7 @@
     return { data: null, at: 0, loadResult: null, loadSeq: 0, roles: {}, touched: false,
       plan: null, planKey: null, planResult: null, planBusy: false, planSeq: 0,
       asking: false, busy: null, result: null, deadline: null, timer: null, clock: null,
-      hadPending: false, acted: false };
+      barClock: null, hadPending: false, acted: false };
   }
 
   function netLabels() {
@@ -3580,9 +3581,12 @@
       !!n.planResult && n.planResult.code === "net_plan_ready" && !netPending();
   }
 
+  /* Read on the first view and every 30 s on any screen, so the bar above
+     the screens follows the server's pending apply (confirmed elsewhere,
+     undone, expired), not this page's timer. */
   function netStale() {
     var n = state.ops.net;
-    return !n.busy && n.deadline === null && Date.now() - n.at > NET_REFRESH_MS;
+    return !n.busy && Date.now() - n.at > NET_REFRESH_MS;
   }
 
   /* The roles the selectors show: what the node runs now, until the operator
@@ -3687,6 +3691,11 @@
         armNetTimer();
       }
       if (kind !== "apply" && res.code !== "login_again") { m.acted = true; }
+      if (kind !== "apply" && NET_SETTLED[res.code]) {
+        if (m.data) { m.data.pending = null; }
+        m.hadPending = false; m.deadline = null;
+        armNetTimer();
+      }
       repaint();
       loadNet();
       loadRecords();
@@ -3698,6 +3707,9 @@
     });
   }
 
+  // Answers after which nothing is pending any more: the bar goes at once.
+  var NET_SETTLED = { net_confirmed: true, net_rolled_back: true, net_confirm_too_late: true, net_nothing_pending: true };
+
   function netLeft() {
     var n = state.ops.net;
     return n.deadline === null ? null : Math.max(0, Math.ceil((n.deadline - Date.now()) / 1000));
@@ -3706,7 +3718,7 @@
   function countdownText(left) {
     if (left === null) { return "残り時間は不明"; }
     var s = left % 60;
-    return "残り " + Math.floor(left / 60) + " 分 " + (s < 10 ? "0" : "") + s + " 秒";
+    return "残り " + Math.floor(left / 60) + "分" + (s < 10 ? "0" : "") + s + "秒";
   }
 
   function rollbackWords(seconds) {
@@ -3730,6 +3742,7 @@
     if (n.deadline === null) { return; }
     var left = netLeft();
     if (n.clock) { n.clock.textContent = countdownText(left); }
+    if (n.barClock) { n.barClock.textContent = countdownText(left); }
     if (left > 0) { n.timer = setTimeout(tickNet, 1000); return; }
     repaint();
     n.timer = setTimeout(loadNet, NET_RELOAD_MS);
@@ -3882,6 +3895,38 @@
     return box;
   }
 
+  /* The bar above every screen while an apply waits for 確定 (owner,
+     2026-12-12): the countdown, 確定 (the same net-confirm call) and a way to
+     the NOC card. Drawn from the last net-state, so a reload restores it and
+     a saved fixture (no net-state) never shows it. */
+  function netBar() {
+    var bar = $("net-bar"), n = state.ops.net, p = netPending();
+    clear(bar);
+    n.barClock = null;
+    bar.hidden = !p;
+    if (!p) { return; }
+    var line = el("p", "net-bar-text");
+    if (p.unreadable) {
+      line.textContent = NET_UNREADABLE;
+    } else {
+      var left = netLeft();
+      var clock = el("strong", "net-bar-clock", left === 0 ? "元に戻しています…" : countdownText(left));
+      if (left !== 0) { n.barClock = clock; }
+      add(line, document.createTextNode("ネットワークの割り当てを確定待ち　"), clock);
+    }
+    bar.appendChild(line);
+    if (n.busy === "confirm") {
+      bar.appendChild(el("span", "op-busy", "確定しています…"));
+    } else if (n.busy === "rollback") {
+      bar.appendChild(el("span", "op-busy", "元に戻しています…"));
+    } else if (!p.unreadable) {
+      bar.appendChild(opButton("確定", "primary", "net-bar-confirm", function () { netAct("confirm"); }));
+    }
+    if (state.screen !== "noc") {
+      bar.appendChild(opButton("NOC で確かめる", null, "net-bar-noc", function () { selectTab("noc", true); }));
+    }
+  }
+
   function netRolesCard() {
     var n = state.ops.net, notes = netLabels().notes, p = netPending();
     var box = el("article", "card wide net-card tone-" + (p ? "warn" : "info"));
@@ -3982,6 +4027,7 @@
     state.selectedIncident = null; state.incidentFilter = "all"; state.incidentSort = "severity"; state.socLayout = true;
     if (state.ops.apTimer) { clearTimeout(state.ops.apTimer); }
     if (state.ops.net.timer) { clearTimeout(state.ops.net.timer); }
+    clear($("net-bar")); $("net-bar").hidden = true;
     state.ops = freshOps();
     Object.keys(SCREENS).forEach(function (n) { clear($("panel-" + n)); });
     clear($("conn"));
@@ -4097,7 +4143,7 @@
           render();
           showConn();
           if (state.screen === "recovery" && (!state.ops.records || Date.now() - state.ops.records.at > RECORDS_REFRESH_MS)) { loadRecords(); }
-          if (state.screen === "noc" && netStale()) { loadNet(); }
+          if (netStale()) { loadNet(); }
           state.timer = setTimeout(poll, POLL_MS);
           return;
         }

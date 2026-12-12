@@ -97,7 +97,8 @@ const res = {};
     routes["/api/ops/records"] = () => ok(RECORDS);
     press(buttons("sustainment", "再起動")[0]);
     await flush();
-    res.first_press_sends_nothing = opsCalls().length === 0;
+    // (The network state is read with the view on every screen; that GET is not an operation.)
+    res.first_press_sends_nothing = opsCalls().filter(c => c.method === "POST").length === 0;
     const ask = findAll(panel("sustainment"), x => x.className === "op-ask")[0];
     res.confirmation_says_what_changes_and_how_undone = !!ask && /edge-intaked/.test(ask.textContent) && /起動し直します/.test(ask.textContent) && /元に戻す/.test(ask.textContent);
     res.no_typed_word = findAll(panel("sustainment"), x => x.tag === "input").length === 0;
@@ -251,16 +252,39 @@ const res = {};
     res.apply_one_post_with_roles_and_digest = applies.length === 2 && applies[1].csrf === "c" &&
       JSON.stringify(JSON.parse(applies[1].body)) === JSON.stringify({ roles: { eth0: "internal", eth1: "external", wlan0: "internal", wlan1: "unused" }, plan: "digest-eth1" });
     res.applied_sentence_and_countdown = card().textContent.indexOf(SENT.net_applied) >= 0 &&
-      findAll(card(), x => x.className === "net-clock")[0].textContent === "残り 3 分 00 秒";
+      findAll(card(), x => x.className === "net-clock")[0].textContent === "残り 3分00秒";
     res.pending_hides_selectors = findAll(card(), x => x.tag === "select").length === 0 && netButtons("確定").length === 1 && netButtons("元に戻す").length === 1;
     await advance(1000);
-    res.countdown_ticks = findAll(card(), x => x.className === "net-clock")[0].textContent === "残り 2 分 59 秒";
+    res.countdown_ticks = findAll(card(), x => x.className === "net-clock")[0].textContent === "残り 2分59秒";
+    // The bar above every screen (owner, 2026-12-12): another screen shows it, with 確定 and a way to NOC.
+    const bar = () => doc.getElementById("net-bar");
+    const barButtons = caption => findAll(bar(), x => x.tag === "button" && x.textContent === caption);
+    doc.getElementById("tab-soc").ls.click(); await flush();
+    res.bar_visible_on_another_screen = bar().hidden === false && /ネットワークの割り当てを確定待ち/.test(bar().textContent) &&
+      /残り 2分5\d秒/.test(bar().textContent) && barButtons("確定").length === 1 && barButtons("NOC で確かめる").length === 1;
+    await advance(1000);
+    res.bar_counts_down = /残り 2分5[0-8]秒/.test(bar().textContent);
+    press(barButtons("NOC で確かめる")[0]); await flush();
+    res.bar_leads_to_noc = !panel("noc").hidden && netButtons("確定").length === 1;
     // 確定: one press, no confirmation.
     press(netButtons("確定")[0]); await flush();
     const confirms = posts("/api/ops/net-confirm");
     res.confirm_one_press = confirms.length === 1 && confirms[0].csrf === "c" && confirms[0].body === "{}";
     res.confirmed_sentence_and_new_roles = card().textContent.indexOf(SENT.net_confirmed) >= 0 &&
       sel("USB LAN").value === "external" && sel("本体 LAN").value === "internal" && netButtons("確定").length === 0;
+    res.bar_gone_after_confirm = bar().hidden === true && bar().textContent === "";
+    // Another apply, confirmed from the bar on another screen with one press.
+    await pick("USB Wi-Fi", "external"); await pick("USB LAN", "unused");
+    press(netButtons("反映")[0]); await flush(); press(netButtons("反映する")[0]); await flush();
+    doc.getElementById("tab-sustainment").ls.click(); await flush();
+    press(barButtons("確定")[0]); await flush();
+    res.confirm_from_bar_one_press = posts("/api/ops/net-confirm").length === 2 && posts("/api/ops/net-confirm")[1].csrf === "c" &&
+      bar().hidden === true && srv.pending === null;
+    // Back to the earlier roles for the rest.
+    doc.getElementById("tab-noc").ls.click(); await flush();
+    await pick("USB LAN", "external"); await pick("USB Wi-Fi", "unused");
+    press(netButtons("反映")[0]); await flush(); press(netButtons("反映する")[0]); await flush();
+    press(netButtons("確定")[0]); await flush();
     // Another apply, undone with one press.
     await pick("USB Wi-Fi", "external"); await pick("USB LAN", "unused");
     press(netButtons("反映")[0]); await flush(); press(netButtons("反映する")[0]); await flush();
@@ -274,8 +298,21 @@ const res = {};
     await advance(180000);
     res.countdown_end_said = /時間切れのため、自動で元の割り当てに戻しています/.test(card().textContent);
     srv.pending = null;  // az-opsd reverted it by itself
-    await advance(5000);
+    await advance(5000); await advance(5000);  // the next tick, then the read 5 s after it
     res.revert_seen_after_reload = /確定を待っていた変更はなくなりました/.test(card().textContent) && sel("USB LAN").value === "external";
+    res.bar_gone_after_revert = bar().hidden === true;
+    // A reload restores the bar from net-state, with the server's remaining time.
+    await pick("USB Wi-Fi", "external"); await pick("USB LAN", "unused");
+    press(netButtons("反映")[0]); await flush(); press(netButtons("反映する")[0]); await flush();
+    doc.getElementById("tab-loop").ls.click(); await flush();
+    await advance(30000);
+    timers = [];
+    Object.keys(nodes).forEach(k => { delete nodes[k]; });
+    ["integrated", "soc", "noc", "loop", "sustainment", "recovery"].forEach(n => { doc.getElementById("tab-" + n); doc.getElementById("panel-" + n); });
+    vm.runInContext(fs.readFileSync(jsPath, "utf8"), sandbox);
+    listeners.DOMContentLoaded(); await flush();
+    res.reload_restores_bar = !panel("loop").hidden && bar().hidden === false && /残り 2分(2[5-9]|30)秒/.test(bar().textContent) &&
+      barButtons("確定").length === 1;
     res.no_hardware_address_in_dom = !/HW-SENTINEL/.test(allText()) && !/([0-9a-f]{2}[:-]){5}[0-9a-f]{2}/i.test(allText());
     res.never_logged = said.length === 0;
   } else if (mode === "demo") {
@@ -298,6 +335,7 @@ const res = {};
     res.demo_net_sentence_only = !!netCard && netCard.textContent.indexOf(SENT.demo_no_operations) >= 0 &&
       findAll(netCard, x => x.tag === "select" || x.tag === "button").length === 0 &&
       calls.filter(c => c.path.indexOf("/api/ops/net-") === 0 && c.method === "POST").length === 0;
+    res.demo_never_shows_the_bar = doc.getElementById("net-bar").hidden !== false && doc.getElementById("net-bar").textContent === "";
     doc.getElementById("tab-recovery").ls.click(); await flush();
     res.demo_records_sentence = panel("recovery").textContent.indexOf(SENT.demo_no_operations) >= 0;
   }
