@@ -638,6 +638,59 @@ def test_the_access_point_radio_is_read_from_hostapd(tmp_path, monkeypatch):
     assert opsd.read_ap_interface(str(tmp_path / "absent")) is None
 
 
+RADIO = {"mode": "ap", "freq_mhz": 5180, "channel": 36, "band": "5 GHz", "width_mhz": 80,
+         "txpower_dbm": 20.0, "stations": 2}
+
+
+def test_the_access_point_card_reads_its_radio_without_names_or_secrets(tmp_path, monkeypatch):
+    """`net.state` carries the card's facts (owner, 2026-12-12): no passphrase, no interface name."""
+    monkeypatch.setattr(opsd, "_OWNER_UID", os.getuid())
+    fake = FakeHost(tmp_path / "host")
+    (fake.sys_net / "wlan1" / "ifindex").write_text("7\n")
+    conf = tmp_path / "azazel-gateway.conf"
+    conf.write_text("interface=wlan1\nssid=field-ap\nwpa=2\nwpa_key_mgmt=WPA-PSK\n"
+                    "wpa_passphrase=correct horse battery\n")
+    asked = []
+    status = opsd.read_ap_status(str(conf), str(fake.sys_net), radio=lambda i: (asked.append(i), RADIO)[1])
+    assert asked == [7] and "wpa_passphrase" not in json.dumps(status)
+    host = ops_netroles.Host(sys_net=str(fake.sys_net), runner=fake, ap_interface=lambda: "wlan1",
+                             ap_status=lambda: status)
+    data = ops_netroles.NetRoles(host, pending_path=str(tmp_path / "p.json")).state({}).data
+    assert data["ap"] == {"state": "read", "kind": "usb-wifi", "ssid": "field-ap", "security": "WPA2",
+                          "broadcasting": True, "channel": 36, "band": "5 GHz", "width_mhz": 80,
+                          "txpower_dbm": 20.0, "stations": 2}
+    assert "wlan1" not in json.dumps(data["ap"]) and "correct horse" not in json.dumps(data)
+    # A radio that is not an access point now, or one that cannot be read.
+    stopped = dict(status, radio=dict(RADIO, mode="station", freq_mhz=None))
+    assert ops_netroles.ap_public(stopped, host.snapshot())["broadcasting"] is False
+    unread = opsd.read_ap_status(str(conf), str(fake.sys_net), radio=lambda i: (_ for _ in ()).throw(ValueError()))
+    shown = ops_netroles.ap_public(unread, host.snapshot())
+    assert shown["broadcasting"] is None and shown["stations"] is None and shown["ssid"] == "field-ap"
+    assert opsd.read_ap_status(str(tmp_path / "absent")) == {"state": "ap_not_configured"}
+    assert ops_netroles.ap_public({"state": "ap_not_configured"}, host.snapshot()) == {"state": "ap_not_configured"}
+    assert ops_netroles.ap_public(None, host.snapshot()) == {"state": "ap_unreadable"}
+
+
+def test_the_radio_s_reply_is_read_into_channel_band_width_and_power():
+    import struct
+
+    from azazel_nexus_runtime import wireless_mode
+
+    fields = {5: struct.pack("I", 3), 38: struct.pack("I", 2437), 159: struct.pack("I", 1),
+              98: struct.pack("i", 1700)}
+    assert wireless_mode.radio_fields(fields) == {"mode": "ap", "freq_mhz": 2437, "channel": 6,
+                                                  "band": "2.4 GHz", "width_mhz": 20, "txpower_dbm": 17.0}
+    assert wireless_mode.radio_fields({5: struct.pack("I", 2)}) == {
+        "mode": "station", "freq_mhz": None, "channel": None, "band": None, "width_mhz": None,
+        "txpower_dbm": None}
+    assert [wireless_mode.channel_of(f) for f in (2484, 5180, 5955, 1234)] == [
+        (14, "2.4 GHz"), (36, "5 GHz"), (1, "6 GHz"), None]
+    # The station dump is counted; its attributes (a station's address among them) are not read.
+    source = (REPO / "runtime/src/azazel_nexus_runtime/wireless_mode.py").read_text()
+    counting = source[source.index("def _station_count"):source.index("def channel_of")]
+    assert "_attributes" not in counting and "NL80211_ATTR_MAC" not in source
+
+
 def test_nexus_decides_nothing_the_module_reads_no_alert_or_record():
     """Roles come from the operator's request only (CONTRIBUTING.md)."""
     tree = ast.parse((REPO / "runtime/src/azazel_nexus_runtime/ops_netroles.py").read_text())
