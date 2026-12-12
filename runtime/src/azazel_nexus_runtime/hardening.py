@@ -11,7 +11,7 @@ the parser has no bug.
 | `az-auditd` | `azaudit` | `AF_UNIX` | none |
 | `az-watchdog` | `azwatch` | `AF_UNIX` | none |
 | `az-activated` | `root` | `AF_UNIX AF_NETLINK` | `CAP_DAC_READ_SEARCH` only |
-| `az-opsd` | `azops` | `AF_UNIX AF_NETLINK` | `CAP_NET_ADMIN` only (ADR-0028 network roles) |
+| `az-opsd` | `azops` | `AF_UNIX AF_NETLINK` | `CAP_NET_ADMIN` only (ADR-0028 network roles, bandwidth on `br0`) |
 
 `az-commissiond` reads `IFLA_PERM_ADDRESS` over a route netlink socket, which
 needs no `CAP_NET_ADMIN` and no internet address family. It therefore gets
@@ -431,7 +431,9 @@ class ServiceProfile:
         `azops`, not a capability of the process. Its one capability is
         `CAP_NET_ADMIN` (bounding and ambient, nothing else), for the network
         role verbs: `ip link set ... master/nomaster/up` and `nft -f -` on
-        the gateway's own two tables (`ops_netroles`). Those talk to the
+        the gateway's own two tables (`ops_netroles`), and `tc` on the
+        protected LAN's bridge `br0` only for the bandwidth limits an
+        operator set (`ops_bandwidth`, D8). Those talk to the
         kernel over netlink and act on the host's interfaces, so the unit
         has `AF_UNIX AF_NETLINK` and no `PrivateNetwork=` (a private
         namespace would hide the interfaces); `IPAddressDeny=any` still
@@ -1558,7 +1560,8 @@ OPS_PROFILES: tuple[ServiceProfile, ...] = (
             "AF_UNIX AF_NETLINK and the host's network namespace, is for the "
             "network roles an operator assigns: ip link bridge ports and the "
             "gateway's own two nftables tables, undone automatically unless "
-            "confirmed; no internet family. It restarts a unit only from a fixed list, "
+            "confirmed, and the bandwidth limits an operator set, as tc qdiscs on "
+            "br0 only, never on the upstream; no internet family. It restarts a unit only from a fixed list, "
             "through systemd's D-Bus, where a polkit rule allows azops exactly "
             "those restarts. It records every operation in a hash chain before "
             "and after it acts and refuses when it cannot. It writes only its "
@@ -1674,6 +1677,14 @@ def render_ops_socket() -> str:
     service gets the listener (fd 3) and handles one request at a time.
     `WantedBy=sockets.target`; the preset says `disable`, so only an
     operator's `systemctl enable` makes it listen at boot.
+
+    `Wants=` the service (owner decision 2026-12-12 on ADR-0028 D6 d): once
+    the socket is enabled, `az-opsd` starts at boot, not at the console's
+    first request, so the bandwidth limits an operator saved are on the LAN
+    without anyone opening the console. The service is still the same
+    unprivileged `azops` process with the listener systemd passes; this adds
+    no unit, account or capability, and does not involve the activation
+    controller or its pass.
     """
 
     return "\n".join((
@@ -1685,6 +1696,8 @@ def render_ops_socket() -> str:
         "[Unit]",
         "Description=Azazel-Nexus operator console operations (local socket)",
         "Documentation=https://github.com/01rabbit/Azazel-Nexus/blob/main/docs/adr/0028-operator-console-operations.md",
+        "# Starts az-opsd at boot so that the saved bandwidth limits apply without a request.",
+        f"Wants={OPS_UNIT}",
         "",
         "[Socket]",
         f"ListenStream={OPS_LISTEN_STREAM}",

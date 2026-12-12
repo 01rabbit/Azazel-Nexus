@@ -32,7 +32,7 @@
      repaint keeps an open confirmation or a result; dropped with the view. */
   function freshOps() {
     return { confirm: null, busy: {}, results: {}, ap: null, apBusy: false, apResult: null, apSeq: 0, apTimer: null,
-      records: null, recSeq: 0, net: freshNet(), rc: freshRc() };
+      records: null, recSeq: 0, net: freshNet(), rc: freshRc(), bw: freshBw() };
   }
 
   var LOGIN_ERRORS = {
@@ -3034,6 +3034,7 @@
     }
     panel.appendChild(netRolesCard());
     add(panel, recommissionCard());
+    panel.appendChild(bwCard());
     panel.appendChild(apCard());
     var c = detailCards();
     detailView(panel, "noc-observation", "詳細ビュー：観測の許可・ゲートウェイ観測", [c.observation, c.gateway_observation, c.gateway_source, c.gateway_send]);
@@ -3284,6 +3285,9 @@
     var active = document.activeElement, focusKey = active && active.dataset && active.dataset.focusKey;
     var focusPanel = active && active.closest ? active.closest("[role=tabpanel]") : null;
     var focusPanelId = focusPanel && focusPanel.id;
+    // A text field keeps its caret across the periodic redraw (the device names, ADR-0028 D6 d).
+    var caret = active && typeof active.selectionStart === "number" && active.tagName === "INPUT" ?
+      [active.selectionStart, active.selectionEnd] : null;
     originBanner();
     netBar();
     recordThroughput();
@@ -3296,7 +3300,7 @@
       }
     });
     if (focusKey && focusPanelId) {
-      Array.prototype.some.call($(focusPanelId).querySelectorAll("[data-focus-key]"), function (n) { if (n.dataset.focusKey === focusKey) { n.focus({preventScroll:true}); return true; } return false; });
+      Array.prototype.some.call($(focusPanelId).querySelectorAll("[data-focus-key]"), function (n) { if (n.dataset.focusKey === focusKey) { n.focus({preventScroll:true}); if (caret && n.setSelectionRange) { n.setSelectionRange(caret[0], caret[1]); } return true; } return false; });
     }
     if (window.scrollY !== keepY) { window.scrollTo(0, keepY); }
     var said = summary();
@@ -4240,6 +4244,362 @@
 
   function rcResultText(code) { var r = opsLabels().results; return has(r, code) ? r[code] : ""; }
 
+  /* Bandwidth limits (ADR-0028 D6 d, D8), a card on NOC. Standing settings an
+     operator chooses: each user role's download and upload ceiling, a role
+     and a name for each device on the protected LAN, and the role of a device
+     nobody registered. Each change is one press and one confirmation that
+     says what changes and how it is undone; 上限をすべて止める is the same.
+     Nexus never changes these by itself and never from an alert. Devices are
+     shown by the operator's name, the announced host name and the address
+     the DHCP lease gives now; never by a hardware address (az-opsd sends an
+     opaque id). Role names and reasons come from labels.json. */
+  var BW_REFRESH_MS = 30000;
+  var BW_PRESETS = [0, 256, 512, 1000, 2000, 5000, 10000, 20000, 50000, 100000];
+  var BW_ROLES = ["admin", "operator", "user", "guest", "restricted"];
+  var BW_DONE = { bw_state_read: "ok", bw_saved: "ok", bw_paused: "warn", bw_resumed: "ok", bw_saved_partly: "warn",
+    bw_reapplied: "ok" };
+
+  function freshBw() {
+    return { data: null, at: 0, loadResult: null, loadSeq: 0, ceilings: {}, defaultRole: undefined,
+      edits: {}, asking: null, busy: null, result: null };
+  }
+
+  function bwLabels() {
+    var o = state.labels && state.labels.ops;
+    return { roles: (o && o.bw_roles) || {}, notes: (o && o.bw_notes) || {} };
+  }
+
+  function bwRoleWord(role) {
+    if (role === null || role === undefined || role === "") { return "制限なし"; }
+    var r = bwLabels().roles;
+    return has(r, role) ? r[role] : "不明";
+  }
+
+  function rateWord(kbit) {
+    if (typeof kbit !== "number" || kbit <= 0) { return "制限なし"; }
+    return kbit % 1000 === 0 ? kbit / 1000 + " Mbps" : kbit + " kbps";
+  }
+
+  function bwSavedRoles() {
+    var d = state.ops.bw.data, out = {};
+    (d && Array.isArray(d.roles) ? d.roles : []).forEach(function (r) {
+      if (r && BW_ROLES.indexOf(r.id) >= 0 && typeof r.down_kbit === "number" && typeof r.up_kbit === "number") {
+        out[r.id] = { down_kbit: r.down_kbit, up_kbit: r.up_kbit };
+      }
+    });
+    return out;
+  }
+
+  function bwDevices() {
+    var d = state.ops.bw.data;
+    return d && Array.isArray(d.devices) ? d.devices.filter(function (x) { return x && typeof x.id === "string" && /^[0-9a-f]{16}$/.test(x.id); }) : [];
+  }
+
+  function bwDevice(id) { return bwDevices().filter(function (x) { return x.id === id; })[0] || null; }
+
+  function bwSavedDefault() { var d = state.ops.bw.data; return d && typeof d.default_role === "string" ? d.default_role : null; }
+
+  function bwCeiling(role) {
+    var b = state.ops.bw, saved = bwSavedRoles()[role];
+    return has(b.ceilings, role) ? b.ceilings[role] : saved;
+  }
+
+  function bwDefault() { var b = state.ops.bw; return b.defaultRole !== undefined ? b.defaultRole : bwSavedDefault(); }
+
+  function bwRoleChanges() {
+    var saved = bwSavedRoles(), out = {};
+    BW_ROLES.forEach(function (role) {
+      var now = bwCeiling(role), was = saved[role];
+      if (now && was && (now.down_kbit !== was.down_kbit || now.up_kbit !== was.up_kbit)) { out[role] = { down_kbit: now.down_kbit, up_kbit: now.up_kbit }; }
+    });
+    return out;
+  }
+
+  function bwDeviceEdit(dev) {
+    var e = state.ops.bw.edits[dev.id];
+    var role = e && has(e, "role") ? e.role : dev.registered ? dev.role : "";
+    var name = e && has(e, "name") ? e.name : typeof dev.name === "string" ? dev.name : "";
+    return { role: role, name: name };
+  }
+
+  function bwDeviceChanged(dev) {
+    var e = bwDeviceEdit(dev);
+    if (!e.role) { return false; }
+    return !dev.registered || e.role !== dev.role || e.name.trim() !== (dev.name || "");
+  }
+
+  function bwDeviceWord(dev) {
+    var name = dev && typeof dev.name === "string" && dev.name ? dev.name : dev && typeof dev.host === "string" && dev.host ? dev.host : "名前のない端末";
+    return "「" + name + "」" + (dev && typeof dev.address === "string" ? "（" + dev.address + "）" : "");
+  }
+
+  function bwRoleCeilingWords(role) {
+    if (!role) { return "制限なし"; }
+    var c = bwSavedRoles()[role];
+    return c ? "下り " + rateWord(c.down_kbit) + "・上り " + rateWord(c.up_kbit) : "上限不明";
+  }
+
+  function bwStale() { var b = state.ops.bw; return !b.busy && Date.now() - b.at > BW_REFRESH_MS; }
+
+  function bwResult(r) {
+    var res = opsResult(r);
+    if (BW_DONE[res.code]) { res.tone = BW_DONE[res.code]; }
+    return res;
+  }
+
+  function loadBw() {
+    var epoch = state.epoch, seq = ++state.ops.bw.loadSeq;
+    state.ops.bw.at = Date.now();
+    request("GET", "/api/ops/bw-state", null, null, OPS_TIMEOUT_MS).then(function (r) {
+      if (epoch !== state.epoch || seq !== state.ops.bw.loadSeq) { return; }
+      if (r.status === 401) { showLogin(SESSION_ENDED); return; }
+      var b = state.ops.bw, res = bwResult(r), d = r.data && r.data.data;
+      b.at = Date.now();
+      if (res.code !== "bw_state_read" || !d || !Array.isArray(d.devices) || !Array.isArray(d.roles)) {
+        b.data = null; b.loadResult = res; repaint();
+        return;
+      }
+      b.data = d; b.loadResult = null;
+      Object.keys(b.edits).forEach(function (id) { if (!bwDevice(id)) { delete b.edits[id]; } });
+      repaint();
+    }, function () {
+      if (epoch !== state.epoch || seq !== state.ops.bw.loadSeq) { return; }
+      state.ops.bw.loadResult = opsNoServer();
+      repaint();
+    });
+  }
+
+  function bwAct(kind, id) {
+    var b = state.ops.bw;
+    if (b.busy) { return; }
+    var body;
+    if (kind === "roles") {
+      body = {};
+      var changes = bwRoleChanges();
+      if (Object.keys(changes).length) { body.roles = changes; }
+      if (bwDefault() !== bwSavedDefault()) { body.default_role = bwDefault(); }
+      if (!Object.keys(body).length) { return; }
+    } else if (kind === "device") {
+      var dev = bwDevice(id), e = dev && bwDeviceEdit(dev);
+      if (!dev || !e.role) { return; }
+      body = { devices: {} };
+      body.devices[id] = { name: e.name.trim(), role: e.role };
+    } else if (kind === "forget") {
+      body = { devices: {} };
+      body.devices[id] = null;
+    } else {
+      body = { enabled: kind === "resume" };
+    }
+    var epoch = state.epoch;
+    b.busy = kind === "device" || kind === "forget" ? kind + ":" + id : kind;
+    b.asking = null; b.result = null;
+    repaint();
+    request("POST", "/api/ops/bw-set", body, state.csrf, OPS_TIMEOUT_MS).then(function (r) {
+      if (epoch !== state.epoch) { return; }
+      var m = state.ops.bw;
+      m.busy = null;
+      if (r.status === 401) { showLogin(SESSION_ENDED); return; }
+      var res = m.result = bwResult(r);
+      if (res.code === "demo_no_operations") { repaint(); return; }
+      var done = res.code === "bw_saved" || res.code === "bw_saved_partly" || res.code === "bw_saved_not_applied";
+      if (done && kind === "roles") { m.ceilings = {}; m.defaultRole = undefined; }
+      if (done && (kind === "device" || kind === "forget")) { delete m.edits[id]; }
+      repaint();
+      loadBw();
+      loadRecords();
+    }, function () {
+      if (epoch !== state.epoch) { return; }
+      state.ops.bw.busy = null;
+      state.ops.bw.result = opsNoServer();
+      repaint();
+    });
+  }
+
+  function bwAsk(key, words, yes, onYes) {
+    var ask = el("div", "op-confirm");
+    add(ask, el("p", "op-ask", words),
+      opButton(yes, "primary", "bw-yes-" + key, onYes),
+      opButton("やめる", null, "bw-no-" + key, function () { state.ops.bw.asking = null; repaint(); }));
+    return ask;
+  }
+
+  function rateSelect(key, value, label, onPick) {
+    var sel = el("select", "net-role bw-rate");
+    sel.dataset.focusKey = key;
+    var options = BW_PRESETS.slice();
+    if (typeof value === "number" && options.indexOf(value) < 0) { options.push(value); options.sort(function (a, b) { return a - b; }); }
+    options.forEach(function (kbit) {
+      var o = el("option", null, rateWord(kbit));
+      o.value = String(kbit);
+      if (kbit === value) { o.selected = true; }
+      sel.appendChild(o);
+    });
+    sel.value = String(value);
+    sel.disabled = !!state.ops.bw.busy;
+    sel.addEventListener("change", function () { onPick(Number(sel.value)); });
+    return add(el("label", "bw-field"), el("span", "sr-only", label), sel);
+  }
+
+  function roleSelect(key, value, label, withNone, onPick) {
+    var sel = el("select", "net-role bw-role");
+    sel.dataset.focusKey = key;
+    (withNone ? [""] : []).concat(BW_ROLES).forEach(function (role) {
+      var o = el("option", null, role === "" ? (withNone === true ? "制限なし" : withNone) : bwRoleWord(role));
+      o.value = role;
+      if (role === (value || "")) { o.selected = true; }
+      sel.appendChild(o);
+    });
+    sel.value = value || "";
+    sel.disabled = !!state.ops.bw.busy;
+    sel.addEventListener("change", function () { onPick(sel.value); });
+    return add(el("label", "bw-field"), el("span", "sr-only", label), sel);
+  }
+
+  function bwRolesBox() {
+    var b = state.ops.bw, saved = bwSavedRoles(), box = el("div", "bw-roles");
+    box.appendChild(el("p", "net-notes-title", "役割ごとの上限（端末 1 台あたり）"));
+    var ul = el("ul", "net-devices");
+    BW_ROLES.forEach(function (role) {
+      var c = bwCeiling(role), was = saved[role];
+      if (!c || !was) { return; }
+      var changed = c.down_kbit !== was.down_kbit || c.up_kbit !== was.up_kbit;
+      var li = el("li", "net-device" + (changed ? " is-changed" : ""));
+      var pick = el("div", "net-pick");
+      add(pick, el("span", "small", "下り"), rateSelect("bw-down-" + role, c.down_kbit, bwRoleWord(role) + " の下りの上限", function (v) {
+        state.ops.bw.ceilings[role] = { down_kbit: v, up_kbit: bwCeiling(role).up_kbit }; state.ops.bw.result = null; repaint();
+      }), el("span", "small", "上り"), rateSelect("bw-up-" + role, c.up_kbit, bwRoleWord(role) + " の上りの上限", function (v) {
+        state.ops.bw.ceilings[role] = { down_kbit: bwCeiling(role).down_kbit, up_kbit: v }; state.ops.bw.result = null; repaint();
+      }));
+      add(li, el("strong", null, bwRoleWord(role)), pick);
+      ul.appendChild(li);
+    });
+    var dli = el("li", "net-device" + (bwDefault() !== bwSavedDefault() ? " is-changed" : ""));
+    var dpick = el("div", "net-pick");
+    add(dpick, el("span", "small", "役割"), roleSelect("bw-default", bwDefault(), "登録していない端末の役割", true, function (v) {
+      state.ops.bw.defaultRole = v === "" ? null : v; state.ops.bw.result = null; repaint();
+    }));
+    add(dli, el("strong", null, "登録していない端末"), dpick);
+    ul.appendChild(dli);
+    box.appendChild(ul);
+    var changes = bwRoleChanges(), defaultChanged = bwDefault() !== bwSavedDefault();
+    var actions = el("div", "op net-actions");
+    if (b.busy === "roles") {
+      actions.appendChild(el("p", "op-busy", "反映しています…"));
+    } else if (b.asking === "roles" && (Object.keys(changes).length || defaultChanged)) {
+      var words = Object.keys(changes).map(function (role) {
+        return "「" + bwRoleWord(role) + "」を下り " + rateWord(saved[role].down_kbit) + "・上り " + rateWord(saved[role].up_kbit) +
+          " から下り " + rateWord(changes[role].down_kbit) + "・上り " + rateWord(changes[role].up_kbit) + " に";
+      });
+      if (defaultChanged) { words.push("登録していない端末を「" + bwRoleWord(bwSavedDefault()) + "」から「" + bwRoleWord(bwDefault()) + "」に"); }
+      actions.appendChild(bwAsk("roles", "次のとおり変えて、すぐに反映します：" + words.join("、") + "。上限は端末 1 台ごとにかかります。" +
+        "戻すには、前の値を選んでもう一度反映してください。このコンソールとの通信は制限しません。", "反映する", function () { bwAct("roles"); }));
+    } else if (Object.keys(changes).length || defaultChanged) {
+      add(actions, opButton("上限を反映", "primary op-press", "bw-roles-apply", function () { state.ops.bw.asking = "roles"; repaint(); }),
+        opButton("選び直す", null, "bw-roles-reset", function () { state.ops.bw.ceilings = {}; state.ops.bw.defaultRole = undefined; repaint(); }));
+    }
+    box.appendChild(actions);
+    return box;
+  }
+
+  function bwDeviceList() {
+    var b = state.ops.bw, devices = bwDevices(), box = el("div", "bw-devices");
+    box.appendChild(el("p", "net-notes-title", "LAN の端末"));
+    if (!devices.length) {
+      box.appendChild(el("p", null, "アドレスを割り当てた端末はまだありません。"));
+      return box;
+    }
+    var ul = el("ul", "net-devices");
+    devices.forEach(function (dev) {
+      var e = bwDeviceEdit(dev), changed = bwDeviceChanged(dev), id = dev.id;
+      var li = el("li", "net-device" + (changed ? " is-changed" : ""));
+      var who = el("div", "net-who");
+      var facts = [];
+      if (typeof dev.host === "string" && dev.host) { facts.push("名乗り：" + dev.host); }
+      facts.push(typeof dev.address === "string" ? "アドレス " + dev.address : "いまは接続していません");
+      facts.push(dev.registered ? "今の役割：" + bwRoleWord(dev.role) + "（" + bwRoleCeilingWords(dev.role) + "）"
+        : "未登録：" + bwRoleWord(dev.role) + "（" + bwRoleCeilingWords(dev.role) + "）");
+      add(who, el("strong", null, dev.registered && dev.name ? dev.name : dev.host || "名前のない端末"), el("span", "small", facts.join("・")));
+      var pick = el("div", "net-pick");
+      var name = el("input", "net-role bw-name");
+      name.type = "text";
+      name.maxLength = 32;
+      name.value = e.name;
+      name.placeholder = "名前（例：受付の PC）";
+      name.dataset.focusKey = "bw-name-" + id;
+      name.disabled = !!b.busy;
+      name.addEventListener("input", function () {
+        var x = state.ops.bw.edits[id] || (state.ops.bw.edits[id] = {});
+        x.name = name.value;
+        if (!has(x, "role")) { x.role = bwDeviceEdit(dev).role; }
+      });
+      name.addEventListener("change", function () { repaint(); });
+      add(pick, add(el("label", "bw-field"), el("span", "sr-only", bwDeviceWord(dev) + " の名前"), name), roleSelect("bw-dev-" + id, e.role, bwDeviceWord(dev) + " の役割", dev.registered ? false : "役割を選ぶ", function (v) {
+        var x = state.ops.bw.edits[id] || (state.ops.bw.edits[id] = {});
+        x.role = v; if (!has(x, "name")) { x.name = bwDeviceEdit(dev).name; }
+        state.ops.bw.result = null; repaint();
+      }));
+      add(li, who, pick);
+      var actions = el("div", "op net-actions");
+      if (b.busy === "device:" + id || b.busy === "forget:" + id) {
+        actions.appendChild(el("p", "op-busy", "反映しています…"));
+      } else if (b.asking === "device:" + id && changed) {
+        var nameWord = e.name.trim() ? "名前を「" + e.name.trim() + "」、" : "";
+        actions.appendChild(bwAsk("device-" + id, bwDeviceWord(dev) + " を、" + nameWord + "役割を「" + bwRoleWord(e.role) + "」（" +
+          bwRoleCeilingWords(e.role) + "）にして、すぐに反映します。戻すには、前の役割を選んでもう一度「変更」を押してください。",
+          "変更する", function () { bwAct("device", id); }));
+      } else if (b.asking === "forget:" + id && dev.registered) {
+        actions.appendChild(bwAsk("forget-" + id, bwDeviceWord(dev) + " の登録を外して、登録していない端末と同じ扱い（" +
+          bwRoleWord(bwSavedDefault()) + "・" + bwRoleCeilingWords(bwSavedDefault()) + "）にします。戻すには、もう一度役割を選んで「変更」を押してください。",
+          "登録を外す", function () { bwAct("forget", id); }));
+      } else {
+        if (changed) { actions.appendChild(opButton("変更", "primary op-press", "bw-dev-apply-" + id, function () { state.ops.bw.asking = "device:" + id; repaint(); })); }
+        if (dev.registered && !changed) { actions.appendChild(opButton("登録を外す", "op-press", "bw-forget-" + id, function () { state.ops.bw.asking = "forget:" + id; repaint(); })); }
+      }
+      if (actions.children.length) { li.appendChild(actions); }
+      ul.appendChild(li);
+    });
+    box.appendChild(ul);
+    return box;
+  }
+
+  function bwStatusLine(d) {
+    var notes = bwLabels().notes;
+    if (d.enabled === false) { return el("p", "banner", "帯域の上限は止めています（設定は残っています）。"); }
+    if (typeof d.reason === "string" && has(notes, d.reason)) { return el("p", "banner", "▲ " + notes[d.reason]); }
+    if (d.in_force === true) { return el("p", "small", "保存した上限を、いまかけています。端末のアドレスが変わると " + (d.reconcile_seconds || 30) + " 秒ほどで追従します。"); }
+    if (d.limits === true) { return el("p", "small", "保存した上限を、まもなくかけ直します。"); }
+    return el("p", "small", "いまは、どの端末にも上限をかけていません。");
+  }
+
+  function bwCard() {
+    var b = state.ops.bw, d = b.data;
+    var box = el("article", "card wide bw-card tone-info");
+    add(box, el("h3", null, "帯域の上限（端末と役割）"),
+      el("p", "small", "保護側の LAN の端末に役割を決めると、その役割の下り・上りの上限が端末 1 台ごとにかかります。" +
+        "上限は運用者が決める設定で、警報などから自動で変わることはありません。不審な通信を止めるのは Edge です。"));
+    if (!d) {
+      box.appendChild(b.loadResult ? opResultLine(b.loadResult) : el("p", "op-busy", "端末の一覧を読み込んでいます…"));
+      return box;
+    }
+    box.appendChild(bwStatusLine(d));
+    add(box, bwDeviceList(), bwRolesBox());
+    var actions = el("div", "op net-actions");
+    if (b.busy === "pause" || b.busy === "resume") {
+      actions.appendChild(el("p", "op-busy", b.busy === "pause" ? "止めています…" : "再開しています…"));
+    } else if (b.asking === "pause" && d.enabled !== false) {
+      actions.appendChild(bwAsk("pause", "すべての端末の帯域の上限を、すぐに止めます。設定は残り、「上限を再開」を押すと元に戻ります。", "止める", function () { bwAct("pause"); }));
+    } else if (b.asking === "resume" && d.enabled === false) {
+      actions.appendChild(bwAsk("resume", "保存してある帯域の上限を、すべての端末にもう一度かけます。止めるには「上限をすべて止める」を押してください。", "再開する", function () { bwAct("resume"); }));
+    } else if (d.enabled === false) {
+      actions.appendChild(opButton("上限を再開", "primary op-press", "bw-resume", function () { state.ops.bw.asking = "resume"; repaint(); }));
+    } else if (d.configured === true) {
+      actions.appendChild(opButton("上限をすべて止める", "op-press", "bw-pause", function () { state.ops.bw.asking = "pause"; repaint(); }));
+    }
+    box.appendChild(actions);
+    if (b.result) { box.appendChild(opResultLine(b.result)); }
+    return box;
+  }
+
   // -- connection, login, polling ---------------------------------------------
 
   // Fixed wording only: neither the response body nor an exception text is ever shown.
@@ -4434,6 +4794,7 @@
           if (state.screen === "recovery" && (!state.ops.records || Date.now() - state.ops.records.at > RECORDS_REFRESH_MS)) { loadRecords(); }
           if (netStale()) { loadNet(); }
           if (state.screen === "noc" && rcStale()) { loadRc(); }
+          if (state.screen === "noc" && bwStale()) { loadBw(); }
           state.timer = setTimeout(poll, POLL_MS);
           return;
         }
@@ -4456,7 +4817,10 @@
       state.ops.confirm = null;
       if (name !== "noc") { hideAp(); }
       if (name === "recovery" && state.model) { loadRecords(); }
-      if (name === "noc" && state.model) { state.ops.net.asking = false; state.ops.rc.asking = null; state.ops.rc.result = null; loadNet(); loadRc(); }
+      if (name === "noc" && state.model) {
+        state.ops.net.asking = false; state.ops.rc.asking = null; state.ops.rc.result = null; state.ops.bw.asking = null;
+        loadNet(); loadRc(); loadBw();
+      }
       repaint();
     }
     // The address follows the screen, so a reload stays where the operator is.

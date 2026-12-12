@@ -17,6 +17,9 @@ The verbs (ADR-0028 D6, this PR's part):
 | `net.apply` | yes | apply that plan, and undo it after `NET_ROLLBACK_S` unless confirmed |
 | `net.confirm` | yes | keep the pending apply |
 | `net.rollback` | no | undo the pending apply now |
+| `bw.state` | no | the LAN's devices, their roles and the roles' ceilings (read-only, not recorded) |
+| `bw.set` | no | change role ceilings, a device's name and role, or pause the limits, and apply |
+
 | `recommission.state` | no | the re-commissioning run, what the console changed since the last one (read-only, not recorded) |
 | `recommission.start` | yes | start a run (`full` or `renew`) and its first stage |
 | `recommission.next` | yes | the current stage; a signature stage takes the pasted signature and the payload SHA-256 the operator saw |
@@ -26,7 +29,10 @@ The verbs (ADR-0028 D6, this PR's part):
 Undoing is never behind a fresh login: it is the safe direction, and the
 automatic revert does it anyway. Re-commissioning (D6 b, `ops_recommission`)
 waits for ADR-0031: every root step goes to a helper that is absent in this
-build, so a start is refused and nothing changes.
+build, so a start is refused and nothing changes. Bandwidth (D6 d, D8)
+needs the session only (D4): it is standing configuration an operator sets,
+applied by `ops_bandwidth` on the protected LAN's bridge only, and undone by
+setting the earlier value again or pausing.
 
 Every result code maps to one plain Japanese sentence that says what to do
 next (D7, `RESULT_SENTENCES_JA`). The UI's labels take their wording from
@@ -36,6 +42,12 @@ this table; a code the UI receives that is not in it is a defect.
 from __future__ import annotations
 
 __all__ = [
+    "BW_DEFAULT_ROLES",
+    "BW_MAX_KBIT",
+    "BW_MIN_KBIT",
+    "BW_NOTES_JA",
+    "BW_RECONCILE_S",
+    "BW_ROLE_LABELS_JA",
     "FRESH_LOGIN_S",
     "GOVERNED_RESTARTABLE_UNITS",
     "NET_NOTES_JA",
@@ -113,6 +125,8 @@ VERBS = {
     "net.apply": True,
     "net.confirm": True,
     "net.rollback": False,
+    "bw.state": False,
+    "bw.set": False,
     "recommission.state": False,
     "recommission.start": True,
     "recommission.next": True,
@@ -128,6 +142,7 @@ UI_ROUTES = {
     "/api/ops/net-apply": "net.apply",
     "/api/ops/net-confirm": "net.confirm",
     "/api/ops/net-rollback": "net.rollback",
+    "/api/ops/bw-set": "bw.set",
     "/api/ops/recommission-start": "recommission.start",
     "/api/ops/recommission-next": "recommission.next",
     "/api/ops/recommission-payload": "recommission.payload",
@@ -138,6 +153,7 @@ UI_ROUTES = {
 UI_GET_ROUTES = {
     "/api/ops/records": "records.recent",
     "/api/ops/net-state": "net.state",
+    "/api/ops/bw-state": "bw.state",
     "/api/ops/recommission-state": "recommission.state",
 }
 
@@ -186,6 +202,17 @@ RESULT_SENTENCES_JA = {
     "net_rolled_back": "元の割り当てに戻したので、状態の画面で通信を確かめてください。",
     "net_rollback_failed": "元の割り当てに戻せなかったので、すぐに管理者に連絡してください。",
     "net_reverted_by_reboot": "装置の再起動で、確定していなかった変更は元の割り当てに戻りました。",
+    # Bandwidth (D6 d, D8).
+    "bw_state_read": "端末と、役割ごとの帯域の上限を表示しています。",
+    "bw_saved": "保存して反映したので、端末の通信を確かめてください（戻すには前の値を選んでもう一度反映します）。",
+    "bw_paused": "帯域の上限をすべて止めたので、再開するときは「上限を再開」を押してください。",
+    "bw_resumed": "帯域の上限を再開したので、端末の通信を確かめてください。",
+    "bw_saved_partly": "下りの上限はかけましたが上りはかけられなかったので、表示された理由を確かめてください。",
+    "bw_saved_not_applied": "設定は保存しましたが今はかけられないので、表示された理由を確かめてください。",
+    "bw_device_unknown": "その端末が見つからないので、画面を読み込み直してからもう一度押してください。",
+    "bw_unavailable": "帯域の設定を読み書きできなかったので、管理者に連絡してください。",
+    "bw_reapplied": "端末のアドレスの変化に合わせて、帯域の上限をかけ直しました。",
+    "bw_reapply_failed": "帯域の上限をかけ直せなかったので、管理者に連絡してください。",
     # Re-commissioning (D6 b, ADR-0031 proposed).
     "recommission_state_read": "組み直しの状態を表示しています。",
     "recommission_helper_absent": "この版には組み直しの処理を実行する仕組みがまだなく何も変えなかったので、管理者に連絡してください。",
@@ -213,6 +240,40 @@ RESULT_SENTENCES_JA = {
     "recommission_not_running": "進めている組み直しはないので、画面を読み込み直してください。",
     "recommission_state_unreadable": "組み直しの記録を読めないので、管理者に連絡してください。",
     "recommission_not_saved": "組み直しの状態を保存できず何も変えなかったので、管理者に連絡してください。",
+}
+
+#: Bandwidth (ADR-0028 D6 d, D8): the user roles, fixed in code, with the
+#: ceilings a new node starts from (kbit/s, 0 = no limit; the field console
+#: prototype's values). The operator changes the ceilings; nothing else does.
+BW_DEFAULT_ROLES = (
+    ("admin", 0, 0),
+    ("operator", 20000, 10000),
+    ("user", 5000, 2000),
+    ("guest", 1000, 512),
+    ("restricted", 1000, 512),
+)
+BW_ROLE_LABELS_JA = {
+    "admin": "管理者",
+    "operator": "運用者",
+    "user": "利用者",
+    "guest": "ゲスト",
+    "restricted": "制限付き",
+}
+#: A ceiling is 0 (no limit) or within these bounds, in kbit/s.
+BW_MIN_KBIT = 32
+BW_MAX_KBIT = 1_000_000
+#: How often `az-opsd` compares the applied limits with the DHCP leases.
+BW_RECONCILE_S = 30
+
+#: Why the limits are not on the network now: code -> one sentence.
+BW_NOTES_JA = {
+    "lan_missing": "保護側のブリッジがないので、帯域の上限はかけていません。",
+    "lan_no_address": "保護側のブリッジにアドレスがないので、帯域の上限はかけていません。",
+    "qdisc_foreign": "保護側のブリッジに別の帯域設定があるので、上書きせずに上限はかけていません。",
+    "ingress_foreign": "保護側のブリッジに別の受信側の設定があるので、上りの上限はかけていません。",
+    "leases_unreadable": "端末へのアドレスの割り当てを読めないので、登録した端末を見分けられません。",
+    "tc_failed": "帯域の設定を入れられなかったので、少しあとで自動でやり直します。",
+    "tools_unavailable": "ネットワークの状態を読めなかったので、管理者に連絡してください。",
 }
 
 #: Re-commissioning stages (`ops_recommission.STAGES`): stage -> what the

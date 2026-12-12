@@ -9,6 +9,8 @@
 [Unit]
 Description=Azazel-Nexus operator console operations (local socket)
 Documentation=https://github.com/01rabbit/Azazel-Nexus/blob/main/docs/adr/0028-operator-console-operations.md
+# Starts az-opsd at boot so that the saved bandwidth limits apply without a request.
+Wants=azazel-opsd.service
 
 [Socket]
 ListenStream=/var/lib/azazel/run/ops/ops.sock

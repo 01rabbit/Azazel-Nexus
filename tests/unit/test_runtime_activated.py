@@ -687,19 +687,25 @@ def test_a_mask_reply_that_did_not_take_effect_is_a_manager_failure():
 #: table and delay), and `wan_suricata.py` replaces itself with
 #: `/usr/bin/suricata` (`os.execv`, one fixed argv). Their narrower rules are
 #: in `tests/unit/test_decoy.py`.
+#:
+#: ADR-0028 D6 d added `ops_bandwidth.py`, the operator-set bandwidth limits:
+#: it runs only `/usr/sbin/tc` and `/usr/sbin/ip` (`BwHost.run` refuses
+#: anything else), `tc -batch -` with lines built from validated addresses
+#: and numbers for `br0` only, no shell. `tests/unit/test_opsd_bandwidth.py`
+#: holds its narrower rules.
 EXECUTING_MODULES = {"edge_probed.py", "debian_packages.py", "ops_netroles.py",
-                     "decoy_shape.py", "wan_suricata.py"}
+                     "decoy_shape.py", "wan_suricata.py", "ops_bandwidth.py"}
 
 #: Kept as the old name so that a reader of the history sees the boundary
 #: move rather than a rename.
 EXECUTING_MODULE = "edge_probed.py"
 
 
-def test_only_five_named_modules_may_execute():
+def test_only_six_named_modules_may_execute():
     """A new executor requires a deliberate change to this exact allowlist."""
 
     assert EXECUTING_MODULES == {"edge_probed.py", "debian_packages.py", "ops_netroles.py",
-                                 "decoy_shape.py", "wan_suricata.py"}
+                                 "decoy_shape.py", "wan_suricata.py", "ops_bandwidth.py"}
     for name in sorted(EXECUTING_MODULES):
         path = RUNTIME / name
         assert path.exists(), f"{name} is exempt and does not exist"

@@ -7,7 +7,9 @@ The one process that performs what an operator presses in the console. The UI
 one local socket (D2). This service runs as its own account `azops`, not
 root (D3). Its one capability is `CAP_NET_ADMIN`, for the network role verbs
 (`ops_netroles`), with `AF_UNIX` and `AF_NETLINK` and the host's network
-namespace; nothing else it does uses either. It performs a verb from a fixed
+namespace; nothing else it does uses either. The bandwidth verbs
+(`ops_bandwidth`) use the same capability for `/usr/sbin/tc` on the protected
+LAN's bridge only. It performs a verb from a fixed
 table (`VERBS` below, names in `ops_contract.VERBS`); each verb validates its
 arguments and calls one fixed function. There is no shell, no command line,
 no unit name or path taken from a request beyond a member of a fixed list;
@@ -51,6 +53,11 @@ this boot's activation pass has written its summary: an `ops.request` for
 `recommission.next` with `{"stage", "reason": "boot"}` and no session, then
 its `ops.result`.
 
+The bandwidth limits an operator saved are put back between requests when
+the DHCP leases move or the qdiscs are gone (`ops_bandwidth`, an unattended
+`bw.set` with `reason: reconcile`, recorded only when something changed or a
+new failure appeared).
+
 The automatic revert of an unconfirmed network apply (`tick`, between
 requests) is recorded the same way, with no session: an `ops.request` for
 `net.rollback` with the reason, then its `ops.result`. It reverts even when
@@ -80,7 +87,7 @@ from typing import Callable, Mapping, Optional
 
 from azazel_nexus.audit import AuditChainBroken, AuditLedger, AuditUnavailable
 
-from . import ops_netroles, ops_recommission
+from . import ops_bandwidth, ops_netroles, ops_recommission
 from .ops_contract import (
     FRESH_LOGIN_S,
     GOVERNED_RESTARTABLE_UNITS,
@@ -92,7 +99,7 @@ from .ops_contract import (
     VERBS as VERB_FRESHNESS,
 )
 
-__all__ = ["HOSTAPD_CONF", "OpsService", "OpsVerb", "main", "net_verbs", "peer_allowed",
+__all__ = ["HOSTAPD_CONF", "OpsService", "OpsVerb", "bw_verbs", "main", "net_verbs", "peer_allowed",
            "read_ap_details", "read_ap_interface", "recommission_verbs"]
 
 LISTEN_FD = 3
@@ -308,6 +315,24 @@ def net_verbs(net: "ops_netroles.NetRoles") -> list[OpsVerb]:
                 lambda arguments: _outcome(net.confirm(arguments))),
         OpsVerb("net.rollback", VERB_FRESHNESS["net.rollback"], _no_arguments,
                 lambda arguments: _outcome(net.rollback(arguments))),
+    ]
+
+
+def _bw_set_arguments(arguments: Mapping) -> dict:
+    try:
+        return ops_bandwidth.validate_set_argument(arguments)
+    except ops_bandwidth.BwInvalid:
+        raise Invalid("arguments") from None
+
+
+def bw_verbs(bw: "ops_bandwidth.Bandwidth") -> list[OpsVerb]:
+    """`bw.state`, `bw.set` (D6 d, D8): limits an operator set, applied on `br0`."""
+
+    return [
+        OpsVerb("bw.state", VERB_FRESHNESS["bw.state"], _no_arguments,
+                lambda arguments: _outcome(bw.state(arguments)), recorded=False),
+        OpsVerb("bw.set", VERB_FRESHNESS["bw.set"], _bw_set_arguments,
+                lambda arguments: _outcome(bw.set(arguments))),
     ]
 
 
@@ -558,6 +583,10 @@ def production_net_roles() -> "ops_netroles.NetRoles":
     return ops_netroles.NetRoles(ops_netroles.Host(ap_interface=read_ap_interface))
 
 
+def production_bandwidth() -> "ops_bandwidth.Bandwidth":
+    return ops_bandwidth.Bandwidth(ops_bandwidth.BwHost())
+
+
 def production_recommission(ledger: AuditLedger) -> "ops_recommission.Recommission":
     """The run, with no helper (ADR-0031 is not accepted): root steps are refused."""
 
@@ -571,12 +600,14 @@ def production_recommission(ledger: AuditLedger) -> "ops_recommission.Recommissi
 def production_verbs(ledger: AuditLedger,
                      net: Optional["ops_netroles.NetRoles"] = None,
                      recommission: Optional["ops_recommission.Recommission"] = None,
+                     bw: Optional["ops_bandwidth.Bandwidth"] = None,
                      ) -> dict[str, OpsVerb]:
     from .systemd_bus import UnitRestarter
 
     verbs = (restart_verb(UnitRestarter(), marker_present), ap_verb(read_ap_details),
              records_verb(ledger), *net_verbs(net or production_net_roles()),
-             *recommission_verbs(recommission or production_recommission(ledger)))
+             *recommission_verbs(recommission or production_recommission(ledger)),
+             *bw_verbs(bw or production_bandwidth()))
     return {verb.name: verb for verb in verbs}
 
 
@@ -658,12 +689,14 @@ def main(argv=None) -> int:
         return 2
     net = production_net_roles()
     recommission = production_recommission(ledger)
-    service = OpsService(ledger=ledger, verbs=production_verbs(ledger, net, recommission),
-                         tickers=(net.tick, recommission.tick))
+    bw = production_bandwidth()
+    service = OpsService(ledger=ledger, verbs=production_verbs(ledger, net, recommission, bw),
+                         tickers=(net.tick, recommission.tick, bw.tick))
     # A pending apply from before a restart is reverted now if it is due
     # (or forgotten, after a reboot); otherwise at its deadline. A
     # re-commissioning run waiting for a reboot continues once this boot's
-    # activation pass has run.
+    # activation pass has run. The bandwidth limits an operator saved are
+    # put on the LAN now.
     service.tick()
     _log("serving")
     try:

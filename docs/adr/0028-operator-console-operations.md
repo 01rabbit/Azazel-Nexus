@@ -125,6 +125,39 @@ CONTRIBUTING.md and AGENTS.md carry this text.
   ledger record cannot be written: the one exception to D5's refusal on a
   failed append.
 
+### Implementation decisions (2026-12-12, PR #577, bandwidth)
+
+Proposed in the implementation PR and accepted by the owner on 2026-12-12
+(Q1–Q6 below the list).
+
+- The limits are applied on the protected LAN's bridge `br0` only: download
+  by an htb root on its egress, upload by policing on its ingress. The
+  upstream's egress, whose root qdisc the decoy owns (ADR-0029), is never
+  named, so no shared qdisc contract with the decoy is needed. Neither
+  component takes over or deletes a qdisc it did not make.
+- A ceiling applies to each device of the role (the prototype shared one
+  download class per role). Upload over the ceiling is dropped (policed),
+  not queued.
+- A device is identified by a keyed HMAC of its hardware address; Nexus
+  stores, shows and records no hardware address. Until an operator saves a
+  setting nothing is applied; a device nobody registered is in the role
+  利用者 (`user`) unless the operator chooses another role or none.
+- Re-application when leases move runs inside `az-opsd` between requests
+  (every 30 s). `azazel-opsd.socket` wants `azazel-opsd.service`, so once
+  the socket is enabled `az-opsd` starts at boot and the saved limits apply
+  without a console request; no new unit, account or capability, and no
+  dependence on the activation pass.
+- No automatic rollback: the node's own traffic to the LAN is never limited,
+  so a limit cannot cut the operator off; undo is choosing the earlier value
+  again or pausing every limit.
+
+Owner decisions on PR #577 (2026-12-12): Q1 ceilings per device, accepted.
+Q2 upload by policing, accepted. Q3 the limits must apply at boot without
+waiting for a console request (implemented as above). Q4 a device nobody
+registered defaults to 利用者 (`user`), not unlimited. Q5 the five fixed
+roles, accepted. Q6 the field console prototype's shaping on the pilot's
+`br0` is stopped at deployment (no code).
+
 ## Consequences
 
 - AGENTS.md, CONTRIBUTING.md, ADR-0019 and ADR-0021 are amended in the same

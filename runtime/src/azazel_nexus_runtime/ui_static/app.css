@@ -1016,6 +1016,11 @@ table.kv th { color: var(--muted); font-size: .8rem; font-weight: 700; }
 .net-clock { font-family: var(--mono); font-size: 1.4rem; }
 .net-pending-roles { margin: .3rem 0; padding-left: 1.2rem; }
 @media (max-width: 40rem) { .net-device { grid-template-columns: minmax(0, 1fr); } }
+/* Bandwidth limits (ADR-0028 D6 d): devices and roles, each changed in place. */
+.bw-card .net-pick { flex-wrap: wrap; }
+.bw-card .net-actions { grid-column: 1 / -1; }
+.bw-roles, .bw-devices { margin-top: .6rem; }
+.bw-name { width: 13rem; }
 /* Above every screen while a network apply waits for 確定 (owner, 2026-12-12). */
 .net-bar { position: sticky; top: 0; z-index: 5; display: flex; flex-wrap: wrap; align-items: center; gap: .5rem 1rem;
   margin: 0 0 1rem; padding: .6rem 1rem; border: 2px solid var(--warn); border-radius: var(--radius); background: var(--warn-bg); color: var(--fg); }
