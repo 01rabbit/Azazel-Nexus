@@ -182,6 +182,21 @@ def test_the_observer_puts_the_summary_in_a_v3_snapshot():
     assert snap.read_units_status(json.dumps(value).encode()) == value
 
 
+def test_a_snapshot_written_with_sorted_keys_is_read():
+    # The snapshot writer sorts keys (as on the pilot, 2026-12-12): order is
+    # not part of the shape.
+    observation = {"status": "read", "summary": _summary()}
+    value = snap.units_snapshot({}, NOW, (), observation)
+    assert snap.read_units_status(json.dumps(value, sort_keys=True).encode()) == value
+
+
+def test_a_summary_file_with_sorted_keys_is_read(run_dir):
+    path = run_dir / "run/azazel-activation/last-pass"
+    path.write_text(json.dumps(_summary(), sort_keys=True))
+    path.chmod(0o644)
+    assert aps.inspect_pass_summary(run_dir, owner_uid=os.getuid()) == ("read", _summary())
+
+
 @pytest.mark.parametrize("observation", [
     {"status": "read", "summary": None},
     {"status": "absent", "summary": "x"},

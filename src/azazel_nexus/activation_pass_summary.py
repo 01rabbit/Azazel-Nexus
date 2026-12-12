@@ -100,7 +100,8 @@ def _unit(name) -> str:
 def check_summary(value) -> dict:
     """`value` if it is exactly the closed shape; `PassSummaryRefused` otherwise."""
 
-    if type(value) is not dict or tuple(value) != _KEYS:
+    # Key order is not part of the shape: the snapshot writer sorts keys.
+    if type(value) is not dict or set(value) != set(_KEYS):
         raise PassSummaryRefused("keys")
     if value["schema"] != PASS_SUMMARY_SCHEMA:
         raise PassSummaryRefused("schema")
@@ -119,7 +120,7 @@ def check_summary(value) -> dict:
     if type(withheld) is not list or len(withheld) > _MAX_UNITS:
         raise PassSummaryRefused("withheld")
     for item in withheld:
-        if type(item) is not dict or tuple(item) != _WITHHELD_KEYS:
+        if type(item) is not dict or set(item) != set(_WITHHELD_KEYS):
             raise PassSummaryRefused("withheld")
         _unit(item["unit"])
         if type(item["reason"]) is not str or not _LABEL.fullmatch(item["reason"]):
@@ -261,7 +262,7 @@ def observe_pass_summary(root: Path = Path("/"), *, owner_uid: int = 0,
 def check_observation(value) -> dict:
     """The units snapshot's `activation_pass` field, or `PassSummaryRefused`."""
 
-    if type(value) is not dict or tuple(value) != ("status", "summary"):
+    if type(value) is not dict or set(value) != {"status", "summary"}:
         raise PassSummaryRefused("observation")
     if value["status"] not in PASS_OBSERVATIONS:
         raise PassSummaryRefused("observation")
