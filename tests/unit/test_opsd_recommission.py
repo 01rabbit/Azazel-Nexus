@@ -1,13 +1,14 @@
-"""Re-commissioning through the operations service (ADR-0028 D6 b, ADR-0031 proposed).
+"""Re-commissioning through the operations service (ADR-0028 D6 b, ADR-0031 accepted).
 
 In-process evidence only: the stages and their state file, the binding of a
-pasted signature to the SHA-256 the operator saw, the resume after a reboot
-from this boot's activation pass summary, the ledger records and the
-production wiring (no helper: every root step is refused, nothing changes).
+pasted signature to the SHA-256 the operator saw, a helper that answers at
+once or later (`started`, then `tick`), the reboot asked for from `tick`,
+the resume after a reboot from this boot's activation pass summary, the
+ledger records, and a run without a helper (every root step refused).
 
-What none of this shows: any root step (there is no helper in this build),
-that a signature verifies (the product's CLI verifiers, run by the helper
-ADR-0031 proposes, decide that), or a reboot on a real host.
+What none of this shows: a root step on a host (tests/unit/test_recommission_helper.py
+runs the helper program against fakes), that a signature verifies (the
+product's verifiers decide that), or a reboot on a real host.
 """
 
 from __future__ import annotations
@@ -35,7 +36,7 @@ SOURCE = Path(ops_recommission.__file__).read_text(encoding="utf-8")
 
 
 class FakeHelper:
-    """Stands in for the root helper ADR-0031 proposes; records what it was asked."""
+    """Stands in for the root helper (ADR-0031 P1); records what it was asked."""
 
     available = True
 
@@ -70,10 +71,10 @@ class Node:
 
     def reboot(self):
         self.reboots += 1
-        return "by_hand"
+        return "reboot_requested"
 
 
-def _setup(tmp_path, helper=None):
+def _setup(tmp_path, helper=None, automatic_reboot=False):
     ledger = AuditLedger(tmp_path / "ops.jsonl", private=True)
     node = Node()
     helper = helper if helper is not None else FakeHelper()
@@ -81,7 +82,7 @@ def _setup(tmp_path, helper=None):
         ledger_events=lambda: [entry.event for entry in ledger], helper=helper,
         state_path=str(tmp_path / "recommission.json"), net_pending=lambda: node.net_pending,
         boot_id=lambda: node.boot, activation_pass=lambda boot: node.passes.get(boot),
-        reboot=node.reboot, clock=lambda: 1_800_000_000.0, run_id=lambda: "00000000000000aa")
+        reboot=node.reboot if automatic_reboot else None, clock=lambda: 1_800_000_000.0, run_id=lambda: "00000000000000aa")
     ids = iter(f"{n:016x}" for n in range(1, 1000))
     service = opsd.OpsService(ledger=ledger,
                               verbs={v.name: v for v in opsd.recommission_verbs(run)},
@@ -244,7 +245,7 @@ def test_a_full_run_through_every_stage(tmp_path):
                            "missing_producers": []}
     assert _ask(service, "recommission.next", {"stage": "reboot_1"})["code"] == \
         "recommission_reboot_by_hand"
-    assert node.reboots == 1
+    assert node.reboots == 0  # by hand: nothing asks login1
     assert _state(service)["run"]["waiting_for_boot"] is True
     assert _ask(service, "recommission.next", {"stage": "reboot_1"})["code"] == \
         "recommission_reboot_by_hand"
@@ -393,3 +394,109 @@ def test_arguments_outside_the_shape_are_refused(tmp_path, verb, arguments):
     service, ledger, _, helper, _ = _setup(tmp_path)
     assert _ask(service, verb, arguments)["code"] == "request_refused"
     assert helper.calls == [] and _events(ledger) == []
+
+
+# -- a helper that answers later, and the reboot asked for from tick ------------------
+
+
+class LateHelper(FakeHelper):
+    """Answers `started`, and the real answer only when `finish` is called."""
+
+    def __init__(self):
+        super().__init__()
+        self.pending = {}
+
+    def step(self, name, inputs):
+        if name == "abandon":
+            return super().step(name, inputs)
+        self.pending[name] = super().step(name, inputs)
+        return HelperAnswer("started")
+
+    def result(self, name):
+        return self.ready.pop(name, None) if hasattr(self, "ready") else None
+
+    def finish(self, name):
+        self.ready = getattr(self, "ready", {})
+        self.ready[name] = self.pending.pop(name)
+
+
+def test_a_started_step_answers_through_tick_and_is_recorded(tmp_path):
+    helper = LateHelper()
+    service, ledger, run, _, _ = _setup(tmp_path, helper)
+    _confirm_roles(ledger)
+    assert _ask(service, "recommission.start", {"mode": "full"})["code"] == \
+        "recommission_step_started"
+    state = _state(service)
+    assert state["run"]["working"] is True and state["run"]["current"] == "draft"
+    assert state["run"]["stages"][0]["status"] == "working"
+    # While it works: no second press, no cancel, nothing to sign.
+    assert _ask(service, "recommission.next", {"stage": "draft"})["code"] == \
+        "recommission_step_running"
+    assert _ask(service, "recommission.cancel")["code"] == "recommission_step_running"
+    assert _ask(service, "recommission.payload")["code"] == "recommission_nothing_to_sign"
+    service.tick()  # no answer yet: nothing
+    assert _state(service)["run"]["working"] is True
+    helper.finish("draft")
+    service.tick()
+    state = _state(service)
+    assert state["run"]["working"] is False and state["run"]["current"] == "proposal"
+    assert state["run"]["awaiting"]["purpose"] == "commissioning"
+    last = [e for e in _events(ledger) if e["verb"] == "recommission.next"][-2:]
+    assert last[0]["session"] is None and last[0]["arguments"] == {"stage": "draft",
+                                                                  "reason": "helper"}
+    assert last[1]["result"] == "recommission_sign_needed"
+    assert last[1]["detail"]["reason"] == "helper"
+
+
+def test_a_step_that_never_answers_fails_and_can_be_pressed_again(tmp_path):
+    helper = LateHelper()
+    service, ledger, run, _, _ = _setup(tmp_path, helper)
+    _confirm_roles(ledger)
+    _ask(service, "recommission.start", {"mode": "full"})
+    now = [1_800_000_000.0]
+    run.clock = lambda: now[0]
+    now[0] += run.WORKING_LIMIT_S + 1
+    service.tick()
+    state = _state(service)
+    assert state["run"]["working"] is False and state["run"]["current"] == "draft"
+    assert state["run"]["last"]["code"] == "recommission_step_failed"
+    assert _ask(service, "recommission.next", {"stage": "draft"})["code"] == \
+        "recommission_step_started"
+
+
+def test_the_reboot_is_asked_for_after_its_record_and_once(tmp_path):
+    service, ledger, run, helper, node = _setup(tmp_path, automatic_reboot=True)
+    assert _state(service)["reboot"] == "automatic"
+    _ask(service, "recommission.start", {"mode": "renew"})
+    _sign(service, "install")
+    assert _ask(service, "recommission.next", {"stage": "reboot_1"})["code"] == \
+        "recommission_reboot_soon"
+    # The press is recorded before anything asks login1.
+    assert node.reboots == 0
+    assert _events(ledger)[-1]["result"] == "recommission_reboot_soon"
+    service.tick()
+    assert node.reboots == 1
+    last = _events(ledger)[-2:]
+    assert last[0]["session"] is None and last[0]["arguments"] == {"stage": "reboot_1",
+                                                                  "reason": "reboot"}
+    assert last[1]["result"] == "recommission_reboot_requested"
+    service.tick()
+    service.tick()
+    assert node.reboots == 1  # asked once per stage, never again in this boot
+    node.boot = BOOT_B
+    node.passes[BOOT_B] = dict(node.passes[BOOT_A])
+    service.tick()
+    assert _state(service)["run"]["current"] == "reboot_2"
+    assert node.reboots == 1
+
+
+def test_a_refused_reboot_says_restart_by_hand(tmp_path):
+    service, ledger, run, helper, node = _setup(tmp_path, automatic_reboot=True)
+    run.reboot = lambda: "reboot_refused"
+    _ask(service, "recommission.start", {"mode": "renew"})
+    _sign(service, "install")
+    _ask(service, "recommission.next", {"stage": "reboot_1"})
+    service.tick()
+    assert _events(ledger)[-1]["result"] == "recommission_reboot_by_hand"
+    assert _events(ledger)[-1]["exit_status"] == "failed"
+    assert _state(service)["run"]["waiting_for_boot"] is True

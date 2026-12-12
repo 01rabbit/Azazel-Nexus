@@ -1,0 +1,37 @@
+// Azazel-Nexus console re-commissioning (ADR-0031, accepted 2026-12-12).
+//
+// The account azops (az-opsd) may
+//   - start exactly these instances of the re-commissioning helper, and
+//   - reboot the machine through login1, honouring inhibitors,
+// and nothing else here. Every other request from azops falls through to
+// 50-azazel-opsd.rules (the restart list, which refuses everything else) or
+// to the default policy, which refuses an unprivileged system account.
+// Ordered before 50-azazel-opsd.rules, which answers NO to any unit
+// operation of azops but a restart. The list is fixed in code
+// (azazel_nexus_runtime.recommission_contract.STEPS);
+// tests/unit/test_recommission_helper.py fails when the two differ.
+// Do not edit by hand.
+polkit.addRule(function(action, subject) {
+    if (subject.user !== "azops") {
+        return polkit.Result.NOT_HANDLED;
+    }
+    if (action.id === "org.freedesktop.systemd1.manage-units") {
+        var units = [
+            "azazel-recommission@draft.service",
+            "azazel-recommission@proposal.service",
+            "azazel-recommission@activation.service",
+            "azazel-recommission@install.service",
+            "azazel-recommission@knowledge.service",
+            "azazel-recommission@abandon.service"
+        ];
+        if (action.lookup("verb") === "start" && units.indexOf(action.lookup("unit")) >= 0) {
+            return polkit.Result.YES;
+        }
+        return polkit.Result.NOT_HANDLED;
+    }
+    if (action.id === "org.freedesktop.login1.reboot"
+            || action.id === "org.freedesktop.login1.reboot-multiple-sessions") {
+        return polkit.Result.YES;
+    }
+    return polkit.Result.NOT_HANDLED;
+});

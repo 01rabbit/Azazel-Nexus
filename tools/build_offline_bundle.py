@@ -161,6 +161,9 @@ def _inputs(root: Path) -> list[tuple[Path, str]]:
          "packaging/tmpfiles.d/azazel-nexus-bootstrap.conf"),
         (root / "packaging" / "polkit-1" / "rules.d" / "50-azazel-opsd.rules",
          "packaging/polkit-1/rules.d/50-azazel-opsd.rules"),
+        # Console re-commissioning's start and reboot rule (ADR-0031).
+        (root / "packaging" / "polkit-1" / "rules.d" / "49-azazel-recommission.rules",
+         "packaging/polkit-1/rules.d/49-azazel-recommission.rules"),
         # The operator console launcher and its desktop entry (ADR-0028 D7).
         (root / "packaging" / "console" / "azazel-nexus-console",
          "packaging/console/azazel-nexus-console"),

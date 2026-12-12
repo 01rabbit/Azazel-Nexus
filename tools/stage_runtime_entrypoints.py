@@ -70,6 +70,13 @@ def declared_daemons(root: Path = ROOT) -> dict[str, str]:
                 if line != "ExecStart=" + edge_commands[unit.name]:
                     raise ValueError("Edge Core must use its fixed package executable")
                 continue
+            # The re-commissioning helper template (ADR-0031 D2): its one
+            # program takes the instance name and nothing else.
+            if unit.name == "azazel-recommission@.service":
+                if line != "ExecStart=/usr/libexec/azazel/az-recommission-step %i":
+                    raise ValueError("the re-commissioning helper must use its fixed argv")
+                executable_paths.add("/usr/libexec/azazel/az-recommission-step")
+                continue
             fields = shlex.split(value)
             if len(fields) != 1 or not fields[0].startswith("/"):
                 raise ValueError(

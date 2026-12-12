@@ -1,10 +1,11 @@
 # ADR-0031 · Signing and privilege for re-commissioning from the operator console
 
-Status: **proposed (2026-12-12).** Not accepted; the owner's questions are at
-the end. It decides how ADR-0028 D6 b (re-commissioning from the operator
-console) signs and which privileged step it may start. The parts that are the
-same under every option below are built in a separate draft PR and do
-nothing on a node until this ADR is accepted (see "What is built now").
+Status: **accepted (2026-12-12).** The owner answered every question as
+recommended; the decisions are in "Decisions" below. It decides how ADR-0028
+D6 b (re-commissioning from the operator console) signs and which privileged
+step it may start. The parts that are the same under every option were built
+first (#576); the helper, the polkit rules and the reboot followed
+(see "What is built").
 
 ## Context
 
@@ -144,8 +145,8 @@ controller (`ROOT_UNITS`).
   in the encrypted commissioning directory and the helper returns only their
   digests and, on request, their bytes. It needs a non-interactive input
   path in `commission_cli` (the operator's confirmed roles instead of typed
-  answers) and is a new `ROOT_UNITS` entry. **This conflicts with AGENTS.md
-  as written and is not built.**
+  answers) and is a new `ROOT_UNITS` entry. It conflicted with AGENTS.md as
+  written then; the owner accepted it (D2) and AGENTS.md now names it.
 - (P2) The operator runs one root command at the node per stage (`sudo
   az-nexus-recommission <stage>`), and the console shows progress. No new
   root unit; fails D7 (a terminal and a password under stress).
@@ -154,9 +155,10 @@ controller (`ROOT_UNITS`).
 
 Reboots: the console needs to reboot the node twice. A polkit rule allowing
 `azops` `org.freedesktop.login1.reboot` would be one press; AGENTS.md says no
-unit or verb stops a unit, and a reboot stops every unit. Until the owner
-decides, the console asks the operator to restart the machine and continues
-from the next boot by itself. The activation controller runs **one pass per
+unit or verb stops a unit, and a reboot stops every unit. Before the owner
+decided (D3), the console asked the operator to restart the machine and
+continued from the next boot by itself; it still does on a node without the
+helper. The activation controller runs **one pass per
 boot**; the console never starts a pass and never relies on a second one in
 the same boot.
 
@@ -196,7 +198,54 @@ start-only rule) and a non-interactive commissioning input. Until then the
 console prepares, records and resumes but cannot start a root step; it says
 so in one sentence.
 
-## What is built now (draft PR, same under every option)
+## Decisions (owner, 2026-12-12)
+
+- **D1 (Q1) Signing: (a), off the node.** The node holds no signing key.
+  Every signature is made on the operator's workstation and pasted into the
+  console. (b) does not come to main. Because the owner gives "no added
+  steps" (ADR-0028 D7) the highest weight, (c1) is designed now, as its own
+  ADR (ADR-0032, `docs/adr/0032-delegated-signing-key.md`, proposed in its
+  own pull request); nothing of it is built before that ADR is accepted.
+- **D2 (Q2) Root steps: (P1).** `azazel-recommission@.service` is the second
+  entry of `ROOT_UNITS` and the last: a oneshot template whose one argument
+  is the instance name (`%i`), checked against a fixed list of steps
+  (`draft`, `proposal`, `activation`, `install`, `knowledge`, `abandon`);
+  one fixed program, no shell, no other program, no `[Install]` section.
+  `azops` may start exactly those instances through systemd's D-Bus, by a
+  polkit rule, and nothing else. `az-nexus-commission commission` gains one
+  non-interactive input, `--console-roles`, which reads the roles the
+  operator confirmed in the console from a fixed root-owned file in the
+  encrypted commissioning directory. AGENTS.md names the exception.
+- **D3 (Q3) Reboots: `azops` may reboot through login1.** A polkit rule
+  allows `azops` `org.freedesktop.login1.reboot` and
+  `org.freedesktop.login1.reboot-multiple-sessions`, and nothing else of
+  login1 (not `reboot-ignore-inhibit`, not power-off). It is an explicit
+  exception to "no verb stops a unit", named in AGENTS.md. The console asks
+  for the reboot only after the stage's result is in the ledger and only
+  after this boot's activation pass has run; the activation controller still
+  runs one pass per boot and nothing here starts it.
+- **D4 (Q4) Commissioning §10 re-entry.** For re-commissioning from the
+  console, these together are the re-entry condition: the local console
+  (loopback only), the login code, a login made in the last 15 minutes
+  (ADR-0028 D4), and the run state as the maintenance state. The active
+  activation lease is handled by replacing the approval (`install
+  --replace`) and the two reboots.
+- **D5 (Q5) Operator label.** The commissioning draft, the reviews and the
+  activation request are made in the name of the enrolled operator: the one
+  unrevoked key in the operator trust store (today `owner`). With none or
+  more than one, the helper refuses the step and changes nothing.
+- **D6 (Q6) Payload delivery.** The draft and the proposal (raw interface
+  identity) and the activation request may leave the node as file downloads
+  through the console. They are never displayed; the console shows the
+  purpose, the SHA-256 and the size.
+- **D7 (Q7) The prototype's seed.** Once the product can re-commission, the
+  prototype node's on-node owner seed is removed from the pilot. The
+  coordinator does that on the pilot by hand; the procedure is in
+  [operations](../operations.md#console-re-commissioning-adr-0028-d6-b-adr-0031).
+
+## What is built
+
+### First (#576, same under every option)
 
 - `az-opsd` verbs, all through the ops ledger (D5): the re-commissioning
   state and what the console changed since the last re-commissioning it
@@ -206,12 +255,45 @@ so in one sentence.
   operator saw; cancel; and resumption after each reboot from this boot's
   activation pass summary (`/run/azazel-activation/last-pass`, readable by
   `azops`), recorded with no session.
-- A helper seam. The production helper is **absent**: every step that needs
-  root answers `recommission_helper_absent` and changes nothing. No root unit,
-  no polkit rule, no reboot permission and no signing key are added.
+- A helper seam, absent at first: every step that needs root answered
+  `recommission_helper_absent` and changed nothing.
 - A re-commissioning card on NOC beneath the network roles card.
 
-## Owner questions
+### Then (after the decisions)
+
+- The helper program `az-recommission-step` (`recommission_helper`) and its
+  unit, pinned whole in `hardening.ServiceProfile`: root, `AF_UNIX
+  AF_NETLINK`, `CAP_CHOWN CAP_DAC_OVERRIDE CAP_DAC_READ_SEARCH CAP_FOWNER
+  CAP_SETGID CAP_SETUID` and nothing else, writable `/etc/azazel`,
+  `/var/lib/azazel` and its own tmpfs leaf `/run/azazel-recommission`
+  (`root:azops 2750`); not the systemd tree, the bootstrap overlay, the
+  once-claim or the grant markers. It reads one request that `az-opsd` wrote
+  in its own state leaf (`azops`, `0600`, a fixed shape: roles from a fixed
+  vocabulary, a SHA-256, a 64-byte signature as hex, no path, no command),
+  runs that one step with the product's own code in process, and writes one
+  result (and a payload copy for download) into its leaf. The operator's
+  press and confirmation in the console stand for the typed confirmation
+  words of the terminal procedure (`PUBLISH`, `REPLACE`, the trust
+  enrollment word, `EXPORT`); every verifier is the one the terminal
+  procedure uses, and no signature check is skipped.
+- `draft` moves the previous commissioning inputs aside into
+  `/etc/azazel/commissioning/archive-RUN/previous/` (inside the encrypted
+  directory; nothing deleted), because the product refuses to propose over
+  retained proposal state. `abandon` (cancel before install) puts them back
+  and keeps what the run made in `archive-RUN/abandoned-N/`. `knowledge`
+  moves the previous Knowledge Lite trust root aside into
+  `/var/lib/azazel/lite-trust.previous-RUN/` and enrolls the previous request
+  under the new commissioning digest.
+- `az-opsd` starts the helper (`StartUnit` of a fixed instance and nothing
+  else) and reads its answer from `tick`, because a step can take longer than
+  one console request waits. It asks login1 for each reboot from `tick`
+  after the stage is recorded. A node without the helper program keeps
+  answering `recommission_helper_absent`.
+- Two polkit rules: `49-azazel-recommission.rules` (start of the helper's
+  instances, login1 reboot) before `50-azazel-opsd.rules` (restart of a
+  fixed list), which refuses `azops` every other unit operation.
+
+## Owner questions (answered 2026-12-12, see "Decisions")
 
 1. Signing: (a) off-host for the product, as recommended? Or (c1) designed
    now? (b) is not recommended for main.

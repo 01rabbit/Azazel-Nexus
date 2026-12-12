@@ -67,7 +67,10 @@ def _graph_roots(graph):
     # local operator tools have no daemon unit (test_runtime_boundary pins
     # that inventory). Bootstrap imports commissiond's inventory bound, so
     # including that local administration CLI would claim a false boundary.
-    operator_tools = {"az-nexus-commission", "az-nexus-bootstrap", "az-core-reserve-probe"}
+    operator_tools = {"az-nexus-commission", "az-nexus-bootstrap", "az-core-reserve-probe",
+                      # The console re-commissioning helper (ADR-0031): a root
+                      # oneshot that runs the commissioning CLI's own code.
+                      "az-recommission-step"}
     roots = {target.split(":")[0] for name, target in scripts.items()
              if name not in operator_tools and name != "az-commissiond"}
     roots |= {"azazel_nexus.cli", "azazel_nexus_runtime.inference_egress"}
@@ -197,7 +200,9 @@ def test_only_commission_cli_calls_interactive_client():
                and node.func.id in {"run_repin", "run_enroll", "run_revocation_accept"}
                for node in ast.walk(tree)):
             callers.append(path.name)
-    assert callers == ["commission_cli.py"]
+    # And the console re-commissioning helper's trust enrollment (ADR-0031),
+    # whose confirmation is the operator's press in the console.
+    assert sorted(callers) == ["commission_cli.py", "recommission_helper.py"]
     # The socket client the CLI used before ADR 0008 is gone, not kept unused.
     assert not hasattr(__import__("azazel_nexus_runtime.repin_confirmation",
                                   fromlist=["x"]), "run_interactive")

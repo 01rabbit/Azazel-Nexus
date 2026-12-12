@@ -1,0 +1,51 @@
+# Generated from azazel_nexus_runtime.hardening. Do not edit by hand:
+# tests/unit/test_runtime_hardening.py compares this file against what
+# the declaration renders, and a hand edit is a difference.
+#
+# Console re-commissioning, one step per instance (ADR-0031, accepted 2026-12-12).
+# The second root unit the owner allowed: a fixed program whose one argument is the instance name, checked against a fixed list of steps.
+# No shell and no other program.
+# az-opsd starts an instance through systemd, which polkit allows azops for exactly those names.
+# It reads the request az-opsd wrote, runs that step with the product's own commissioning, activation and trust code, and writes one result.
+# It never holds a signing key: every signature comes from the operator's workstation.
+# Not governed and wanted by nothing: it never starts at boot.
+
+[Unit]
+Description=Azazel-Nexus console re-commissioning step %i
+Documentation=https://github.com/01rabbit/Azazel-Nexus/blob/main/docs/adr/0031-console-recommissioning-signing.md
+
+[Service]
+Type=oneshot
+User=root
+ExecStart=/usr/libexec/azazel/az-recommission-step %i
+ProtectProc=invisible
+RemoveIPC=yes
+TimeoutStartSec=15min
+MemoryMax=512M
+MemorySwapMax=0
+TasksMax=32
+LimitNOFILE=256
+SetLoginEnvironment=no
+UnsetEnvironment=GCONV_PATH GLIBC_TUNABLES LD_ASSUME_KERNEL LD_AUDIT LD_BIND_NOT LD_BIND_NOW LD_DEBUG LD_DEBUG_OUTPUT LD_DYNAMIC_WEAK LD_HWCAP_MASK LD_LIBRARY_PATH LD_ORIGIN_PATH LD_POINTER_GUARD LD_PREFER_MAP_32BIT_EXEC LD_PRELOAD LD_PROFILE LD_PROFILE_OUTPUT LD_SHOW_AUXV LD_TRACE_LOADED_OBJECTS LD_TRACE_PRELINKING LD_USE_LOAD_BIAS LD_VERBOSE LD_WARN LOCPATH MALLOC_TRACE NLSPATH PYTHONEXECUTABLE PYTHONHOME PYTHONPATH TZDIR __PYVENV_LAUNCHER__
+RestrictAddressFamilies=AF_UNIX AF_NETLINK
+ReadWritePaths=/etc/azazel
+ReadWritePaths=/var/lib/azazel
+ReadWritePaths=/run/azazel-recommission
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictNamespaces=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+CapabilityBoundingSet=CAP_CHOWN CAP_DAC_OVERRIDE CAP_DAC_READ_SEARCH CAP_FOWNER CAP_SETGID CAP_SETUID
+AmbientCapabilities=
+IPAddressDeny=any
+UMask=0027

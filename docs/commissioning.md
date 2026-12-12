@@ -227,7 +227,12 @@ by the existing `az-nexus-commission proposal-export --operator LABEL`, separate
 full-proposal signing, and `az-nexus-commission proposal-review --operator LABEL`
 procedure. Preserve old evidence under site custody procedures; do not delete
 or hand-edit existing proposal files to bypass the refusal. No override flag,
-activation or admission is implied by re-commissioning.
+activation or admission is implied by re-commissioning. Console
+re-commissioning ([ADR-0031](adr/0031-console-recommissioning-signing.md))
+moves the retained draft, proposal, their signatures and the enrollment
+request, unchanged, into an archive inside this encrypted directory
+(`archive-RUN/previous/`) before it proposes again, and puts them back if
+the run is called off; it deletes and edits none of them.
 
 ## 5. Zero-transmit observation
 
@@ -413,6 +418,15 @@ The commissioning service closes after activation. Re-entry requires **all** of:
 
 A remote request, a configuration overlay, a package update, and a module
 manifest MUST NOT reopen commissioning or change a role.
+
+For re-commissioning from the operator console, the owner decided on
+2026-12-12 ([ADR-0031](adr/0031-console-recommissioning-signing.md) D4) that
+these together meet the conditions above: the local console (loopback
+only), the login code, a login made in the last 15 minutes, and the
+re-commissioning run as the maintenance state; the active lease is handled
+by replacing the activation approval (`install --replace`) and two reboots.
+Every signature is still made off the node. See
+[operations](operations.md#console-re-commissioning-adr-0028-d6-b-adr-0031).
 
 ## 11. Recommissioning triggers
 

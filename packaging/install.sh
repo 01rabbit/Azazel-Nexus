@@ -255,7 +255,7 @@ fi
 # The unit files name these. An installer that enabled a unit whose ExecStart
 # does not exist would "succeed" into a boot failure, which is later and on
 # someone else's hardware.
-for binary in az-activated az-commissiond az-observation-watch az-gateway-observation-watch az-auditd az-auditd-loop az-watchdog az-edge-intaked az-incident-explaind az-edge-probed az-mio-entryd az-mio-referenced az-knowledge-lited az-units-observe az-noc-observe az-ui az-opsd az-decoy az-decoy-shape az-wan-suricata az-decoy-evidence az-mio-advised; do
+for binary in az-activated az-commissiond az-observation-watch az-gateway-observation-watch az-auditd az-auditd-loop az-watchdog az-edge-intaked az-incident-explaind az-edge-probed az-mio-entryd az-mio-referenced az-knowledge-lited az-units-observe az-noc-observe az-ui az-opsd az-recommission-step az-decoy az-decoy-shape az-wan-suricata az-decoy-evidence az-mio-advised; do
     if [ ! -x "$LIBEXEC/$binary" ]; then
         echo "refusing to install: $LIBEXEC/$binary is missing." >&2
         echo "Install azazel-nexus and azazel-nexus-runtime into the stable" >&2
@@ -431,6 +431,9 @@ make_owned_dir 0700 azcommission root /var/lib/azazel/state/commission
 make_owned_dir 0700 azwatch root /var/lib/azazel/state/watchdog
 # The operations ledger (ADR-0028 D5): az-opsd's hash chain, azops only.
 make_owned_dir 0700 azops root /var/lib/azazel/state/ops
+# The re-commissioning helper's results and payload copies for az-opsd
+# (ADR-0031): root-written, group azops. Tmpfs; tmpfiles recreates it per boot.
+make_dir 2750 azops /run/azazel-recommission
 make_dir 0700 root /var/lib/azazel/state/bootstrap
 make_dir 0700 root /var/lib/azazel/state/bootstrap-overlay
 make_dir 0700 root /var/lib/azazel/generations
@@ -517,6 +520,13 @@ install -m 0644 "$HERE"/systemd/azazel-opsd.service "$UNIT_DIR"
 # console then says the restart was not accepted.
 install -d -m 0755 "${DESTDIR:-}/usr/share/polkit-1/rules.d"
 install -m 0644 "$HERE"/polkit-1/rules.d/50-azazel-opsd.rules "${DESTDIR:-}/usr/share/polkit-1/rules.d/50-azazel-opsd.rules"
+# Console re-commissioning (ADR-0031, accepted 2026-12-12): the root helper
+# template, started only by az-opsd (never enabled, no [Install]), and the
+# rule that lets azops start exactly its fixed instances and reboot through
+# login1. Ordered before 50-azazel-opsd.rules, which refuses azops every
+# other unit action.
+install -m 0644 "$HERE"/systemd/azazel-recommission@.service "$UNIT_DIR"
+install -m 0644 "$HERE"/polkit-1/rules.d/49-azazel-recommission.rules "${DESTDIR:-}/usr/share/polkit-1/rules.d/49-azazel-recommission.rules"
 
 # The operator console launcher and its desktop entry (ADR-0028 D7). Files
 # only: no user's autostart or menu is changed, and nothing runs. An operator
