@@ -26,6 +26,8 @@ from azazel_nexus.layout import LAYOUT
 from .hardening import (
     ALL_PROFILES,
     EDGE_PROBE_PREFLIGHT_UNIT,
+    OPS_SOCKET,
+    OPS_UNIT,
     PROFILES,
     SYSTEM_ACCOUNTS,
     UI_SOCKET,
@@ -53,10 +55,11 @@ _UNQUOTED = re.compile(r"[A-Za-z0-9._+:/-]+\Z")
 _UNIT = re.compile(r"[A-Za-z0-9_.@-]+\.service\Z")
 #: A preset line may also name the read-only UI's socket unit (U5).
 _PRESET_UNIT = re.compile(r"[A-Za-z0-9_.@-]+\.(?:service|socket|timer)\Z")
-#: Disabled in the preset and **not masked** by the installer: the read-only
-#: UI (U5) is not governed, so no pass would ever unmask it, and an operator
-#: enables its socket explicitly. Every other `disable` is a mask.
-DISABLED_NOT_MASKED = (UI_SOCKET, UI_UNIT)
+#: Disabled in the preset and **not masked** by the installer: the operator
+#: UI (U5) and the console's operations service (ADR-0028) are not governed,
+#: so no pass would ever unmask them, and an operator enables their sockets
+#: explicitly. Every other `disable` is a mask.
+DISABLED_NOT_MASKED = (UI_SOCKET, UI_UNIT, OPS_SOCKET, OPS_UNIT)
 _PROFILE_ID = re.compile(r"[a-z0-9][a-z0-9-]*\Z")
 _TOOL = re.compile(r"(?:/(?:[A-Za-z0-9._+-]+/)*[A-Za-z0-9._+-]+|[A-Za-z0-9_+-]+)\Z")
 
@@ -396,7 +399,7 @@ def build_install_plan(
         raise ValueError("install modes must be explicit booleans")
 
     declared_units = ({service.unit for service in ALL_PROFILES}
-                      | {UI_SOCKET})
+                      | {UI_SOCKET, OPS_SOCKET})
     declarations = tuple(preset_declarations)
     if not declarations or any(
         action not in {"enable", "disable"} or unit not in declared_units
@@ -410,7 +413,8 @@ def build_install_plan(
     disabled = tuple(unit for action, unit in declarations
                      if action == "disable" and unit not in DISABLED_NOT_MASKED)
     if any(action != "disable" for action, unit in declarations if unit in DISABLED_NOT_MASKED):
-        raise ValueError("the read-only UI's units are disabled in the preset, never enabled")
+        raise ValueError("the UI's and the operations service's units are disabled "
+                         "in the preset, never enabled")
     # The controller, the ungoverned read-only Edge probe preflight that runs
     # before it (#206 P5). Nothing governed is ever enabled here.
     if enabled != ("azazel-activated.service", EDGE_PROBE_PREFLIGHT_UNIT):

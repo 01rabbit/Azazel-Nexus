@@ -56,6 +56,8 @@ OBSERVER_FILES = ("azazel-units-observe.service", "azazel-units-observe.timer",
 #: The read-only operator UI (U5): not governed, disabled in the preset and
 #: never masked or enabled by the installer.
 UI_FILES = ("azazel-ui.service", "azazel-ui.socket")
+#: The console's operations service (ADR-0028): the same as the UI.
+OPS_FILES = ("azazel-opsd.service", "azazel-opsd.socket")
 
 
 def _installer() -> str:
@@ -110,11 +112,12 @@ def test_no_unit_file_exists_for_a_component_this_slice_does_not_install():
     """
 
     present = sorted(path.name for path in UNIT_DIR.iterdir())
-    assert present == sorted(ALL_UNITS + OBSERVER_FILES + UI_FILES), (
+    assert present == sorted(ALL_UNITS + OBSERVER_FILES + UI_FILES + OPS_FILES), (
         f"the packaged units are {present}; the controller governs "
         f"{sorted(GOVERNED)} plus {ACTIVATION_CONTROLLER_UNIT}, "
         f"{PROBE_PREFLIGHT}, {OBSERVATION_WATCH}, the "
-        f"operator observers {OBSERVER_FILES} and the read-only UI {UI_FILES}"
+        f"operator observers {OBSERVER_FILES}, the UI {UI_FILES} and the "
+        f"operations service {OPS_FILES}"
     )
 
 
@@ -246,12 +249,14 @@ def test_the_installer_masks_every_governed_unit():
     assert 'systemctl mask --runtime "$unit"' in _installer()
     assert sorted(persistent + grantable) == sorted(GOVERNED)
     assert not set(persistent) & set(grantable)
+    not_masked = UI_FILES + OPS_FILES
     preset_masks = [unit for verb, unit in _preset_directives()
-                    if verb == "disable" and unit not in UI_FILES]
-    # The UI is disabled in the preset and never masked: no pass would unmask it.
-    assert sorted(unit for verb, unit in _preset_directives() if unit in UI_FILES) == sorted(UI_FILES)
-    assert all(verb == "disable" for verb, unit in _preset_directives() if unit in UI_FILES)
-    assert not set(UI_FILES) & set(persistent + grantable)
+                    if verb == "disable" and unit not in not_masked]
+    # The UI and the operations service are disabled in the preset and never
+    # masked: no pass would unmask them.
+    assert sorted(unit for verb, unit in _preset_directives() if unit in not_masked) == sorted(not_masked)
+    assert all(verb == "disable" for verb, unit in _preset_directives() if unit in not_masked)
+    assert not set(not_masked) & set(persistent + grantable)
     assert sorted(persistent + grantable) == sorted(preset_masks), (
         "installer mask actions and declarative preset intent must stay aligned"
     )
@@ -415,12 +420,19 @@ def test_service_socket_directories_are_setgid_for_operator_group_inheritance():
         "/var/lib/azazel/run/ui-read",
         *(f"/var/lib/azazel/run/ui-read/{leaf}" for leaf in (
             "audit", "edge-intake", "incident-explain", "knowledge", "mio", "units", "noc")),
+        # The console's operations socket (ADR-0028): systemd creates the
+        # socket with its own owner and group, so the directory needs no setgid.
+        "/var/lib/azazel/run/ops",
     }
     dedicated = {"knowledge-read": "azknowledge-read", "edge-intake": "azedge",
                  "audit-submit": "azaudit-submit", "mio-advise": "azmio-advise"}
     for spec in socket_dirs.values():
         if spec.path == "/var/lib/azazel/run/ui-read":
             assert (spec.mode, spec.owner, spec.group) == (0o711, "root", "root")
+            continue
+        if spec.path == "/var/lib/azazel/run/ops":
+            # Only the UI's own group may traverse to the socket.
+            assert (spec.mode, spec.owner, spec.group) == (0o710, "root", "azui")
             continue
         assert stat.S_ISGID & spec.mode
         if spec.path.startswith("/var/lib/azazel/run/ui-read/"):

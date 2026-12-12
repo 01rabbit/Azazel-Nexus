@@ -69,9 +69,12 @@ with operators.
 
 The UI is a local web page that shows what `azazel-nexus status --json`
 (schema `azazel-nexus/status-view/4`) and `azazel-nexus setup --json` show,
-on five screens. It has **no action**: no button confirms, approves, starts
-or stops anything, and it calls no daemon. Edge decides and enforces; Nexus
-observes, explains and advises. Edge's decisions reach this node only as
+on five screens. It has **no button yet** that confirms, approves, starts or
+stops anything. Since [ADR-0028](adr/0028-operator-console-operations.md) its
+server has the backend routes for the first operations, which it passes to
+the operations service `az-opsd` ([below](#operations-adr-0028-backend-only));
+the page gets its buttons in a later PR. Edge decides and enforces security;
+Nexus observes, explains and advises. Edge's decisions reach this node only as
 `would` (observe-only, not executed), and the page says so on every incident.
 
 ## Defaults adopted for the first stage
@@ -299,6 +302,39 @@ sections (an older one, or a fixture saved before them) lists it under
 **未取得**. Any other new section is not passed through until it is listed
 in `ui_model.UI_SECTIONS`.
 
+## Operations (ADR-0028, backend only)
+
+Status: **implemented, not verified.** Unit tests only
+(`tests/unit/test_opsd.py`); nothing has run on a systemd host with polkit or
+on hardware, and the page has no button for these routes yet.
+
+`az-ui` performs no operation itself. For a logged-in operator it passes a
+request to `az-opsd` (account `azops`) over `/var/lib/azazel/run/ops/ops.sock`.
+systemd creates that socket (`azazel-opsd.socket`) as `azops:azui 0660` in a
+`root:azui 0710` directory: `azui` is the UI's own primary group, which no
+other account joins, so the UI unit kept its pin (`_check_ui_unit`: still no
+supplementary group, no capability, `AF_UNIX` only, `PrivateNetwork=yes`), and
+`az-opsd` also refuses every peer whose `SO_PEERCRED` uid is not `azui`'s. The
+connecting code is its own module (`ops_client.py`, `AF_UNIX` to the fixed
+path); `ui_serve.py` still makes no socket.
+
+| Route | Verb | Body |
+| --- | --- | --- |
+| `POST /api/ops/service-restart` | `service.restart` | `{"unit": "<one of ops_contract.RESTARTABLE_UNITS>"}` |
+| `POST /api/ops/ap-details` | `ap.details` | `{}` |
+| `GET /api/ops/records` | `records.recent` | none |
+
+A POST needs the session and its CSRF token like logout. A verb flagged
+fresh in `ops_contract.VERBS` (none yet; network roles and re-commissioning
+will be) is refused with `login_again` when the session's login is older than
+900 s (D4), and nothing else is asked. A saved fixture performs no operation
+(`demo_no_operations`). Each answer is `{"code", "message"}` with the code's
+one Japanese sentence from `ops_contract.RESULT_SENTENCES_JA` (D7), plus a
+`request_id` and, for `ap.details`, the SSID, passphrase, security and a QR
+matrix (`qr_rows`, rows of `0`/`1`, which the page will draw with DOM
+elements; the CSP allows no `data:` image). The service and its ledger are
+described in [operations](operations.md#operator-console-operations-az-opsd-adr-0028).
+
 ## Enabling it on a node
 
 ```sh
@@ -319,6 +355,13 @@ controller as before; until they run, the UI says absent for their copies.
 
 `systemctl disable --now azazel-ui.socket azazel-ui.service` stops it. Nothing
 else depends on it.
+
+The console's operations (ADR-0028) need their own socket enabled as well;
+without it every operation answers `ops_unavailable`:
+
+```sh
+sudo systemctl enable --now azazel-opsd.socket   # az-opsd starts on the UI's first request
+```
 
 ## Demonstration with a fixture
 

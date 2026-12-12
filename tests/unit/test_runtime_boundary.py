@@ -611,7 +611,8 @@ def _declared_scripts() -> dict[str, str]:
 
 #: Daemons with a unit that the activation controller does not govern (U5):
 #: the read-only UI. Neither an operator tool nor a governed daemon.
-UNGOVERNED_DAEMONS = ("az-ui", "az-observation-watch", "az-gateway-observation-watch")
+UNGOVERNED_DAEMONS = ("az-ui", "az-opsd", "az-observation-watch",
+                      "az-gateway-observation-watch")
 
 #: Governed units whose executable comes from the independently verified Edge package.
 NOT_STAGED_UNITS = frozenset({"azazel-edge-core.service", "azazel-edge-gateway.service"})
@@ -705,11 +706,13 @@ def test_the_preset_names_every_governed_unit():
         if line.startswith(("enable ", "disable "))
     }
     # Plus the ungoverned Edge probe preflight, which the preset enables, and
-    # the read-only UI's socket and service (U5), which it disables.
-    assert stated == _governed_units() | {"azazel-edge-probe-preflight.service",
-                                          "azazel-ui.socket", "azazel-ui.service"}
-    assert "disable azazel-ui.socket" in preset.splitlines()
-    assert "disable azazel-ui.service" in preset.splitlines()
+    # the UI's socket and service (U5) and the console's operations service
+    # and socket (ADR-0028), which it disables.
+    not_enabled = {"azazel-ui.socket", "azazel-ui.service",
+                   "azazel-opsd.socket", "azazel-opsd.service"}
+    assert stated == _governed_units() | {"azazel-edge-probe-preflight.service"} | not_enabled
+    for unit in not_enabled:
+        assert f"disable {unit}" in preset.splitlines()
 
 
 def test_the_operator_tools_really_have_no_unit():

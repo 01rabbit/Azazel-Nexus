@@ -8,6 +8,11 @@ particular, it never exposes ``StartUnit`` or ``StopUnit``.
 ``EdgeUnitStateReader`` is the narrower, read-only view handed to
 ``az-edge-probed``: one verb, one unit, three properties, and no route to the
 mask/unmask/enable calls the controller uses.
+
+``UnitRestarter`` is the operations service's (ADR-0028): its own session
+class whose only call shape is ``RestartUnit`` of a unit in
+``ops_contract.RESTARTABLE_UNITS``. The controller's session still has no
+start, stop or restart.
 """
 
 from __future__ import annotations
@@ -31,9 +36,11 @@ from .activation_markers import (
 )
 from .bootstrap_systemd_profile import observe_bootstrap_systemd_profile
 from .systemd_socket import FixedSystemBusSocket, SYSTEM_BUS_ADDRESS, require_supported_dbus_next
+from .ops_contract import RESTARTABLE_UNITS
 from .units import UNIT_NAMES, UnitOperationFailed
 
-__all__ = ["EdgeUnitStateReader", "SystemdBusSession", "SystemdUnitCalls", "UnitStatesReader"]
+__all__ = ["EdgeUnitStateReader", "SystemdBusSession", "SystemdUnitCalls", "UnitRestarter",
+           "UnitStatesReader"]
 
 DESTINATION = "org.freedesktop.systemd1"
 MANAGER_PATH = "/org/freedesktop/systemd1"
@@ -542,6 +549,20 @@ class SystemdBusSession:
         elif (path not in {_unit_object_path(unit) for unit in _UNITS}
                 or list(body) != [UNIT_INTERFACE, "ActiveState"]):
             raise UnitOperationFailed("the systemd client refused a property path")
+        return self._send(interface, member, signature, body, path=path,
+                          allow_no_such_unit=allow_no_such_unit)
+
+    def _send(
+        self,
+        interface: str,
+        member: str,
+        signature: str,
+        body: Sequence[object],
+        *,
+        path: str,
+        allow_no_such_unit: bool,
+    ) -> _Reply:
+        """Send one call whose shape `_exchange` (or a narrower override) admitted."""
 
         message = self._message_factory(
             destination=self._admitted_owner or DESTINATION,
@@ -794,3 +815,65 @@ class UnitStatesReader:
             except Exception:  # noqa: BLE001 - the reading is already made
                 pass
         return states
+
+
+class _RestartSession(SystemdBusSession):
+    """A bus session that can send exactly one call shape: `RestartUnit`.
+
+    Its `_exchange` replaces the controller's allowlist instead of adding to
+    it, so this session has no mask, unmask, enable, reload or property call,
+    and the controller's session gains no restart. The unit must be one of
+    `ops_contract.RESTARTABLE_UNITS` and the job mode `replace`.
+    """
+
+    def _exchange(self, interface, member, signature, body, *, path=MANAGER_PATH,
+                  allow_no_such_unit=False) -> _Reply:
+        if ((interface, member, signature, path)
+                != (MANAGER_INTERFACE, "RestartUnit", "ss", MANAGER_PATH)
+                or allow_no_such_unit or len(body) != 2
+                or type(body[0]) is not str or body[0] not in _RESTARTABLE
+                or body[1] != "replace"):
+            raise UnitOperationFailed("the restart session refused a call shape")
+        return self._send(interface, member, signature, body, path=path,
+                          allow_no_such_unit=False)
+
+
+_RESTARTABLE = frozenset(RESTARTABLE_UNITS)
+
+
+class UnitRestarter:
+    """`RestartUnit` of one fixed unit, for the operations service (ADR-0028 D3).
+
+    Callable as ``restart(unit)`` and returns a result code: never raises and
+    never returns exception text. The unit is checked against the fixed list
+    before the bus is touched. Whether the call is allowed at all is
+    systemd's polkit decision: packaging installs a rule that lets `azops`
+    restart exactly these units and nothing else, and a masked unit or one
+    whose start condition fails is refused or skipped by systemd itself.
+    """
+
+    __slots__ = ("_connect",)
+
+    def __init__(self, connect: Optional[Callable[[], SystemdBusSession]] = None) -> None:
+        self._connect = connect if connect is not None else _RestartSession.connect
+
+    def __call__(self, unit: str) -> str:
+        if type(unit) is not str or unit not in _RESTARTABLE:
+            return "unit_not_allowed"
+        try:
+            session = self._connect()
+        except Exception:  # noqa: BLE001 - reported as a fixed code
+            return "bus_unavailable"
+        try:
+            reply = session._exchange(MANAGER_INTERFACE, "RestartUnit", "ss", [unit, "replace"])
+            job = SystemdUnitCalls._one(reply, "o", "RestartUnit")
+            if type(job) is not str or not job.startswith("/org/freedesktop/systemd1/job/"):
+                return "restart_refused"
+            return "restart_requested"
+        except Exception:  # noqa: BLE001 - polkit refusal, masked unit, timeout
+            return "restart_refused"
+        finally:
+            try:
+                session.close()
+            except Exception:  # noqa: BLE001 - the answer is already decided
+                pass

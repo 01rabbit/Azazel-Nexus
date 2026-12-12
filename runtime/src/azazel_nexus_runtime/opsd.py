@@ -1,0 +1,488 @@
+"""`az-opsd`: the operations service behind the operator console (ADR-0028).
+
+What it is
+----------
+The one process that performs what an operator presses in the console. The UI
+(`az-ui`, account `azui`) stays unprivileged and passes each request here over
+one local socket (D2). This service runs as its own account `azops`, not
+root, with no capability and `AF_UNIX` only (D3). It performs a verb from a
+fixed table (`VERBS` below, names in `ops_contract.VERBS`); each verb
+validates its arguments and calls one fixed function. There is no shell, no
+command line, no unit name or path taken from a request beyond a member of a
+fixed list.
+
+Who may ask
+-----------
+`azazel-opsd.socket` (systemd) creates the socket `azops:azui 0660` in a
+`root:azui 0710` directory: only a process whose group is `azui` can open it,
+and `azui` is `az-ui`'s own primary group, which no other account joins. This
+process then refuses any peer whose `SO_PEERCRED` uid is not `azui`'s --
+root included. A session, its CSRF token and the freshness of its login are
+checked by `az-ui`, which holds them; this service receives only a
+fingerprint of the session and the age of its login, and refuses a fresh-only
+verb when that age is over `FRESH_LOGIN_S` as well.
+
+Every operation is recorded (D5)
+--------------------------------
+Before it acts it appends a hash-chained record (`ops.request`: request id,
+verb, validated arguments, session fingerprint, login age) to
+`ops_contract.OPS_LEDGER`, and after it acts another (`ops.result`: result
+code, exit status). A failed first append refuses the operation and nothing
+is done. A failed second append after a restart is reported as
+`done_not_recorded`; for `ap.details`, the passphrase is withheld instead. A
+request record with no result record means the service stopped in between.
+The passphrase, a session id, a CSRF token or a login code is never written.
+
+`records.recent` reads the newest records back for the console; it is not an
+operation and is not itself recorded.
+"""
+
+from __future__ import annotations
+
+import argparse
+import collections
+import json
+import os
+import pwd
+import re
+import secrets
+import socket
+import stat
+import sys
+import time
+from dataclasses import dataclass
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Callable, Mapping, Optional
+
+from azazel_nexus.audit import AuditChainBroken, AuditLedger, AuditUnavailable
+
+from .ops_contract import (
+    FRESH_LOGIN_S,
+    GOVERNED_RESTARTABLE_UNITS,
+    OPS_LEDGER,
+    OPS_SOCKET,
+    RECORD_FIELDS,
+    RECORDS_LIMIT,
+    RESTARTABLE_UNITS,
+    VERBS as VERB_FRESHNESS,
+)
+
+__all__ = ["HOSTAPD_CONF", "OpsService", "OpsVerb", "main", "peer_allowed", "read_ap_details"]
+
+LISTEN_FD = 3
+LEDGER_SCHEMA = "azazel-ops/v1"
+#: The access point's configuration, as the gateway's network roles write it.
+HOSTAPD_CONF = "/etc/hostapd/azazel-gateway.conf"
+_HOSTAPD_MAX_BYTES = 64 * 1024
+#: Who must own the hostapd file: root, which writes the network roles.
+_OWNER_UID = 0
+_SESSION = re.compile(r"[0-9a-f]{16}", re.ASCII)
+#: Longer than any UI session can live (`ui_serve.SESSION_MAX_S`).
+_MAX_LOGIN_AGE_S = 24 * 3600
+_CONNECTION_TIMEOUT_S = 5.0
+_ACCEPT_TIMEOUT_S = 0.5
+
+
+def _log(code: str) -> None:
+    """One fixed word per event to the journal. Never an argument or a secret."""
+    print(f"az-opsd: {code}", file=sys.stderr, flush=True)
+
+
+def _now_iso(now: float) -> str:
+    return datetime.fromtimestamp(now, timezone.utc).replace(microsecond=0).isoformat().replace(
+        "+00:00", "Z")
+
+
+class Invalid(Exception):
+    """A request this service does not accept. Nothing was done."""
+
+
+# -- who may ask -----------------------------------------------------------------
+
+
+def peer_allowed(uid: int, ui_uid: int) -> bool:
+    """Only `az-ui`'s account. Root is refused like anyone else."""
+    return type(uid) is int and uid == ui_uid and uid != 0
+
+
+#: Linux `SO_DOMAIN` and `SO_TYPE` (`asm-generic/socket.h`): what the kernel
+#: says the descriptor is, rather than what the constructor was told.
+_SO_DOMAIN = getattr(socket, "SO_DOMAIN", 39)
+_SO_TYPE = getattr(socket, "SO_TYPE", 3)
+
+
+def adopt_listener(environ, pid: int, expected_path: str = OPS_SOCKET):
+    """The one `AF_UNIX` listener systemd passed (fd 3), checked; else `None`.
+
+    The object is constructed as `AF_UNIX`; whether the descriptor really is
+    a listening Unix stream socket bound to `expected_path` is then asked of
+    the kernel, and anything else is refused.
+    """
+
+    if environ.get("LISTEN_PID") != str(pid) or environ.get("LISTEN_FDS") != "1":
+        return None
+    try:
+        sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM, fileno=LISTEN_FD)
+    except OSError:
+        return None
+    try:
+        if (sock.getsockopt(socket.SOL_SOCKET, _SO_DOMAIN) != socket.AF_UNIX
+                or sock.getsockopt(socket.SOL_SOCKET, _SO_TYPE) != socket.SOCK_STREAM
+                or not sock.getsockopt(socket.SOL_SOCKET, socket.SO_ACCEPTCONN)
+                or sock.getsockname() != expected_path):
+            sock.detach()
+            return None
+    except OSError:
+        sock.detach()
+        return None
+    for name in ("LISTEN_PID", "LISTEN_FDS", "LISTEN_FDNAMES"):
+        environ.pop(name, None)
+    return sock
+
+
+# -- the verbs -----------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class Outcome:
+    code: str
+    #: `ok`, `refused` (nothing changed) or `failed` (tried, did not happen).
+    exit_status: str
+    #: Returned to the UI only; never written to the ledger.
+    data: Optional[dict] = None
+
+
+@dataclass(frozen=True)
+class OpsVerb:
+    name: str
+    #: Needs a login made within `FRESH_LOGIN_S` (ADR-0028 D4).
+    fresh: bool
+    validate: Callable[[Mapping], dict]
+    run: Callable[[dict], Outcome]
+    #: False only for the read-back of the records themselves.
+    recorded: bool = True
+    #: Data that must not reach the UI unless its showing is recorded.
+    withhold_unrecorded: bool = False
+
+
+def _no_arguments(arguments: Mapping) -> dict:
+    if arguments:
+        raise Invalid("arguments")
+    return {}
+
+
+def _restart_arguments(arguments: Mapping) -> dict:
+    unit = arguments.get("unit")
+    if set(arguments) != {"unit"} or type(unit) is not str or unit not in RESTARTABLE_UNITS:
+        raise Invalid("unit")
+    return {"unit": unit}
+
+
+def restart_verb(restart: Callable[[str], str],
+                 marker_present: Callable[[str], bool]) -> OpsVerb:
+    """`service.restart`: one unit of the fixed list, through systemd's D-Bus."""
+
+    def run(arguments: dict) -> Outcome:
+        unit = arguments["unit"]
+        if unit in GOVERNED_RESTARTABLE_UNITS and not marker_present(unit):
+            # Withheld by this boot's pass: restarting would stop it, and
+            # systemd would skip the start. Refused before the bus.
+            return Outcome("not_granted", "refused")
+        code = restart(unit)
+        if code == "restart_requested":
+            return Outcome(code, "ok")
+        if code == "unit_not_allowed":
+            return Outcome(code, "refused")
+        return Outcome(code if code in ("bus_unavailable", "restart_refused")
+                       else "restart_refused", "failed")
+
+    return OpsVerb("service.restart", VERB_FRESHNESS["service.restart"],
+                   _restart_arguments, run)
+
+
+def ap_verb(read: Callable[[], tuple[str, Optional[dict]]]) -> OpsVerb:
+    """`ap.details`: what a phone needs to join the access point. Read-only."""
+
+    def run(arguments: dict) -> Outcome:
+        code, data = read()
+        if code == "ap_details_shown":
+            return Outcome(code, "ok", data)
+        return Outcome(code, "refused")
+
+    return OpsVerb("ap.details", VERB_FRESHNESS["ap.details"], _no_arguments, run,
+                   withhold_unrecorded=True)
+
+
+def records_verb(ledger: AuditLedger) -> OpsVerb:
+    """`records.recent`: the newest records, allowlisted fields only."""
+
+    def run(arguments: dict) -> Outcome:
+        newest = collections.deque(maxlen=RECORDS_LIMIT)
+        try:
+            for entry in ledger:
+                newest.append(entry.event)
+        except (AuditChainBroken, AuditUnavailable, OSError):
+            return Outcome("ledger_unavailable", "failed")
+        units = {}
+        for event in newest:
+            arguments_seen = event.get("arguments")
+            if isinstance(arguments_seen, dict) and type(event.get("request_id")) is str:
+                units[event["request_id"]] = arguments_seen.get("unit")
+        records = []
+        for event in reversed(newest):
+            unit = units.get(event.get("request_id"))
+            row = {name: event.get(name) for name in RECORD_FIELDS if name != "unit"}
+            row["unit"] = unit if unit in RESTARTABLE_UNITS else None
+            records.append({name: row[name] for name in RECORD_FIELDS})
+        return Outcome("records_read", "ok", {"records": records})
+
+    return OpsVerb("records.recent", VERB_FRESHNESS["records.recent"], _no_arguments, run,
+                   recorded=False)
+
+
+# -- the access point ----------------------------------------------------------
+
+
+def _security(conf: Mapping[str, str]) -> str:
+    mgmt = conf.get("wpa_key_mgmt", "")
+    if "SAE" in mgmt:
+        return "WPA3/WPA2" if "WPA-PSK" in mgmt else "WPA3"
+    if conf.get("wpa") in ("2", "3") or "WPA-PSK" in mgmt:
+        return "WPA2"
+    return "open"
+
+
+def read_ap_details(path: str = HOSTAPD_CONF) -> tuple[str, Optional[dict]]:
+    """`(code, data)` from the access point's hostapd configuration.
+
+    The file must be a regular root-owned file (no symbolic link) of bounded
+    size; `azops` reads it through its group (packaging sets `root:azops
+    0640`). Only an inline `wpa_passphrase` is shown: a `wpa_psk_file` names
+    another path, and this service does not follow a path a file supplies,
+    and a 64-hex PSK is a derived key, not something a person can type.
+    """
+
+    try:
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC | os.O_NONBLOCK)
+    except FileNotFoundError:
+        return "ap_not_configured", None
+    except OSError:
+        return "ap_unreadable", None
+    try:
+        info = os.fstat(fd)
+        if (not stat.S_ISREG(info.st_mode) or info.st_uid != _OWNER_UID
+                or info.st_size > _HOSTAPD_MAX_BYTES):
+            return "ap_unreadable", None
+        raw = os.read(fd, _HOSTAPD_MAX_BYTES + 1)
+    except OSError:
+        return "ap_unreadable", None
+    finally:
+        os.close(fd)
+    if len(raw) > _HOSTAPD_MAX_BYTES:
+        return "ap_unreadable", None
+    conf: dict[str, str] = {}
+    for line in raw.decode("utf-8", errors="replace").splitlines():
+        key, sep, value = line.strip().partition("=")
+        if sep and not key.startswith("#"):
+            conf[key] = value
+    ssid = conf.get("ssid")
+    if not ssid:
+        return "ap_not_configured", None
+    if not 1 <= len(ssid.encode("utf-8")) <= 32 or any(ord(c) < 32 for c in ssid):
+        return "ap_unreadable", None
+    passphrase = conf.get("wpa_passphrase")
+    if passphrase is None or re.fullmatch(r"[0-9a-fA-F]{64}", passphrase):
+        return "ap_no_passphrase", None
+    if not (8 <= len(passphrase) <= 63 and all(32 <= ord(c) < 127 for c in passphrase)):
+        return "ap_unreadable", None
+    return "ap_details_shown", {"ssid": ssid, "passphrase": passphrase,
+                                "security": _security(conf)}
+
+
+def marker_present(unit: str) -> bool:
+    """Whether this boot's activation pass wrote `unit`'s grant marker."""
+    from azazel_nexus.grant_marker import inspect_grant_marker
+
+    return inspect_grant_marker(unit) is not None
+
+
+# -- one request -----------------------------------------------------------------
+
+
+class OpsService:
+    """Dispatch, record, act, record. One request at a time."""
+
+    def __init__(self, *, ledger: AuditLedger, verbs: Mapping[str, OpsVerb],
+                 clock: Callable[[], float] = time.time,
+                 request_id: Callable[[], str] = lambda: secrets.token_hex(8)):
+        self.ledger = ledger
+        self.verbs = dict(verbs)
+        self.clock = clock
+        self.request_id = request_id
+
+    @staticmethod
+    def _context(value) -> tuple[str, int]:
+        if not isinstance(value, dict) or set(value) != {"session", "login_age_s"}:
+            raise Invalid("context")
+        session, age = value["session"], value["login_age_s"]
+        if (type(session) is not str or not _SESSION.fullmatch(session)
+                or type(age) is not int or not 0 <= age <= _MAX_LOGIN_AGE_S):
+            raise Invalid("context")
+        return session, age
+
+    def _append(self, event: dict) -> bool:
+        try:
+            self.ledger.append(event)
+            return True
+        except (AuditUnavailable, AuditChainBroken, OSError):
+            return False
+
+    def handle(self, document) -> dict:
+        """The reply to one request document. Never raises for a bad request."""
+
+        try:
+            if not isinstance(document, dict) or set(document) - {"verb", "arguments", "context"}:
+                raise Invalid("document")
+            name = document.get("verb")
+            verb = self.verbs.get(name) if type(name) is str else None
+            if verb is None:
+                raise Invalid("verb")
+            arguments = document.get("arguments", {})
+            if not isinstance(arguments, dict):
+                raise Invalid("arguments")
+            validated = verb.validate(arguments)
+            session, login_age = self._context(document.get("context"))
+        except Invalid:
+            return {"code": "request_refused"}
+        if verb.fresh and login_age > FRESH_LOGIN_S:
+            return {"code": "login_again"}
+        if not verb.recorded:
+            outcome = verb.run(validated)
+            return {"code": outcome.code, "data": outcome.data}
+
+        request_id = self.request_id()
+        if not self._append({
+                "schema": LEDGER_SCHEMA, "event_type": "ops.request",
+                "at": _now_iso(self.clock()), "request_id": request_id,
+                "verb": verb.name, "arguments": validated,
+                "session": session, "login_age_s": login_age}):
+            _log("refused: ledger_unavailable")
+            return {"code": "ledger_unavailable", "request_id": request_id}
+        try:
+            outcome = verb.run(validated)
+        except Exception:  # noqa: BLE001 - recorded as a fixed result
+            outcome = Outcome("request_refused", "failed")
+        recorded = self._append({
+            "schema": LEDGER_SCHEMA, "event_type": "ops.result",
+            "at": _now_iso(self.clock()), "request_id": request_id,
+            "verb": verb.name, "result": outcome.code,
+            "exit_status": outcome.exit_status})
+        if not recorded:
+            _log("result_not_recorded")
+            if verb.withhold_unrecorded:
+                return {"code": "ledger_unavailable", "request_id": request_id}
+            if outcome.exit_status == "ok":
+                return {"code": "done_not_recorded", "request_id": request_id}
+        reply = {"code": outcome.code, "request_id": request_id}
+        if outcome.data is not None:
+            reply["data"] = outcome.data
+        return reply
+
+
+def production_verbs(ledger: AuditLedger) -> dict[str, OpsVerb]:
+    from .systemd_bus import UnitRestarter
+
+    verbs = (restart_verb(UnitRestarter(), marker_present), ap_verb(read_ap_details),
+             records_verb(ledger))
+    return {verb.name: verb for verb in verbs}
+
+
+# -- the socket ------------------------------------------------------------------
+
+
+def serve_connection(connection, service: OpsService, ui_uid: int) -> None:
+    """One request, one reply, then close."""
+
+    from .principal import peer_credentials
+    from .protocol import RequestRefused
+    from .transport import read_frame, send_frame
+
+    connection.settimeout(_CONNECTION_TIMEOUT_S)
+    try:
+        _, uid, _ = peer_credentials(connection)
+    except OSError:
+        _log("refused: peer_unknown")
+        return
+    if not peer_allowed(uid, ui_uid):
+        _log("refused: peer_not_ui")
+        return
+    try:
+        raw = read_frame(connection)
+        document = json.loads(raw)
+    except (RequestRefused, ValueError, UnicodeDecodeError):
+        reply = {"code": "request_refused"}
+    else:
+        reply = service.handle(document)
+    try:
+        send_frame(connection, reply)
+    except OSError:
+        pass
+
+
+def serve_listener(listener, service: OpsService, ui_uid: int,
+                  stop: Callable[[], bool] = lambda: False) -> None:
+    listener.settimeout(_ACCEPT_TIMEOUT_S)
+    while not stop():
+        try:
+            connection, _ = listener.accept()
+        except socket.timeout:
+            continue
+        except OSError:
+            break
+        with connection:
+            try:
+                serve_connection(connection, service, ui_uid)
+            except OSError:
+                continue
+
+
+def main(argv=None) -> int:
+    parser = argparse.ArgumentParser(
+        prog="az-opsd",
+        description="Operations service for the operator console (ADR-0028). Serves only "
+                    "the socket azazel-opsd.socket passes, and only az-ui's account.")
+    parser.parse_args(argv)
+    try:
+        ui_uid = pwd.getpwnam("azui").pw_uid
+    except KeyError:
+        _log("refused: no_ui_account")
+        return 2
+    if os.geteuid() == 0:
+        _log("refused: runs_as_root")
+        return 2
+    ledger = AuditLedger(Path(OPS_LEDGER), private=True)
+    try:
+        ledger.verify(require_terminated=True)
+    except (AuditChainBroken, AuditUnavailable, OSError):
+        # A broken chain is not continued: every operation would be refused
+        # anyway, and the console says the service is unavailable.
+        _log("refused: ledger_broken")
+        return 2
+    listener = adopt_listener(os.environ, os.getpid())
+    if listener is None:
+        _log("refused: no_inherited_listener")
+        return 2
+    service = OpsService(ledger=ledger, verbs=production_verbs(ledger))
+    _log("serving")
+    try:
+        serve_listener(listener, service, ui_uid)
+    except KeyboardInterrupt:
+        pass
+    finally:
+        listener.close()
+    return 0
+
+
+if __name__ == "__main__":  # pragma: no cover
+    sys.exit(main())

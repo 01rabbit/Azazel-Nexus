@@ -255,7 +255,7 @@ fi
 # The unit files name these. An installer that enabled a unit whose ExecStart
 # does not exist would "succeed" into a boot failure, which is later and on
 # someone else's hardware.
-for binary in az-activated az-commissiond az-observation-watch az-gateway-observation-watch az-auditd az-auditd-loop az-watchdog az-edge-intaked az-incident-explaind az-edge-probed az-mio-entryd az-mio-referenced az-knowledge-lited az-units-observe az-noc-observe az-ui; do
+for binary in az-activated az-commissiond az-observation-watch az-gateway-observation-watch az-auditd az-auditd-loop az-watchdog az-edge-intaked az-incident-explaind az-edge-probed az-mio-entryd az-mio-referenced az-knowledge-lited az-units-observe az-noc-observe az-ui az-opsd; do
     if [ ! -x "$LIBEXEC/$binary" ]; then
         echo "refusing to install: $LIBEXEC/$binary is missing." >&2
         echo "Install azazel-nexus and azazel-nexus-runtime into the stable" >&2
@@ -268,7 +268,7 @@ done
 # Non-login accounts with no shell and no home. Each daemon gets its own, so
 # that a fault in one does not run with another's access.
 if [ "$WITH_ACCOUNTS" = yes ]; then
-    for account in azcommission azobserve azgatewaywatch azedgegateway azgatewaycapture azaudit azwatch azprobe azintake azexplain azedge azmioentry azmioref azknowledge aznoc azui; do
+    for account in azcommission azobserve azgatewaywatch azedgegateway azgatewaycapture azaudit azwatch azprobe azintake azexplain azedge azmioentry azmioref azknowledge aznoc azui azops; do
         if ! getent passwd "$account" >/dev/null 2>&1; then
             # Each account's own group is relied on (azedge for the intake
             # socket, azknowledge for lite-trust), so it is made explicitly
@@ -401,6 +401,10 @@ make_owned_dir 2750 aznoc azui /var/lib/azazel/run/ui-read/noc
 # The read-only UI's login code (U5): azui writes it, the operator group reads
 # it with `azazel-nexus ui-login`. azui itself is in no group but its own.
 make_owned_dir 2750 azui azazel-operator /var/lib/azazel/run/ui-login
+# The console's operations socket (ADR-0028): systemd creates it azops:azui
+# 0660 here (azazel-opsd.socket). Only the azui group may traverse, so only
+# az-ui reaches it; az-opsd also refuses every other peer uid.
+make_dir 0710 azui /var/lib/azazel/run/ops
 make_owned_dir 2750 azintake azincident-read /var/lib/azazel/edge-incidents
 make_owned_dir 0700 azexplain root /var/lib/azazel/incident-explain
 make_owned_dir 2750 azexplain azazel-operator /var/lib/azazel/run/incident-explain-status
@@ -412,6 +416,8 @@ make_owned_dir 0700 azaudit root /var/lib/azazel/state/audit
 make_owned_dir 0700 azaudit root /var/lib/azazel/state/auditd
 make_owned_dir 0700 azcommission root /var/lib/azazel/state/commission
 make_owned_dir 0700 azwatch root /var/lib/azazel/state/watchdog
+# The operations ledger (ADR-0028 D5): az-opsd's hash chain, azops only.
+make_owned_dir 0700 azops root /var/lib/azazel/state/ops
 make_dir 0700 root /var/lib/azazel/state/bootstrap
 make_dir 0700 root /var/lib/azazel/state/bootstrap-overlay
 make_dir 0700 root /var/lib/azazel/generations
@@ -466,7 +472,30 @@ install -m 0644 "$HERE"/systemd/azazel-noc-observe.timer "$UNIT_DIR"
 # it enables azazel-ui.socket itself (docs/operator-ui.md). Nothing requires it.
 install -m 0644 "$HERE"/systemd/azazel-ui.socket "$UNIT_DIR"
 install -m 0644 "$HERE"/systemd/azazel-ui.service "$UNIT_DIR"
+# The console's operations service (ADR-0028): its socket and service. Not
+# governed, not masked and not enabled here (the preset says disable); an
+# operator who wants the console's operations enables azazel-opsd.socket.
+install -m 0644 "$HERE"/systemd/azazel-opsd.socket "$UNIT_DIR"
+install -m 0644 "$HERE"/systemd/azazel-opsd.service "$UNIT_DIR"
+# The polkit rule that lets azops restart exactly the fixed list of units
+# (ops_contract.RESTARTABLE_UNITS) and refuses it every other unit action.
+# Without polkitd running, systemd refuses every restart by azops: the
+# console then says the restart was not accepted.
+install -d -m 0755 "${DESTDIR:-}/usr/share/polkit-1/rules.d"
+install -m 0644 "$HERE"/polkit-1/rules.d/50-azazel-opsd.rules "${DESTDIR:-}/usr/share/polkit-1/rules.d/50-azazel-opsd.rules"
 install -m 0644 "$HERE"/azazel-nexus.preset "$PRESET_DIR"/99-azazel-nexus.preset
+# The access point's joining details (ADR-0028 D6 b): az-opsd reads the
+# hostapd configuration through group azops. Only an existing root-owned
+# regular file is changed, to root:azops 0640 -- one group may read it, and
+# no other account than before. Nothing else under /etc/hostapd is touched.
+# A configuration written later by another tool keeps its own mode and the
+# console says it cannot read it (docs/operations.md).
+HOSTAPD_CONF="${DESTDIR:-}/etc/hostapd/azazel-gateway.conf"
+if [ "$WITH_ACCOUNTS" = yes ] && [ -f "$HOSTAPD_CONF" ] && [ ! -L "$HOSTAPD_CONF" ] \
+    && [ "$(stat -c %u "$HOSTAPD_CONF")" = 0 ]; then
+    chgrp azops "$HOSTAPD_CONF"
+    chmod 0640 "$HOSTAPD_CONF"
+fi
 install -d -m 0755 "${DESTDIR:-}/usr/lib/tmpfiles.d"
 install -m 0644 "$HERE"/tmpfiles.d/azazel-nexus-bootstrap.conf "${DESTDIR:-}/usr/lib/tmpfiles.d/azazel-nexus-bootstrap.conf"
 if [ "$WITH_SERVICE_MANAGER" = no ]; then

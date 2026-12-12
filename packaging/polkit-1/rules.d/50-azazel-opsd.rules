@@ -1,0 +1,26 @@
+// Azazel-Nexus operations service (ADR-0028 D3).
+//
+// The account azops (az-opsd) may restart exactly these units through
+// systemd's D-Bus, and nothing else: no start, stop, mask, enable, reload or
+// any other unit. Every other request falls through to the default policy,
+// which refuses an unprivileged system account. The list is fixed in code
+// (azazel_nexus_runtime.ops_contract.RESTARTABLE_UNITS);
+// tests/unit/test_opsd.py fails when the two differ. Do not edit by hand.
+polkit.addRule(function(action, subject) {
+    if (action.id !== "org.freedesktop.systemd1.manage-units" || subject.user !== "azops") {
+        return polkit.Result.NOT_HANDLED;
+    }
+    var units = [
+        "azazel-edge-intaked.service",
+        "azazel-incident-explaind.service",
+        "azazel-knowledge-lited.service",
+        "azazel-mio-entryd.service",
+        "azazel-mio-referenced.service",
+        "azazel-units-observe.service",
+        "azazel-noc-observe.service"
+    ];
+    if (action.lookup("verb") === "restart" && units.indexOf(action.lookup("unit")) >= 0) {
+        return polkit.Result.YES;
+    }
+    return polkit.Result.NO;
+});
