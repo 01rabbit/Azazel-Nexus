@@ -26,6 +26,7 @@ RestrictAddressFamilies=AF_UNIX
 ReadWritePaths=/var/lib/azazel/incident-explain
 ReadWritePaths=/var/lib/azazel/run/incident-explain-status
 ReadWritePaths=-/var/lib/azazel/run/ui-read/incident-explain
+ReadWritePaths=-/var/lib/azazel/run/incident-recent-advice
 NoNewPrivileges=yes
 ProtectSystem=strict
 ProtectHome=yes

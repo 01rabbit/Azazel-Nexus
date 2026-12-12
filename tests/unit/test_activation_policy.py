@@ -69,6 +69,8 @@ def test_allowlist_is_code_fixed_to_the_loop_units():
     assert ACTIVATION_UNIT_ALLOWLIST == tuple(sorted(
         SUPPORTING + ["azazel-edge-core.service", "azazel-edge-gateway.service",
                       "azazel-mio-referenced.service", "azazel-auditd-loop.service",
+                      # ADR-0030: M.I.O. advice, off unless named.
+                      "azazel-mio-advised.service",
                       # ADR-0029: the Edge-directed decoy, off unless named.
                       "azazel-decoy-shape.service", "azazel-decoy.service",
                       "azazel-wan-suricata.service", "azazel-decoy-evidence.service"]))

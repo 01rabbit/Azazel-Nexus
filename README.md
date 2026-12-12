@@ -188,7 +188,7 @@ This division is intentional. It keeps the authority to change the field boundar
 
 **Cognition**
 
-- [M.I.O. dual cognition doctrine](docs/mio-dual-cognition.md) · [M.I.O. runtime control plane](docs/mio-runtime.md) · [the sanitizer](docs/mio-sanitizer.md). Remote inference was removed ([ADR-0014](docs/adr/0014-remove-remote-inference.md)).
+- [M.I.O. dual cognition doctrine](docs/mio-dual-cognition.md) · [M.I.O. runtime control plane](docs/mio-runtime.md) · [the sanitizer](docs/mio-sanitizer.md). Remote inference was removed ([ADR-0014](docs/adr/0014-remove-remote-inference.md)). [M.I.O. advice and the loop protocol](docs/mio-advice.md) (ADR-0030, proposed; implemented, not verified).
 
 **Evidence and gates**
 

@@ -187,7 +187,7 @@ def test_main_wiring_and_no_arguments(node, monkeypatch):
     floor = captured["handler"].__self__.clock_floor
     assert type(floor) is ClockFloor
     assert floor.directory == root.parents[3] / "var/lib/azazel/state/knowledge"
-    assert resolved == [{"service_accounts": ("azmioentry", "azarbiter", "azexplain")}]
+    assert resolved == [{"service_accounts": ("azmioentry", "azarbiter", "azexplain", "azmioadvice")}]
     monkeypatch.setattr(sys, "argv", ["az-knowledge-lited", "--path"])
     with pytest.raises(SystemExit, match="takes no arguments"):
         daemon.main()

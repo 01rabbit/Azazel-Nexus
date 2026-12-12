@@ -283,6 +283,13 @@ CORE_UNITS = (
         "azknowledge",
         "read-only Knowledge Lite service; import and repin use existing paths",
     ),
+    # M.I.O. advice (ADR-0030). SUPPORTING: it needs no Edge package and
+    # grants nothing; off by default, started only when the signed lease
+    # names it, and named by no first-light policy (D7).
+    UnitDefinition(
+        "azazel-mio-advised.service", UnitTier.SUPPORTING, "azmioadvice",
+        "M.I.O. advice for the operator; advice only, decides nothing",
+    ),
     # The Edge-directed decoy (ADR-0029). Off by default (D8): granted only
     # when the signed lease names each unit, and only on a node with a
     # signed gateway path, like the gateway producer. EDGE_BASELINE, so a

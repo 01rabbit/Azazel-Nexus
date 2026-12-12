@@ -73,6 +73,7 @@ class UnitKey(str, Enum):
     MIO_ENTRY = "mio-entry"
     MIO_REFERENCE = "mio-reference"
     KNOWLEDGE_LITE = "knowledge-lite"
+    MIO_ADVICE = "mio-advice"
     DECOY_SHAPE = "decoy-shape"
     DECOY = "decoy"
     WAN_SURICATA = "wan-suricata"
@@ -97,6 +98,7 @@ UNIT_NAMES: dict[UnitKey, str] = {
     UnitKey.MIO_ENTRY: "azazel-mio-entryd.service",
     UnitKey.MIO_REFERENCE: "azazel-mio-referenced.service",
     UnitKey.KNOWLEDGE_LITE: "azazel-knowledge-lited.service",
+    UnitKey.MIO_ADVICE: "azazel-mio-advised.service",
     UnitKey.DECOY_SHAPE: "azazel-decoy-shape.service",
     UnitKey.DECOY: "azazel-decoy.service",
     UnitKey.WAN_SURICATA: "azazel-wan-suricata.service",
