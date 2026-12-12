@@ -672,6 +672,105 @@
       },
       "status": "recorded"
     },
+    "mio_advice": {
+      "status": "running",
+      "reason_code": null,
+      "conditions": [],
+      "source": {
+        "kind": "snapshot",
+        "schema": "azazel-nexus/mio-advice-status/v2",
+        "written_at": 1789963250.0,
+        "freshness": "fresh",
+        "reason_code": null,
+        "age_s": 10,
+        "age_reason": null,
+        "writer": "az-mio-advised",
+        "leaf": "operator"
+      },
+      "snapshot": {
+        "schema": "azazel-nexus/mio-advice-status/v2",
+        "written_at": 1789963250.0,
+        "label": "advice-only",
+        "authority": "none",
+        "notice": "助言のみ。判断と実施は Edge が行い、Nexus は何も実行しません。",
+        "model_pins": "absent",
+        "fabric": "available",
+        "retention": {
+          "head_sequence": 7,
+          "retention_bytes": 67108864,
+          "retention_days": 30,
+          "segments": 1
+        },
+        "advice": [
+          {
+            "display_label": "決定論の案内（M.I.O.・モデルなし）",
+            "edge_would": "isolate",
+            "evidence_gaps": [
+              "probe schedule",
+              "Whether Edge carried out its decision"
+            ],
+            "fallback_reason": "no_model_pins",
+            "generated_at": "2026-09-21T04:00:50Z",
+            "hypotheses": [
+              "Repeated connection attempts may be a scan of exposed services."
+            ],
+            "incident_id": "inc-00000000000000a1",
+            "kind": "deterministic",
+            "knowledge_state": "available",
+            "knowledge_techniques": [
+              "T1059"
+            ],
+            "model": null,
+            "model_digest": null,
+            "recommendations": [
+              "Review the incident's events in the console."
+            ],
+            "route_requested": "none",
+            "route_used": "none",
+            "unverified_values": []
+          },
+          {
+            "display_label": "AI 助言（M.I.O. 経由・端末内モデル・未検証）",
+            "edge_would": "notify",
+            "evidence_gaps": [
+              "Whether the source repeats the probe",
+              "Whether Edge carried out its decision"
+            ],
+            "fallback_reason": null,
+            "generated_at": "2026-09-21T04:00:40Z",
+            "hypotheses": [
+              "The alerts may come from a routine service check rather than an attack.",
+              "A host on the upstream side may be listing services."
+            ],
+            "incident_id": "inc-00000000000000b2",
+            "kind": "model",
+            "knowledge_state": "available",
+            "knowledge_techniques": [
+              "T1059"
+            ],
+            "model": "qwen3.5:2b",
+            "model_digest": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+            "recommendations": [
+              "Compare the incident's events with the maintenance schedule.",
+              "Check whether port 8443 is expected on this network."
+            ],
+            "route_requested": "local",
+            "route_used": "local",
+            "unverified_values": [
+              {
+                "kind": "port",
+                "reason": "not_in_advice_input",
+                "value": "8443"
+              }
+            ]
+          }
+        ]
+      },
+      "freshness": "fresh",
+      "label": "advice-only",
+      "authority": "none",
+      "notice": "助言のみ。判断と実施は Edge が行い、Nexus は何も実行しません。"
+    },
     "next_actions": [
       {
         "command": null,

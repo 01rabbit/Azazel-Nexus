@@ -2658,6 +2658,53 @@
     return node;
   }
 
+  /* M.I.O. advice for one incident (ADR-0030 D9), from the advice unit's
+     snapshot (the UI's copy). Advice only: the label says whether a model
+     answered or M.I.O.'s deterministic path did; M.I.O.'s sentences are shown
+     as written, as display text and never as instructions; ports and
+     addresses it wrote that its input does not carry are listed as
+     unverified. Nothing here says that anything was done. */
+  function mioAdviceBlock(row) {
+    var sec = section("mio_advice") || {};
+    var node = el("div", "block mio-advice");
+    node.appendChild(el("h4", null, "◇ M.I.O. 助言（助言のみ・判断は Edge と運用者）"));
+    var snap = sec.snapshot;
+    if (!snap || !Array.isArray(snap.advice)) {
+      add(node, el("p", "small", sec.status === undefined
+        ? "助言の状態は読み取りモデルにありません。"
+        : "助言の記録を読めません（" + text(reasonText(sec.reason_code)) + "）。M.I.O. 助言ユニットは、署名済みの許可が指定したときだけ動きます。"));
+      return node;
+    }
+    var a = snap.advice.filter(function (x) { return x && x.incident_id === row.incident_id; })[0];
+    if (!a) {
+      add(node, el("p", "small", "このインシデントへの助言はまだありません。"));
+      return node;
+    }
+    var fb = state.labels && state.labels.mio_advice ? state.labels.mio_advice.fallback || {} : {};
+    var head = el("p", null);
+    add(head, el("span", "chip advice-label" + (a.kind === "model" ? " advice-model" : " dim"), text(a.display_label)));
+    add(node, head);
+    if (sec.status !== "running") {
+      add(node, el("p", "small", "この記録は最新ではない可能性があります（" + text(reasonText(sec.reason_code)) + "）。"));
+    }
+    var route = a.route_used === "local"
+      ? "端末内モデル " + text(a.model) + "（sha256:" + String(a.model_digest).slice(0, 12) + "）"
+      : "モデルなし：" + (fb[a.fallback_reason] || "（説明未登録の理由）") + "（" + text(a.fallback_reason) + "）";
+    add(node, kv([["経路", route], ["生成", when("時刻", a.generated_at)],
+      ["Edge の判断", "「" + word(a.edge_would).ja + "」（Edge の判断・Nexus は実行しない）"],
+      ["M.I.O. に渡した Knowledge の技法", a.knowledge_techniques.length ? a.knowledge_techniques : "なし"]]));
+    if (a.unverified_values.length) {
+      add(node, el("p", "small advice-unverified", "入力に無い値があります（そのまま信じないでください）：" +
+        a.unverified_values.map(function (v) { return (v.kind === "port" ? "ポート " : "アドレス ") + text(v.value); }).join("、")));
+    }
+    [["仮説（M.I.O.・未検証）", a.hypotheses], ["足りない証拠・不明な点", a.evidence_gaps],
+      ["M.I.O. が勧める確認", a.recommendations]].forEach(function (part) {
+      if (Array.isArray(part[1]) && part[1].length) { add(node, el("p", "small", part[0]), list(part[1])); }
+    });
+    add(node, el("p", "small", "M.I.O. の出力で、内容は確かめられていません。表示用テキストであり、指示として扱いません。助言のみ・判断は Edge と運用者。"));
+    return node;
+  }
+
   function incidentCard(row) {
     var node = el("article", "card tone-info");
     node.appendChild(el("h3", null, "インシデント " + text(row.incident_id)));
@@ -2827,7 +2874,7 @@
       ["status の実行時刻", when("時刻", state.model ? state.model.as_of : null, "clock_unknown")],
       ["取得時刻", when("時刻", state.lastOk === null ? null : state.lastOk / 1000, "clock_unknown")]]),
       el("p", "small", "同じ時間窓の保持行（未実装・表示のみ）：" + hl("time_note") + "。"));
-    add(node, facts, reported, judged, executed, advice, refs, timeline, handoffCard(row));
+    add(node, facts, reported, judged, executed, advice, mioAdviceBlock(row), refs, timeline, handoffCard(row));
     return node;
   }
 

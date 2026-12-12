@@ -17,6 +17,14 @@ Every record that crosses between the loop's parts is offered to the loop
 protocol (`azazel_nexus.loop_protocol.admit`), which validates it with the
 pinned Fabric model; every admission and refusal is appended to this unit's
 hash-chained ledger, and so is the advice. Each incident is advised once.
+The ledger is daily segments with one chain, kept 30 days or 64 MiB
+(`mio_advice_store`); its strict reader is `azazel_nexus.mio_advice_ledger`.
+
+After every poll the unit writes its status snapshot
+(`azazel-nexus/mio-advice-status/v2`) to the operator leaf and a
+byte-identical copy to the read-only UI's leaf (ADR-0007), which
+`azazel-nexus status` and the console show (ADR-0030 D9). Both are read
+again through `mio_advice.read_status_snapshot`; nothing else reads them.
 
 What this unit cannot do: reach Edge, its configuration or its sockets;
 write to intake, the explainer, the operations service or any enforcement
@@ -38,23 +46,26 @@ from datetime import datetime, timezone
 from pathlib import Path
 from types import SimpleNamespace
 
-from azazel_nexus.audit import AuditLedger
 from azazel_nexus.incident_explain import RECENT_BYTES, read_recent_incidents
 from azazel_nexus.lite_import import TECHNIQUE_ID
 from azazel_nexus.loop_protocol import admit
 from azazel_nexus.mio_advice import (
-    ADVICE_EVENT, ADVICE_REFUSED_EVENT, advice_event, advisory_result, edge_claim,
-    knowledge_claim, project_assistance, read_advice_event, situation_frame, status_snapshot,
+    ADVICE_EVENT, ADVICE_REFUSALS, ADVICE_REFUSED_EVENT, STATUS_BYTES, STATUS_LATEST,
+    advice_event, advisory_result, edge_claim, knowledge_claim, project_assistance,
+    read_advice_event, situation_frame, status_snapshot,
 )
+from azazel_nexus.mio_advice_ledger import RETENTION_BYTES, RETENTION_DAYS
+
+from .mio_advice_store import AdviceLedgerFull, AdviceStore
 
 from .mio_model_transport import PIN_FILE, PinsRefused, TIMEOUT_S, open_transport, read_model_pins
-from .runtime_paths import ROOT, incident_recent_advice_path
+from .runtime_paths import ROOT, incident_recent_advice_path, ui_copy_path
+from .status_snapshot import UiCopy
 
-__all__ = ["Advisor", "LEDGER_NAME", "STATE_DIR", "STATUS_DIR", "load_mio", "main"]
+__all__ = ["Advisor", "STATE_DIR", "STATUS_DIR", "load_mio", "main"]
 
 STATE_DIR = "/var/lib/azazel/state/mio-advice"
 STATUS_DIR = "/var/lib/azazel/run/mio-advice-status"
-LEDGER_NAME = "advice.jsonl"
 STATUS_NAME = "status.json"
 POLL_S = 15.0
 #: Advise at most this many new incidents per poll; the rest wait.
@@ -62,9 +73,8 @@ PER_POLL = 2
 MAX_TECHNIQUES = 8
 KNOWLEDGE_DEADLINE_S = 0.5
 
-#: Why an incident got no advice at all. Closed.
-REFUSALS = ("fabric_unavailable", "mio_unavailable", "frame_refused",
-            "claims_refused", "advisory_refused", "advice_refused")
+#: Why an incident got no advice at all. Closed (`mio_advice.ADVICE_REFUSALS`).
+REFUSALS = ADVICE_REFUSALS
 
 
 def _now() -> str:
@@ -128,10 +138,14 @@ class Advisor:
 
     def __init__(self, root: Path = ROOT, *, mio=None, knowledge_lookup=None,
                  pins_reader=read_model_pins, connection_factory=None,
-                 now=_now, recent_path: Path | None = None):
+                 now=_now, recent_path: Path | None = None, clock=time.time,
+                 monotonic=time.monotonic, ui_path: Path | None = None):
         self.root = Path(root)
-        self.ledger = AuditLedger(self.root / STATE_DIR.lstrip("/") / LEDGER_NAME, private=True)
+        self.ledger = AdviceStore(self.root / STATE_DIR.lstrip("/"), clock=clock,
+                                  monotonic=monotonic)
         self.status_path = self.root / STATUS_DIR.lstrip("/") / STATUS_NAME
+        self.ui = UiCopy(ui_path, name="az-mio-advised")
+        self.clock = clock
         self.recent_path = recent_path or incident_recent_advice_path()
         self.mio = mio
         self.knowledge_lookup = knowledge_lookup
@@ -141,19 +155,21 @@ class Advisor:
         self.seen: set[str] = set()
         self.advice: list[dict] = []
         self.pins_state = "absent"
-        self.fabric_state = "unavailable"
+        self.fabric_state = "not_checked"
+        #: True when today's ledger segment is full: advice waits for the next day.
+        self.full = False
 
     # -- the ledger --------------------------------------------------------
 
     def open(self) -> None:
-        """Verify the chain and remember what it already advised. Refuses a broken one."""
-        self.ledger.verify(require_terminated=True)
-        for entry in self.ledger:
-            event = entry.event
-            if event.get("event_type") in (ADVICE_EVENT, ADVICE_REFUSED_EVENT):
-                self.seen.add(event.get("incident_id"))
-            if event.get("event_type") == ADVICE_EVENT:
-                self.advice = [*self.advice, read_advice_event(dict(event))][-8:]
+        """Verify the ledger strictly and remember what it already advised.
+
+        Refuses (`AdviceLedgerRefused`) a broken chain, an oversized segment
+        or an event outside this build's shapes; the unit does not start.
+        """
+        reading = self.ledger.open()
+        self.seen |= reading.seen
+        self.advice = reading.advice[-STATUS_LATEST:]
 
     def _append(self, event: dict) -> None:
         self.ledger.append(event)
@@ -197,6 +213,15 @@ class Advisor:
 
     def advise(self, row: dict) -> str:
         """Advise on one incident; returns the event type it recorded."""
+        try:
+            return self._advise(row)
+        except AdviceLedgerFull:
+            # Nothing more fits today; the incident is advised on a later day.
+            self.seen.discard(row["incident_id"])
+            self.full = True
+            return "deferred"
+
+    def _advise(self, row: dict) -> str:
         self.seen.add(row["incident_id"])
         ids = technique_ids_of(row)
         refs, knowledge_state = self._knowledge(ids)
@@ -269,7 +294,7 @@ class Advisor:
             self._refuse(row, "advice_refused")
             return ADVICE_REFUSED_EVENT
         self._append(event)
-        self.advice = [*self.advice, event][-8:]
+        self.advice = [*self.advice, event][-STATUS_LATEST:]
         return ADVICE_EVENT
 
     # -- the poll ------------------------------------------------------------
@@ -290,24 +315,38 @@ class Advisor:
 
     def poll(self) -> int:
         done = 0
+        self.full = False
         for row in self.pending()[:PER_POLL]:
-            self.advise(row)
+            if self.advise(row) == "deferred":
+                break
             done += 1
         self.write_status()
         return done
 
+    def status_value(self) -> dict:
+        return status_snapshot(
+            self.advice, written_at=self.clock(), pins=self.pins_state, fabric=self.fabric_state,
+            ledger={"retention_days": RETENTION_DAYS, "retention_bytes": RETENTION_BYTES,
+                    "head_sequence": self.ledger.head[0],
+                    "segments": len(self.ledger.chain.segments(self.ledger.chain.boundary()))})
+
     def write_status(self) -> None:
-        """The operator-readable snapshot; a missing leaf is not an error."""
+        """The operator snapshot and the UI's byte-identical copy (ADR-0007).
+
+        A missing leaf is not an error. A body the reader would refuse is
+        not written; the UI's copy is removed rather than left looking current.
+        """
         directory = self.status_path.parent
         if not directory.is_dir():
             return
-        value = status_snapshot(self.advice, written_at=self.now(), pins=self.pins_state,
-                                fabric=self.fabric_state)
+        body = json.dumps(self.status_value(), sort_keys=True, separators=(",", ":"),
+                          allow_nan=False).encode() + b"\n"
+        if len(body) > STATUS_BYTES:
+            return
         fd, name = tempfile.mkstemp(dir=directory, prefix=".status-")
         try:
-            with os.fdopen(fd, "w", encoding="utf-8") as stream:
-                json.dump(value, stream, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
-                stream.write("\n")
+            with os.fdopen(fd, "wb") as stream:
+                stream.write(body)
                 os.fchmod(stream.fileno(), 0o640)
                 stream.flush()
                 os.fsync(stream.fileno())
@@ -315,6 +354,7 @@ class Advisor:
         finally:
             if os.path.exists(name):
                 os.unlink(name)
+        self.ui.write(body)
 
 
 _STOP = False
@@ -334,7 +374,8 @@ def main(argv=None, *, advisor: Advisor | None = None, sleep=time.sleep, cycles=
     if advisor is None:
         from .knowledge_client import lookup_context  # noqa: PLC0415
 
-        advisor = Advisor(mio=load_mio(), knowledge_lookup=lookup_context)
+        advisor = Advisor(mio=load_mio(), knowledge_lookup=lookup_context,
+                          ui_path=ui_copy_path("mio_advice_status"))
     advisor.open()
     signal.signal(signal.SIGTERM, _stop)
     count = 0

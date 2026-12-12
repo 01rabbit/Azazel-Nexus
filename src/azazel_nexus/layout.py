@@ -228,6 +228,9 @@ LAYOUT = (
              "UI copy of the unit-state observer's snapshot (ADR-0007)", owner="azprobe", group="azui"),
     PathSpec("/var/lib/azazel/run/ui-read/noc", 0o2750,
              "UI copy of the passive NOC observer's snapshot (ADR-0007)", owner="aznoc", group="azui"),
+    PathSpec("/var/lib/azazel/run/ui-read/mio-advice", 0o2750,
+             "UI copy of the M.I.O. advice snapshot, advice only (ADR-0007, ADR-0030 D9)",
+             owner="azmioadvice", group="azui"),
     PathSpec(
         "/var/lib/azazel/run/ui-login",
         0o2750,

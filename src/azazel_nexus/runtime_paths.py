@@ -11,6 +11,9 @@ Each snapshot has two places (ADR-0007):
   in `UI_COPIES` have one; every one of them is already a closed shape of
   codes and counts (no interface identity, no path, no key, no free text from
   a terminal-only source), so the copy carries nothing the UI must not show.
+  The one with text is the M.I.O. advice snapshot (ADR-0030 D9): M.I.O.'s own
+  advice, which is meant for the console, bounded, without control
+  characters, with its ports and addresses listed as unverified.
 
 The reader is chosen by the caller and never by an environment variable; a
 reader that cannot open a file sees it as absent or refused, whichever leaf
@@ -24,7 +27,8 @@ from pathlib import Path
 __all__ = [
     "READERS", "UI_COPIES", "UI_READ_DIRECTORY",
     "audit_status_path", "edge_intake_status_path", "incident_explain_status_path",
-    "incident_recent_path", "knowledge_status_path", "mio_status_path", "noc_status_path",
+    "incident_recent_path", "knowledge_status_path", "mio_advice_status_path", "mio_status_path",
+    "noc_status_path",
     "snapshot_path", "ui_copy_path", "units_status_path",
 ]
 
@@ -44,6 +48,9 @@ UI_COPIES = {
     "mio_status": ("mio-status", "mio", "status.json"),
     "units_status": ("units-status", "units", "status.json"),
     "noc_status": ("noc-status", "noc", "status.json"),
+    # ADR-0030 D9: the advice unit's latest advice, advice only. Its text is
+    # M.I.O.'s, bounded and stripped of control characters by its reader.
+    "mio_advice_status": ("mio-advice-status", "mio-advice", "status.json"),
 }
 
 
@@ -94,6 +101,10 @@ def mio_status_path(root=None, *, reader: str = "operator") -> Path:
 
 def units_status_path(root=None, *, reader: str = "operator") -> Path:
     return snapshot_path("units_status", root, reader=reader)
+
+
+def mio_advice_status_path(root=None, *, reader: str = "operator") -> Path:
+    return snapshot_path("mio_advice_status", root, reader=reader)
 
 
 def noc_status_path(root=None, *, reader: str = "operator") -> Path:

@@ -509,6 +509,8 @@
     "snapshot_absent_or_refused": "snapshot が無い、または読取器が拒否した",
     "snapshot_dated_in_future": "snapshot の時刻が未来",
     "snapshot_expired": "snapshot が古い（期限切れ）",
+    "fabric_unavailable": "固定版の Fabric が無いか別の版で、M.I.O. 助言の記録を受け付けられない",
+    "model_pins_refused": "モデルの固定ファイルを拒否した（root 所有でない、リンク、形が違う、許可外のモデル）",
     "status_read_failed": "status の読取に失敗",
     "trust_unreadable": "信頼アンカーが読めない",
     "no_interfaces_read": "interface を読めなかった",
@@ -892,6 +894,20 @@
     "match_nobinding": "観測 4 項目一致／binding 照合不可（片側または両側に無し）",
     "match_diff": "別時点: 画面の行と package の観測値が異なる。再取得してください",
     "match_unverifiable": "照合不可（必要な欄の欠落・形式不正のため、画面の行と比べられない）"
+  },
+  "mio_advice": {
+    "note": "M.I.O. advice (ADR-0030 D9): why M.I.O.'s model-free path answered. Every code keeps its English value beside the label.",
+    "fallback": {
+      "no_model_pins": "モデルの固定ファイルが無い（既定でモデルを使わない）",
+      "model_pins_refused": "モデルの固定ファイルを拒否した",
+      "model_host_unavailable": "モデルの提供元が応答しない",
+      "model_not_installed": "固定したモデルが提供元に無い",
+      "model_digest_mismatch": "モデルのダイジェストが固定値と違う",
+      "model_timeout": "モデルが時間内に答えなかった",
+      "model_reply_refused": "モデルの返答の形が正しくない",
+      "model_answer_rejected": "M.I.O. がモデルの答えを退けた",
+      "model_call_budget": "モデル呼び出しの回数の上限を超えた"
+    }
   },
   "basis_titles": {
     "observed": "◎ 観測事実",

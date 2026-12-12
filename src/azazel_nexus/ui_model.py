@@ -66,6 +66,8 @@ UI_SECTIONS = (
     # The operator snapshots (U2) and the passive NOC observation (U3): what
     # an account that is not root reads in place of the root-only sources.
     "knowledge_status", "mio_status", "services", "storage", "noc",
+    # M.I.O. advice per incident (ADR-0030 D9): advice only, Edge decides.
+    "mio_advice",
     # Host resources read when the view is built (ADR-0020).
     "resources",
     # The M.I.O. profile, provider and confirmation (S-04), as the versioned

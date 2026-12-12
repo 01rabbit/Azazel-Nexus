@@ -428,7 +428,8 @@ def test_service_socket_directories_are_setgid_for_operator_group_inheritance():
         # that azui reads; their parent is traversal only.
         "/var/lib/azazel/run/ui-read",
         *(f"/var/lib/azazel/run/ui-read/{leaf}" for leaf in (
-            "audit", "edge-intake", "incident-explain", "knowledge", "mio", "units", "noc")),
+            "audit", "edge-intake", "incident-explain", "knowledge", "mio", "units", "noc",
+            "mio-advice")),
         # The console's operations socket (ADR-0028): systemd creates the
         # socket with its own owner and group, so the directory needs no setgid.
         "/var/lib/azazel/run/ops",

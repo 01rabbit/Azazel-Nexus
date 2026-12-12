@@ -229,7 +229,22 @@ def _loop(tmp_path, monkeypatch):
                              refused={"mio_reply_refused": 2}),
         recent=_recent(NOW - 2),
         audit=_audit(NOW - 20))
+    _mio_advice_snapshot(NOW - 4)
     return {}
+
+
+def _mio_advice_snapshot(written_at):
+    """M.I.O. advice for two of the loop's incidents (ADR-0030 D9)."""
+    from azazel_nexus import runtime_paths
+    from test_mio_advice_display import advice_event, snapshot_bytes
+
+    events = [advice_event("inc-00000000000000b2", model=True, edge_would="notify",
+                           checks=["Check whether port 8443 is expected here."],
+                           generated_at="2026-09-21T04:00:40Z"),
+              advice_event("inc-00000000000000a1", generated_at="2026-09-21T04:00:50Z")]
+    path = runtime_paths.mio_advice_status_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(snapshot_bytes(events, written_at=written_at))
 
 
 def _stale(tmp_path, monkeypatch):
@@ -603,6 +618,24 @@ ALLOWED |= {"sections.knowledge_status.content_freshness_evaluated_at",
                     "read_only", "same_filesystem_as", "reason_code")),
                 "source", "source.kind", "source.observed_at", "source.withheld",
                 "source.withheld[]"))}
+
+# M.I.O. advice (ADR-0030 D9): the snapshot below the top level is the
+# closed shape `mio_advice.read_status_snapshot` checks.
+_ADVICE = "sections.mio_advice"
+ALLOWED |= {_ADVICE, *(f"{_ADVICE}.{k}" for k in (
+    "status", "reason_code", "freshness", "conditions", "conditions[]", "snapshot",
+    "label", "authority", "notice", *_SNAP_SOURCE,
+    *(f"snapshot.{f}" for f in (
+        "schema", "written_at", "label", "authority", "notice", "model_pins", "fabric",
+        "retention", "retention.retention_days", "retention.retention_bytes",
+        "retention.head_sequence", "retention.segments", "advice", "advice[]",
+        *(f"advice[].{e}" for e in (
+            "incident_id", "kind", "display_label", "route_requested", "route_used", "model",
+            "model_digest", "fallback_reason", "edge_would", "knowledge_state",
+            "knowledge_techniques", "knowledge_techniques[]", "hypotheses", "hypotheses[]",
+            "evidence_gaps", "evidence_gaps[]", "recommendations", "recommendations[]",
+            "unverified_values", "unverified_values[]", "unverified_values[].kind",
+            "unverified_values[].value", "unverified_values[].reason", "generated_at"))))))}
 
 # The resources section (ADR-0020): every field `host_resources` can write.
 _PRESSURE_LINE = ("avg10", "avg60", "avg300", "total_us")
