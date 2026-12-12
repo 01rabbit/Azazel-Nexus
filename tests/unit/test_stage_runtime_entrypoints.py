@@ -386,6 +386,7 @@ def test_copied_installer_clears_python_environment_and_retains_destdir_for_stag
         "az-edge-probed", "az-edge-intaked", "az-incident-explaind", "az-model-fetchd", "az-mio-locald", "az-mio-identity", "az-mio-remoted",
         "az-mio-entryd", "az-mio-referenced", "az-mio-contextobsd", "az-knowledge-lited", "az-knowledge-contextd",
         "az-units-observe", "az-noc-observe", "az-ui", "az-opsd",
+        "az-mio-advised",
     )
     stager = tools / "stage_runtime_entrypoints.py"
     stager.write_text(

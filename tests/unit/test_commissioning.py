@@ -40,7 +40,11 @@ EDGE_DECISION_VOCABULARY = {"edge_intake.py": {"observe"}, "handoff.py": {"obser
 LEGACY_RECORD_KEY_NOT_A_ROLE = {"hil_records/__init__.py": {"capture"}}
 #: Every exemption, keyed by path under `src/azazel_nexus` -- not by file name,
 #: which would let one `__init__.py` exempt every other.
-NOT_A_ROLE = (EDGE_DECISION_VOCABULARY, LEGACY_RECORD_KEY_NOT_A_ROLE)
+#: Fabric's own `mio_contracts.PrivacyClass` value for a situation frame that
+#: stays on the node (ADR-0030), not an interface role.
+FABRIC_PRIVACY_CLASS_NOT_A_ROLE = {"mio_advice.py": {"internal"}}
+NOT_A_ROLE = (EDGE_DECISION_VOCABULARY, LEGACY_RECORD_KEY_NOT_A_ROLE,
+              FABRIC_PRIVACY_CLASS_NOT_A_ROLE)
 
 
 def a_readout(**overrides) -> InterfaceReadout:

@@ -399,6 +399,8 @@ def test_service_socket_directories_are_setgid_for_operator_group_inheritance():
         # The operator snapshots (U2): read leaves, operator group.
         "/var/lib/azazel/run/knowledge-status",
         "/var/lib/azazel/run/mio-status",
+        # M.I.O. advice's snapshot (ADR-0030): a read leaf, operator group.
+        "/var/lib/azazel/run/mio-advice-status",
         "/var/lib/azazel/run/units-status",
         "/var/lib/azazel/run/noc-status",
         "/var/lib/azazel/run/commission",

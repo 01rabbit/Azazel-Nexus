@@ -235,7 +235,10 @@ def test_the_observed_units_are_exactly_the_packaged_services():
     assert snap.OBSERVED_UNITS == tuple(sorted(
         p.unit for p in ALL_PROFILES if p.unit not in {
             "azazel-observation-watch.service", "azazel-gateway-observation-watch.service",
-            "azazel-opsd.service"}))
+            "azazel-opsd.service",
+            # Nor M.I.O. advice (ADR-0030), for the same reason; its display
+            # is the second slice.
+            "azazel-mio-advised.service"}))
 
 
 def test_the_core_vocabulary_matches_the_bus_reader():
@@ -902,7 +905,9 @@ def test_status_reads_every_new_section_through_json(root, monkeypatch, capsys):
 def test_the_observed_grantable_units_are_the_controllers():
     from azazel_nexus_runtime.activation_markers import GRANTABLE_UNITS
 
-    assert set(snap.GRANTABLE_OBSERVED_UNITS) == GRANTABLE_UNITS
+    # M.I.O. advice (ADR-0030) is not observed yet: a new name would make the
+    # strict reader refuse every snapshot written before (second slice).
+    assert set(snap.GRANTABLE_OBSERVED_UNITS) == GRANTABLE_UNITS - {"azazel-mio-advised.service"}
     assert snap.GRANTABLE_OBSERVED_UNITS == tuple(
         u for u in snap.OBSERVED_UNITS if u in GRANTABLE_UNITS)
 

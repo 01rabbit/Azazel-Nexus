@@ -20,6 +20,7 @@ _ENTRYPOINTS = (
     "az-edge-probed", "az-edge-intaked", "az-incident-explaind",
     "az-mio-entryd", "az-mio-referenced", "az-knowledge-lited",
     "az-units-observe", "az-noc-observe", "az-ui", "az-opsd",
+    "az-mio-advised",
 )
 
 

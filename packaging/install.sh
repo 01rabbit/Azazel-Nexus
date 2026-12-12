@@ -255,7 +255,7 @@ fi
 # The unit files name these. An installer that enabled a unit whose ExecStart
 # does not exist would "succeed" into a boot failure, which is later and on
 # someone else's hardware.
-for binary in az-activated az-commissiond az-observation-watch az-gateway-observation-watch az-auditd az-auditd-loop az-watchdog az-edge-intaked az-incident-explaind az-edge-probed az-mio-entryd az-mio-referenced az-knowledge-lited az-units-observe az-noc-observe az-ui az-opsd; do
+for binary in az-activated az-commissiond az-observation-watch az-gateway-observation-watch az-auditd az-auditd-loop az-watchdog az-edge-intaked az-incident-explaind az-edge-probed az-mio-entryd az-mio-referenced az-mio-advised az-knowledge-lited az-units-observe az-noc-observe az-ui az-opsd; do
     if [ ! -x "$LIBEXEC/$binary" ]; then
         echo "refusing to install: $LIBEXEC/$binary is missing." >&2
         echo "Install azazel-nexus and azazel-nexus-runtime into the stable" >&2
@@ -268,7 +268,7 @@ done
 # Non-login accounts with no shell and no home. Each daemon gets its own, so
 # that a fault in one does not run with another's access.
 if [ "$WITH_ACCOUNTS" = yes ]; then
-    for account in azcommission azobserve azgatewaywatch azedgegateway azgatewaycapture azaudit azwatch azprobe azintake azexplain azedge azmioentry azmioref azknowledge aznoc azui azops; do
+    for account in azcommission azobserve azgatewaywatch azedgegateway azgatewaycapture azaudit azwatch azprobe azintake azexplain azedge azmioentry azmioref azmioadvice azknowledge aznoc azui azops; do
         if ! getent passwd "$account" >/dev/null 2>&1; then
             # Each account's own group is relied on (azedge for the intake
             # socket, azknowledge for lite-trust), so it is made explicitly
@@ -426,6 +426,12 @@ make_owned_dir 2750 azcommission azknowledge /var/lib/azazel/lite-trust
 make_owned_dir 0700 azmioentry root /var/lib/azazel/state/mio
 make_owned_dir 0700 azknowledge root /var/lib/azazel/state/knowledge
 make_owned_dir 0700 azmioref root /var/lib/azazel/state/mio-reference
+# M.I.O. advice (ADR-0030): its ledger, its operator-readable snapshot, and
+# the root-owned directory for the model pin file. No pin file is installed:
+# without one the advice unit uses no model (deny by default).
+make_owned_dir 0700 azmioadvice root /var/lib/azazel/state/mio-advice
+make_owned_dir 2750 azmioadvice azazel-operator /var/lib/azazel/run/mio-advice-status
+make_dir 0755 root /etc/azazel/mio-advice
 make_owned_dir 2710 azmioentry azazel-operator /var/lib/azazel/run/mio-entry
 make_owned_dir 2710 azmioentry azmio-advise /var/lib/azazel/run/mio-advise
 make_owned_dir 2710 azmioref azazel-operator /var/lib/azazel/run/mio-reference
@@ -459,6 +465,8 @@ install -m 0644 "$HERE"/systemd/azazel-incident-explaind.service "$UNIT_DIR"
 install -m 0644 "$HERE"/systemd/azazel-edge-intaked.service "$UNIT_DIR"
 install -m 0644 "$HERE"/systemd/azazel-mio-entryd.service "$UNIT_DIR"
 install -m 0644 "$HERE"/systemd/azazel-mio-referenced.service "$UNIT_DIR"
+# M.I.O. advice (ADR-0030): governed, off unless the signed lease names it.
+install -m 0644 "$HERE"/systemd/azazel-mio-advised.service "$UNIT_DIR"
 install -m 0644 "$HERE"/systemd/azazel-knowledge-lited.service "$UNIT_DIR"
 # The operator observers (U2): a oneshot and its timer. Not governed, never
 # masked, and not enabled here: an operator enables the timer. Nothing
@@ -529,7 +537,7 @@ systemctl mask azazel-watchdog.service
 # (`Requires=`, `After=`). Their masks are runtime masks, which end with the
 # boot: a persistent mask left by a withholding pass would give the next boot
 # no start job, and the controller holds no authority to start one.
-GRANTABLE_UNITS="azazel-auditd-loop.service azazel-edge-core.service azazel-edge-gateway.service azazel-edge-probed.service azazel-incident-explaind.service azazel-edge-intaked.service azazel-mio-entryd.service azazel-mio-referenced.service azazel-knowledge-lited.service"
+GRANTABLE_UNITS="azazel-auditd-loop.service azazel-edge-core.service azazel-edge-gateway.service azazel-edge-probed.service azazel-incident-explaind.service azazel-edge-intaked.service azazel-mio-entryd.service azazel-mio-referenced.service azazel-knowledge-lited.service azazel-mio-advised.service"
 
 # An older build left persistent masks on them, which the controller (runtime
 # masks only) cannot lift. They are removed here and named in a note the next

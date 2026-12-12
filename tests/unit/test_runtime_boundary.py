@@ -92,7 +92,11 @@ def test_the_runtime_exists_as_its_own_distribution():
 #: service then needed to, and its egress client was named here. The fetcher
 #: left with the local model path (ADR-0016), and the list is empty again.
 #: Adding a name here is a deliberate act with a reviewer attached.
-EGRESS_EXEMPT: set[str] = set()
+#: ADR-0030 added one: M.I.O. advice's transport to the model host on
+#: `127.0.0.1` (`test_mio_advice.py` pins it to that literal and to
+#: `http.client`, and `hardening` pins its unit to `AF_UNIX AF_INET` with
+#: `IPAddressAllow=localhost`).
+EGRESS_EXEMPT: set[str] = {"mio_model_transport.py"}
 
 
 #: The runtime modules permitted to **listen** on an internet address family.
@@ -496,7 +500,9 @@ def test_the_exemption_names_a_module_that_exists_and_uses_it():
         path = RUNTIME / name
         assert path.exists(), f"{name} is exempt and does not exist"
         source = path.read_text(encoding="utf-8")
-        assert "socket" in source and "ssl" in source, (
+        # A TLS egress client (the removed ones), or ADR-0030's plain HTTP
+        # to the loopback model host.
+        assert ("socket" in source and "ssl" in source) or "import http.client" in source, (
             f"{name} is exempt from the egress scan and does not reach the "
             "network. An exemption nothing uses is a hole held open for nothing"
         )
@@ -506,9 +512,10 @@ def test_no_egress_module_is_exempt():
     """The count is asserted, so widening is a diff a reviewer sees rather
     than a set that grew. The Knowledge Context transport left with its
     broker (ADR-0013), the inference transport with remote M.I.O. (ADR-0014)
-    and the artifact egress client with the fetcher (ADR-0016)."""
+    and the artifact egress client with the fetcher (ADR-0016). ADR-0030
+    added M.I.O. advice's loopback transport, the one name."""
 
-    assert EGRESS_EXEMPT == set()
+    assert EGRESS_EXEMPT == {"mio_model_transport.py"}
 
 
 def test_the_runtime_uses_only_the_librarys_public_names():
@@ -550,6 +557,8 @@ EXPECTED_SCRIPTS = (
     "az-mio-entryd",
     # The model-free playbook reference for the deterministic handoff.
     "az-mio-referenced",
+    # M.I.O. advice (ADR-0030).
+    "az-mio-advised",
     "az-knowledge-lited",
     "az-watchdog",
 )

@@ -309,8 +309,9 @@ the grantable `azazel-auditd-loop.service`, `azazel-edge-core.service`,
 `azazel-edge-gateway.service`,
 `azazel-edge-probed.service`, `azazel-incident-explaind.service`,
 `azazel-edge-intaked.service`,
-`azazel-mio-entryd.service`, `azazel-mio-referenced.service` and
-`azazel-knowledge-lited.service`. Of the rest, only
+`azazel-mio-entryd.service`, `azazel-mio-referenced.service`,
+`azazel-knowledge-lited.service` and `azazel-mio-advised.service`
+(ADR-0030). Of the rest, only
 `azazel-activated.service` and `azazel-edge-probe-preflight.service` read
 `enabled`. Cross-check the masked set against the installed
 `packaging/install.sh` from the bundle, not against this list alone. The venv

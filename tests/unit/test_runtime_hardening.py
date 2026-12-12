@@ -215,6 +215,7 @@ def test_no_unit_is_allowed_an_internet_family():
     | Nexus#98 | two may, and the second is a **different field** |
     | ADR-0014 | one again: the remote inference transport and its field were removed |
     | ADR-0016 | none again: the artifact fetcher and its field were removed |
+    | ADR-0030 | one, pinned by unit name: M.I.O. advice, `AF_INET` to `127.0.0.1` only |
 
     The two exemptions were the remote inference transport
     (`is_inference_transport`, removed on 2026-12-02 with ADR-0014) and the
@@ -226,11 +227,48 @@ def test_no_unit_is_allowed_an_internet_family():
     """
 
     for profile in PROFILES:
-        families = _settings(profile.unit)["RestrictAddressFamilies"]
+        settings = _settings(profile.unit)
+        families = settings["RestrictAddressFamilies"]
         assert len(families) == 1
         allowed = set(families[0].split())
         assert "AF_PACKET" not in allowed
+        if profile.unit == "azazel-mio-advised.service":
+            assert allowed == {"AF_UNIX", "AF_INET"}
+            assert settings["IPAddressDeny"] == ["any"]
+            assert settings["IPAddressAllow"] == ["localhost"]
+            continue
         assert allowed & {"AF_INET", "AF_INET6"} == set(), profile.unit
+        assert "IPAddressAllow" not in settings, profile.unit
+
+
+@pytest.mark.parametrize("change", [
+    {"address_families": ("AF_UNIX", "AF_INET", "AF_INET6")},
+    {"address_families": ("AF_UNIX", "AF_INET", "AF_PACKET")},
+    {"capability_bounding_set": ("CAP_NET_RAW",)},
+    {"supplementary_groups": ("azazel-operator", "azknowledge-read", "azaudit-submit")},
+    {"extra": (("PrivateNetwork", "yes"),)},
+    {"read_write_paths": ("/var/lib/azazel/state/mio-advice", "/var/lib/azazel/edge-core")},
+    {"account": "azmioentry"},
+    {"conditions": ()},
+])
+def test_the_mio_advice_unit_is_pinned_whole(change):
+    """ADR-0030 D6: the one internet family is not a door any other field widens."""
+    from dataclasses import replace
+
+    profile = next(p for p in PROFILES if p.unit == "azazel-mio-advised.service")
+    with pytest.raises(ValueError):
+        replace(profile, **change)
+
+
+def test_no_other_unit_may_borrow_the_advice_units_family():
+    from dataclasses import replace
+
+    other = next(p for p in PROFILES if p.unit == "azazel-mio-referenced.service")
+    with pytest.raises(ValueError):
+        replace(other, address_families=("AF_UNIX", "AF_INET"))
+    advice = next(p for p in PROFILES if p.unit == "azazel-mio-advised.service")
+    with pytest.raises(ValueError):
+        replace(advice, unit="azazel-mio-other.service")
 
 
 def test_no_profile_holds_a_network_role():
@@ -343,6 +381,9 @@ def test_every_unit_but_the_controller_has_an_empty_capability_bounding_set():
         elif profile.unit == "azazel-incident-explaind.service":
             assert settings["SupplementaryGroups"] == [
                 "azincident-read azknowledge-read azaudit-submit azmio-advise"]
+        elif profile.unit == "azazel-mio-advised.service":
+            # ADR-0030 D6: the recent snapshot and the Lite read socket.
+            assert settings["SupplementaryGroups"] == ["azazel-operator azknowledge-read"]
         else:
             assert "SupplementaryGroups" not in settings
 
@@ -364,6 +405,7 @@ def test_capabilities_and_supplementary_groups_have_an_exact_allowlist():
         "azazel-mio-entryd.service",
         "azazel-mio-referenced.service",
         "azazel-incident-explaind.service", "azazel-knowledge-lited.service",
+        "azazel-mio-advised.service",
     }
     settings = _settings("azazel-activated.service")
     assert settings["User"] == ["root"]
@@ -464,6 +506,7 @@ GRANT_LOOP_UNITS = frozenset({
     "azazel-knowledge-lited.service",
     "azazel-mio-entryd.service",
     "azazel-mio-referenced.service",
+    "azazel-mio-advised.service",
     "azazel-watchdog.service",
 })
 

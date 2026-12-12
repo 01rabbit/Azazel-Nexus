@@ -323,6 +323,21 @@ LAYOUT = (
         "/var/lib/azazel/state/mio-reference", 0o700,
         "M.I.O. playbook reference service ledger", owner="azmioref",
     ),
+    # M.I.O. advice (ADR-0030): its hash-chained ledger of advice and of the
+    # loop protocol's admissions and refusals, and its operator-readable
+    # status snapshot. None of the removed model path's names (ADR-0016).
+    PathSpec(
+        "/var/lib/azazel/state/mio-advice", 0o700,
+        "M.I.O. advice ledger and loop protocol admissions", owner="azmioadvice",
+    ),
+    PathSpec(
+        "/var/lib/azazel/run/mio-advice-status", 0o2750,
+        "M.I.O. advice snapshot; operator-readable, advice only",
+        owner="azmioadvice", group="azazel-operator",
+    ),
+    # The root-owned model pin file (ADR-0030 D4). Absent means no model.
+    PathSpec("/etc/azazel/mio-advice", 0o755,
+             "root-owned M.I.O. model pins: allowed model names and exact digests"),
     PathSpec(
         "/var/lib/azazel/state/knowledge", 0o700,
         "Knowledge Lite daemon refusal records", owner="azknowledge",

@@ -68,7 +68,9 @@ def test_allowlist_is_code_fixed_to_the_loop_units():
     # explicit Edge baseline, with its own signed topology and runtime guard.
     assert ACTIVATION_UNIT_ALLOWLIST == tuple(sorted(
         SUPPORTING + ["azazel-edge-core.service", "azazel-edge-gateway.service",
-                      "azazel-mio-referenced.service", "azazel-auditd-loop.service"]))
+                      "azazel-mio-referenced.service", "azazel-auditd-loop.service",
+                      # ADR-0030: M.I.O. advice, off unless named.
+                      "azazel-mio-advised.service"]))
     for removed in ("azazel-knowledge-contextd.service", "azazel-mio-contextobsd.service"):
         assert removed not in ACTIVATION_UNIT_ALLOWLIST
     for excluded in ("azazel-model-fetchd.service", "azazel-mio-remoted.service"):

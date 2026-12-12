@@ -164,6 +164,9 @@ DAEMON_ACCOUNTS = tuple(dict.fromkeys((
     # The operations service (ADR-0028): neither a service nor an operator
     # at any daemon.
     "azops",
+    # M.I.O. advice (ADR-0030): in azazel-operator to read one snapshot,
+    # never an operator at any daemon.
+    "azmioadvice",
 )))
 
 #: Who may reach a daemon socket at all.

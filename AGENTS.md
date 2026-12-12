@@ -191,6 +191,32 @@ the Mission Pack `model` kind.
   light ([ADR-0015](docs/adr/0015-after-first-light-linked-loop.md), direction
   only). Do not restore the removed code for it.
 
+**Exceptions for M.I.O. advice
+([ADR-0030](docs/adr/0030-linked-loop-fabric-protocol-mio-advice.md)).** They
+name two units and nothing wider:
+
+- `azazel-mio-advised.service` (account `azmioadvice`) asks M.I.O.'s
+  `AssistantCore` for advice on validated Edge incidents. M.I.O. writes every
+  prompt and validates every answer; Nexus writes none. Its records are
+  labelled `advice-only`, `authority: none`, and go only to its own ledger.
+  It is the one unit with an internet address family: `AF_INET` only, pinned
+  by name in `ServiceProfile` with `IPAddressAllow=localhost` beside
+  `IPAddressDeny=any`, for the model host on `127.0.0.1`; the runtime's one
+  egress module is its transport (`mio_model_transport.py`). A model is used
+  only when the root-owned pin file names it with its exact digest; otherwise
+  M.I.O.'s model-free path answers.
+- `azazel-mio-modeld.service` (Ollama on `127.0.0.1`, account `azmiomodel`)
+  is the model host the ADR allows; it is not built yet (ADR-0030 slice 3).
+- Still removed: the model fetcher, a model store with import and admission,
+  `Route.LOCAL` in the entry service, the explainer's slow lane,
+  `local_cognition`, `AF_INET6` for any unit, an external model route, and
+  every name the residue check refuses (`azmio`, `azazel-mio-locald`,
+  `/var/lib/azazel/mio`, `/var/lib/azazel/models`). Both units are governed
+  and off by default; neither runs during first light or HG-05.
+- The linked loop's records are Fabric records, admitted by
+  `loop_protocol` through `fabric_boundary`: unknown classes and versions are
+  refused, and no destination is an Edge path.
+
 ## Being removed next: do not extend
 
 This part is planned for removal next. Do not add features to it, and do not
