@@ -67,6 +67,10 @@ code, .cmd { font-family: var(--mono); font-size: .88em; overflow-wrap: anywhere
 /* The brand rule: Cyan into Amethyst, decoration under the mark only. */
 .brand::after { content: ""; position: absolute; left: .5rem; right: .5rem; bottom: 0; height: 2px; background: var(--brand-rule); }
 .brand-mark { flex: none; display: block; width: 40px; height: 40px; border-radius: 9px; }
+/* The full logo sits above the name in the rail; the square mark stays the favicon. */
+.sidebar .brand { flex-direction: column; align-items: center; gap: .35rem; text-align: center; }
+.brand-logo { flex: none; display: block; width: 100%; max-width: 10.5rem; height: auto; }
+.sidebar .brand-sub { font-weight: 700; font-size: .74rem; color: var(--titanium); }
 .brand-text { display: flex; flex-direction: column; min-width: 0; }
 .brand-name { font-family: var(--mono); font-weight: 700; font-size: .95rem; letter-spacing: .16em; color: var(--titanium); }
 .brand-sub { font-size: .68rem; color: var(--slate); letter-spacing: .06em; }
@@ -468,6 +472,8 @@ table.loc td.unit { font-family: var(--mono); font-size: .82rem; overflow-wrap: 
   .app { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto 1fr; }
   .sidebar { position: static; height: auto; overflow: visible; padding: .75rem; gap: .6rem; border-right: 0; border-bottom: 1px solid var(--line); }
   .brand { padding: 0 .25rem .6rem; }
+  .sidebar .brand { flex-direction: row; text-align: left; gap: .6rem; }
+  .brand-logo { width: auto; height: 3rem; max-width: none; }
   .tabs { flex-direction: row; flex-wrap: wrap; gap: .35rem; }
   .tabs [role=tab] { width: auto; min-width: max-content; flex: 1 1 9rem; border-left: 0; border-bottom: 3px solid transparent; border-radius: var(--radius); justify-content: center; }
   .tabs [role=tab][aria-selected=true] { border-bottom-color: var(--accent); }
