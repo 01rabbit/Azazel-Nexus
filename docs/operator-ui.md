@@ -93,7 +93,7 @@ Each of these is a default the owner can change later (see
 | Transport | Loopback HTTP, no TLS. The session cookie therefore cannot carry `Secure`. |
 | Activation | Not governed by the activation controller (no grant marker, never masked or unmasked by a pass, in no lease). The preset says `disable`; an operator enables the socket explicitly. No unit requires, binds to or wants the UI. |
 | Account | `azui`, no shell, no home, **no supplementary group** (not `azazel-operator`, no daemon socket group). No new read group: `azui` is the setgid group of the UI read leaves (`run/ui-read/<leaf>`, `2750 <writer>:azui`, [ADR-0007](adr/0007-ui-read-leaves.md)), which it reads and never writes. |
-| Login | `azazel-nexus ui-login` (read-only, operator group) prints a one-use code valid for 60 seconds. On the node's own desktop the console launcher reads the same code and opens the page logged in ([below](#opening-the-console-logged-in-adr-0028-d7)). |
+| Login | `azazel-nexus ui-login` (read-only, operator group) prints a one-use code valid for 60 seconds, starting the UI first if it is not running ([below](#when-the-ui-is-not-running-yet)). On the node's own desktop the console launcher reads the same code and opens the page logged in ([below](#opening-the-console-logged-in-adr-0028-d7)). |
 | Screens | ダッシュボード (`integrated`, the four answers), SOC, NOC, 連携ループ (`loop`), 持続 and 復旧 ([ADR-0019](adr/0019-dominion-operator-console.md); order and names since 2026-12-12, [below](#aligned-with-the-field-consoles-display-2026-12-12)). |
 
 ## How it runs
@@ -644,6 +644,44 @@ azazel-nexus ui-login                          # as a member of azazel-operator
 # open http://127.0.0.1:8443/ on this host and type the code
 ```
 
+### When the UI is not running yet
+
+`azazel-ui.service` is socket activated: it starts on the first connection
+to `127.0.0.1:8443`, and only then publishes a code. After a reboot nothing
+has connected yet, so the code file still holds the previous boot's code,
+long expired, and no new one would appear until someone opened the page.
+
+A running UI always holds a current code (a new one every 30 seconds, each
+valid for 60), so `ui-login` takes "no current code" to mean "the UI is not
+running". It then opens one connection to `127.0.0.1:8443`, sends nothing,
+closes it (which starts the UI), prints that it is waiting, and reads the
+file again every half second for up to 35 seconds. It prints the new code as
+soon as it appears. The console launcher and `ui-login --raw` behave the
+same; `--raw` puts the waiting line on stderr.
+
+This needs no new privilege. Every local account can already connect to that
+port (which is why the page asks for a login), the launcher already did so
+(ADR-0028 D7), and the code is still read only from the operator group's file.
+The connection goes to `127.0.0.1` only; `AZAZEL_UI_PORT` can name another
+port, never another host. `src/azazel_nexus/ui_wake.py` is the one module of
+the package allowed to import `socket`, and a static test pins it to that
+single loopback connection. Starting the UI at boot instead was not chosen:
+the service would run all the time whether or not anyone looked, and the
+command would still fail after the service had been stopped.
+
+When it still cannot show a code, it says why, once, and does not ask for a
+retry that would change nothing:
+
+| Message names | Cause | What fixes it |
+|---|---|---|
+| not in the `azazel-operator` group | the code's directory is unreadable for this account (it is not woken) | add the account to the group, then log in again |
+| nothing listens on `127.0.0.1:8443` | `azazel-ui.socket` is not active | `sudo systemctl enable --now azazel-ui.socket` |
+| no login code within 35 seconds | the UI started but failed, or could not write its file | `sudo journalctl -u azazel-ui.service -n 50` |
+| dated in the future | the clock is not trusted | fix the clock |
+
+The code is printed on stdout only; the waiting line and every refusal name
+no code, and nothing is logged.
+
 `azazel-nexus setup` shows the observer step (`operator-observers`) as
 `needed` with the same command until both timers are enabled, and the UI
 shows their sections as **観測なし（未有効化）** with the command among its next
@@ -718,9 +756,10 @@ for an unattended screen.
    checks as `ui-login`. It gets a code only where that account could already
    run `ui-login`. No new privilege, account, group, unit or socket.
 2. If no fresh code is readable (the UI has not started yet: it is socket
-   activated, and publishes its first code on the first connection), it opens
-   one connection to `127.0.0.1:8443`, sends nothing, closes it, and reads again
-   for up to 5 seconds.
+   activated, and publishes its first code on the first connection),
+   `ui-login --raw` itself opens one connection to `127.0.0.1:8443`, sends
+   nothing, closes it, and reads again for up to 35 seconds
+   ([above](#when-the-ui-is-not-running-yet)).
 3. It writes a small redirect page into a new private directory (`mktemp -d`,
    `0700`, under `$XDG_RUNTIME_DIR`; the page is `0600`) and gives the browser
    only that file's path. The code is never an argument of a process, because

@@ -150,6 +150,7 @@ STATIC_FILES = {
     # The brand mark (also the favicon) and the logo on the login screen.
     "/static/mark.png": ("mark.png", "image/png"),
     "/static/logo.png": ("logo.png", "image/png"),
+    "/static/sidebar-logo.png": ("sidebar-logo.png", "image/png"),
 }
 
 

@@ -44,6 +44,7 @@ def _repo(root: Path) -> Path:
         "tools/provision_mission_read.py": b"def provision(): return 0\n",
         "tools/retired_residue_live.py": b"def main(): return 0\n",
         "tools/commissioning_mount_timeout.py": b"def main(): return 0\n",
+        "tools/firmware_update_check.py": b"def main(): return 0\n",
         "tools/offline_bundle.py": b"def main(): return 0\n",
         "packaging/systemd/azazel-activated.service": b"[Service]\nExecStart=/bin/true\n",
         "src/azazel_nexus/tests/test_leak.py": b"must not ship\n",
