@@ -89,7 +89,7 @@ Each of these is a default the owner can change later (see
 | Transport | Loopback HTTP, no TLS. The session cookie therefore cannot carry `Secure`. |
 | Activation | Not governed by the activation controller (no grant marker, never masked or unmasked by a pass, in no lease). The preset says `disable`; an operator enables the socket explicitly. No unit requires, binds to or wants the UI. |
 | Account | `azui`, no shell, no home, **no supplementary group** (not `azazel-operator`, no daemon socket group). No new read group: `azui` is the setgid group of the UI read leaves (`run/ui-read/<leaf>`, `2750 <writer>:azui`, [ADR-0007](adr/0007-ui-read-leaves.md)), which it reads and never writes. |
-| Login | `azazel-nexus ui-login` (read-only, operator group) prints a one-use code valid for 60 seconds. |
+| Login | `azazel-nexus ui-login` (read-only, operator group) prints a one-use code valid for 60 seconds. On the node's own desktop the console launcher reads the same code and opens the page logged in ([below](#opening-the-console-logged-in-adr-0028-d7)). |
 | Screens | ダッシュボード (`integrated`, the four answers), SOC, NOC, 連携ループ (`loop`), 持続 and 復旧 ([ADR-0019](adr/0019-dominion-operator-console.md); order and names since 2026-12-12, [below](#aligned-with-the-field-consoles-display-2026-12-12)). |
 
 ## How it runs
@@ -170,17 +170,17 @@ has not run) is **absent**; one whose observer timer is not enabled is
 
 | Rule | How |
 | --- | --- |
-| Login | `azazel-nexus ui-login` prints a one-use code (10 symbols, about 49 bits) that the UI wrote to `/var/lib/azazel/run/ui-login/login-code.json`, readable only by `azazel-operator`. Each code is redeemable once, for 60 seconds from issue; a new code appears every 30 seconds and at once after a login. At most 10 wrong codes are evaluated per 30-second window, from anyone; past that, every login attempt in the window is refused **unevaluated** (`429 login_throttled`), the correct code included, and no code is withdrawn. Guessing is thus bounded at 20 tries a minute against a 49-bit code that lives 60 seconds. The code is typed into a form and sent in a POST body, never in a URL. |
+| Login | `azazel-nexus ui-login` prints a one-use code (10 symbols, about 49 bits) that the UI wrote to `/var/lib/azazel/run/ui-login/login-code.json`, readable only by `azazel-operator`. Each code is redeemable once, for 60 seconds from issue; a new code appears every 30 seconds and at once after a login. At most 10 wrong codes are evaluated per 30-second window, from anyone; past that, every login attempt in the window is refused **unevaluated** (`429 login_throttled`), the correct code included, and no code is withdrawn. Guessing is thus bounded at 20 tries a minute against a 49-bit code that lives 60 seconds. The code reaches the server only in a POST body: typed into the form, or carried by the console launcher in the URL fragment (`#login=<code>`), which a browser never sends and the page removes before its first request. |
 | Session | Cookie `azui_session`: `HttpOnly; SameSite=Strict; Path=/; Max-Age=3600`, no `Secure` (loopback HTTP). Held in memory only; idle 10 minutes, at most 60 minutes, at most 8 sessions; a restart ends all. A clock step backwards ends a session. |
 | Host | `Host` must be exactly `127.0.0.1:<port>` or `localhost:<port>` (DNS rebinding); anything else is `421`. |
 | CSRF | A POST (login, logout) needs `Origin` equal to `http://<Host>`, `Content-Type: application/json`, a body of at most 1024 bytes, no `Sec-Fetch-Site` other than `same-origin`, and a token: the session's synchroniser token for logout, a signed double-submit token (`azui_login` cookie, 5 minutes) for login. |
 | GET | Changes no state on the server. |
 | Slow or broken clients | Each read has a 5-second timeout and each connection a 10-second total deadline from accept, after which the server shuts the socket down and frees the slot (at most 16 at once). A `Content-Length` that is not ASCII digits is `411`; a body that is shorter than declared or stops arriving is `400 body_unreadable`. A handler failure is journalled as the one word `request_error`, never a traceback or a client address. |
-| URL | No query string or fragment is accepted anywhere (`400`), so no token can travel in a URL. |
+| URL | No query string or fragment is accepted anywhere (`400`), so no token can travel in a request line. The launcher's `#login=<code>` is a fragment, which stays in the browser. |
 | Headers | Every response, refusals included: `Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`, `Cache-Control: no-store`, `X-Frame-Options: DENY`, `Cross-Origin-Opener-Policy` and `-Resource-Policy: same-origin`, a `Permissions-Policy` that disables device features. |
 | Static files | Seven request paths mapped to six files read once at start; a request path is never joined to a filesystem path. |
 | XSS | The page writes with `textContent` only. `innerHTML`, `outerHTML`, `insertAdjacentHTML`, `document.write`, `eval` and the `Function` constructor are absent (tested by scanning `app.js`). JSON is escaped (`<`, `>`, `&`, U+2028, U+2029). An AI summary or a Knowledge name is shown as text and never linked. |
-| Not sent | Keys, credentials, the login code (only the operator's terminal shows it), raw logs, journal lines, exception text, interface names or addresses. The document (`azazel-nexus/ui-model/1`, `azazel_nexus.ui_model`) is an allowlist over the status read model, which is itself an allowlist; the interface list is not copied at all. |
+| Not sent | Keys, credentials, the login code (the server never sends it; only the operator's terminal or the launcher's private redirect page holds it), raw logs, journal lines, exception text, interface names or addresses. The document (`azazel-nexus/ui-model/1`, `azazel_nexus.ui_model`) is an allowlist over the status read model, which is itself an allowlist; the interface list is not copied at all. |
 
 ### What another account on the same host can do
 
@@ -362,6 +362,122 @@ without it every operation answers `ops_unavailable`:
 ```sh
 sudo systemctl enable --now azazel-opsd.socket   # az-opsd starts on the UI's first request
 ```
+
+
+## Opening the console logged in (ADR-0028 D7)
+
+Status: **implemented; tested with a stub browser and a stub page only.** It has
+not run on the target hardware or with an operator.
+
+The owner's direction of 2026-12-12 is that the console must be usable by an
+operator who is not a specialist, under stress, with no added steps
+([ADR-0028](adr/0028-operator-console-operations.md) D7), while the login stays
+the guard against other local processes that can reach `127.0.0.1:8443` (D4).
+At the node's own screen the login is therefore done by a launcher, not typed.
+
+### What the operator sees
+
+* **When the desktop starts**, the browser opens on the console's first screen,
+  already logged in. No login screen, no code.
+* **When the session ends** (10 minutes without the page open, or 60 minutes
+  after the login), the page shows the login screen with
+  「セッションが終了しました。デスクトップの「Azazel-Nexus コンソール」を押すと、もう一度ログインします。」
+  One press of that desktop icon opens the console logged in again, in a new
+  tab. A tab still showing the login screen gives way to the console as soon
+  as it is shown again (it re-reads its session when it becomes visible).
+* **When an operation needs a fresh login** (network roles and
+  re-commissioning, ADR-0028 D4: a login made in the last 15 minutes; the
+  server side is a separate change), the same press gives one.
+* **When the launcher cannot log in** (the account is not in
+  `azazel-operator`, or the UI is stopped), it opens the ordinary login page,
+  whose form and messages are unchanged.
+
+### Installing it for a desktop user
+
+`packaging/install.sh` puts three files under `/usr/share/azazel/console/` and
+changes no user's desktop: the launcher `azazel-nexus-console`, the entry
+`azazel-nexus-console.desktop` and its icon. For the desktop user who runs the
+console (a member of `azazel-operator`):
+
+```sh
+mkdir -p ~/.config/autostart ~/.local/share/applications
+cp /usr/share/azazel/console/azazel-nexus-console.desktop ~/.config/autostart/
+cp /usr/share/azazel/console/azazel-nexus-console.desktop ~/.local/share/applications/
+# optional: a desktop icon, where the desktop shows ~/Desktop
+cp /usr/share/azazel/console/azazel-nexus-console.desktop ~/Desktop/
+```
+
+The launcher opens the default browser (`x-www-browser`, then `firefox`, then
+`xdg-open`). For a kiosk, change the copied entry's line to
+`Exec=/usr/share/azazel/console/azazel-nexus-console --kiosk` (Firefox in kiosk
+mode). In kiosk mode the desktop icon is hidden behind the browser, so logging
+in again means leaving the kiosk first; keep that in mind before choosing it
+for an unattended screen.
+
+### What the launcher does, and why it is safe
+
+1. It reads the code with `azazel-nexus ui-login --raw`: the same file
+   (`2750 azui:azazel-operator`), the same strict reader and the same clock
+   checks as `ui-login`. It gets a code only where that account could already
+   run `ui-login`. No new privilege, account, group, unit or socket.
+2. If no fresh code is readable (the UI has not started yet: it is socket
+   activated, and publishes its first code on the first connection), it opens
+   one connection to `127.0.0.1:8443`, sends nothing, closes it, and reads again
+   for up to 5 seconds.
+3. It writes a small redirect page into a new private directory (`mktemp -d`,
+   `0700`, under `$XDG_RUNTIME_DIR`; the page is `0600`) and gives the browser
+   only that file's path. The code is never an argument of a process, because
+   any account can read a process's arguments in `/proc`. The page sends the
+   browser to `http://127.0.0.1:8443/#login=<code>` and is removed two minutes
+   later, when the code has long expired.
+4. The page (`app.js`) takes `#login=<code>` when its script runs, removes it
+   from the address with `history.replaceState` before its first request, and
+   posts the code to `/api/login` exactly as the login form does (same CSRF
+   token, same `Origin` check). If the server refuses, the ordinary login form
+   is shown with the ordinary message. A fragment that is not exactly
+   `login=<code>` is removed and ignored. The CSP, the `textContent`-only rule
+   and the server are unchanged.
+5. Nothing prints or logs the code: not the launcher, not `ui-login --raw`'s
+   refusals (stderr, no code), not the page. The server's own refusal of a
+   query string still holds; the fragment is never sent.
+
+The code keeps its properties: one use, 60 seconds, the throttle. What the
+fragment adds: the browser may keep the URL with the code in its global
+history (the redirect page is a navigation; *(not checked in Firefox)*). By
+then the code has been redeemed or has expired, so the entry opens nothing.
+Two presses within a few seconds can read the same code; the second tab then
+shows the login form with the ordinary message, and pressing again works.
+
+### Viewing from another machine over SSH
+
+The owner views the console from a Mac through an SSH tunnel. With the tunnel
+open (`ssh -L 8443:127.0.0.1:8443 NODE`), this one line logs in without showing
+the code (the account on the node must be in `azazel-operator`):
+
+```sh
+ssh NODE azazel-nexus ui-login --raw | xargs -I{} open "http://127.0.0.1:8443/#login={}"
+```
+
+`--raw` prints the code alone and puts a refusal on stderr, so the pipe gets a
+code or nothing, and `xargs` runs nothing on nothing. The code never appears in
+the shell history or on the terminal. On the Mac it is for a moment an argument
+of `open` (any local account there can see it while `open` runs); on a Mac that
+others also use, run `ssh NODE azazel-nexus ui-login` and type the code
+instead. Through the tunnel the page's `Host` is still `127.0.0.1:8443`, so the
+UI accepts it as before.
+
+### Not done
+
+* **Zero presses.** The page cannot mint a code, and a channel through which it
+  could ask the launcher for one would also answer any other local process that
+  reached it, which is exactly what the login guards against. Two directions
+  that could work are left as proposals: a launcher that reopens the page
+  shortly before the 60-minute limit (a new tab each time), or a browser
+  extension with native messaging, which only that extension can call. Neither
+  is implemented.
+* The fresh-login requirement of ADR-0028 D4 is server work on its own branch;
+  this change only makes the press that satisfies it a single one.
+* Not run on the pilot machine, with its Firefox, or with an operator.
 
 ## Demonstration with a fixture
 

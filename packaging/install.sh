@@ -483,6 +483,15 @@ install -m 0644 "$HERE"/systemd/azazel-opsd.service "$UNIT_DIR"
 # console then says the restart was not accepted.
 install -d -m 0755 "${DESTDIR:-}/usr/share/polkit-1/rules.d"
 install -m 0644 "$HERE"/polkit-1/rules.d/50-azazel-opsd.rules "${DESTDIR:-}/usr/share/polkit-1/rules.d/50-azazel-opsd.rules"
+
+# The operator console launcher and its desktop entry (ADR-0028 D7). Files
+# only: no user's autostart or menu is changed, and nothing runs. An operator
+# who wants the console to open logged in copies the entry into their own
+# ~/.config/autostart and ~/.local/share/applications (docs/operator-ui.md).
+install -d -m 0755 "${DESTDIR:-}/usr/share/azazel" "${DESTDIR:-}/usr/share/azazel/console"
+install -m 0755 "$HERE"/console/azazel-nexus-console "${DESTDIR:-}/usr/share/azazel/console/azazel-nexus-console"
+install -m 0644 "$HERE"/console/azazel-nexus-console.desktop "${DESTDIR:-}/usr/share/azazel/console/azazel-nexus-console.desktop"
+install -m 0644 "$HERE"/console/azazel-nexus-console.png "${DESTDIR:-}/usr/share/azazel/console/azazel-nexus-console.png"
 install -m 0644 "$HERE"/azazel-nexus.preset "$PRESET_DIR"/99-azazel-nexus.preset
 # The access point's joining details (ADR-0028 D6 b): az-opsd reads the
 # hostapd configuration through group azops. Only an existing root-owned

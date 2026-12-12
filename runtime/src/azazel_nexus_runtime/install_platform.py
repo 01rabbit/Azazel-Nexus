@@ -231,7 +231,9 @@ CURRENT_INSTALL_PLATFORM_PROFILES: tuple[InstallPlatformProfile, ...] = (
             "install",
         ),
         account_tools=("id", "getent", "useradd", "groupadd"),
-        service_manager_tools=("systemctl", "systemd-tmpfiles"),
+        # pkaction stands for polkitd (owner decision 2026-12-12, ADR-0028):
+        # without it systemd refuses every restart by azops.
+        service_manager_tools=("systemctl", "systemd-tmpfiles", "pkaction"),
     ),
 )
 

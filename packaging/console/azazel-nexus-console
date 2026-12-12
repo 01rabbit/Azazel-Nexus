@@ -1,0 +1,138 @@
+#!/bin/bash
+# Open the Azazel-Nexus operator console (127.0.0.1:8443) already logged in.
+#
+#     azazel-nexus-console [--kiosk]
+#
+# Run by a desktop user who is in `azazel-operator` (ADR-0028 D7): from the
+# autostart entry when the desktop starts, and from the desktop icon to log
+# in again when a session has ended. One press, no code to type.
+#
+# What it does, and what it does not:
+#   * The code comes from `azazel-nexus ui-login --raw`: the same file, the
+#     same group and the same clock checks as `ui-login`. Nothing here can
+#     obtain a code that account could not already read. No new privilege.
+#   * The code travels only in the URL fragment (`#login=<code>`), which a
+#     browser never sends to a server; the page removes it from the address
+#     before its first request and posts it as the login form would.
+#   * The code is never an argument of any process (another account could
+#     read it from /proc): it is written into a small redirect page in a
+#     private directory (0700, under $XDG_RUNTIME_DIR when there is one) and
+#     the browser is given only that file's path. The page is removed once
+#     the code has expired.
+#   * Nothing writes the code to stdout, stderr or a log. Refusals from
+#     `ui-login --raw` name no code.
+#   * If the UI is not running yet (socket activation: no code before the
+#     first connection), one connection is opened to 127.0.0.1:<port> and
+#     closed at once, which starts it, and the code is read again for a few
+#     seconds. This sends nothing.
+#   * Without a code (not in the group, UI stopped) it opens the plain page,
+#     whose login form says what to do.
+#
+# Environment (each has a working default; the tests use them):
+#   AZAZEL_NEXUS_CLI      the `azazel-nexus` command
+#   AZAZEL_CONSOLE_BROWSER  the browser command (default: x-www-browser,
+#                         then firefox, then xdg-open; --kiosk: firefox)
+#   AZAZEL_UI_PORT        the UI's port (8443)
+#   AZAZEL_CONSOLE_WAIT_S seconds to wait for the UI to publish a code (5)
+#   AZAZEL_CONSOLE_HOLD_S seconds before the redirect page is removed (120)
+set -u
+umask 077
+
+kiosk=no
+for argument in "$@"; do
+    case "$argument" in
+        --kiosk) kiosk=yes ;;
+        *) echo "azazel-nexus-console: unknown option: $argument" >&2; exit 2 ;;
+    esac
+done
+
+port=${AZAZEL_UI_PORT:-8443}
+wait_s=${AZAZEL_CONSOLE_WAIT_S:-5}
+hold_s=${AZAZEL_CONSOLE_HOLD_S:-120}
+for number in "$port" "$wait_s" "$hold_s"; do
+    if ! [[ $number =~ ^[0-9]{1,5}$ ]]; then
+        echo "azazel-nexus-console: not a number: $number" >&2
+        exit 2
+    fi
+done
+page="http://127.0.0.1:${port}/"
+
+cli=${AZAZEL_NEXUS_CLI:-}
+if [ -z "$cli" ]; then
+    cli=$(command -v azazel-nexus 2>/dev/null || true)
+    [ -n "$cli" ] || cli=/opt/azazel-nexus/venv/bin/azazel-nexus
+fi
+
+if [ -n "${AZAZEL_CONSOLE_BROWSER:-}" ]; then
+    browser=("$AZAZEL_CONSOLE_BROWSER")
+elif [ "$kiosk" = yes ]; then
+    browser=(firefox)
+elif command -v x-www-browser >/dev/null 2>&1; then
+    browser=(x-www-browser)
+elif command -v firefox >/dev/null 2>&1; then
+    browser=(firefox)
+else
+    browser=(xdg-open)
+fi
+[ "$kiosk" = yes ] && browser+=(--kiosk)
+
+open_page() {
+    "${browser[@]}" "$1" </dev/null >/dev/null 2>&1 &
+}
+
+# The code alone, or nothing. Only the last attempt's refusal is shown.
+read_code() {
+    local value
+    if [ "$1" = quiet ]; then
+        value=$("$cli" ui-login --raw 2>/dev/null) || return 1
+    else
+        value=$("$cli" ui-login --raw) || return 1
+    fi
+    [[ $value =~ ^[ABCDEFGHJKMNPQRSTVWXYZ23456789]{10}$ ]] || return 1
+    code=$value
+}
+
+code=
+if ! read_code quiet; then
+    (exec 3<>"/dev/tcp/127.0.0.1/${port}") 2>/dev/null || true
+    waited=0
+    while [ -z "$code" ] && [ "$waited" -lt "$wait_s" ]; do
+        sleep 1
+        waited=$((waited + 1))
+        read_code quiet || true
+    done
+    [ -n "$code" ] || read_code loud || true
+fi
+
+if [ -z "$code" ]; then
+    echo "azazel-nexus-console: no login code; opened the login page instead." >&2
+    open_page "$page"
+    exit 1
+fi
+
+base=${XDG_RUNTIME_DIR:-}
+if [ -z "$base" ] || [ ! -d "$base" ] || [ ! -O "$base" ]; then
+    base=${TMPDIR:-/tmp}
+fi
+if ! dir=$(mktemp -d "${base%/}/azazel-console.XXXXXXXX"); then
+    echo "azazel-nexus-console: no private directory; opened the login page instead." >&2
+    open_page "$page"
+    exit 1
+fi
+trap 'rm -rf -- "$dir"' EXIT
+trap 'exit 1' HUP INT TERM
+redirect="$dir/open.html"
+target="${page}#login=${code}"
+printf '%s\n' \
+    '<!DOCTYPE html>' \
+    '<html lang="ja"><head><meta charset="utf-8">' \
+    '<meta name="referrer" content="no-referrer">' \
+    "<meta http-equiv=\"refresh\" content=\"0;url=${target}\">" \
+    '<title>Azazel-Nexus</title></head>' \
+    "<body><p><a href=\"${target}\">Azazel-Nexus コンソールを開く</a></p></body></html>" \
+    >"$redirect"
+code=
+target=
+
+open_page "file://${redirect}"
+sleep "$hold_s"

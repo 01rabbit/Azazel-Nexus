@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=Azazel-Nexus Console
+Name[ja]=Azazel-Nexus コンソール
+Comment=Open the operator console logged in (azazel-operator group)
+Comment[ja]=運用コンソールをログインした状態で開きます（azazel-operator グループ）
+Exec=/usr/share/azazel/console/azazel-nexus-console
+Icon=/usr/share/azazel/console/azazel-nexus-console.png
+Terminal=false
+Categories=System;Monitor;
+StartupNotify=false
+X-GNOME-Autostart-enabled=true

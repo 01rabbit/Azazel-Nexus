@@ -6,6 +6,11 @@
  * constructor is used anywhere (tests/unit/test_ui_serve.py checks this
  * file). Nothing here performs an action on the node: the only requests
  * are GET of the read model and POST of login/logout.
+ *
+ * The console launcher (packaging/console/azazel-nexus-console) opens this
+ * page at #login=<code>. The fragment is never sent to the server; the page
+ * removes it from the address before its first request and posts the code
+ * as the login form would (ADR-0028 D7).
  */
 (function () {
   "use strict";
@@ -21,12 +26,32 @@
     tput: [], view: "field", mode: "day" };
 
   var LOGIN_ERRORS = {
-    login_refused: "コードが違うか、使用済み・期限切れです。端末で azazel-nexus ui-login をもう一度実行してください。",
+    login_refused: "コードが違うか、使用済み・期限切れです。デスクトップの「Azazel-Nexus コンソール」をもう一度押すか、端末で azazel-nexus ui-login を実行して新しいコードを入力してください。",
     login_throttled: "誤ったコードが続けて送られたため、ログインを一時的に受け付けていません（最大 30 秒）。このホストの別のアカウントが送っている可能性があります。少し待ってから、新しいコードで試してください。",
     csrf_refused: "ページの有効期限が切れました。再読み込みしてください。",
     origin_refused: "このページ以外からの送信は受け付けません。",
     host_refused: "このアドレスでは受け付けません。http://127.0.0.1 で開いてください。"
   };
+  var SESSION_ENDED = "セッションが終了しました。デスクトップの「Azazel-Nexus コンソール」を押すと、もう一度ログインします。";
+
+  /* The launcher's code, taken once when the script runs: before wire(),
+     begin() or any request. The address is rewritten without the fragment
+     first, so the code does not stay in the address bar, the tab's history
+     entry or a reload. A fragment that is not exactly login=<code> is
+     removed the same way and ignored. Without history.replaceState the code
+     is not used, since it could not be removed. */
+  var LAUNCH_FRAGMENT = /^#login=([A-Za-z0-9-]{1,32})$/;
+  var launchCode = takeLaunchCode();
+
+  function takeLaunchCode() {
+    var loc = typeof window !== "undefined" ? window.location : null;
+    var hash = loc && typeof loc.hash === "string" ? loc.hash : "";
+    if (hash.indexOf("#login=") !== 0) { return null; }
+    if (!window.history || typeof window.history.replaceState !== "function") { return null; }
+    window.history.replaceState(null, "", loc.pathname || "/");
+    var match = LAUNCH_FRAGMENT.exec(hash);
+    return match ? match[1] : null;
+  }
 
   // -- DOM helpers (textContent only) ---------------------------------------
 
@@ -3387,7 +3412,7 @@
     request("GET", "/api/view", null, null, VIEW_TIMEOUT_MS).then(function (r) {
       if (gen !== state.gen) { return; }
       try {
-        if (r.status === 401) { showLogin("セッションが終了しました。もう一度ログインしてください。"); return; }
+        if (r.status === 401) { showLogin(SESSION_ENDED); return; }
         if (r.status === 403 || r.status === 421) { showRefused(r.status); return; }
         if (r.status === 200) {
           if (r.invalid || !validModel(r.data)) { fail(gen, "invalid", 200); return; }
@@ -3460,7 +3485,10 @@
     }
     applyView();
     document.addEventListener("visibilitychange", function () {
-      if (!state.model) { return; }
+      if (!state.model) {
+        if (!document.hidden && !$("login").hidden) { recheckSession(); }
+        return;
+      }
       clearObservationFreshness();
       render();
       if (!document.hidden) { poll(); }
@@ -3480,17 +3508,36 @@
     });
     $("login-form").addEventListener("submit", function (event) {
       event.preventDefault();
-      var code = $("login-code").value;
-      request("POST", "/api/login", { code: code }, state.loginToken).then(function (r) {
-        if (r.status === 200 && r.data.authenticated) { state.csrf = r.data.csrf; showApp(); return; }
-        var reason = r.data && r.data.error;
-        showLogin(LOGIN_ERRORS[reason] || "ログインできませんでした。");
-      }).catch(function () { $("login-msg").textContent = "UI サーバーに接続できません。"; });
+      submitCode($("login-code").value);
     });
     $("logout").addEventListener("click", function () {
       request("POST", "/api/logout", {}, state.csrf).then(function () { showLogin("ログアウトしました。"); },
         function () { showLogin(""); });
     });
+  }
+
+  // The login form and the launcher's code take the same path: one POST, then the
+  // app, or the form with the server's reason.
+  function submitCode(code) {
+    request("POST", "/api/login", { code: code }, state.loginToken).then(function (r) {
+      if (r.status === 200 && r.data.authenticated) { state.csrf = r.data.csrf; showApp(); return; }
+      var reason = r.data && r.data.error;
+      showLogin(LOGIN_ERRORS[reason] || "ログインできませんでした。");
+    }).catch(function () {
+      $("login").hidden = false;
+      $("login-msg").textContent = "UI サーバーに接続できません。";
+    });
+  }
+
+  // A tab left on the login form when the launcher logged in from another tab:
+  // the session cookie is shared, so the form gives way when the tab is shown again.
+  function recheckSession() {
+    var gen = state.gen;
+    request("GET", "/api/session").then(function (r) {
+      if (gen !== state.gen || $("login").hidden || !r.data.authenticated) { return; }
+      state.csrf = r.data.csrf;
+      showApp();
+    }, function () {});
   }
 
   function begin() {
@@ -3501,9 +3548,11 @@
       state.failing = false;
       state.fail = null;
       showConn();
+      var code = launchCode;
+      launchCode = null;
       if (r.data.authenticated) { state.csrf = r.data.csrf; showApp(); } else {
         state.loginToken = r.data.login_token || null;
-        $("login").hidden = false;
+        if (code) { submitCode(code); } else { $("login").hidden = false; }
       }
     }).catch(function () {
       state.failing = true;
