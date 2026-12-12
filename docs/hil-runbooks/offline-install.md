@@ -105,16 +105,22 @@ terminal delivery. The series audit of existing public releases, source and
 derived assets remains in force. [First Light audit](https://github.com/01rabbit/Azazel/issues/83) ·
 [Gateway scope](https://github.com/01rabbit/Azazel-Nexus/issues/511)
 
-The selected Edge producer is
-`01bd24e6a64287efe76e2fe10723243efd422e65`.
+The selected Edge producer is the Azazel-Edge `main` commit that merged
+[Azazel-Edge#633](https://github.com/01rabbit/Azazel-Edge/pull/633)
+(Edge Core 0.2.1, which carries
+[Azazel-Edge#632](https://github.com/01rabbit/Azazel-Edge/pull/632)):
+`TODO-EDGE-REVISION`.
 Its amd64 Gateway payload SHA-256 is
-`79dd1eb07ec71ad1f731cad62f33209e66bc235ae50666ae1b3c8bedc4e8189c`
+`TODO-PAYLOAD-SHA256`
 and its release wrapper SHA-256 is
-`8c965735eceb1631a9097af9bd8344e05a8e338e3347b46ef961cd5b52be00eb`.
+`TODO-WRAPPER-SHA256`.
 When staging the Edge slot, copy the [authorized detached signature](../../packaging/offline/edge-gateway-cf20.manifest.json.sig)
 next to the original manifest under the name
-`azazel-edge-core-0.2.0-x86_64.manifest.json.sig`. The signature SHA-256 is
-`51670870fc5613ceb3abac828213866cdcdee2b7a7a75de52bd83efa13707655`.
+`azazel-edge-core-0.2.1-x86_64.manifest.json.sig`. The signature SHA-256 is
+`TODO-SIGNATURE-SHA256`.
+The 0.2.0 candidate (producer `01bd24e6a64287efe76e2fe10723243efd422e65`,
+payload `79dd1eb07ec71ad1f731cad62f33209e66bc235ae50666ae1b3c8bedc4e8189c`)
+is superseded and no longer recognized by this checkout.
 Verify the approved `azazel-edge-release` issuer and Ed25519 public key through
 the owner's approval when provisioning the protected issuer configuration.
 The verifier requires the configured anchor to match that approval and

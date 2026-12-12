@@ -29,7 +29,7 @@ _PHASES = {
     "recovery": ("ready", "unique_signed_observation_match"),
 }
 _DIGEST = re.compile(r"sha256:[0-9a-f]{64}")
-_AMD64_VERSION = "0.2.0"
+_AMD64_VERSION = "0.2.1"
 _EMPTY_DIGEST = hashlib.sha256(b"").hexdigest()
 
 

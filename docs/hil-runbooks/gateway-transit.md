@@ -13,8 +13,8 @@ amd64 の導入物を検証する。Debian の署名済みリポジトリメタ�
 無線 WAN を選ぶ場合は `wpasupplicant` も用意する。`packaging/install.sh --gateway` は
 必要な Debian パッケージと実行ファイルの存在を検査する。
 
-ゲートウェイ経路には Edge 0.2.0 の amd64 アーカイブ、manifest、発行元の分離署名が必要。検証済み媒体の 3 ファイルを `/opt/azazel/edge-core` に root 所有で配置し、同じアーカイブから実行ファイルと設定を展開する。[Edge パッケージ検証](../edge-package-verification.md)に従い、承認済み発行元の公開鍵を `/etc/azazel/edge-issuer/issuer.json` に配置する。activation 世代の発行前に配置と検証を済ませる。署名対象の manifest には `gateway_observation_v1` が含まれていることを確認する。起動を承認する世代は、ここで配置したアーカイブとコンポーネントを計測して発行する。ゲートウェイ単独と受動センサー併用は、同じ署名済み 0.2.0 の実行ファイル・コンポーネントを使う。
-0.1.0 はゲートウェイを含まない従来の受動観測の再演で使う。0.2.0 の issuer floor を更新した
+ゲートウェイ経路には Edge 0.2.1 の amd64 アーカイブ、manifest、発行元の分離署名が必要。検証済み媒体の 3 ファイルを `/opt/azazel/edge-core` に root 所有で配置し、同じアーカイブから実行ファイルと設定を展開する。[Edge パッケージ検証](../edge-package-verification.md)に従い、承認済み発行元の公開鍵を `/etc/azazel/edge-issuer/issuer.json` に配置する。activation 世代の発行前に配置と検証を済ませる。署名対象の manifest には `gateway_observation_v1` が含まれていることを確認する。起動を承認する世代は、ここで配置したアーカイブとコンポーネントを計測して発行する。ゲートウェイ単独と受動センサー併用は、同じ署名済み 0.2.1 の実行ファイル・コンポーネントを使う。
+0.1.0 はゲートウェイを含まない従来の受動観測の再演で使う。0.2.0 または 0.2.1 で issuer floor を更新した
 ホストに 0.1.0 へ戻す試行を組み込まない。
 
 承認と撤回の境界は [ADR-0018](../adr/0018-gateway-observation.md) に記載する。
