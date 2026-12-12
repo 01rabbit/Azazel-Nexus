@@ -1,10 +1,25 @@
-"""The console's buttons for the ADR-0028 operations (D6 b, D7).
+"""The console's buttons for the ADR-0028 operations (D6 a, D6 b, D6 c, D7).
 
 Runs the real `app.js` in a stub DOM (`ui_ops_harness.js`): one press plus at
 most one confirmation, the refusal sentence, the saved-fixture demonstration,
-the passphrase dropped when the operator leaves the screen, and a restart
-button only beside a unit from `ops_contract.RESTARTABLE_UNITS`. The static
-checks pin the labels to the contract the server uses.
+the passphrase dropped when the operator leaves the screen, a restart button
+only beside a unit from `ops_contract.RESTARTABLE_UNITS`, and the network role
+card on NOC (a plan on each change, apply with one confirmation, the countdown
+with confirm and undo, the fresh-login refusal, no hardware address) with the
+pending bar above every screen (on another screen, after a reload, never in a
+demonstration), the re-commissioning card below it (shown only when the
+roles confirmed there need it or a run is in progress; the helper's absence
+said with no button; one press and one confirmation per stage; the payload
+saved as a file; the pasted signature checked for shape and sent with the
+digest the card showed; no press while the node waits for a reboot), the bandwidth card on NOC (a
+device's role and name, the roles' ceilings, pause and resume, each one press
+and one confirmation, no hardware address), and the M.I.O. settings screen
+(its own tab; the state card says when the advice unit is not granted and
+that the model host is not in this build; the external route shown and never
+selectable; the pinned models' order; 今の設定に戻す; 反映 with one
+confirmation that says what changes and how to undo it; the session alone
+is enough, with no login step; a demonstration shows the sentence only). The static checks pin the
+labels to the contract the server uses.
 """
 
 from __future__ import annotations
@@ -18,7 +33,7 @@ from pathlib import Path
 
 import pytest
 
-from azazel_nexus_runtime import ops_contract
+from azazel_nexus_runtime import ops_contract, ops_netroles
 
 STATIC = Path(__file__).resolve().parents[2] / "runtime" / "src" / "azazel_nexus_runtime" / "ui_static"
 
@@ -35,13 +50,30 @@ def test_labels_carry_the_contract_s_sentences_and_restart_list():
     assert all(re.search(r"[぀-ヿ]", v) for v in ops["verbs"].values())
 
 
+def test_labels_carry_the_network_role_words_and_plan_notes():
+    ops = _labels()["ops"]
+    assert ops["net_notes"] == ops_contract.NET_NOTES_JA
+    assert ops["net_roles"] == ops_netroles.ROLE_LABELS_JA
+
+
+def test_labels_carry_the_bandwidth_role_words_and_reasons():
+    ops = _labels()["ops"]
+    assert ops["bw_roles"] == ops_contract.BW_ROLE_LABELS_JA
+    assert ops["bw_notes"] == ops_contract.BW_NOTES_JA
+    script = (STATIC / "app.js").read_text(encoding="utf-8")
+    roles = re.search(r"var BW_ROLES = (\[[^\]]*\]);", script).group(1)
+    assert json.loads(roles) == [role for role, _, _ in ops_contract.BW_DEFAULT_ROLES]
+
+
+def test_labels_carry_the_recommissioning_stage_words():
+    assert _labels()["ops"]["recommission_stages"] == ops_contract.RECOMMISSION_STAGES_JA
+
+
 def test_the_page_asks_only_the_console_s_operation_routes():
     script = (STATIC / "app.js").read_text(encoding="utf-8")
     posts = set(re.findall(r'request\("POST", "(/api/ops/[^"]+)"', script))
-    # The network role routes (PR B) have no button yet; a later PR adds them.
-    net_routes = {r for r in ops_contract.UI_ROUTES if r.startswith("/api/ops/net-")}
-    assert posts == set(ops_contract.UI_ROUTES) - net_routes
-    assert set(re.findall(r'request\("GET", "(/api/ops/[^"]+)"', script)) == {"/api/ops/records"}
+    assert posts == set(ops_contract.UI_ROUTES)
+    assert set(re.findall(r'request\("GET", "(/api/ops/[^"]+)"', script)) == set(ops_contract.UI_GET_ROUTES)
     # Every operation POST carries the session's CSRF token, as logout does.
     for route in posts:
         assert f'request("POST", "{route}", ' in script
@@ -61,7 +93,8 @@ def _model(tmp_path: Path) -> Path:
 
 
 @pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
-@pytest.mark.parametrize("mode,expected", [("live", 24), ("demo", 4)])
+@pytest.mark.parametrize("mode,expected", [("live", 24), ("demo", 8), ("net", 32), ("recommission", 24),
+                                           ("bw", 25), ("mio", 25)])
 def test_operation_buttons_against_a_stub_dom(tmp_path, mode, expected):
     out = subprocess.run(
         ["node", str(Path(__file__).with_name("ui_ops_harness.js")), str(STATIC / "app.js"),

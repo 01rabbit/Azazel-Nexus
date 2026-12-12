@@ -178,7 +178,8 @@ def target_purpose(target: str) -> dict[str, Any]:
 
 
 # `%` because apt names an epoch `1%3a` in a .deb file name.
-_COMPONENT = re.compile(r"[A-Za-z0-9_+~=%-][A-Za-z0-9._+~=%-]*\Z")
+# `@` for the one systemd template unit (azazel-recommission@.service, ADR-0031).
+_COMPONENT = re.compile(r"[A-Za-z0-9_+~=%-][A-Za-z0-9._+~=%@-]*\Z")
 _SHA256 = re.compile(r"[0-9a-f]{64}\Z")
 _WHEEL = re.compile(
     r"(?P<name>[A-Za-z0-9_.]+)-(?P<version>[A-Za-z0-9_.!+]+)"
@@ -602,11 +603,13 @@ def wheel_fits_target(filename: str, target: dict) -> bool:
     pythons = set(parts["py"].split("."))
     abis = set(parts["abi"].split("."))
     platforms = parts["plat"].split(".")
-    if not pythons & {"py3", target["python_tag"]}:
+    # A stable-ABI wheel (`cp3X-abi3`) loads on every CPython from 3.X on
+    # (PEP 384, PEP 425); the decoy's SSH closure ships its native code so.
+    stable = "abi3" in abis and bool(
+        pythons & {"cp3" + str(m) for m in range(2, target["python_version"][1] + 1)})
+    if not (pythons & {"py3", target["python_tag"]} or stable):
         return False
-    if not abis & {"none", "abi3", target["python_tag"]}:
-        return False
-    if "abi3" in abis and not pythons & {"cp3" + str(m) for m in range(2, target["python_version"][1] + 1)}:
+    if not (abis & {"none", target["python_tag"]} or stable):
         return False
     if platforms == ["any"]:
         return True
@@ -1734,7 +1737,8 @@ def _install_verified(extracted: Extracted, report: dict, into: Path, venv: Path
     _run([str(venv_python), "-I", "-m", "pip", "check", "--disable-pip-version-check"])
     _run([str(venv_python), "-I", "-c",
           "import azazel_nexus, azazel_nexus_runtime, azazel_nexus_runtime._bootstrap_deadline, "
-          "yaml, dbus_next, pydantic_core._pydantic_core, azazel_fabric.provisioning_contracts"])
+          "yaml, dbus_next, pydantic_core._pydantic_core, azazel_fabric.provisioning_contracts, "
+          "paramiko"])
     observed = _observe_installed_platform(venv_python)
     if observed != (target["platform_profile_id"], target["purpose"]):
         raise BundleRefused(

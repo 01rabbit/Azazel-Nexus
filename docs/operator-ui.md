@@ -36,6 +36,9 @@ this page, all from the same `ui-model/1` document and with no new request:
   first screen), SOC セキュリティ, NOC ネットワーク, 連携ループ (`loop`), 持続,
   復旧. The address follows the screen (`#loop` and so on), so a reload stays on
   it. Touch rows are 60 px so the six fit the pilot's 563 px high screen.
+  A seventh, M.I.O. 設定 (`mio`), follows 復旧 since ADR-0028 D6 c was
+  unblocked by ADR-0030: its own screen, as on the field console
+  ([below](#mio-settings-d6-c-d7)).
 - The `READ-ONLY 読取専用` badge is gone. The sidebar note now says only that
   Edge alone decides and blocks and that Nexus observes, explains and advises.
   The notes beside commands ("shown only; this page runs nothing") stay, since
@@ -69,7 +72,7 @@ with operators.
 
 The UI is a local web page that shows what `azazel-nexus status --json`
 (schema `azazel-nexus/status-view/4`) and `azazel-nexus setup --json` show,
-on six screens. Since [ADR-0028](adr/0028-operator-console-operations.md) it
+on seven screens. Since [ADR-0028](adr/0028-operator-console-operations.md) it
 has buttons for three operations only: restarting a unit from a fixed list,
 showing the access point's joining details, and the record of those
 operations. The server passes each to the operations service `az-opsd`
@@ -150,6 +153,19 @@ copies with the same strict readers and the same freshness:
 | `mio-status/v2` | `az-mio-entryd` | `run/ui-read/mio` |
 | `units-status/v3` (old `v1` and `v2` still read) | `az-units-observe` | `run/ui-read/units` |
 | `noc-status/v1` | `az-noc-observe` | `run/ui-read/noc` |
+| `mio-advice-status/v2` (M.I.O. advice, [ADR-0030](adr/0030-linked-loop-fabric-protocol-mio-advice.md) D9) | `az-mio-advised` | `run/ui-read/mio-advice` |
+
+The incident card also shows M.I.O. advice for that incident in its own
+block, 「◇ M.I.O. 助言（助言のみ・判断は Edge と運用者）」
+([ADR-0030](adr/0030-linked-loop-fabric-protocol-mio-advice.md) D9): the
+label 「AI 助言（M.I.O. 経由・端末内モデル・未検証）」 when a pinned model
+answered (with its name and shortened digest) or 「決定論の案内（M.I.O.・モデルなし）」
+with the reason no model was used; the hypotheses, the missing evidence, the
+recommended checks and the Knowledge Lite techniques M.I.O. was given; and
+every port or address the advice wrote that its input does not carry, as
+「入力に無い値」. M.I.O.'s sentences are display text, never instructions.
+Without the advice unit (off unless the signed lease names it) the block says
+the record cannot be read.
 
 The recent incident card renders a complete slow M.I.O. result in its own
 block, labelled `model_proposed_unverified` and advisory only. It never merges
@@ -249,7 +265,7 @@ one of them to look wrong.
 | Screen | Shows | Source |
 | --- | --- | --- |
 | INTEGRATED 統合状況 (`integrated`) | The four answers first. **Is communication being kept?** What the passive NOC observation saw of the default route and its link (IPv4, IPv6), the Edge unit's state, and that reachability is not measured: the best word is `path_observed` (information), never "正常". **What is happening?** The number of open incidents as the intake (which owns the incident ledger) reports it, the explainer's list beside it (at most twenty rows; a disagreement, a broken chain, a storage failure or a lag is said), the most severe (a smaller number is more severe) and how many carry an AI explanation (inference, shown apart); "none open" only when the intake is fresh, running and reports zero and the list shows none open. **What is handled automatically?** Edge's decisions as *would, not executed*, by action, and the execution result `none` (Nexus accepts observe-only decisions only). **What does the person on duty do next?** An ordered list: check the uplink, review the incidents and hand off to an expert, check failed units, enable the observers (the command), check unreadable or stale sources, continue setup, or keep monitoring. Each answer separates observed facts, AI inference, Edge's decision and the execution result, and says unknown, stale, absent, not enabled or permission denied as such. Below them: a constraint strip (execution mode, capability state, audit, and reachability, mission-service health as NOT MEASURED, and how many resource groups were read), the SOC and NOC digests side by side at equal width, the situation map, the uplink throughput strip, storage, the unit map, the setup track and the next steps (each step's screen as a button, each command as text). | `summary`, `capability`, `health`, `noc`, `edge_core`, `services`, `storage`, `knowledge_lite`, `mio`, `setup` |
-| SOC セキュリティ運用 (`soc`) | The SOC digest (the intake's total and the retained list's count apart; a list that cannot be used counts nothing), then the incident table (sort, filter, selection kept across refresh; the card list one press away) and the selected incident. Per incident, in separate blocks: observed facts; Edge's decision as *would, not executed*; the actual execution result, fixed as "none (Nexus accepts observe-only decisions only)"; the advice and its kind (AI, deterministic reference, deterministic notice); the citations, each with its bundle (shortened digest), generation, freshness, lookup time and source (`citation_state` `shown` / `none` / `withheld`; a row written before #362 says those were not recorded) and the count of citations recorded but not shown. Edge's own forwarding counts and Nexus's own decoy observation are kept apart. Then the sources (intake, recent list, retained coverage, audit, Knowledge Lite, M.I.O.) and three detail views: Edge, the execution mode and the explainer; the M.I.O. route and its snapshot; Knowledge Lite and citations (Knowledge Lite state, freshness, generation, what "functional" does and does not mean, the verified bundle's facts (shortened digest, signing key ids, static and dated claim counts, nearest expiry; a withheld fact says so), the cryptographic implementation status, the operator snapshot of `knowledge.status`, the external peer (absent by design) and the citations of recent incidents.) | `edge_loop`, `edge_core`, `enforcement`, `mio`, `mio_status`, `knowledge_lite`, `knowledge_status`, `external_modules`, `health` |
+| SOC セキュリティ運用 (`soc`) | The SOC digest (the intake's total and the retained list's count apart; a list that cannot be used counts nothing), then the incident table (sort, filter, selection kept across refresh; the card list one press away) and the selected incident. Per incident, in separate blocks: observed facts; Edge's decision as *would, not executed*; the actual execution result, fixed as "none (Nexus accepts observe-only decisions only)"; the advice and its kind (AI, deterministic reference, deterministic notice); M.I.O. advice from the advice unit (ADR-0030 D9, its label, route, hypotheses, gaps, checks, Knowledge techniques and unverified values; advice only); the citations, each with its bundle (shortened digest), generation, freshness, lookup time and source (`citation_state` `shown` / `none` / `withheld`; a row written before #362 says those were not recorded) and the count of citations recorded but not shown. Edge's own forwarding counts and Nexus's own decoy observation are kept apart. Then the sources (intake, recent list, retained coverage, audit, Knowledge Lite, M.I.O.) and three detail views: Edge, the execution mode and the explainer; the M.I.O. route and its snapshot; Knowledge Lite and citations (Knowledge Lite state, freshness, generation, what "functional" does and does not mean, the verified bundle's facts (shortened digest, signing key ids, static and dated claim counts, nearest expiry; a withheld fact says so), the cryptographic implementation status, the operator snapshot of `knowledge.status`, the external peer (absent by design) and the citations of recent incidents.) | `edge_loop`, `edge_core`, `enforcement`, `mio`, `mio_status`, `mio_advice`, `knowledge_lite`, `knowledge_status`, `external_modules`, `health` |
 | NOC ネットワーク運用 (`noc`) | The NOC digest, the uplink by family (default routes, egress ifindex, linkdown; reachability NOT MEASURED), the throughput strip, one table row per interface by ifindex (operstate, carrier, MTU, speed, rates, error and drop deltas, address counts, DHCP lease facts; the role is ROLE UNKNOWN unless commissioning evidence is given), DNS configuration and route counts. The passive observation as the read model carries it: its word (`observed`, or `unknown` with the collection's reason), freshness, each item's state and reason (an active check is `not_measured` / `active_check_not_performed`, never "down"), counts by ifindex. No interface name or address. Detail views: the observation and gateway-observation permission with the gateway units, and the whole passive observation as a tree. | `noc`, `observation`, `gateway_observation`, `services` |
 | SUSTAINMENT 作戦持続 (`sustainment`) | Storage and the unit map; mission-service continuity as unknown (no independent service observation; appliance uptime is not mission continuity); resource telemetry as read when the view was built (power and battery, CPU, memory and I/O pressure, memory, CPU package temperature and throttle counts; ADR-0020), each group NOT MEASURED with its reason when it was not read, with no threshold, score or remaining time; the capability state (not an authority level) with HG-05, retained and lost capabilities. Detail view: storage per location, services per unit and the M.I.O. ceiling and provider (operator view). | `storage`, `resources`, `services`, `capability`, `setup.hg05`, `operator_view` |
 | RECOVERY 復旧・証拠・引継ぎ (`recovery`) | The setup guide's steps and their next commands **as text** (the page runs nothing), provider admission, health, each unit's state and each storage location, the explainer's chain recovery hint and status's next actions. The unit map stays here for failed-unit diagnosis, and the handoff procedure points to SOC, where each incident's package is fetched and checked. Detail view: Fabric and what continues regardless. | `setup --json`, `health`, `services`, `next_actions`, `enforcement`, `fabric`, `integration` |
@@ -306,11 +322,11 @@ in `ui_model.UI_SECTIONS`.
 ## Operations (ADR-0028)
 
 Status: **implemented, not verified.** Unit tests only
-(`tests/unit/test_opsd.py`, `tests/unit/test_opsd_netroles.py`, and
+(`tests/unit/test_opsd.py`, `tests/unit/test_opsd_netroles.py`,
+`tests/unit/test_opsd_bandwidth.py`, `tests/unit/test_opsd_recommission.py`, and
 `tests/unit/test_ui_ops_buttons.py` with `ui_ops_harness.js` for the page in a
 stub DOM); nothing has run on a systemd host with polkit, with `CAP_NET_ADMIN`
-as `azops`, on hardware, or with an operator. The network role routes have no
-button yet.
+as `azops`, on hardware, or with an operator.
 
 ### What the operator sees (D7)
 
@@ -323,6 +339,10 @@ equal to `ops_contract.RESULT_SENTENCES_JA`), beside the button.
 | --- | --- | --- |
 | Restart a unit | 持続 (サービスの稼働状況, and the map on 連携ループ) beside a unit that is failed, or stopped and not idle by design; 復旧 beside a failed unit in the list of what to fix | **再起動**, then **再起動する** in the confirmation, which says the unit is stopped and started again, nothing else changes and nothing needs undoing (やめる closes it). The state and the record are read again afterwards. |
 | Joining details | NOC, card Wi-Fi アクセスポイント | **接続情報を表示**: SSID, passphrase and a QR code drawn with DOM cells from `qr_rows` (no image, no `data:` URL). No confirmation, since nothing on the node changes. |
+| Network roles | NOC, card ネットワークの役割 | Picking a role is checked at once (no press); **確認** checks again. **反映**, then **反映する** in the confirmation. While unconfirmed, **確定** or **元に戻す**, one press each. See below. |
+| Bandwidth limits | NOC, card 帯域の上限（端末と役割） | A device's role or name: pick or type, **変更**, then **変更する**. A registered device: **登録を外す**, then **登録を外す** in the confirmation. The roles' ceilings and the role of unregistered devices: pick, **上限を反映**, then **反映する**. **上限をすべて止める** / **上限を再開**, each with one confirmation. See below. |
+| Re-commissioning | NOC, card 守りの組み直し, below the network roles, whenever its state was read | When the roles confirmed there need it: **組み直す**, then **始める**. Otherwise: **承認を更新**, then **更新を始める** (mode `renew`). Each later stage **進める：…**, then **進める**; **取りやめる** before the approval is replaced. Root steps by the helper of [ADR-0031](adr/0031-console-recommissioning-signing.md); see below. |
+| M.I.O. settings | M.I.O. 設定 (`#mio`), its own screen | Choosing a route or the model order changes nothing yet; **今の設定に戻す** returns the form to what is in use. **反映**, then **反映する** in the confirmation, which names the setting before and after and how to go back. See below. |
 | Operations record | 復旧, card 操作の記録（最近） | none: read when the screen opens and every 30 s while it is shown; the newest 10, each with time, the operation in Japanese and its result sentence. A request with no result among the rows says so. |
 
 A restart button is drawn only for a unit in `ops_contract.RESTARTABLE_UNITS`
@@ -360,12 +380,21 @@ path); `ui_serve.py` still makes no socket.
 | `POST /api/ops/net-apply` | `net.apply` (fresh) | `{"roles": {...}, "plan": "<the digest net.plan returned>"}` |
 | `POST /api/ops/net-confirm` | `net.confirm` (fresh) | `{}` |
 | `POST /api/ops/net-rollback` | `net.rollback` | `{}` |
+| `GET /api/ops/bw-state` | `bw.state` | none |
+| `POST /api/ops/bw-set` | `bw.set` | one of `{"devices": {"<id>": {"name", "role"} \| null}}` (one device), `{"roles": {"<role>": {"down_kbit", "up_kbit"}}, "default_role"?: "<role>" \| null}`, `{"enabled": true \| false}` |
+| `GET /api/ops/recommission-state` | `recommission.state` | none |
+| `POST /api/ops/recommission-start` | `recommission.start` (fresh) | `{"mode": "full" \| "renew"}` |
+| `POST /api/ops/recommission-next` | `recommission.next` (fresh) | `{"stage": "<the current stage>"}`, and for a signature stage also `"signature": "<128 hex>", "payload_sha256": "<the SHA-256 the card showed>"` |
+| `POST /api/ops/recommission-payload` | `recommission.payload` | `{}` |
+| `POST /api/ops/recommission-cancel` | `recommission.cancel` | `{}` |
+| `GET /api/ops/mio-settings` | `mio.settings.state` | none |
+| `POST /api/ops/mio-settings-set` | `mio.settings.set` | `{"route": "local" \| "none", "models": ["<pinned model>", ...]}` (`[]` for `none`) |
 
 A POST needs the session and its CSRF token like logout. A verb flagged
-fresh in `ops_contract.VERBS` (`net.apply` and `net.confirm`;
-re-commissioning will be too) is refused with `login_again` when the
+fresh in `ops_contract.VERBS` (`net.apply`, `net.confirm`,
+`recommission.start` and `recommission.next`) is refused with `login_again` when the
 session's login is older than 900 s (D4), and nothing else is asked. Undoing
-(`net.rollback`) is never behind a fresh login. A saved fixture performs no operation
+(`net.rollback`, `recommission.cancel`) is never behind a fresh login. A saved fixture performs no operation
 (`demo_no_operations`). Each answer is `{"code", "message"}` with the code's
 one Japanese sentence from `ops_contract.RESULT_SENTENCES_JA` (D7), plus a
 `request_id` and, for `ap.details`, the SSID, passphrase, security and a QR
@@ -383,8 +412,190 @@ seconds. `net-plan` returns `plan` (a digest), the roles, `errors` and
 run, and `rollback_seconds` (180). Apply sends the roles and that digest
 back; if the node changed in between it answers `net_plan_changed` and
 changes nothing. After `net_applied` the page has 180 s to send
-`net-confirm`; otherwise `az-opsd` undoes the change by itself. The screen
-that uses these routes is a later PR.
+`net-confirm`; otherwise `az-opsd` undoes the change by itself.
+
+### Network roles on NOC (D6 a, D7)
+
+Status: **implemented, not verified** (stub DOM only, `ui_ops_harness.js`
+mode `net`). It is a card on NOC, not a seventh screen (owner decision
+2026-12-12); the field console prototype had its own tab for it.
+
+The card reads `net-state` when NOC opens; the page also reads it with the
+first view and every 30 s on any screen (for the bar below).
+Each physical device is one row: its Japanese label (本体 LAN, USB Wi-Fi …),
+its kind, its interface name in small type, whether a cable is in, whether it
+carries the management connection now, and a selector preset to the role the
+node runs now. The access point's radio is shown fixed as 内部. A wireless
+device that is not the access point offers only 外部（上流） and 使わない. No
+hardware address is shown (`net-state` carries none). When Edge's gateway
+filter table is loaded, the card shows `edge_gateway_rules` plainly at the
+top: changing the uplink here may not make traffic flow through the new one.
+
+Every change of a selector sends `net-plan` at once (it changes nothing and is
+not recorded); the answer's errors and notes are shown in Japanese from
+labels.json `ops.net_notes` (equal to `ops_contract.NET_NOTES_JA`), prefixed
+with the device's label, and role names come from `ops.net_roles` (equal to
+`ops_netroles.ROLE_LABELS_JA`). **反映** appears only for a plan without
+errors for the roles now chosen. Its confirmation names each device whose
+role changes ("USB LAN を「内部」から「外部（上流）」に"), says that the change
+returns by itself unless 確定 is pressed within 3 minutes, and that a restart
+of the node returns the previous assignment.
+
+After `net_applied` the selectors give way to the applied roles, a countdown
+updated every second, **確定** and **元に戻す**. When the countdown ends the
+card says the change is being returned and reads `net-state` again; if the
+pending apply is gone and this page did not confirm or undo it, it says so. A
+`login_again` refusal shows its sentence and leaves the chosen roles and the
+反映 button as they were. In a saved fixture the card shows only
+`demo_no_operations`.
+
+While an apply waits for 確定, a bar above the screen content shows on every
+screen, M.I.O. 設定 included (owner decision 2026-12-12): 「ネットワークの割り当てを確定待ち　残り
+M分SS秒」, **確定** (one press, the same `net-confirm`) and, off NOC,
+**NOC で確かめる**. It is drawn from the last `net-state`, which the page
+reads with the first view and every 30 s on any screen, so it survives moving
+between screens and a reload, and az-opsd's pending apply decides when it
+goes (confirm, undo, automatic return, or none pending in `net-state`), not
+the page's own timer. A saved fixture has no `net-state` and never shows it.
+
+The uplink shown after a confirmed change of uplink is read back from the
+default route and the SSH peers, so it may still name the previous uplink
+while the default route does; this is to be checked on the pilot (not
+verified).
+
+### Bandwidth limits on NOC (D6 d, D8, D7)
+
+Status: **implemented, not verified** (unit tests and the stub DOM only,
+`ui_ops_harness.js` mode `bw`; nothing has shaped traffic on a host).
+
+This is the field console prototype's per-user bandwidth, brought under the
+amended authority rule (ADR-0028 D8): the limits are standing settings an
+operator chooses. Nexus never sets or changes them by itself, never from an
+alert, and they never stand in for Edge, which remains the only authority
+that restricts a source because of what it did. The card says so in one
+line.
+
+The card reads `bw-state` when NOC opens and every 30 s while NOC is shown.
+It lists the devices that dnsmasq gave an address on the protected LAN, each
+by the operator's name, the host name the device announced (`名乗り`) and its
+address now; a device is identified by an opaque id (HMAC of its hardware
+address with a key only `az-opsd` holds). No hardware address is shown, sent
+or stored by Nexus. Each row has a name field (32 characters at most), a role
+selector and, when something changed, **変更**; its confirmation names the
+device and its address, the role and the role's ceilings, and says how to
+undo it. A registered device also has **登録を外す**.
+
+Below, each of the five roles (管理者, 運用者, 利用者, ゲスト, 制限付き; fixed in
+`ops_contract.BW_DEFAULT_ROLES`) has a download and an upload selector with
+fixed steps (制限なし, 256 kbps … 100 Mbps; the service accepts 0 or 32 to
+1 000 000 kbit/s), and one more row chooses the role of a device nobody
+registered (利用者 on a new node, owner decision 2026-12-12; 制限なし can be
+chosen). **上限を反映** sends only the changed rows;
+its confirmation lists each change as 「ゲスト」を下り 1 Mbps・上り 512 kbps から
+下り 2 Mbps・上り 512 kbps に and says that a ceiling applies to each device of
+the role, how to undo it, and that the console's own traffic is never
+limited.
+
+**上限をすべて止める** removes the limits and keeps the settings; **上限を再開**
+puts them back. When the limits are not in force the card says why in one
+sentence from labels.json `ops.bw_notes` (equal to `ops_contract.BW_NOTES_JA`),
+for example when another qdisc is already on `br0`. Role names come from
+`ops.bw_roles` (equal to `ops_contract.BW_ROLE_LABELS_JA`). In a saved
+fixture the card shows only `demo_no_operations`. A typed name survives the
+5-second redraw with its caret.
+
+How `az-opsd` applies them, and how they live beside the decoy's shaping, is
+in [operations](operations.md#bandwidth-limits-adr-0028-d6-d).
+
+### Re-commissioning on NOC (D6 b, D7)
+
+Status: **implemented, not verified.** Stub DOM only (`ui_ops_harness.js`
+mode `recommission`). Every root step goes to the root helper of
+[ADR-0031](adr/0031-console-recommissioning-signing.md) (accepted
+2026-12-12; [operations](operations.md#console-re-commissioning-adr-0028-d6-b-adr-0031)).
+On a node without the helper the card says so in one sentence and offers no
+button.
+
+The card reads `recommission-state` when NOC opens and every 30 s while it
+is shown, and again after **確定** of network roles. It is drawn whenever
+the state was read. When `az-opsd` says re-commissioning is `needed` (roles
+were confirmed in this console after the last re-commissioning it recorded as
+done; it cannot read the signed record itself) it shows when the roles were
+confirmed, that the gateway observation may stop until the node is
+commissioned again, and **組み直す** (mode `full`).
+
+When nothing is needed and no run is in progress, the card says that the
+roles confirmed here are already in the signed commissioning (or that no
+roles were confirmed in this console; or, when `needed` could not be read,
+that it does not know), shows the last completed run time
+(`last_completed_at`) if there is one, and offers **承認を更新**: one press
+and one confirmation that starts mode `renew`, which renews the activation
+approval alone. The confirmation says that the approval is replaced while
+the roles and the signed commissioning stay, that one signature on the
+operator's workstation and two reboots are needed (made by the node itself
+when `reboot` is `automatic`, by hand otherwise), and that **取りやめる**
+before the replacement keeps the current approval. **組み直す** is not
+offered then, and **承認を更新** is not offered while re-commissioning is
+needed. Without the helper, or with network roles not yet confirmed, the
+card says so in one sentence (`recommission_helper_absent`, `net_pending`)
+and offers no button. Like the full run, the start needs a fresh login
+(`login_again`) and a saved fixture performs nothing
+(`demo_no_operations`).
+
+A run lists its stages (済 / 次 / 処理中 / 再起動待ち / 未) from labels.json
+`ops.recommission_stages` (equal to `ops_contract.RECOMMISSION_STAGES_JA`).
+The current stage is one press, **進める：<stage>**, and one confirmation that
+says what changes and how it is undone. A stage that needs a signature shows
+what is signed (構成の下書き, 構成の提案 or 守りの承認), its SHA-256 and the
+`--purpose` for `tools/operator_sign.py`, **署名用データを保存** (one press:
+the payload is saved as a file; its showing is recorded), and one field for
+the signature as text (`signature_hex`, 128 hex digits, which
+`operator_sign.py` prints). A malformed signature is said in one sentence and
+not sent; the field keeps its text across the 5 s repaint and after a
+refusal of the signature, and is emptied after any other answer. The node
+holds no signing key. While the helper works on a stage the card says so,
+offers no press, and reads the state every 3 s. While the node waits for a
+reboot, the card says the machine is being restarted (with the helper,
+`az-opsd` asks login1) or, without it, to restart the machine, and to log in
+again; it offers no press: `az-opsd` continues by itself once the new boot's
+activation pass has run.
+
+### M.I.O. settings (D6 c, D7)
+
+Status: **implemented, not verified.** Unit tests and the stub DOM only
+(`tests/unit/test_opsd_mio.py`, `ui_ops_harness.js` mode `mio`). Nothing has
+run on a systemd host, no model host is in this build, and the advice unit is
+off unless the signed lease names it.
+
+The screen M.I.O. 設定 follows the field console prototype's tab. It reads
+`mio-settings` when it opens and every 30 s while it is shown.
+
+- **いまの状態** says what the next advice will use (端末内モデル with the
+  models in the order they are tried, or モデルなし with the reason in
+  Japanese and its code), whether that comes from a setting made on this
+  screen, the pinned models with shortened digests, whether this boot granted
+  the advice unit, that the model host (Ollama) is not in this build and is
+  not granted before HG-05 is measured (ADR-0030 D5, Q4), that the external
+  route is not available, and the newest advice from the read model's
+  `mio_advice` section. When the advice unit is not granted a banner says so:
+  the setting is still saved and used once the unit runs.
+- **使い方を選ぶ**: 端末内モデル（この端末の Ollama）, モデルなし, and
+  外部の AI（使う許可の仕組みができるまで選べません）, which is drawn
+  disabled and cannot be picked. 端末内モデル is disabled when no pin file
+  is loaded. Below, every allowlisted model with a tick and **先に試す**; a
+  model the pins do not name is shown and cannot be ticked.
+- **今の設定に戻す** puts the form back to what is in use; **反映** is enabled
+  only for a change, and for 端末内モデル only with at least one model. Its
+  confirmation names the setting before and after, says the next incident's
+  advice uses it and earlier advice does not change, says how to go back
+  (choose the earlier setting and apply again) and that Edge alone decides
+  and blocks under any setting. The logged-in session is enough: no fresh
+  login is asked (owner decision 2026-12-12, as ADR-0028 D4). The result is
+  the code's sentence; the state and the operations record are read again
+  afterwards.
+
+What reaches the advice unit and how it is checked is in
+[M.I.O. advice](mio-advice.md#the-operators-settings-adr-0028-d6-c).
 
 ## Enabling it on a node
 

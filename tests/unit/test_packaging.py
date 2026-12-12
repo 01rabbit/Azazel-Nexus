@@ -37,6 +37,7 @@ EXPECTED_BOOTSTRAP_TMPFILES = (
     b"d /run/azazel-gateway-observation 0755 azgatewaywatch azgatewaywatch - -\n"
     b"d /run/azazel-gateway-observation/source 2750 azgatewaywatch azedgegateway - -\n"
     b"d /run/azazel-gateway-source-proof 2755 azgatewaycapture azgatewaycapture - -\n"
+    b"d /run/azazel-recommission 2750 root azops - -\n"
 )
 
 GOVERNED = tuple(d.name for d in CORE_UNITS)
@@ -47,6 +48,9 @@ OBSERVATION_WATCH = "azazel-observation-watch.service"
 GATEWAY_DEPENDENCIES = (
     "azazel-gateway-observation-watch.service", "azazel-edge-gateway-source.service",
 )
+#: The decoy's two listeners (ADR-0029): pulled in only by the granted
+#: decoy, no [Install] section, never masked, enabled or preset.
+DECOY_SOCKETS = ("azazel-decoy-ssh.socket", "azazel-decoy-http.socket")
 ALL_UNITS = GOVERNED + (
     ACTIVATION_CONTROLLER_UNIT, PROBE_PREFLIGHT, OBSERVATION_WATCH, *GATEWAY_DEPENDENCIES,
 )
@@ -58,6 +62,9 @@ OBSERVER_FILES = ("azazel-units-observe.service", "azazel-units-observe.timer",
 UI_FILES = ("azazel-ui.service", "azazel-ui.socket")
 #: The console's operations service (ADR-0028): the same as the UI.
 OPS_FILES = ("azazel-opsd.service", "azazel-opsd.socket")
+#: The re-commissioning helper template az-opsd starts (ADR-0031): no
+#: [Install], so not in the preset; never masked or enabled.
+RECOMMISSION_FILES = ("azazel-recommission@.service",)
 
 
 def _installer() -> str:
@@ -112,7 +119,8 @@ def test_no_unit_file_exists_for_a_component_this_slice_does_not_install():
     """
 
     present = sorted(path.name for path in UNIT_DIR.iterdir())
-    assert present == sorted(ALL_UNITS + OBSERVER_FILES + UI_FILES + OPS_FILES), (
+    assert present == sorted(ALL_UNITS + OBSERVER_FILES + UI_FILES + OPS_FILES
+                             + RECOMMISSION_FILES + DECOY_SOCKETS), (
         f"the packaged units are {present}; the controller governs "
         f"{sorted(GOVERNED)} plus {ACTIVATION_CONTROLLER_UNIT}, "
         f"{PROBE_PREFLIGHT}, {OBSERVATION_WATCH}, the "
@@ -399,6 +407,11 @@ def test_service_socket_directories_are_setgid_for_operator_group_inheritance():
         # The operator snapshots (U2): read leaves, operator group.
         "/var/lib/azazel/run/knowledge-status",
         "/var/lib/azazel/run/mio-status",
+        # M.I.O. advice's snapshot (ADR-0030): a read leaf, operator group.
+        "/var/lib/azazel/run/mio-advice-status",
+        # The explainer's recent copy for M.I.O. advice (ADR-0030 Q3): a
+        # read leaf of its own read-only group, not the operator group.
+        "/var/lib/azazel/run/incident-recent-advice",
         "/var/lib/azazel/run/units-status",
         "/var/lib/azazel/run/noc-status",
         "/var/lib/azazel/run/commission",
@@ -419,13 +432,15 @@ def test_service_socket_directories_are_setgid_for_operator_group_inheritance():
         # that azui reads; their parent is traversal only.
         "/var/lib/azazel/run/ui-read",
         *(f"/var/lib/azazel/run/ui-read/{leaf}" for leaf in (
-            "audit", "edge-intake", "incident-explain", "knowledge", "mio", "units", "noc")),
+            "audit", "edge-intake", "incident-explain", "knowledge", "mio", "units", "noc",
+            "mio-advice")),
         # The console's operations socket (ADR-0028): systemd creates the
         # socket with its own owner and group, so the directory needs no setgid.
         "/var/lib/azazel/run/ops",
     }
     dedicated = {"knowledge-read": "azknowledge-read", "edge-intake": "azedge",
-                 "audit-submit": "azaudit-submit", "mio-advise": "azmio-advise"}
+                 "audit-submit": "azaudit-submit", "mio-advise": "azmio-advise",
+                 "incident-recent-advice": "azincident-recent"}
     for spec in socket_dirs.values():
         if spec.path == "/var/lib/azazel/run/ui-read":
             assert (spec.mode, spec.owner, spec.group) == (0o711, "root", "root")

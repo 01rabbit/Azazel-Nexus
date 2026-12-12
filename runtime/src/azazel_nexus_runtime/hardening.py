@@ -11,7 +11,7 @@ the parser has no bug.
 | `az-auditd` | `azaudit` | `AF_UNIX` | none |
 | `az-watchdog` | `azwatch` | `AF_UNIX` | none |
 | `az-activated` | `root` | `AF_UNIX AF_NETLINK` | `CAP_DAC_READ_SEARCH` only |
-| `az-opsd` | `azops` | `AF_UNIX AF_NETLINK` | `CAP_NET_ADMIN` only (ADR-0028 network roles) |
+| `az-opsd` | `azops` | `AF_UNIX AF_NETLINK` | `CAP_NET_ADMIN` only (ADR-0028 network roles, bandwidth on `br0`) |
 
 `az-commissiond` reads `IFLA_PERM_ADDRESS` over a route netlink socket, which
 needs no `CAP_NET_ADMIN` and no internet address family. It therefore gets
@@ -65,6 +65,12 @@ from azazel_nexus_runtime.ops_contract import (
     OPS_SOCKET as OPS_LISTEN_STREAM,
     OPS_STATE_DIRECTORY,
 )
+from azazel_nexus_runtime import decoy_contract as decoy
+from azazel_nexus_runtime.recommission_contract import (
+    HELPER_EXECUTABLE as RECOMMISSION_EXECUTABLE,
+    HELPER_TEMPLATE as RECOMMISSION_UNIT,
+    OUTPUT_DIRECTORY as RECOMMISSION_OUTPUT,
+)
 
 __all__ = [
     "ALL_PROFILES",
@@ -89,8 +95,13 @@ __all__ = [
     "OPS_PROFILES",
     "OPS_SOCKET",
     "OPS_UNIT",
+    "RECOMMISSION_PROFILES",
+    "RECOMMISSION_UNIT",
+    "ROOT_UNITS",
     "render_observer_timer",
     "render_ops_socket",
+    "render_decoy_socket",
+    "DECOY_UNIT_FILES",
 ]
 
 #: The operator observers (U2): oneshot units that only read and write one
@@ -152,6 +163,26 @@ UI_LOGIN_DIRECTORY = "/var/lib/azazel/run/ui-login"
 #: enabled by the installer (`disable` in the preset).
 OPS_UNIT = "azazel-opsd.service"
 OPS_SOCKET = "azazel-opsd.socket"
+#: The operator's M.I.O. settings (ADR-0028 D6 c): az-opsd writes, the advice
+#: unit reads through its own group; the settings only narrow the root-owned
+#: pins (`mio_model_settings`).
+OPS_MIO_SETTINGS = "/var/lib/azazel/state/mio-settings"
+
+#: M.I.O. advice (ADR-0030 D3, D6): the one unit allowed an internet address
+#: family, `AF_INET` only, and only towards the model host on `127.0.0.1`
+#: (`IPAddressAllow=localhost`, rendered from the pinned profile). Governed:
+#: it starts only when the signed lease names it (D7).
+MIO_ADVICE_UNIT = "azazel-mio-advised.service"
+MIO_ADVICE_ACCOUNT = "azmioadvice"
+MIO_ADVICE_STATE = "/var/lib/azazel/state/mio-advice"
+MIO_ADVICE_STATUS = "/var/lib/azazel/run/mio-advice-status"
+#: The read-only UI's copy of the advice snapshot (ADR-0007, ADR-0030 D9).
+MIO_ADVICE_UI = "/var/lib/azazel/run/ui-read/mio-advice"
+#: ADR-0030 Q3 (owner, 2026-12-12): the explainer's copy of its recent
+#: snapshot for the advice unit, in a leaf whose setgid group only the advice
+#: unit carries. Not `azazel-operator`.
+MIO_ADVICE_RECENT = "/var/lib/azazel/run/incident-recent-advice"
+MIO_ADVICE_RECENT_GROUP = "azincident-recent"
 
 #: Keys no profile may put in `ServiceProfile.extra`: every shared key, and the
 #: identity, capability, address-family, system-call and path settings the
@@ -162,7 +193,9 @@ _RESERVED_EXTRA_KEYS = frozenset({key for key, _ in SHARED_HARDENING}) | {
     "CapabilityBoundingSet", "AmbientCapabilities", "SystemCallFilter",
     "RestrictAddressFamilies", "ReadWritePaths",
     "InaccessiblePaths", "BindPaths", "BindReadOnlyPaths",
-    # No unit carries an allowance; IPAddressDeny=any stands alone.
+    # No unit carries an allowance in `extra`; IPAddressDeny=any stands
+    # alone, except the M.I.O. advice unit's `localhost`, which `render_unit`
+    # writes from its pinned profile (ADR-0030 D6).
     "IPAddressAllow",
     # A second program in a unit is a declaration too: no unit names one.
     "ExecStop", "ExecStopPost", "ExecStartPost", "ExecReload",
@@ -232,7 +265,7 @@ class ServiceProfile:
         # them has an [Install] section; nothing else may lack one.
         no_install = (self.unit in OBSERVER_SERVICE_UNITS
                       or self.unit in (UI_UNIT, OPS_UNIT, WATCH_UNIT, GATEWAY_WATCH,
-                                       GATEWAY_SOURCE))
+                                       GATEWAY_SOURCE, RECOMMISSION_UNIT))
         if self.wanted_by != (() if no_install else ("multi-user.target",)):
             raise ValueError(
                 f"{self.unit}: only dependent services and the operator observers "
@@ -245,13 +278,21 @@ class ServiceProfile:
             )
         # No unit may open an internet socket. The two kinds that once could
         # -- the remote inference transport (ADR-0014) and the artifact
-        # fetcher (ADR-0016) -- were removed.
+        # fetcher (ADR-0016) -- were removed. The one exception is M.I.O.
+        # advice, `AF_INET` towards loopback only (ADR-0030), pinned whole in
+        # `_check_mio_advice_unit`.
         overlap = sorted(set(self.address_families) & {"AF_PACKET", "AF_INET", "AF_INET6"})
-        if self.unit == GATEWAY_SOURCE:
+        if self.unit == MIO_ADVICE_UNIT or self.account == MIO_ADVICE_ACCOUNT:
+            self._check_mio_advice_unit()
+        elif self.unit == GATEWAY_SOURCE:
             if (self.address_families != ("AF_UNIX", "AF_NETLINK", "AF_PACKET")
                     or self.capability_bounding_set != ("CAP_NET_RAW",)
                     or self.account != "azgatewaycapture"):
                 raise ValueError("gateway source requires the fixed capture sandbox")
+        elif self.unit == decoy.SURICATA_UNIT:
+            # ADR-0029 D4: the WAN Suricata reads packets; pinned whole below.
+            if overlap != ["AF_PACKET"]:
+                raise ValueError(f"{self.unit} takes AF_PACKET and no internet family")
         elif overlap:
             raise ValueError(
                 f"{self.unit} would be allowed {overlap}. Nothing in this "
@@ -260,10 +301,14 @@ class ServiceProfile:
                 "`IPAddressDeny=any` the only thing standing between it and one"
             )
         # No unit holds CAP_SYS_ADMIN: nothing in this product creates a
-        # namespace. CAP_NET_ADMIN is held by the operations service alone,
-        # for the network roles an operator assigns (ADR-0028 D3), and is
-        # pinned in `_check_ops_unit`; no other unit changes the host's network.
-        held = sorted(set(self.capability_bounding_set) & {"CAP_SYS_ADMIN", "CAP_NET_ADMIN"})
+        # namespace. CAP_NET_ADMIN is held by the operations service for the
+        # network roles an operator assigns (ADR-0028 D3, pinned in
+        # `_check_ops_unit`) and by two parts of the Edge-directed decoy
+        # (ADR-0029 D4, pinned in `_check_decoy_unit`): its table and delay,
+        # and the WAN Suricata's packet ring.
+        net_admin = (decoy.SHAPE_UNIT, decoy.SURICATA_UNIT)
+        held = sorted(set(self.capability_bounding_set) & (
+            {"CAP_SYS_ADMIN"} if self.unit in net_admin else {"CAP_SYS_ADMIN", "CAP_NET_ADMIN"}))
         if held and not (self.unit == OPS_UNIT and self.account == "azops"
                          and self.capability_bounding_set == ("CAP_NET_ADMIN",)):
             raise ValueError(f"{self.unit}: {held} is held by no unit")
@@ -271,6 +316,10 @@ class ServiceProfile:
             self._check_ui_unit()
         if self.unit == OPS_UNIT or self.account == "azops":
             self._check_ops_unit()
+        if self.unit == RECOMMISSION_UNIT:
+            self._check_recommission_unit()
+        if self.unit in decoy.DECOY_UNITS or self.account in decoy.DECOY_ACCOUNTS:
+            self._check_decoy_unit()
         # `extra` renders before the shared lines, so a shared key, an
         # identity, a capability or a path setting placed there would sit
         # beside the declared one and loosen or contradict it (systemd
@@ -316,6 +365,45 @@ class ServiceProfile:
             raise ValueError(
                 f"{self.unit} would run as root; only {', '.join(ROOT_UNITS)} do"
             )
+        if self.account == "root" and self.unit == RECOMMISSION_UNIT:
+            self._check_recommission_unit()
+    def _check_mio_advice_unit(self) -> None:
+        """M.I.O. advice (ADR-0030 D6), pinned whole.
+
+        Its own account (`azmioadvice`), never root, no capability, and
+        `AF_UNIX AF_INET` only: `AF_INET` for the model host on
+        `127.0.0.1:11434` and nothing else, which `render_unit` states to
+        the service manager as `IPAddressAllow=localhost` beside the shared
+        `IPAddressDeny=any`. No `AF_INET6`, no `AF_PACKET`, no
+        `PrivateNetwork=` (a private namespace has its own loopback, without
+        the model host). Two groups: `azincident-recent`, the read-only
+        group of the explainer's copy of its recent snapshot (ADR-0030 Q3;
+        never `azazel-operator`), and `azknowledge-read` for the Lite read
+        socket. It writes its ledger and, optionally, its
+        status leaf and the read-only UI's copy of it. Governed: grant marker, after and requiring the
+        controller.
+        """
+
+        settings = dict(self.extra)
+        if (self.unit != MIO_ADVICE_UNIT or self.account != MIO_ADVICE_ACCOUNT
+                or self.address_families != ("AF_UNIX", "AF_INET")
+                or self.capability_bounding_set
+                or self.supplementary_groups != (MIO_ADVICE_RECENT_GROUP, "azknowledge-read")
+                or "PrivateNetwork" in settings):
+            raise ValueError(
+                f"{MIO_ADVICE_UNIT} runs as {MIO_ADVICE_ACCOUNT} with no capability, "
+                f"AF_UNIX AF_INET only, the groups {MIO_ADVICE_RECENT_GROUP} and "
+                "azknowledge-read, and the host's loopback; nothing else runs as it")
+        if (self.read_write_paths != (MIO_ADVICE_STATE,)
+                or self.optional_read_write_paths != (MIO_ADVICE_STATUS, MIO_ADVICE_UI)
+                or self.runtime_directory):
+            raise ValueError(f"{self.unit} writes only its ledger, its status leaf and the UI's copy")
+        if (self.after != (ACTIVATION_CONTROLLER_UNIT,)
+                or self.requires != (ACTIVATION_CONTROLLER_UNIT,)
+                or self.conditions != _grant_condition(MIO_ADVICE_UNIT)
+                or self.binds_to or self.before or self.conflicts):
+            raise ValueError(f"{self.unit} is governed: its grant marker and the controller only")
+
     def _check_ui_unit(self) -> None:
         """The operator UI (U5), pinned whole.
 
@@ -359,12 +447,16 @@ class ServiceProfile:
         `azops`, not a capability of the process. Its one capability is
         `CAP_NET_ADMIN` (bounding and ambient, nothing else), for the network
         role verbs: `ip link set ... master/nomaster/up` and `nft -f -` on
-        the gateway's own two tables (`ops_netroles`). Those talk to the
+        the gateway's own two tables (`ops_netroles`), and `tc` on the
+        protected LAN's bridge `br0` only for the bandwidth limits an
+        operator set (`ops_bandwidth`, D8). Those talk to the
         kernel over netlink and act on the host's interfaces, so the unit
         has `AF_UNIX AF_NETLINK` and no `PrivateNetwork=` (a private
         namespace would hide the interfaces); `IPAddressDeny=any` still
         stands and no internet family is allowed. It writes only its state
-        leaf (the ledger and the pending network apply). It requires only
+        leaf (the ledger and the pending network apply) and, optionally, the
+        operator's M.I.O. settings leaf (`OPS_MIO_SETTINGS`, read by the
+        advice unit; the settings only narrow the root-owned pins). It requires only
         its own socket (`OPS_SOCKET`), is not governed (no grant marker),
         and has no `[Install]` section.
         """
@@ -379,14 +471,124 @@ class ServiceProfile:
                 "only, AF_UNIX AF_NETLINK only and the host's network namespace; "
                 "azops runs nothing else")
         if (self.read_write_paths != (OPS_STATE_DIRECTORY,)
-                or self.optional_read_write_paths or self.runtime_directory):
-            raise ValueError(f"{self.unit} writes only {OPS_STATE_DIRECTORY}")
+                or self.optional_read_write_paths != (OPS_MIO_SETTINGS,)
+                or self.runtime_directory):
+            raise ValueError(
+                f"{self.unit} writes only {OPS_STATE_DIRECTORY} and {OPS_MIO_SETTINGS}")
         if (self.after != (OPS_SOCKET,) or self.requires != (OPS_SOCKET,)
                 or self.binds_to or self.before or self.conflicts or self.conditions
                 or self.wanted_by or not self.default_dependencies):
             raise ValueError(
                 f"{self.unit} is after and requires {OPS_SOCKET} only, has no "
                 "grant marker and no [Install] section")
+
+    def _check_recommission_unit(self) -> None:
+        """The re-commissioning helper (ADR-0031 P1, owner 2026-12-12), pinned whole.
+
+        The second and last root unit. A oneshot template whose one argument
+        is the instance name (`%i`), which the program checks against
+        `recommission_contract.STEPS` and polkit lets `azops` start for
+        exactly those names. No shell, no other program, no `ExecStartPre`
+        or `ExecStop*`, no `[Install]` section: it starts only when `az-opsd`
+        asks, never at boot. `AF_UNIX AF_NETLINK` (the commissioning
+        inventory reads links over netlink) and no internet family. The
+        capabilities are what the terminal procedure's commissioning,
+        activation and trust-enrollment code needs as root, and nothing
+        that reaches the network, the kernel's modules or a namespace: no
+        `CAP_SYS_ADMIN`, no `CAP_NET_ADMIN`. It writes the node
+        configuration and state trees the terminal procedure writes, and its
+        own tmpfs output leaf; not the systemd tree, the bootstrap overlay
+        or the grant markers (the controller's).
+        """
+
+        settings = dict(self.extra)
+        if (self.unit != RECOMMISSION_UNIT or self.account != "root"
+                or self.executable != f"{RECOMMISSION_EXECUTABLE} %i"
+                or self.unit_type != "oneshot"
+                or self.address_families != ("AF_UNIX", "AF_NETLINK")
+                or self.capability_bounding_set != RECOMMISSION_CAPABILITIES
+                or self.supplementary_groups or "PrivateNetwork" in settings):
+            raise ValueError(
+                f"{RECOMMISSION_UNIT} is the fixed root oneshot {RECOMMISSION_EXECUTABLE} %i, "
+                "AF_UNIX AF_NETLINK only, with its pinned capabilities and no group")
+        if (self.read_write_paths != ("/etc/azazel", "/var/lib/azazel", RECOMMISSION_OUTPUT)
+                or self.optional_read_write_paths or self.runtime_directory):
+            raise ValueError(f"{self.unit} writes the node's configuration and state "
+                             f"trees and {RECOMMISSION_OUTPUT} only")
+        if (self.wanted_by or self.requires or self.binds_to or self.before
+                or self.conflicts or self.conditions or not self.default_dependencies):
+            raise ValueError(f"{self.unit} has no [Install] section and depends on nothing")
+        if any(key.startswith("Exec") for key in settings):
+            raise ValueError(f"{self.unit} runs its one program and no other (no Exec* in extra)")
+
+    def _check_decoy_unit(self) -> None:
+        """The Edge-directed decoy's four services (ADR-0029 D3, D4), each pinned whole.
+
+        One account per part, and each account runs only its part. None is
+        root and none holds `CAP_SYS_ADMIN`.
+
+        - `azazel-decoy.service` (`azlure`): no capability, `AF_UNIX` only,
+          `PrivateNetwork=yes`. It accepts on the two sockets systemd passes
+          (`Sockets=`) and can open nothing. It writes only its records and
+          its state leaf (the SSH host key).
+        - `azazel-decoy-shape.service` (`azdecoyshape`): `CAP_NET_ADMIN` only,
+          bounding and ambient, `AF_UNIX AF_NETLINK`, in the host's network
+          namespace (it changes the host's ruleset and the WAN qdisc). It
+          writes only its runtime directory.
+        - `azazel-wan-suricata.service` (`azwanids`): `CAP_NET_RAW
+          CAP_NET_ADMIN`, bounding and ambient, `AF_UNIX AF_NETLINK
+          AF_PACKET`, no internet family. It writes its runtime directory and
+          its EVE leaf.
+        - `azazel-decoy-evidence.service` (`azdecoyproof`): no capability,
+          `AF_UNIX` only, `PrivateNetwork=yes`; it reads world-readable
+          procfs and writes only its runtime directory.
+
+        Each is governed (a grant marker, `Requires=` and `After=` on the
+        controller) and requires the shaping unit, which holds the table and
+        the delay they depend on; the decoy also requires its sockets.
+        """
+
+        settings = dict(self.extra)
+        pins = {
+            decoy.DECOY_UNIT: (decoy.DECOY_ACCOUNT, (), ("AF_UNIX",), True,
+                               (decoy.RECORDS_DIRECTORY, decoy.STATE_DIRECTORY), ""),
+            decoy.SHAPE_UNIT: (decoy.SHAPE_ACCOUNT, ("CAP_NET_ADMIN",),
+                               ("AF_UNIX", "AF_NETLINK"), False, (), "azazel-decoy-shape"),
+            decoy.SURICATA_UNIT: (decoy.SURICATA_ACCOUNT, ("CAP_NET_RAW", "CAP_NET_ADMIN"),
+                                  ("AF_UNIX", "AF_NETLINK", "AF_PACKET"), False,
+                                  (decoy.SURICATA_STATE,), "azazel-wan-suricata"),
+            decoy.EVIDENCE_UNIT: (decoy.EVIDENCE_ACCOUNT, (), ("AF_UNIX",), True, (),
+                                  "azazel-decoy-evidence"),
+        }
+        if self.unit not in pins:
+            raise ValueError(f"{self.account} runs only its own decoy part")
+        account, capabilities, families, private, writes, runtime = pins[self.unit]
+        if (self.account != account or self.supplementary_groups
+                or self.capability_bounding_set != capabilities
+                or self.address_families != families
+                or (settings.get("PrivateNetwork") == "yes") != private
+                or ("PrivateNetwork" in settings and not private)):
+            raise ValueError(
+                f"{self.unit} runs as {account} with exactly {capabilities or 'no capability'}, "
+                f"{' '.join(families)} and PrivateNetwork={'yes' if private else 'unset'}")
+        if (self.read_write_paths != writes or self.optional_read_write_paths
+                or self.runtime_directory != runtime):
+            raise ValueError(f"{self.unit} writes only its own leaves")
+        required = [ACTIVATION_CONTROLLER_UNIT]
+        if self.unit != decoy.SHAPE_UNIT:
+            required.append(decoy.SHAPE_UNIT)
+        if self.unit == decoy.DECOY_UNIT:
+            required += list(decoy.DECOY_SOCKETS)
+        if (list(self.requires) != required or list(self.after) != required
+                or self.binds_to or self.before or self.conflicts
+                or self.conditions != _grant_condition(self.unit)
+                or self.wanted_by != ("multi-user.target",) or not self.default_dependencies):
+            raise ValueError(
+                f"{self.unit} is governed: its grant marker, the controller and "
+                "the shaping unit, nothing else")
+        if self.unit == decoy.DECOY_UNIT and settings.get("Sockets") != " ".join(
+                decoy.DECOY_SOCKETS):
+            raise ValueError(f"{self.unit} answers only the sockets systemd passes it")
 
 
 #: The governed units that start only with this boot's grant marker (#206
@@ -398,6 +600,9 @@ class ServiceProfile:
 #: ordinary path and are bound to the controller (`BindsTo=`).
 GRANT_MARKER_UNITS = (
     "azazel-auditd-loop.service",
+    "azazel-decoy-evidence.service",
+    "azazel-decoy-shape.service",
+    "azazel-decoy.service",
     "azazel-edge-core.service",
     "azazel-edge-gateway.service",
     "azazel-edge-intaked.service",
@@ -406,6 +611,8 @@ GRANT_MARKER_UNITS = (
     "azazel-knowledge-lited.service",
     "azazel-mio-entryd.service",
     "azazel-mio-referenced.service",
+    MIO_ADVICE_UNIT,
+    "azazel-wan-suricata.service",
     "azazel-watchdog.service",
 )
 
@@ -504,11 +711,26 @@ SYSTEM_ACCOUNTS = (
     # The operations service (ADR-0028). In no group but its own; polkit
     # lets it restart a fixed list of units and nothing else.
     "azops",
+    # M.I.O. advice (ADR-0030). Never an operator at any daemon.
+    "azmioadvice",
+    # The Edge-directed decoy (ADR-0029): one account per part. Not the
+    # removed design's `azdecoy`, which the residue check still refuses.
+    *decoy.DECOY_ACCOUNTS,
 )
 
 
-#: The one unit that runs as root: the activation controller.
-ROOT_UNITS = (ACTIVATION_CONTROLLER_UNIT,)
+#: The units that run as root: the activation controller, and the
+#: re-commissioning helper (ADR-0031 P1, owner decision 2026-12-12; AGENTS.md
+#: names it). Nothing else, and the helper is pinned whole in
+#: `ServiceProfile._check_recommission_unit`.
+ROOT_UNITS = (ACTIVATION_CONTROLLER_UNIT, RECOMMISSION_UNIT)
+#: What the helper's code needs as root and nothing more: reading and placing
+#: the protected commissioning and activation files of other accounts
+#: (`CAP_DAC_OVERRIDE`, `CAP_DAC_READ_SEARCH`, `CAP_FOWNER`, `CAP_CHOWN`), and
+#: the trust enrollment's child becoming `azcommission` (`CAP_SETUID`,
+#: `CAP_SETGID`).
+RECOMMISSION_CAPABILITIES = ("CAP_CHOWN", "CAP_DAC_OVERRIDE", "CAP_DAC_READ_SEARCH",
+                             "CAP_FOWNER", "CAP_SETGID", "CAP_SETUID")
 
 
 PROFILES: tuple[ServiceProfile, ...] = (
@@ -837,7 +1059,9 @@ PROFILES: tuple[ServiceProfile, ...] = (
                           "/var/lib/azazel/run/incident-explain-status"),
         # The read-only UI's copies (ADR-0007), optional like every snapshot
         # leaf: a node upgraded without re-running install.sh still starts.
-        optional_read_write_paths=("/var/lib/azazel/run/ui-read/incident-explain",),
+        optional_read_write_paths=("/var/lib/azazel/run/ui-read/incident-explain",
+                                   # ADR-0030 Q3: M.I.O. advice's copy of recent.json.
+                                   MIO_ADVICE_RECENT),
         # Each group reaches exactly one thing: the incident chains, and the
         # explainer-only listeners of Knowledge, auditd and M.I.O. entry. Not
         # azazel-operator: that would reach every operator socket (#213 O1).
@@ -990,6 +1214,145 @@ PROFILES: tuple[ServiceProfile, ...] = (
             "the ROOT-only import of one inbox entry into the store it owns, "
             "recorded through auditd's append-only listener. Trust promotion "
             "and revocations remain with commissiond."
+        ),
+    ),
+    ServiceProfile(
+        unit=MIO_ADVICE_UNIT,
+        executable="/usr/libexec/azazel/az-mio-advised",
+        account=MIO_ADVICE_ACCOUNT,
+        description="Azazel-Nexus M.I.O. advice (advice only; Edge decides)",
+        documentation="https://github.com/01rabbit/Azazel-Nexus/blob/main/docs/mio-advice.md",
+        address_families=("AF_UNIX", "AF_INET"),
+        supplementary_groups=(MIO_ADVICE_RECENT_GROUP, "azknowledge-read"),
+        read_write_paths=(MIO_ADVICE_STATE,),
+        # Its operator-readable status leaf and the UI's copy (ADR-0030 D9),
+        # optional like every snapshot leaf: a node upgraded without
+        # re-running install.sh still starts.
+        optional_read_write_paths=(MIO_ADVICE_STATUS, MIO_ADVICE_UI),
+        after=(ACTIVATION_CONTROLLER_UNIT,),
+        requires=(ACTIVATION_CONTROLLER_UNIT,),
+        conditions=_grant_condition(MIO_ADVICE_UNIT),
+        unit_type="exec",
+        extra=(
+            ("TimeoutStartSec", "30s"),
+            ("MemoryMax", "256M"),
+            ("MemorySwapMax", "0"),
+            ("TasksMax", "16"),
+            ("LimitNOFILE", "256"),
+            ("LimitFSIZE", "134217728"),
+            ("LogRateLimitIntervalSec", "30"),
+            ("LogRateLimitBurst", "50"),
+            # Detection and explanation come first when the node is busy.
+            ("CPUWeight", "50"),
+        ),
+        rationale=(
+            "Asks the shared MIO core for advice on Edge incidents the explainer "
+            "validated, with verified Knowledge Lite rows; MIO writes every prompt. "
+            "AF_INET reaches only the model host on 127.0.0.1, and only a model "
+            "the root-owned pin file names with its digest. "
+            "Advice only: no Edge, intake, explainer or enforcement path, no capability"
+        ),
+    ),
+    # The Edge-directed decoy (ADR-0029). Governed, off by default (D8):
+    # each starts only when the signed lease names it, on a gateway node.
+    ServiceProfile(
+        unit=decoy.SHAPE_UNIT,
+        executable="/usr/libexec/azazel/az-decoy-shape",
+        account=decoy.SHAPE_ACCOUNT,
+        description="Azazel-Nexus decoy reply mark and delay (Edge-directed decoy)",
+        documentation="https://github.com/01rabbit/Azazel-Nexus/blob/main/docs/deception.md",
+        address_families=("AF_UNIX", "AF_NETLINK"),
+        read_write_paths=(),
+        runtime_directory="azazel-decoy-shape",
+        runtime_directory_mode="0755",
+        capability_bounding_set=("CAP_NET_ADMIN",),
+        after=(ACTIVATION_CONTROLLER_UNIT,),
+        requires=(ACTIVATION_CONTROLLER_UNIT,),
+        conditions=_grant_condition(decoy.SHAPE_UNIT),
+        unit_type="notify",
+        extra=(("TimeoutStartSec", "30s"), ("TimeoutStopSec", "30s"),
+               ("MemoryMax", "64M"), ("TasksMax", "8"), ("LimitNOFILE", "64")),
+        rationale=(
+            "Holds the decoy's nft table and the delay of the decoy's replies on "
+            "the WAN egress while it runs, and removes both when it stops. "
+            "CAP_NET_ADMIN only, never root (ADR-0029 D4). It marks only replies "
+            "from a decoy port on flows that were NATed there, so a flow Edge did "
+            "not redirect is never slowed (D5). It decides nothing about any "
+            "source and creates no interface, namespace or Edge table"
+        ),
+    ),
+    ServiceProfile(
+        unit=decoy.DECOY_UNIT,
+        executable="/usr/libexec/azazel/az-decoy",
+        account=decoy.DECOY_ACCOUNT,
+        description="Azazel-Nexus decoy (answers flows Edge redirected; records only)",
+        documentation="https://github.com/01rabbit/Azazel-Nexus/blob/main/docs/deception.md",
+        address_families=("AF_UNIX",),
+        read_write_paths=(decoy.RECORDS_DIRECTORY, decoy.STATE_DIRECTORY),
+        after=(ACTIVATION_CONTROLLER_UNIT, decoy.SHAPE_UNIT, *decoy.DECOY_SOCKETS),
+        requires=(ACTIVATION_CONTROLLER_UNIT, decoy.SHAPE_UNIT, *decoy.DECOY_SOCKETS),
+        conditions=_grant_condition(decoy.DECOY_UNIT),
+        unit_type="simple",
+        extra=(("Sockets", " ".join(decoy.DECOY_SOCKETS)),
+               ("PrivateNetwork", "yes"),
+               ("ProtectProc", "invisible"),
+               ("MemoryMax", "96M"), ("TasksMax", "16"), ("LimitNOFILE", "128"),
+               ("LimitFSIZE", "16M")),
+        rationale=(
+            "Answers only the two listeners systemd passes it and can open no "
+            "socket of its own: no capability, AF_UNIX only and "
+            "PrivateNetwork=yes (ADR-0029 D3). It runs no command and relays "
+            "nothing. Its SSH completes a real handshake with its own host key "
+            "and refuses every password. It records the time, port, username "
+            "and password length of each contact, never a password or a "
+            "source address, and removes its records after 30 days"
+        ),
+    ),
+    ServiceProfile(
+        unit=decoy.SURICATA_UNIT,
+        executable="/usr/libexec/azazel/az-wan-suricata",
+        account=decoy.SURICATA_ACCOUNT,
+        description="Azazel-Nexus WAN Suricata for the Edge-directed decoy",
+        documentation="https://github.com/01rabbit/Azazel-Nexus/blob/main/docs/deception.md",
+        address_families=("AF_UNIX", "AF_NETLINK", "AF_PACKET"),
+        read_write_paths=(decoy.SURICATA_STATE,),
+        runtime_directory="azazel-wan-suricata",
+        capability_bounding_set=("CAP_NET_RAW", "CAP_NET_ADMIN"),
+        after=(ACTIVATION_CONTROLLER_UNIT, decoy.SHAPE_UNIT),
+        requires=(ACTIVATION_CONTROLLER_UNIT, decoy.SHAPE_UNIT),
+        conditions=_grant_condition(decoy.SURICATA_UNIT),
+        unit_type="simple",
+        extra=(("MemoryMax", "768M"), ("TasksMax", "64"), ("LimitNOFILE", "4096"),
+               ("LimitFSIZE", "128M")),
+        rationale=(
+            "Reads every packet on the WAN through an AF_PACKET ring and writes "
+            "alerts for the decoy loop's three rules, which Edge reads. "
+            "CAP_NET_RAW and CAP_NET_ADMIN, never root (ADR-0029 D4); no internet "
+            "address family. It redirects, blocks and asks for nothing"
+        ),
+    ),
+    ServiceProfile(
+        unit=decoy.EVIDENCE_UNIT,
+        executable="/usr/libexec/azazel/az-decoy-evidence",
+        account=decoy.EVIDENCE_ACCOUNT,
+        description="Azazel-Nexus decoy separation evidence for Edge",
+        documentation="https://github.com/01rabbit/Azazel-Nexus/blob/main/docs/deception.md",
+        address_families=("AF_UNIX",),
+        read_write_paths=(),
+        runtime_directory="azazel-decoy-evidence",
+        runtime_directory_mode="0755",
+        after=(ACTIVATION_CONTROLLER_UNIT, decoy.SHAPE_UNIT),
+        requires=(ACTIVATION_CONTROLLER_UNIT, decoy.SHAPE_UNIT),
+        conditions=_grant_condition(decoy.EVIDENCE_UNIT),
+        unit_type="simple",
+        extra=(("PrivateNetwork", "yes"),
+               ("MemoryMax", "48M"), ("TasksMax", "4"), ("LimitNOFILE", "64")),
+        rationale=(
+            "Every minute, writes the separation evidence Edge requires before it "
+            "redirects, only after it has seen the decoy's processes in a network "
+            "namespace with loopback alone and the decoy ports listening on the "
+            "host, and withdraws it otherwise. It reads world-readable procfs "
+            "only: no capability, no group, AF_UNIX only and PrivateNetwork=yes"
         ),
     ),
 )
@@ -1238,6 +1601,10 @@ OPS_PROFILES: tuple[ServiceProfile, ...] = (
         address_families=("AF_UNIX", "AF_NETLINK"),
         capability_bounding_set=("CAP_NET_ADMIN",),
         read_write_paths=(OPS_STATE_DIRECTORY,),
+        # The operator's M.I.O. settings (ADR-0028 D6 c), optional like a
+        # snapshot leaf: a node upgraded without re-running install.sh still
+        # starts, and saving the settings is refused there.
+        optional_read_write_paths=(OPS_MIO_SETTINGS,),
         after=(OPS_SOCKET,),
         requires=(OPS_SOCKET,),
         unit_type="simple",
@@ -1266,11 +1633,13 @@ OPS_PROFILES: tuple[ServiceProfile, ...] = (
             "AF_UNIX AF_NETLINK and the host's network namespace, is for the "
             "network roles an operator assigns: ip link bridge ports and the "
             "gateway's own two nftables tables, undone automatically unless "
-            "confirmed; no internet family. It restarts a unit only from a fixed list, "
+            "confirmed, and the bandwidth limits an operator set, as tc qdiscs on "
+            "br0 only, never on the upstream; no internet family. It restarts a unit only from a fixed list, "
             "through systemd's D-Bus, where a polkit rule allows azops exactly "
             "those restarts. It records every operation in a hash chain before "
             "and after it acts and refuses when it cannot. It writes only its "
-            "state leaf. Not governed and required by no unit: stopping it "
+            "state leaf and the operator's settings for the advice model, which "
+            "only narrow the root-owned model pins. Not governed and required by no unit: stopping it "
             "stops nothing else"
         ),
     ),
@@ -1310,9 +1679,49 @@ def render_observer_timer(timer: str, service: str, period: str, description: st
 
 
 #: Every packaged service, governed or not, for the renderer and the installer.
+#: The re-commissioning helper (ADR-0031 P1). Not governed: no grant marker,
+#: never masked, in no lease, no `[Install]`; started only by `az-opsd`
+#: through systemd, as polkit allows for the fixed instances.
+RECOMMISSION_PROFILES: tuple[ServiceProfile, ...] = (
+    ServiceProfile(
+        unit=RECOMMISSION_UNIT,
+        executable=f"{RECOMMISSION_EXECUTABLE} %i",
+        account="root",
+        description="Azazel-Nexus console re-commissioning step %i",
+        documentation="https://github.com/01rabbit/Azazel-Nexus/blob/main/docs/adr/0031-console-recommissioning-signing.md",
+        address_families=("AF_UNIX", "AF_NETLINK"),
+        capability_bounding_set=RECOMMISSION_CAPABILITIES,
+        read_write_paths=("/etc/azazel", "/var/lib/azazel", RECOMMISSION_OUTPUT),
+        unit_type="oneshot",
+        extra=(
+            ("ProtectProc", "invisible"),
+            ("RemoveIPC", "yes"),
+            ("TimeoutStartSec", "15min"),
+            ("MemoryMax", "512M"),
+            ("MemorySwapMax", "0"),
+            ("TasksMax", "32"),
+            ("LimitNOFILE", "256"),
+            ("SetLoginEnvironment", "no"),
+            ("UnsetEnvironment", " ".join(BOOTSTRAP_UNSET_ENVIRONMENT)),
+        ),
+        wanted_by=(),
+        rationale=(
+            "Console re-commissioning, one step per instance (ADR-0031, accepted "
+            "2026-12-12). The second root unit the owner allowed: a fixed program "
+            "whose one argument is the instance name, checked against a fixed list "
+            "of steps. No shell and no other program. az-opsd starts an instance "
+            "through systemd, which polkit allows azops for exactly those names. "
+            "It reads the request az-opsd wrote, runs that step with the product's "
+            "own commissioning, activation and trust code, and writes one result. "
+            "It never holds a signing key: every signature comes from the operator's "
+            "workstation. Not governed and wanted by nothing: it never starts at boot"
+        ),
+    ),
+)
+
 ALL_PROFILES: tuple[ServiceProfile, ...] = (
     PROFILES + UNGOVERNED_PROFILES + OBSERVER_PROFILES
-    + UI_PROFILES + OPS_PROFILES)
+    + UI_PROFILES + OPS_PROFILES + RECOMMISSION_PROFILES)
 
 _GENERATED_HEADER = (
     "# Generated from azazel_nexus_runtime.hardening. Do not edit by hand:",
@@ -1382,6 +1791,14 @@ def render_ops_socket() -> str:
     service gets the listener (fd 3) and handles one request at a time.
     `WantedBy=sockets.target`; the preset says `disable`, so only an
     operator's `systemctl enable` makes it listen at boot.
+
+    `Wants=` the service (owner decision 2026-12-12 on ADR-0028 D6 d): once
+    the socket is enabled, `az-opsd` starts at boot, not at the console's
+    first request, so the bandwidth limits an operator saved are on the LAN
+    without anyone opening the console. The service is still the same
+    unprivileged `azops` process with the listener systemd passes; this adds
+    no unit, account or capability, and does not involve the activation
+    controller or its pass.
     """
 
     return "\n".join((
@@ -1393,6 +1810,8 @@ def render_ops_socket() -> str:
         "[Unit]",
         "Description=Azazel-Nexus operator console operations (local socket)",
         "Documentation=https://github.com/01rabbit/Azazel-Nexus/blob/main/docs/adr/0028-operator-console-operations.md",
+        "# Starts az-opsd at boot so that the saved bandwidth limits apply without a request.",
+        f"Wants={OPS_UNIT}",
         "",
         "[Socket]",
         f"ListenStream={OPS_LISTEN_STREAM}",
@@ -1416,11 +1835,67 @@ def render_ops_socket() -> str:
 OPS_UNIT_FILES: tuple[tuple[str, str], ...] = ((OPS_SOCKET, render_ops_socket()),)
 
 
+def render_decoy_socket(socket_unit: str) -> str:
+    """One of the decoy's two listeners, byte for byte (ADR-0029 D3).
+
+    systemd, not the decoy, listens: on the redirect target, in the host's
+    network namespace, and passes the listener (named `ssh` or `http`) to
+    `azazel-decoy.service`, which only accepts on it. The decoy's table
+    drops any connection to these ports that was not NATed there, so only a
+    flow Edge redirected reaches them. No `[Install]` section: only the
+    granted decoy pulls a socket in (`Requires=`), and the socket carries
+    the decoy's grant condition too.
+
+    The socket is ordered after the activation controller, so its condition
+    is evaluated only once this boot's pass has written (or withheld) the
+    marker. Without that order the boot transaction started the sockets that
+    the decoy's `Requires=` pulled in at once, before the pass: the
+    condition failed, the sockets were skipped (which does not fail
+    `Requires=`) and the decoy started later without its listeners
+    (observed on the pilot, 2026-12-12). `DefaultDependencies=no` because
+    the default `Before=sockets.target` would close a cycle through the
+    controller's `After=basic.target`; the controller is itself after
+    `sysinit.target`, and the shutdown pair is kept explicitly.
+    """
+
+    port, name = {decoy.SSH_SOCKET: (decoy.SSH_PORT, "ssh"),
+                  decoy.HTTP_SOCKET: (decoy.HTTP_PORT, "http")}[socket_unit]
+    return "\n".join((
+        *_GENERATED_HEADER,
+        f"# Where Edge's redirect lands ({name}). systemd listens and passes the socket to",
+        f"# {decoy.DECOY_UNIT}, which has no network of its own. Started only by",
+        "# the granted decoy; not enabled by the installer.",
+        "",
+        "[Unit]",
+        f"Description=Azazel-Nexus decoy listener ({name}, port {port})",
+        "Documentation=https://github.com/01rabbit/Azazel-Nexus/blob/main/docs/deception.md",
+        "DefaultDependencies=no",
+        f"After={ACTIVATION_CONTROLLER_UNIT}",
+        f"ConditionPathExists={grant_marker_path(decoy.DECOY_UNIT)}",
+        "Before=shutdown.target",
+        "Conflicts=shutdown.target",
+        "",
+        "[Socket]",
+        f"ListenStream={port}",
+        "Accept=no",
+        "FreeBind=no",
+        "Backlog=32",
+        f"FileDescriptorName={name}",
+        f"Service={decoy.DECOY_UNIT}",
+        "",
+    ))
+
+
+#: The decoy's socket units, with their rendering.
+DECOY_UNIT_FILES: tuple[tuple[str, str], ...] = tuple(
+    (unit, render_decoy_socket(unit)) for unit in decoy.DECOY_SOCKETS)
+
+
 def packaged_unit_files() -> tuple[tuple[str, str], ...]:
     """`(name, text)` of every file in `packaging/systemd/`, in order."""
 
     return tuple((profile.unit, render_unit(profile)) for profile in ALL_PROFILES) + (
-        OBSERVER_UNIT_FILES + UI_UNIT_FILES + OPS_UNIT_FILES)
+        OBSERVER_UNIT_FILES + UI_UNIT_FILES + OPS_UNIT_FILES + DECOY_UNIT_FILES)
 
 
 def render_unit(profile: ServiceProfile) -> str:
@@ -1492,6 +1967,12 @@ def render_unit(profile: ServiceProfile) -> str:
     for key, value in SHARED_HARDENING:
         if key == "AmbientCapabilities" and profile.unit == GATEWAY_SOURCE:
             value = "CAP_NET_RAW"
+        if key == "AmbientCapabilities" and profile.unit in (decoy.SHAPE_UNIT,
+                                                            decoy.SURICATA_UNIT):
+            # Not root (D4): a non-root process holds a capability only
+            # through the ambient set, which the pin keeps equal to the
+            # bounding set.
+            value = " ".join(profile.capability_bounding_set)
         if key == "AmbientCapabilities" and profile.unit == OPS_UNIT:
             # A non-root account keeps a capability across exec only as an
             # ambient one: `ip` and `nft` inherit it from az-opsd.
@@ -1499,6 +1980,9 @@ def render_unit(profile: ServiceProfile) -> str:
         if key == "CapabilityBoundingSet" and profile.capability_bounding_set:
             value = " ".join(profile.capability_bounding_set)
         lines.append(f"{key}={value}")
+        if key == "IPAddressDeny" and profile.unit == MIO_ADVICE_UNIT:
+            # The one allowance (ADR-0030 D6): the model host on loopback.
+            lines.append("IPAddressAllow=localhost")
     if profile.wanted_by:
         lines += ["", "[Install]", *(f"WantedBy={unit}" for unit in profile.wanted_by)]
     lines.append("")

@@ -19,7 +19,9 @@ _ENTRYPOINTS = (
     "az-auditd", "az-auditd-loop", "az-watchdog",
     "az-edge-probed", "az-edge-intaked", "az-incident-explaind",
     "az-mio-entryd", "az-mio-referenced", "az-knowledge-lited",
-    "az-units-observe", "az-noc-observe", "az-ui", "az-opsd",
+    "az-units-observe", "az-noc-observe", "az-ui", "az-opsd", "az-recommission-step",
+    "az-mio-advised",
+    "az-decoy", "az-decoy-shape", "az-wan-suricata", "az-decoy-evidence",
 )
 
 
@@ -94,6 +96,7 @@ def test_bootstrap_tmpfiles_rule_is_exact_and_does_not_clean_other_paths():
         b"d /run/azazel-gateway-observation 0755 azgatewaywatch azgatewaywatch - -",
         b"d /run/azazel-gateway-observation/source 2750 azgatewaywatch azedgegateway - -",
         b"d /run/azazel-gateway-source-proof 2755 azgatewaycapture azgatewaycapture - -",
+        b"d /run/azazel-recommission 2750 root azops - -",
     ]
 
 

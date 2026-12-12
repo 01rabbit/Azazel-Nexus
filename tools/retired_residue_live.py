@@ -10,7 +10,12 @@ adds what only the running host can answer:
   active (`systemctl show`), which can outlive their unit files until a
   `daemon-reload` or a stop;
 - the `inet azazel_decoy` table in the kernel's ruleset (`nft list tables`),
-  which an older build's network helper created at run time.
+  which an older build's network helper created at run time. The
+  Edge-directed decoy of ADR-0029 uses the same name (D7): a table of that
+  name is accepted only when `nft -j list table inet azazel_decoy` shows
+  exactly this product's table (its comment and its two chains,
+  `decoy_contract.is_own_table`); the removed design's table, and anything
+  else under the name, is still refused.
 
 The tools run with a fixed absolute argv, a fixed environment, no shell,
 bounded output and a timeout. This lives in `tools/`, not in the runtime:
@@ -40,8 +45,20 @@ from typing import Optional, Sequence
 
 _RUNTIME_MODULE = (Path(__file__).resolve().parents[1]
                    / "runtime/src/azazel_nexus_runtime/retired_residue.py")
+_DECOY_CONTRACT = (Path(__file__).resolve().parents[1]
+                   / "runtime/src/azazel_nexus_runtime/decoy_contract.py")
 _READ_LIMIT = 4 * 1024 * 1024
 _NFT_TABLE = b"azazel_decoy"
+
+
+def _load_decoy_contract():
+    """ADR-0029's fixed table facts, by path (standard library only)."""
+    name = "_decoy_contract"
+    spec = importlib.util.spec_from_file_location(name, _DECOY_CONTRACT)
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[name] = module
+    spec.loader.exec_module(module)
+    return module
 
 
 def _load_runtime_module():
@@ -166,7 +183,16 @@ def live_residue(tools: LiveTools, legacy_units: Sequence[str]) -> set[str]:
         found.add("nft:unverifiable")
     else:
         if ["table", "inet", _NFT_TABLE.decode()] in lines:
-            found.add("nft:table inet azazel_decoy")
+            # ADR-0029 D7: this product's own decoy table is not residue.
+            try:
+                listed = _run([*tools.nft, "-j", "list", "table", "inet",
+                               _NFT_TABLE.decode()], tools.timeout)
+                own = _load_decoy_contract().is_own_table(listed.decode("utf-8"))
+            except (_Unverifiable, UnicodeDecodeError):
+                found.add("nft:unverifiable")
+            else:
+                if not own:
+                    found.add("nft:table inet azazel_decoy")
     return found
 
 

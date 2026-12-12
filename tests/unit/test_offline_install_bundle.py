@@ -358,6 +358,13 @@ def _wheel_entry(document: dict) -> dict:
         ("pyyaml-6.0.3-cp313-cp313-macosx_11_0_arm64.whl", False),
         ("pyyaml-6.0.3-cp313-cp313-musllinux_1_2_x86_64.whl", False),
         ("x-1.0-cp313-cp313-manylinux_2_42_x86_64.whl", False),
+        # Stable ABI (ADR-0029's SSH closure): from its CPython on, never before.
+        ("bcrypt-5.1.0-cp39-abi3-manylinux_2_34_x86_64.whl", True),
+        ("cryptography-51.0.1-cp311-abi3-manylinux_2_34_x86_64.whl", True),
+        ("x-1.0-cp314-abi3-manylinux_2_34_x86_64.whl", False),
+        ("x-1.0-cp39-abi3-manylinux_2_34_aarch64.whl", False),
+        ("x-1.0-cp39-abi3-manylinux_2_42_x86_64.whl", False),
+        ("x-1.0-cp39-cp39-manylinux_2_34_x86_64.whl", False),
     ],
 )
 def test_wheels_must_fit_the_declared_target(filename, fits):
@@ -664,7 +671,7 @@ def test_the_wheel_lock_pins_exactly_what_the_pyproject_files_declare():
 def test_each_locked_wheel_named_in_the_lock_fits_the_target():
     text = (ROOT / build_wheelhouse.LOCK).read_text(encoding="utf-8")
     named = [line.strip("# \n") for line in text.splitlines() if line.strip().endswith(".whl")]
-    assert len(named) == 9
+    assert len(named) == 16
     for filename in named:
         assert offline_bundle.wheel_fits_target(filename, TARGET), filename
 
@@ -900,6 +907,9 @@ def test_the_reviewed_lock_is_the_real_one():
         "pydantic==2.13.5",
         "pydantic-core==2.46.5", "annotated-types==0.8.0", "typing-extensions==4.16.0",
         "typing-inspection==0.4.4",
+        # ADR-0029: the decoy's SSH (owner decision 2026-12-12).
+        "paramiko==5.1.0", "bcrypt==5.1.0", "cryptography==51.0.1", "cffi==2.1.1",
+        "pycparser==3.0", "pynacl==1.6.2", "invoke==3.0.3",
     }
     assert versions == {"azazel-nexus": "0.0.1.dev0", "azazel-nexus-runtime": "0.0.1.dev0"}
 

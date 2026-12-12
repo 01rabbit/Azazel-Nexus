@@ -215,6 +215,8 @@ def test_no_unit_is_allowed_an_internet_family():
     | Nexus#98 | two may, and the second is a **different field** |
     | ADR-0014 | one again: the remote inference transport and its field were removed |
     | ADR-0016 | none again: the artifact fetcher and its field were removed |
+    | ADR-0029 | still none; one governed unit, the WAN Suricata, takes `AF_PACKET` |
+    | ADR-0030 | one, pinned by unit name: M.I.O. advice, `AF_INET` to `127.0.0.1` only |
 
     The two exemptions were the remote inference transport
     (`is_inference_transport`, removed on 2026-12-02 with ADR-0014) and the
@@ -226,11 +228,68 @@ def test_no_unit_is_allowed_an_internet_family():
     """
 
     for profile in PROFILES:
-        families = _settings(profile.unit)["RestrictAddressFamilies"]
+        settings = _settings(profile.unit)
+        families = settings["RestrictAddressFamilies"]
         assert len(families) == 1
         allowed = set(families[0].split())
-        assert "AF_PACKET" not in allowed
+        if profile.unit == "azazel-mio-advised.service":
+            assert allowed == {"AF_UNIX", "AF_INET"}
+            assert settings["IPAddressDeny"] == ["any"]
+            assert settings["IPAddressAllow"] == ["localhost"]
+            continue
+        if profile.unit == "azazel-wan-suricata.service":
+            # ADR-0029 D4: the WAN Suricata reads packets (AF_PACKET), pinned
+            # in `_check_decoy_unit`. Still no internet family.
+            assert allowed == {"AF_UNIX", "AF_NETLINK", "AF_PACKET"}
+        else:
+            assert "AF_PACKET" not in allowed
         assert allowed & {"AF_INET", "AF_INET6"} == set(), profile.unit
+        assert "IPAddressAllow" not in settings, profile.unit
+
+
+@pytest.mark.parametrize("change", [
+    {"address_families": ("AF_UNIX", "AF_INET", "AF_INET6")},
+    {"address_families": ("AF_UNIX", "AF_INET", "AF_PACKET")},
+    {"capability_bounding_set": ("CAP_NET_RAW",)},
+    {"supplementary_groups": ("azincident-recent", "azknowledge-read", "azaudit-submit")},
+    # ADR-0030 Q3 (owner, 2026-12-12): never the operator group.
+    {"supplementary_groups": ("azazel-operator", "azknowledge-read")},
+    {"supplementary_groups": ("azincident-recent", "azknowledge-read", "azazel-operator")},
+    {"extra": (("PrivateNetwork", "yes"),)},
+    {"read_write_paths": ("/var/lib/azazel/state/mio-advice", "/var/lib/azazel/edge-core")},
+    {"account": "azmioentry"},
+    {"conditions": ()},
+])
+def test_the_mio_advice_unit_is_pinned_whole(change):
+    """ADR-0030 D6: the one internet family is not a door any other field widens."""
+    from dataclasses import replace
+
+    profile = next(p for p in PROFILES if p.unit == "azazel-mio-advised.service")
+    with pytest.raises(ValueError):
+        replace(profile, **change)
+
+
+def test_only_the_advice_unit_carries_the_recent_copy_group():
+    """ADR-0030 Q3: the explainer's copy for advice is read by one unit."""
+
+    carriers = [p.unit for p in PROFILES
+                if "azincident-recent" in p.supplementary_groups]
+    assert carriers == ["azazel-mio-advised.service"]
+    advice = next(p for p in PROFILES if p.unit == "azazel-mio-advised.service")
+    assert "azazel-operator" not in advice.supplementary_groups
+    explainer = next(p for p in PROFILES if p.unit == "azazel-incident-explaind.service")
+    assert "/var/lib/azazel/run/incident-recent-advice" in explainer.optional_read_write_paths
+
+
+def test_no_other_unit_may_borrow_the_advice_units_family():
+    from dataclasses import replace
+
+    other = next(p for p in PROFILES if p.unit == "azazel-mio-referenced.service")
+    with pytest.raises(ValueError):
+        replace(other, address_families=("AF_UNIX", "AF_INET"))
+    advice = next(p for p in PROFILES if p.unit == "azazel-mio-advised.service")
+    with pytest.raises(ValueError):
+        replace(advice, unit="azazel-mio-other.service")
 
 
 def test_no_profile_holds_a_network_role():
@@ -277,10 +336,15 @@ def test_only_commissioning_and_activation_readers_are_allowed_netlink():
     commissioning result. Keep this explicit expansion bounded to two units.
     """
 
+    # ADR-0029 D4: the decoy's table and delay (nft and tc speak netlink,
+    # CAP_NET_ADMIN) and the WAN Suricata are pinned in `_check_decoy_unit`
+    # and tested in test_decoy.py.
+    decoy_netlink = ("azazel-decoy-shape.service", "azazel-wan-suricata.service")
     with_netlink = [
         profile.unit
         for profile in PROFILES
         if "AF_NETLINK" in _settings(profile.unit)["RestrictAddressFamilies"][0]
+        and profile.unit not in decoy_netlink
     ]
     assert with_netlink == ["azazel-activated.service", "azazel-commissiond.service"]
     for unit in with_netlink:
@@ -326,6 +390,14 @@ def test_every_unit_but_the_controller_has_an_empty_capability_bounding_set():
         if profile.unit == "azazel-activated.service":
             continue
         settings = _settings(profile.unit)
+        if profile.unit in ("azazel-decoy-shape.service", "azazel-wan-suricata.service"):
+            # ADR-0029 D4, pinned in `_check_decoy_unit`: not root, so the
+            # ambient set equals the bounding set.
+            expected = {"azazel-decoy-shape.service": ["CAP_NET_ADMIN"],
+                        "azazel-wan-suricata.service": ["CAP_NET_RAW CAP_NET_ADMIN"]}
+            assert settings["CapabilityBoundingSet"] == expected[profile.unit]
+            assert settings["AmbientCapabilities"] == expected[profile.unit]
+            continue
         assert settings["CapabilityBoundingSet"] == [""]
         assert settings["AmbientCapabilities"] == [""]
         if profile.unit == "azazel-commissiond.service":
@@ -343,6 +415,10 @@ def test_every_unit_but_the_controller_has_an_empty_capability_bounding_set():
         elif profile.unit == "azazel-incident-explaind.service":
             assert settings["SupplementaryGroups"] == [
                 "azincident-read azknowledge-read azaudit-submit azmio-advise"]
+        elif profile.unit == "azazel-mio-advised.service":
+            # ADR-0030 D6 and Q3: the explainer's recent copy, through a
+            # read-only group of its own, and the Lite read socket.
+            assert settings["SupplementaryGroups"] == ["azincident-recent azknowledge-read"]
         else:
             assert "SupplementaryGroups" not in settings
 
@@ -360,10 +436,13 @@ def test_capabilities_and_supplementary_groups_have_an_exact_allowlist():
     }
     assert widened == {
         "azazel-edge-gateway.service",
+        # ADR-0029 D4: the decoy's table and delay, and the WAN Suricata.
+        "azazel-decoy-shape.service", "azazel-wan-suricata.service",
         "azazel-activated.service", "azazel-commissiond.service",
         "azazel-mio-entryd.service",
         "azazel-mio-referenced.service",
         "azazel-incident-explaind.service", "azazel-knowledge-lited.service",
+        "azazel-mio-advised.service",
     }
     settings = _settings("azazel-activated.service")
     assert settings["User"] == ["root"]
@@ -456,6 +535,11 @@ def test_overlay_write_scope_and_boot_provisioning_order_are_controller_only():
 #: hosts left with ADR-0014 and ADR-0016.)
 GRANT_LOOP_UNITS = frozenset({
     "azazel-auditd-loop.service",
+    # ADR-0029: the Edge-directed decoy's four governed parts.
+    "azazel-decoy-shape.service",
+    "azazel-decoy.service",
+    "azazel-wan-suricata.service",
+    "azazel-decoy-evidence.service",
     "azazel-edge-core.service",
     "azazel-edge-gateway.service",
     "azazel-edge-intaked.service",
@@ -464,6 +548,7 @@ GRANT_LOOP_UNITS = frozenset({
     "azazel-knowledge-lited.service",
     "azazel-mio-entryd.service",
     "azazel-mio-referenced.service",
+    "azazel-mio-advised.service",
     "azazel-watchdog.service",
 })
 
@@ -626,6 +711,12 @@ def test_systemd_runtime_directory_is_separate_from_persistent_socket_tree():
             assert "RuntimeDirectory" not in settings
             continue
         mode = settings["RuntimeDirectoryMode"][0]
+        if profile.unit in ("azazel-decoy-shape.service", "azazel-decoy-evidence.service"):
+            # ADR-0029: the WAN file and Edge's separation evidence are read
+            # by other accounts (the WAN Suricata, the evidence check, Edge);
+            # neither holds a secret.
+            assert int(mode, 8) == 0o755
+            continue
         assert int(mode, 8) == 0o750
 
 
@@ -690,6 +781,10 @@ def test_the_shared_hardening_is_applied_to_every_unit_without_exception():
             if (key == "CapabilityBoundingSet"
                     and profile.unit == "azazel-activated.service"):
                 value = "CAP_DAC_READ_SEARCH"
+            if key in ("CapabilityBoundingSet", "AmbientCapabilities") and profile.unit in (
+                    "azazel-decoy-shape.service", "azazel-wan-suricata.service"):
+                # ADR-0029 D4, pinned in `_check_decoy_unit`.
+                value = " ".join(profile.capability_bounding_set)
             assert settings.get(key) == [value], (
                 f"{profile.unit} sets {key} to {settings.get(key)} and the "
                 f"shared declaration says {value!r}"
@@ -947,8 +1042,13 @@ def test_the_only_ungoverned_helpers_are_the_preflight_and_observation_watch():
     from azazel_nexus_runtime.hardening import OPS_PROFILES
 
     assert [p.unit for p in OPS_PROFILES] == ["azazel-opsd.service"]
+    # Nor is the re-commissioning helper (ADR-0031 P1), started only by az-opsd.
+    from azazel_nexus_runtime.hardening import RECOMMISSION_PROFILES
+
+    assert [p.unit for p in RECOMMISSION_PROFILES] == ["azazel-recommission@.service"]
     assert ALL_PROFILES == (PROFILES + UNGOVERNED_PROFILES
-                            + OBSERVER_PROFILES + UI_PROFILES + OPS_PROFILES)
+                            + OBSERVER_PROFILES + UI_PROFILES + OPS_PROFILES
+                            + RECOMMISSION_PROFILES)
 
 
 def test_the_probe_preflight_is_not_governed_anywhere():

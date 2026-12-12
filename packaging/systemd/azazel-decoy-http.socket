@@ -1,0 +1,24 @@
+# Generated from azazel_nexus_runtime.hardening. Do not edit by hand:
+# tests/unit/test_runtime_hardening.py compares this file against what
+# the declaration renders, and a hand edit is a difference.
+#
+# Where Edge's redirect lands (http). systemd listens and passes the socket to
+# azazel-decoy.service, which has no network of its own. Started only by
+# the granted decoy; not enabled by the installer.
+
+[Unit]
+Description=Azazel-Nexus decoy listener (http, port 18080)
+Documentation=https://github.com/01rabbit/Azazel-Nexus/blob/main/docs/deception.md
+DefaultDependencies=no
+After=azazel-activated.service
+ConditionPathExists=/run/azazel-activation/granted/azazel-decoy.service
+Before=shutdown.target
+Conflicts=shutdown.target
+
+[Socket]
+ListenStream=18080
+Accept=no
+FreeBind=no
+Backlog=32
+FileDescriptorName=http
+Service=azazel-decoy.service

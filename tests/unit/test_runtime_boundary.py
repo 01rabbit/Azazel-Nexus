@@ -76,7 +76,10 @@ def test_the_runtime_exists_as_its_own_distribution():
 
     manifest = (REPO_ROOT / "runtime" / "pyproject.toml").read_text(encoding="utf-8")
     assert 'name = "azazel-nexus-runtime"' in manifest
-    assert 'dependencies = ["azazel-nexus", "dbus-next==0.2.3", "PyYAML==6.0.3"]' in manifest
+    assert '"azazel-nexus", "dbus-next==0.2.3", "PyYAML==6.0.3",' in manifest
+    # ADR-0029 (owner decision 2026-12-12): the decoy's SSH and its closure.
+    assert ('"paramiko==5.1.0", "bcrypt==5.1.0", "cryptography==51.0.1", "cffi==2.1.1",\n'
+            '    "pycparser==3.0", "pynacl==1.6.2", "invoke==3.0.3",') in manifest
 
     library = (REPO_ROOT / "pyproject.toml").read_text(encoding="utf-8")
     assert "azazel-nexus-runtime" not in library, (
@@ -92,7 +95,11 @@ def test_the_runtime_exists_as_its_own_distribution():
 #: service then needed to, and its egress client was named here. The fetcher
 #: left with the local model path (ADR-0016), and the list is empty again.
 #: Adding a name here is a deliberate act with a reviewer attached.
-EGRESS_EXEMPT: set[str] = set()
+#: ADR-0030 added one: M.I.O. advice's transport to the model host on
+#: `127.0.0.1` (`test_mio_advice.py` pins it to that literal and to
+#: `http.client`, and `hardening` pins its unit to `AF_UNIX AF_INET` with
+#: `IPAddressAllow=localhost`).
+EGRESS_EXEMPT: set[str] = {"mio_model_transport.py"}
 
 
 #: The runtime modules permitted to **listen** on an internet address family.
@@ -127,6 +134,11 @@ LISTENER_FORBIDDEN = {
 #: from the descriptor, not from the call). Everything else stays refused,
 #: and more: `ADOPTED_FORBIDDEN` below. Matched by full path.
 ADOPTED_LISTENER = "ui_serve.py"
+#: The second (ADR-0029 D3): the decoy, which adopts the two listeners
+#: systemd binds on the redirect targets and passes it, under the same rules
+#: (`ADOPTED_FORBIDDEN`): it makes, binds and connects no socket of its own.
+DECOY_ADOPTED_LISTENER = "decoy.py"
+ADOPTED_LISTENERS = {ADOPTED_LISTENER, DECOY_ADOPTED_LISTENER}
 
 #: What the adopting module may not name: every way to initiate traffic
 #: (`LISTENER_FORBIDDEN`), and every way to make or bind a listener of its
@@ -174,7 +186,7 @@ def _internet_offenders(root: Path) -> dict[str, list[str]]:
     for path in sorted(root.rglob("*.py")):
         if _exempt(path, EGRESS_EXEMPT, root) or _exempt(path, LISTENER_EXEMPT, root):
             continue
-        adopted = _exempt(path, {ADOPTED_LISTENER}, root)
+        adopted = _exempt(path, ADOPTED_LISTENERS, root)
         found = _attributes(path, INTERNET_FORBIDDEN) + _family_violations(
             path, allow_adoption=adopted)
         if found:
@@ -233,6 +245,28 @@ def test_the_ui_only_adopts_its_inherited_loopback_socket():
     assert len(constructors) == 1 and _is_adoption(constructors[0])
     assert constructors[0].keywords[0].value.id == "LISTEN_FD"
     assert _bound_once_at_module_level(tree, "LISTEN_FD", lambda node: _integer(node) == 3)
+    assert _family_violations(path) == ["socket family defaulted (AF_INET)"]
+    assert _family_violations(path, allow_adoption=True) == []
+
+
+def test_the_decoy_only_adopts_its_inherited_listeners():
+    """The decoy makes no socket of its own (ADR-0029 D3).
+
+    One constructor, `socket.socket(fileno=descriptor)`, with no family;
+    nothing that builds, binds or connects a socket; not a listener or
+    egress exemption.
+    """
+
+    path = RUNTIME / DECOY_ADOPTED_LISTENER
+    assert path.is_file()
+    assert DECOY_ADOPTED_LISTENER not in LISTENER_EXEMPT | EGRESS_EXEMPT
+    assert _attributes(path, ADOPTED_FORBIDDEN) == []
+    assert _names(path, {"TCPServer", "HTTPServer", "ThreadingHTTPServer",
+                         "create_server", "getaddrinfo"}) == []
+    tree = ast.parse(path.read_text(encoding="utf-8"))
+    constructors = [node for node in ast.walk(tree) if isinstance(node, ast.Call)
+                    and isinstance(node.func, ast.Attribute) and node.func.attr in _CONSTRUCTORS]
+    assert len(constructors) == 1 and _is_adoption(constructors[0])
     assert _family_violations(path) == ["socket family defaulted (AF_INET)"]
     assert _family_violations(path, allow_adoption=True) == []
 
@@ -496,7 +530,9 @@ def test_the_exemption_names_a_module_that_exists_and_uses_it():
         path = RUNTIME / name
         assert path.exists(), f"{name} is exempt and does not exist"
         source = path.read_text(encoding="utf-8")
-        assert "socket" in source and "ssl" in source, (
+        # A TLS egress client (the removed ones), or ADR-0030's plain HTTP
+        # to the loopback model host.
+        assert ("socket" in source and "ssl" in source) or "import http.client" in source, (
             f"{name} is exempt from the egress scan and does not reach the "
             "network. An exemption nothing uses is a hole held open for nothing"
         )
@@ -506,9 +542,10 @@ def test_no_egress_module_is_exempt():
     """The count is asserted, so widening is a diff a reviewer sees rather
     than a set that grew. The Knowledge Context transport left with its
     broker (ADR-0013), the inference transport with remote M.I.O. (ADR-0014)
-    and the artifact egress client with the fetcher (ADR-0016)."""
+    and the artifact egress client with the fetcher (ADR-0016). ADR-0030
+    added M.I.O. advice's loopback transport, the one name."""
 
-    assert EGRESS_EXEMPT == set()
+    assert EGRESS_EXEMPT == {"mio_model_transport.py"}
 
 
 def test_the_runtime_uses_only_the_librarys_public_names():
@@ -550,8 +587,12 @@ EXPECTED_SCRIPTS = (
     "az-mio-entryd",
     # The model-free playbook reference for the deterministic handoff.
     "az-mio-referenced",
+    # M.I.O. advice (ADR-0030).
+    "az-mio-advised",
     "az-knowledge-lited",
     "az-watchdog",
+    # The Edge-directed decoy's four governed parts (ADR-0029).
+    "az-decoy", "az-decoy-shape", "az-wan-suricata", "az-decoy-evidence",
 )
 
 #: Console scripts an **operator** runs on a host, which correspond to no
@@ -612,7 +653,9 @@ def _declared_scripts() -> dict[str, str]:
 #: Daemons with a unit that the activation controller does not govern (U5):
 #: the read-only UI. Neither an operator tool nor a governed daemon.
 UNGOVERNED_DAEMONS = ("az-ui", "az-opsd", "az-observation-watch",
-                      "az-gateway-observation-watch")
+                      "az-gateway-observation-watch",
+                      # The re-commissioning helper az-opsd starts (ADR-0031).
+                      "az-recommission-step")
 
 #: Governed units whose executable comes from the independently verified Edge package.
 NOT_STAGED_UNITS = frozenset({"azazel-edge-core.service", "azazel-edge-gateway.service"})

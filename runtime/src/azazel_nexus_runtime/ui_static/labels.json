@@ -509,6 +509,8 @@
     "snapshot_absent_or_refused": "snapshot が無い、または読取器が拒否した",
     "snapshot_dated_in_future": "snapshot の時刻が未来",
     "snapshot_expired": "snapshot が古い（期限切れ）",
+    "fabric_unavailable": "固定版の Fabric が無いか別の版で、M.I.O. 助言の記録を受け付けられない",
+    "model_pins_refused": "モデルの固定ファイルを拒否した（root 所有でない、リンク、形が違う、許可外のモデル）",
     "status_read_failed": "status の読取に失敗",
     "trust_unreadable": "信頼アンカーが読めない",
     "no_interfaces_read": "interface を読めなかった",
@@ -605,7 +607,8 @@
     "noc": "NOC（ネットワーク運用）",
     "loop": "連携ループ",
     "sustainment": "持続（作戦の持続）",
-    "recovery": "復旧（証拠と引継ぎ）"
+    "recovery": "復旧（証拠と引継ぎ）",
+    "mio": "M.I.O. 設定（助言に使うモデル）"
   },
   "keys": {
     "active_checks": "能動確認",
@@ -893,6 +896,22 @@
     "match_diff": "別時点: 画面の行と package の観測値が異なる。再取得してください",
     "match_unverifiable": "照合不可（必要な欄の欠落・形式不正のため、画面の行と比べられない）"
   },
+  "mio_advice": {
+    "note": "M.I.O. advice (ADR-0030 D9): why M.I.O.'s model-free path answered. Every code keeps its English value beside the label.",
+    "fallback": {
+      "no_model_pins": "モデルの固定ファイルが無い（既定でモデルを使わない）",
+      "model_pins_refused": "モデルの固定ファイルを拒否した",
+      "model_host_unavailable": "モデルの提供元が応答しない",
+      "model_not_installed": "固定したモデルが提供元に無い",
+      "model_digest_mismatch": "モデルのダイジェストが固定値と違う",
+      "model_timeout": "モデルが時間内に答えなかった",
+      "model_reply_refused": "モデルの返答の形が正しくない",
+      "model_answer_rejected": "M.I.O. がモデルの答えを退けた",
+      "model_call_budget": "モデル呼び出しの回数の上限を超えた",
+      "model_off_by_operator": "運用者が「モデルなし」を選んでいる",
+      "model_settings_refused": "運用者の設定ファイルを拒否した（モデルを使わない）"
+    }
+  },
   "basis_titles": {
     "observed": "◎ 観測事実",
     "reported": "✎ 報告者の判断（未検証）",
@@ -928,7 +947,7 @@
     "not_read"
   ],
   "ops": {
-    "note": "ADR-0028 operations. results equals ops_contract.RESULT_SENTENCES_JA and restartable equals ops_contract.RESTARTABLE_UNITS (tests compare). The list only decides where a restart button is drawn; az-opsd decides what is allowed.",
+    "note": "ADR-0028 operations. results equals ops_contract.RESULT_SENTENCES_JA and restartable equals ops_contract.RESTARTABLE_UNITS (tests compare). net_roles equals ops_netroles.ROLE_LABELS_JA and net_notes equals ops_contract.NET_NOTES_JA (tests compare). recommission_stages equals ops_contract.RECOMMISSION_STAGES_JA (tests compare). The list only decides where a restart button is drawn; az-opsd decides what is allowed.",
     "verbs": {
       "service.restart": "サービスの再起動",
       "ap.details": "Wi-Fi 接続情報の表示",
@@ -937,7 +956,16 @@
       "net.plan": "ネットワーク割り当ての確認",
       "net.apply": "ネットワーク割り当ての反映",
       "net.confirm": "ネットワーク割り当ての確定",
-      "net.rollback": "ネットワーク割り当ての取り消し"
+      "net.rollback": "ネットワーク割り当ての取り消し",
+      "bw.state": "帯域の上限の表示",
+      "bw.set": "帯域の上限の反映",
+      "recommission.state": "組み直しの状態の表示",
+      "recommission.start": "組み直しの開始",
+      "recommission.next": "組み直しの段の実行",
+      "recommission.payload": "署名用データの保存",
+      "recommission.cancel": "組み直しの取りやめ",
+      "mio.settings.state": "M.I.O. 設定の表示",
+      "mio.settings.set": "M.I.O. 設定の反映"
     },
     "results": {
       "restart_requested": "再起動を依頼したので、1分ほど待って状態の画面で動いているか確かめてください。",
@@ -971,7 +999,54 @@
       "net_nothing_pending": "確定や取り消しを待っている変更はありません。",
       "net_rolled_back": "元の割り当てに戻したので、状態の画面で通信を確かめてください。",
       "net_rollback_failed": "元の割り当てに戻せなかったので、すぐに管理者に連絡してください。",
-      "net_reverted_by_reboot": "装置の再起動で、確定していなかった変更は元の割り当てに戻りました。"
+      "net_reverted_by_reboot": "装置の再起動で、確定していなかった変更は元の割り当てに戻りました。",
+      "bw_state_read": "端末と、役割ごとの帯域の上限を表示しています。",
+      "bw_saved": "保存して反映したので、端末の通信を確かめてください（戻すには前の値を選んでもう一度反映します）。",
+      "bw_paused": "帯域の上限をすべて止めたので、再開するときは「上限を再開」を押してください。",
+      "bw_resumed": "帯域の上限を再開したので、端末の通信を確かめてください。",
+      "bw_saved_partly": "下りの上限はかけましたが上りはかけられなかったので、表示された理由を確かめてください。",
+      "bw_saved_not_applied": "設定は保存しましたが今はかけられないので、表示された理由を確かめてください。",
+      "bw_device_unknown": "その端末が見つからないので、画面を読み込み直してからもう一度押してください。",
+      "bw_unavailable": "帯域の設定を読み書きできなかったので、管理者に連絡してください。",
+      "bw_reapplied": "端末のアドレスの変化に合わせて、帯域の上限をかけ直しました。",
+      "bw_reapply_failed": "帯域の上限をかけ直せなかったので、管理者に連絡してください。",
+      "recommission_state_read": "組み直しの状態を表示しています。",
+      "recommission_helper_absent": "この装置には組み直しの処理を実行する仕組みが入っておらず何も変えなかったので、管理者に連絡してください。",
+      "recommission_running": "組み直しはすでに進んでいるので、下に表示された段の「進める」を押してください。",
+      "recommission_no_roles": "この画面で確定したネットワークの役割がないので、先に役割を反映して確定してください。",
+      "recommission_sign_needed": "署名用のデータを保存して管理用の端末で署名し、できた署名をここに貼って「進める」を押してください。",
+      "recommission_stage_done": "この段が終わったので、次の段の「進める」を押してください。",
+      "recommission_stage_changed": "画面の表示が古くなっていたので、読み込み直してからもう一度押してください。",
+      "recommission_signature_missing": "署名が貼られていないので、管理用の端末で作った署名を貼ってから押してください。",
+      "recommission_payload_changed": "署名したデータが今のものと違うので、データを保存し直して署名し直してください。",
+      "recommission_signature_refused": "署名を確かめられず何も変えなかったので、登録済みの鍵で今のデータに署名し直してください。",
+      "recommission_step_failed": "この段の処理が失敗したので、少し待ってからもう一度押し、また失敗したら管理者に連絡してください。",
+      "recommission_step_started": "この段の処理を始めたので、終わるまでこの画面のまま待ってください（数分かかることがあります）。",
+      "recommission_step_running": "この段の処理がまだ終わっていないので、終わるまで待ってから押してください。",
+      "recommission_reboot_soon": "装置をまもなく再起動します（再起動のあとログインし直すと、この画面が続きから進みます）。",
+      "recommission_reboot_requested": "装置の再起動を始めました（再起動のあとログインし直すと、この画面が続きから進みます）。",
+      "recommission_reboot_by_hand": "装置を再起動してください（再起動のあとログインし直すと、この画面が続きから進みます）。",
+      "recommission_pass_running": "起動時の承認処理がまだ終わっていないので、1分ほど待ってからもう一度押してください。",
+      "recommission_boot_unknown": "装置の起動の識別を読めなかったので、管理者に連絡してください。",
+      "recommission_done": "組み直しが終わったので、状態の画面で観測が動いているか確かめてください。",
+      "recommission_done_withheld": "組み直しは終わりましたが起動時に止められたサービスがあるので、状態の画面で理由を確かめてください。",
+      "recommission_nothing_to_sign": "いま署名するデータはないので、画面を読み込み直してください。",
+      "recommission_payload_ready": "署名用のデータを保存したので、管理用の端末で署名してください。",
+      "recommission_payload_too_large": "署名用のデータが大きすぎて画面から渡せないので、管理者に連絡してください。",
+      "recommission_payload_unavailable": "署名用のデータを読めなかったので、管理者に連絡してください。",
+      "recommission_cancelled": "組み直しを取りやめたので、必要になったらもう一度「組み直す」を押してください。",
+      "recommission_cannot_cancel": "承認を入れ替えたあとは取りやめられないので、最後の段まで進めてください。",
+      "recommission_cancel_failed": "取りやめの途中で失敗したので、すぐに管理者に連絡してください。",
+      "recommission_not_running": "進めている組み直しはないので、画面を読み込み直してください。",
+      "recommission_state_unreadable": "組み直しの記録を読めないので、管理者に連絡してください。",
+      "recommission_not_saved": "組み直しの状態を保存できず何も変えなかったので、管理者に連絡してください。",
+      "mio_settings_read": "助言に使うモデルの今の設定を表示しています。",
+      "mio_settings_saved": "反映したので、次のインシデントの助言からこの設定を使います（戻すときは前の設定を選んでもう一度反映してください）。",
+      "mio_external_not_available": "外部のモデルは使う許可の仕組みができるまで選べないので、端末内モデルかモデルなしを選んでください。",
+      "mio_no_pins": "使ってよいモデルの一覧（ピンのファイル）が置かれていないので、端末内モデルを使うには管理者に配置を頼んでください。",
+      "mio_pins_refused": "使ってよいモデルの一覧（ピンのファイル）を読めないので、管理者に確かめてもらってください。",
+      "mio_model_not_pinned": "選んだモデルは使ってよいモデルの一覧にないので、画面を読み込み直して一覧にあるモデルから選んでください。",
+      "mio_settings_not_saved": "設定を保存できず何も変えなかったので、管理者に連絡してください。"
     },
     "restartable": [
       "azazel-edge-intaked.service",
@@ -981,6 +1056,54 @@
       "azazel-mio-referenced.service",
       "azazel-units-observe.service",
       "azazel-noc-observe.service"
-    ]
+    ],
+    "net_roles": {
+      "external": "外部（上流）",
+      "internal": "内部",
+      "unused": "使わない"
+    },
+    "net_notes": {
+      "unknown_interface": "この機器は見つかりません（外したか、つながっていません）。",
+      "role_missing": "役割が決まっていない機器があります。",
+      "external_count": "外部（上流）はちょうど1つ選んでください。",
+      "external_is_ap": "アクセスポイントの機器は外部（上流）にできません。",
+      "external_no_address": "上流にする機器にアドレスがなく、この画面では上流の接続を作れません。",
+      "ap_fixed": "アクセスポイントに使う無線機はこの画面では変えられません。",
+      "bridge_missing": "保護側のブリッジがないので、先にゲートウェイを設定してください。",
+      "bridge_no_address": "保護側のブリッジにアドレスがないので、先にゲートウェイを設定してください。",
+      "external_no_carrier": "外部（上流）にする機器にケーブルがつながっていません。",
+      "management_cut": "いま管理に使っている接続が切れます。",
+      "no_internal_wired": "内部の有線がないと、観測の前提（有線・アクセスポイント・上流の3つ）を満たしません。",
+      "no_internal_wifi": "内部の無線がないと、観測の前提（有線・アクセスポイント・上流の3つ）を満たしません。",
+      "recommission_needed": "役割を変えると署名済みのコミッショニングと合わなくなり、ゲートウェイの観測が止まることがあるので、確定したら組み直してください。",
+      "until_reboot": "確定しても、装置を再起動すると前の割り当てに戻ります。",
+      "edge_gateway_rules": "既にあるゲートウェイの規則が残っているため、上流を変えても新しい上流へは転送されないことがあります。"
+    },
+    "bw_roles": {
+      "admin": "管理者",
+      "operator": "運用者",
+      "user": "利用者",
+      "guest": "ゲスト",
+      "restricted": "制限付き"
+    },
+    "bw_notes": {
+      "lan_missing": "保護側のブリッジがないので、帯域の上限はかけていません。",
+      "lan_no_address": "保護側のブリッジにアドレスがないので、帯域の上限はかけていません。",
+      "qdisc_foreign": "保護側のブリッジに別の帯域設定があるので、上書きせずに上限はかけていません。",
+      "ingress_foreign": "保護側のブリッジに別の受信側の設定があるので、上りの上限はかけていません。",
+      "leases_unreadable": "端末へのアドレスの割り当てを読めないので、登録した端末を見分けられません。",
+      "tc_failed": "帯域の設定を入れられなかったので、少しあとで自動でやり直します。",
+      "tools_unavailable": "ネットワークの状態を読めなかったので、管理者に連絡してください。"
+    },
+    "recommission_stages": {
+      "draft": "新しい構成の下書きを作る（署名が要ります）",
+      "proposal": "下書きの署名を確かめ、構成の提案を作る（署名が要ります）",
+      "activation": "守りの承認を作る（署名が要ります）",
+      "install": "承認の署名を確かめ、承認を入れ替える",
+      "reboot_1": "再起動 1/2（承認を読み込む）",
+      "reboot_2": "再起動 2/2（守りを起動する）",
+      "knowledge": "知識（Knowledge Lite）を登録し直す",
+      "verify": "最終確認"
+    }
   }
 }

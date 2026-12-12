@@ -15,7 +15,7 @@ class N {
 const nodes = {};
 const doc = { body: new N("body"), getElementById: id => nodes[id] || (nodes[id] = new N(id)), createElement: t => new N(t),
   createTextNode: s => { const n = new N("#t"); n._t = String(s); return n; }, addEventListener() {} };
-let clock = 1e12, timers = [], saved = [];
+let clock = 1e12, timers = [], saved = [], timerSeq = 0;
 // The real digest is used. Only the hand-over of its result can be held, so a test can look at the "verifying" state and then let it finish.
 const gate = { hold: false, pending: [], leaks: [], // leaks: save buttons created (even if replaced in the same tick) while the digest result is held
   release() { this.hold = false; const p = this.pending.splice(0); p.forEach(f => f()); } };
@@ -25,7 +25,8 @@ const sandbox = { Node: N, document: doc, window: { scrollY: 0, scrollTo() {}, c
   performance: { now: () => clock - 1e12 },
   Blob: class { constructor(parts, o) { this.parts = parts; this.type = o && o.type; } },
   URL: { createObjectURL: b => { saved.push(b); return "blob:x"; }, revokeObjectURL() {} },
-  setTimeout: (f, ms) => { const t = { f, at: clock + ms, id: timers.length + 1 }; timers.push(t); return t.id; },
+  // Ids are never reused: clearing one timer must not remove another that took its number.
+  setTimeout: (f, ms) => { const t = { f, at: clock + ms, id: ++timerSeq }; timers.push(t); return t.id; },
   clearTimeout: id => { timers = timers.filter(t => t.id !== id); },
   Date: class extends Date { static now() { return clock; } }, AbortController, Promise, JSON, Object, Array, Math, String, Number, isNaN, isFinite, Error, RegExp, Uint8Array };
 let routes = {};

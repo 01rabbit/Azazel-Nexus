@@ -20,6 +20,12 @@ on 2026-10-23 after a granting boot, signed with a VM-only rehearsal key (not
 hardware evidence): the same two records, ``RollbackFailed``, every marker
 removed and the two running loop units left running
 (``docs/activation-observe-baseline.md`` §10.2, M-5).
+
+Since 2026-12-12 a later start whose boot's recorded grant is in force (its
+markers, summary and ledger record agree and its units run) changes nothing
+instead: ``test_runtime_activated_same_boot.py``. The cases here are not
+that grant (running units without a marker, no summary), so they still take
+the full pass and end as described above.
 """
 
 from __future__ import annotations

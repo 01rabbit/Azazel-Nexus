@@ -28,6 +28,7 @@ __all__ = [
     "incident_explain_state_dir",
     "incident_explain_status_path",
     "incident_recent_path",
+    "incident_recent_advice_path",
     "edge_intake_state_dir",
     "edge_intake_status_path",
     "commission_ledger_path",
@@ -276,6 +277,15 @@ def units_status_path() -> Path:
 def noc_status_path() -> Path:
     """The passive NOC observer's snapshot (U3)."""
     return observation_paths.noc_status_path(ROOT)
+
+
+def incident_recent_advice_path() -> Path:
+    """The explainer's copy of `recent.json` for M.I.O. advice (ADR-0030 Q3).
+
+    In a leaf whose group (`azincident-recent`) only the advice unit carries,
+    so the advice unit needs no `azazel-operator` membership.
+    """
+    return _under("/var/lib/azazel/run/incident-recent-advice/recent.json")
 
 
 def ui_copy_path(name: str) -> Path:

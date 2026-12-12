@@ -33,6 +33,11 @@ disable azazel-incident-explaind.service
 disable azazel-mio-entryd.service
 disable azazel-mio-referenced.service
 disable azazel-knowledge-lited.service
+disable azazel-mio-advised.service
+disable azazel-decoy-shape.service
+disable azazel-decoy.service
+disable azazel-wan-suricata.service
+disable azazel-decoy-evidence.service
 disable azazel-ui.socket
 disable azazel-ui.service
 disable azazel-opsd.socket

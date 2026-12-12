@@ -161,6 +161,9 @@ def _inputs(root: Path) -> list[tuple[Path, str]]:
          "packaging/tmpfiles.d/azazel-nexus-bootstrap.conf"),
         (root / "packaging" / "polkit-1" / "rules.d" / "50-azazel-opsd.rules",
          "packaging/polkit-1/rules.d/50-azazel-opsd.rules"),
+        # Console re-commissioning's start and reboot rule (ADR-0031).
+        (root / "packaging" / "polkit-1" / "rules.d" / "49-azazel-recommission.rules",
+         "packaging/polkit-1/rules.d/49-azazel-recommission.rules"),
         # The operator console launcher and its desktop entry (ADR-0028 D7).
         (root / "packaging" / "console" / "azazel-nexus-console",
          "packaging/console/azazel-nexus-console"),
@@ -168,6 +171,9 @@ def _inputs(root: Path) -> list[tuple[Path, str]]:
          "packaging/console/azazel-nexus-console.desktop"),
         (root / "packaging" / "console" / "azazel-nexus-console.png",
          "packaging/console/azazel-nexus-console.png"),
+        # Edge's redirect policy for the Edge-directed decoy (ADR-0029).
+        (root / "packaging" / "decoy" / "edge-redirect-policy.yaml",
+         "packaging/decoy/edge-redirect-policy.yaml"),
         (
             root / "tools" / "stage_runtime_entrypoints.py",
             "tools/stage_runtime_entrypoints.py",

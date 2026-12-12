@@ -125,6 +125,65 @@ CONTRIBUTING.md and AGENTS.md carry this text.
   ledger record cannot be written: the one exception to D5's refusal on a
   failed append.
 
+### Implementation decisions (2026-12-12, PR #577, bandwidth)
+
+Proposed in the implementation PR and accepted by the owner on 2026-12-12
+(Q1–Q6 below the list).
+
+- The limits are applied on the protected LAN's bridge `br0` only: download
+  by an htb root on its egress, upload by policing on its ingress. The
+  upstream's egress, whose root qdisc the decoy owns (ADR-0029), is never
+  named, so no shared qdisc contract with the decoy is needed. Neither
+  component takes over or deletes a qdisc it did not make.
+- A ceiling applies to each device of the role (the prototype shared one
+  download class per role). Upload over the ceiling is dropped (policed),
+  not queued.
+- A device is identified by a keyed HMAC of its hardware address; Nexus
+  stores, shows and records no hardware address. Until an operator saves a
+  setting nothing is applied; a device nobody registered is in the role
+  利用者 (`user`) unless the operator chooses another role or none.
+- Re-application when leases move runs inside `az-opsd` between requests
+  (every 30 s). `azazel-opsd.socket` wants `azazel-opsd.service`, so once
+  the socket is enabled `az-opsd` starts at boot and the saved limits apply
+  without a console request; no new unit, account or capability, and no
+  dependence on the activation pass.
+- No automatic rollback: the node's own traffic to the LAN is never limited,
+  so a limit cannot cut the operator off; undo is choosing the earlier value
+  again or pausing every limit.
+
+Owner decisions on PR #577 (2026-12-12): Q1 ceilings per device, accepted.
+Q2 upload by policing, accepted. Q3 the limits must apply at boot without
+waiting for a console request (implemented as above). Q4 a device nobody
+registered defaults to 利用者 (`user`), not unlimited. Q5 the five fixed
+roles, accepted. Q6 the field console prototype's shaping on the pilot's
+`br0` is stopped at deployment (no code).
+
+### Implementation decisions (2026-12-12, M.I.O. settings, D6 c)
+
+D6 c is unblocked: ADR-0030 (accepted 2026-12-12) superseded ADR-0022 and
+brought M.I.O. advice into the product. The implementation PR follows the
+field console prototype's M.I.O. tab as its own screen.
+
+- The root-owned pin file (ADR-0030 D4) stays the allowlist and the digest
+  authority, and `az-opsd` stays `azops`. The operator's choice (route
+  `local` or `none`, and the order of the pinned models) is a separate file
+  `az-opsd` writes in a setgid `azops:azmioadvice` directory; the advice unit
+  intersects it with the pins and refuses it whole when it is not
+  `azops`-owned and private, a link, malformed, or names a model the pins do
+  not. The settings can never add a model, a digest or the external route.
+- The prototype's 「反映した設定で試す」 (a trial run on the demo incident) is
+  not carried over: it needs a way to start advice outside the governed unit.
+
+オーナーの決定（2026-12-12, PR #580）:
+
+- Q1. `mio.settings.set` needs the logged-in session only, not a fresh
+  login, as D4: advice cannot reach enforcement, and the settings only
+  narrow the pins.
+- Q2. No 「反映した設定で試す」 button now; a trial is designed anew with the
+  model host in ADR-0030 slice 3.
+- Q3. A settings file naming a model outside the pins stays refused whole
+  (no model), never partly used.
+
 ## Consequences
 
 - AGENTS.md, CONTRIBUTING.md, ADR-0019 and ADR-0021 are amended in the same

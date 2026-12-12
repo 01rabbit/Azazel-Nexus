@@ -85,6 +85,8 @@ health:
 operator snapshots (each written by its own daemon or observer):
     Knowledge Lite (knowledge-lited): unavailable (snapshot_absent_or_refused); never read
     M.I.O. (mio-entryd): unavailable (snapshot_absent_or_refused); never read
+    M.I.O. advice (mio-advised): unavailable (snapshot_absent_or_refused); never read
+        advice only; the unit is off unless it is granted (ADR-0030 D7); nothing is shown
     unit states (units-observe): unavailable (snapshot_absent_or_refused); never read
     passive NOC (noc-observe): unavailable (snapshot_absent_or_refused); never read
     storage: measured

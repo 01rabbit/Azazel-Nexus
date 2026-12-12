@@ -70,6 +70,17 @@ With it went loop stage I4 (redirect to a decoy) and hardware gate HG-06.
   Anything beyond ADR-0029 needs its own ADR.
 - No unit may hold `CAP_SYS_ADMIN`, run as root beyond the activation
   controller, or name an AppArmor profile; `ServiceProfile` refuses each.
+  The one other root unit is the console re-commissioning helper
+  `azazel-recommission@.service`
+  ([ADR-0031](docs/adr/0031-console-recommissioning-signing.md) D2, owner
+  2026-12-12): one fixed program (`az-recommission-step %i`) whose only
+  argument is the instance name, checked against a fixed list of steps; no
+  shell, no other program, no `Exec*` line beside `ExecStart`, no
+  `[Install]`, no `CAP_SYS_ADMIN` or `CAP_NET_ADMIN`, no internet family,
+  and it never writes the systemd tree, the bootstrap overlay, the
+  once-claim or the grant markers. Only `azops` may start it, and only
+  those instances, by polkit. It holds no signing key. `ServiceProfile`
+  pins it whole and still refuses every other root unit; add no third.
 - Some older documents (notably `docs/IMPLEMENTATION_SPEC.md`) still describe
   Deception, remote inference or local model inference as a target. Those
   passages are retired, not pending work.
@@ -105,6 +116,14 @@ controller's stop authority over the broker.
   ([ADR-0028](docs/adr/0028-operator-console-operations.md)): an operator
   presses it, for a fixed list of Azazel units, through the operations
   service; the controller still stops nothing.
+  The second exception is the reboot of console re-commissioning
+  ([ADR-0031](docs/adr/0031-console-recommissioning-signing.md) D3, owner
+  2026-12-12): `azops` may ask login1 to reboot the machine
+  (`org.freedesktop.login1.reboot` and `reboot-multiple-sessions` by polkit;
+  not `reboot-ignore-inhibit`, not power-off), only within a run the
+  operator started and confirmed, only after the stage is recorded and this
+  boot's activation pass has run. It never starts or stops the activation
+  controller; one pass per boot stays the controller's own condition.
 - Approval retirement (a revoked operator's last granted approval) is the
   main pass's job now, not a separate root unit's; keep it there.
 - The readers and displays of those records were removed too (PR2b): the
@@ -190,6 +209,41 @@ the Mission Pack `model` kind.
 - M.I.O. advice is a premise of the product and is designed anew after first
   light ([ADR-0015](docs/adr/0015-after-first-light-linked-loop.md), direction
   only). Do not restore the removed code for it.
+
+**Exceptions for M.I.O. advice
+([ADR-0030](docs/adr/0030-linked-loop-fabric-protocol-mio-advice.md), accepted
+2026-12-12 by the owner; it supersedes ADR-0022).** They name two units and
+nothing wider:
+
+- `azazel-mio-advised.service` (account `azmioadvice`) asks M.I.O.'s
+  `AssistantCore` for advice on validated Edge incidents. M.I.O. writes every
+  prompt and validates every answer; Nexus writes none. Its records are
+  labelled `advice-only`, `authority: none`, and go only to its own ledger.
+  It is the one unit with an internet address family: `AF_INET` only, pinned
+  by name in `ServiceProfile` with `IPAddressAllow=localhost` beside
+  `IPAddressDeny=any`, for the model host on `127.0.0.1`; the runtime's one
+  egress module is its transport (`mio_model_transport.py`). A model is used
+  only when the root-owned pin file names it with its exact digest; otherwise
+  M.I.O.'s model-free path answers. The console's M.I.O. settings
+  (ADR-0028 D6 c, written by `az-opsd` as `azops`) may only narrow the pins:
+  fewer models, another order or none; never a model, a digest or a route
+  the pins do not allow. It reads the explainer's recent
+  snapshot from its own copy (`/var/lib/azazel/run/incident-recent-advice`)
+  through the read-only group `azincident-recent`; it is never a member of
+  `azazel-operator`.
+- `azazel-mio-modeld.service` (Ollama `v0.40.22` pinned by digest and
+  carried in the offline bundle, on `127.0.0.1`, account `azmiomodel`) is
+  the model host the ADR allows. It is not built yet (ADR-0030 slice 3) and
+  is not granted on the pilot until HG-05 is measured.
+- Still removed: the model fetcher, a model store with import and admission,
+  `Route.LOCAL` in the entry service, the explainer's slow lane,
+  `local_cognition`, `AF_INET6` for any unit, an external model route, and
+  every name the residue check refuses (`azmio`, `azazel-mio-locald`,
+  `/var/lib/azazel/mio`, `/var/lib/azazel/models`). Both units are governed
+  and off by default; neither runs during first light or HG-05.
+- The linked loop's records are Fabric records, admitted by
+  `loop_protocol` through `fabric_boundary`: unknown classes and versions are
+  refused, and no destination is an Edge path.
 
 ## Being removed next: do not extend
 

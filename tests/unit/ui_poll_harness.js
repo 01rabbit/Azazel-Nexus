@@ -32,7 +32,7 @@ const T = id => doc.getElementById(id).textContent;
 // The page's screens (ADR-0019). The environment may name others; the checks
 // themselves do not change.
 const env = process.env;
-const PANELS = (env.UI_PANELS || "integrated,soc,noc,loop,sustainment,recovery").split(",");
+const PANELS = (env.UI_PANELS || "integrated,soc,noc,loop,sustainment,recovery,mio").split(",");
 const OBS_PANELS = (env.UI_OBSERVATION_PANELS || "soc,noc").split(",");
 const SOC_PANEL = env.UI_SOC_PANEL || "soc";
 const LAYOUT_ON = env.UI_LAYOUT_ON || "全件をカードで表示";   // shown while the incident table is on
@@ -97,6 +97,26 @@ const res = {};
     view = () => ({ status: 503, body: {} });
     doc.hidden = false; listeners.visibilitychange(); await flush();
     res.failed_resume_poll_keeps_observation_unavailable = !verified() && !ready() && /更新停止/.test(T("conn"));
+    console.log(JSON.stringify(res)); return;
+  }
+  if (process.env.MODE === "mio_advice") {
+    // ADR-0030 D9: the selected incident's card shows its M.I.O. advice, advice only.
+    const find = (n, f) => { if (f(n)) return n; for (const c of n.children) { const r = find(c, f); if (r) return r; } return null; };
+    const panel = () => doc.getElementById("panel-" + SOC_PANEL);
+    const click = key => find(panel(), n => n.dataset && n.dataset.focusKey === key).ls.click();
+    const shows = (w) => panel().textContent.includes(w);
+    start(); await flush();
+    if (!TABLE_BY_DEFAULT) click("layout");
+    click("incident:inc-00000000000000b2");
+    res.model_label = shows("AI 助言（M.I.O. 経由・端末内モデル・未検証）") && shows("qwen3.5:2b");
+    res.advice_only = shows("助言のみ・判断は Edge と運用者");
+    res.unverified_listed = shows("入力に無い値があります") && shows("ポート 8443");
+    res.parts_shown = shows("仮説（M.I.O.・未検証）") && shows("M.I.O. が勧める確認") && shows("T1059");
+    res.no_done_words = !/contained|blocked|遮断しました|隔離しました|封じ込め/.test(panel().textContent);
+    click("incident:inc-00000000000000a1");
+    res.deterministic_label = shows("決定論の案内（M.I.O.・モデルなし）") && shows("モデルの固定ファイルが無い");
+    click("incident:inc-00000000000000c3");
+    res.none_yet = shows("このインシデントへの助言はまだありません");
     console.log(JSON.stringify(res)); return;
   }
   if (process.env.MODE === "soc_state") {

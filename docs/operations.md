@@ -707,28 +707,35 @@ The UI groups information by mission state rather than by internal service. Ever
 ### Operator console operations (`az-opsd`, ADR-0028)
 
 Status: **implemented, not verified.** Code and unit tests
-(`tests/unit/test_opsd.py`, `tests/unit/test_opsd_netroles.py`) only. Nothing
+(`tests/unit/test_opsd.py`, `tests/unit/test_opsd_netroles.py`,
+`tests/unit/test_opsd_bandwidth.py`, `tests/unit/test_opsd_recommission.py`)
+only. Nothing
 has run on a systemd host with polkit, with `CAP_NET_ADMIN` as `azops`, or on
-the target hardware; whether polkit, systemd, `ip` and `nft` allow and refuse
+the target hardware; whether polkit, systemd, `ip`, `nft` and `tc` allow and refuse
 exactly what is written here is a host's to show.
 
 [ADR-0028](adr/0028-operator-console-operations.md) lets the operator console
 perform a fixed set of operations. This build has the operations service,
-service restart, the access point's joining details and network role
-assignment; re-commissioning comes in a later PR.
+service restart, the access point's joining details, network role
+assignment, the bandwidth limits an operator sets, and re-commissioning
+with its root helper ([ADR-0031](adr/0031-console-recommissioning-signing.md),
+accepted 2026-12-12; [below](#console-re-commissioning-adr-0028-d6-b-adr-0031)).
 
 - **Service.** `azazel-opsd.service` runs `az-opsd` as `azops`: not root, no
   supplementary group, `CAP_NET_ADMIN` only (bounding and ambient, for the
   network roles), `AF_UNIX AF_NETLINK` only, the host's network namespace
   (no `PrivateNetwork=`, which would hide the interfaces), `IPAddressDeny=any`,
-  writing only `/var/lib/azazel/state/ops` (pinned by
+  writing only `/var/lib/azazel/state/ops` and, optionally, the M.I.O. settings leaf `/var/lib/azazel/state/mio-settings` (pinned by
   `hardening._check_ops_unit`; no other unit may hold `CAP_NET_ADMIN`). It is not governed and not enabled by the
   installer; `systemctl enable --now azazel-opsd.socket` makes it available,
-  and systemd starts it on the UI's first request. Only `az-ui` can reach the
+  and systemd starts it at boot (the socket wants it, for the bandwidth
+  limits) and otherwise on the UI's first request. Only `az-ui` can reach the
   socket ([operator UI](operator-ui.md#operations-adr-0028)).
 - **Verbs.** A fixed table: `service.restart`, `ap.details`, the read-only
-  `records.recent`, and `net.state`, `net.plan`, `net.apply`, `net.confirm`,
-  `net.rollback`. Each validates its arguments; there is no shell and no
+  `records.recent`, `net.state`, `net.plan`, `net.apply`, `net.confirm`,
+  `net.rollback`, `recommission.state`, `.start`, `.next`, `.payload`,
+  `.cancel`, `bw.state`, `bw.set`, and `mio.settings.state`,
+  `mio.settings.set`. Each validates its arguments; there is no shell and no
   free-form command or path.
 - **Service restart.** One unit from `ops_contract.RESTARTABLE_UNITS`: the
   intake, the explainer, Knowledge Lite, the M.I.O. entry and reference
@@ -741,6 +748,20 @@ assignment; re-commissioning comes in a later PR.
   whose grant marker for this boot is absent is refused (`not_granted`)
   before the bus; a masked unit is refused by systemd. The activation
   controller still stops nothing.
+- **A later start in the same boot.** Every governed unit has `Requires=`
+  on `azazel-activated.service`, and the controller exits after its pass.
+  So `systemctl start` of a governed unit, a `service.restart` here, or a
+  unit's own `Restart=` starts the controller again. While this boot's
+  recorded grant is in use (its markers, its pass summary and its ledger
+  record agree, and at least one of its units is running), that start
+  records `activation.earlier_pass_in_force`, sends READY and changes
+  nothing; the unit still starts only under its marker. Otherwise it runs
+  a full pass as before. A new decision needs a reboot. Before this
+  change, such a start ran a second full pass that met the running units,
+  ended in `RollbackFailed` and left every governed unit masked
+  ([design §10, M-5](activation-observe-baseline.md)); this was seen on the
+  pilot machine on 2026-12-12. *Implemented*, not yet run on the target
+  hardware.
 - **Access point details.** `az-opsd` reads `/etc/hostapd/azazel-gateway.conf`
   (root-owned regular file, no symbolic link) through group `azops`:
   `install.sh` sets an existing root-owned file to `root:azops 0640`. A file
@@ -800,6 +821,21 @@ assignment; re-commissioning comes in a later PR.
   an owner decision (ADR-0028 D3). Changing roles also leaves the signed
   commissioning behind: the gateway observation may stop until the node is
   commissioned again, and the plan says so.
+- **Re-commissioning** (D6 b, `ops_recommission`): see
+  [Console re-commissioning](#console-re-commissioning-adr-0028-d6-b-adr-0031).
+- **M.I.O. settings** (D6 c, `ops_mio`, unblocked by ADR-0030).
+  `mio.settings.set` (the session only; owner decision 2026-12-12) writes
+  `/var/lib/azazel/state/mio-settings/settings.json` (`azops`, 0640, in a
+  setgid `azops:azmioadvice 2750` directory the installer creates; `az-opsd`
+  has it as an optional write path): route `local` with one or two models the
+  root-owned pin file names, in the order to try them, or route `none`. It
+  carries no digest. The external route, a model the pins do not name, and
+  `local` without a loadable pin file are refused before anything is
+  written; the result record keeps the setting before and after. `az-opsd`
+  stays `azops` and cannot write the pin file. `mio.settings.state` (read-only,
+  not recorded) also reports whether this boot granted
+  `azazel-mio-advised.service` (its grant marker). See
+  [M.I.O. advice](mio-advice.md#the-operators-settings-adr-0028-d6-c).
 - **Nexus decides nothing.** The roles are exactly what the operator chose;
   nothing is proposed from an alert or another record, and the ruleset is a
   fixed template (CONTRIBUTING.md).
@@ -820,6 +856,221 @@ assignment; re-commissioning comes in a later PR.
   never written; only that the details were shown. A request with no result
   record means the service stopped in between. `az-opsd` verifies the chain at
   start and does not start on a broken one. The file has no rotation yet.
+
+### Bandwidth limits (ADR-0028 D6 d)
+
+Status: **implemented, not verified.** Unit tests with a fake `tc` only
+(`tests/unit/test_opsd_bandwidth.py`); no traffic has been shaped on a host,
+and whether these `tc` lines load, and hold traffic to the ceilings, under
+`CAP_NET_ADMIN` as `azops` is a host's to show.
+
+- **What it is** (D8). An operator names devices on the protected LAN and
+  gives each a user role (管理者, 運用者, 利用者, ゲスト, 制限付き); each role has
+  a download and an upload ceiling (kbit/s, 0 = none). Nexus applies exactly
+  that. It never sets or changes a limit by itself, never from an alert or
+  another record, and never stands in for Edge when Edge is degraded or
+  absent. Edge remains the only authority that restricts a source because
+  of what it did. A ceiling applies to each device of the role (the field
+  console prototype shared one download class per role). A device nobody
+  registered gets the default role: 利用者 (`user`) on a new node (owner
+  decision 2026-12-12), or another role or none if the operator chooses.
+  Until an operator saves something in the console, `az-opsd` applies
+  nothing; from then on the saved limits apply at every boot.
+- **Where it applies: `br0` only.** Download is an htb root `a28:` on
+  `br0`'s egress: one class per limited device, chosen by a `u32` match on
+  the address its DHCP lease gives now, a default class for the rest, and an
+  unlimited class that the node's own traffic to the LAN (the console, DNS,
+  DHCP) is sent to first. Upload is an `ingress` qdisc on `br0`: traffic to
+  the node's own address passes first, then one `u32` filter per limited
+  device polices its source address at the role's upload ceiling (drop over
+  the rate, burst 100 ms of the rate, at least 16 kB), and a last filter
+  polices everything else at the default role's ceiling when there is one.
+  IPv4 only: IPv6 traffic to the LAN goes to the default class, and IPv6
+  uploads are not policed. One `tc -batch -` per change, fixed lines built
+  from validated addresses and numbers; no shell, no nftables, no mark.
+- **Beside the decoy (ADR-0029).** The decoy's shaper owns the upstream's
+  egress root qdisc and refuses to start on a root it did not make. The
+  bandwidth limits never name the upstream: upload is policed where it
+  enters the node, on `br0`, before NAT, where the source is still the
+  device's address, so no class under the decoy's htb and no nftables mark
+  is needed and neither component can take over or delete the other's
+  qdisc. (The field console prototype marked packets with nftables and added
+  classes under the upstream's htb; on the pilot that had to be switched off
+  once the decoy owned the root.) On `br0` the same rule applies the other
+  way: a root qdisc that is neither a kernel default nor `a28:`, or an
+  ingress or clsact qdisc `az-opsd` did not add during this boot, is left
+  alone, and the console says the limits are not on (`qdisc_foreign`, or
+  `ingress_foreign`, where download is still applied). Retire the field
+  console prototype's own shaping on the pilot before using these limits,
+  or its `htb 1:` root on `br0` is refused this way.
+- **Device identity.** A device is recognised by the hardware address in
+  dnsmasq's lease file (`/var/lib/misc/dnsmasq.leases`, read-only), but no
+  hardware address leaves the function that reads it: the device's id is
+  HMAC-SHA256 over the address with a random key in
+  `/var/lib/azazel/state/ops/bandwidth.key` (0600), cut to 16 hex digits.
+  The settings (`bandwidth.json`, 0600: roles' ceilings, the default role,
+  each registered id with its name and role, whether paused), the ledger,
+  the console and the journal see only that id, the lease's address and the
+  host name the device announced. Whether the gateway's dnsmasq writes that
+  lease file on the pilot is to be checked (not verified).
+- **Following the leases.** Every 30 s between requests, and at once after
+  a change, `az-opsd` renders what the settings and the current leases ask
+  for; when that differs from what it applied this boot
+  (`bandwidth-applied.json`) or its qdiscs are gone, it removes its own
+  qdiscs and applies them again, and records an unattended `bw.set` with
+  `{"reason": "reconcile"}` (`bw_reapplied`). A check that finds everything
+  in place writes nothing; a lasting failure is recorded once.
+- **At boot.** `azazel-opsd.socket` has `Wants=azazel-opsd.service` (owner
+  decision 2026-12-12), so once an operator has enabled the socket,
+  `az-opsd` starts at boot and puts the saved limits on `br0` without a
+  console request. It is the same unprivileged service; no unit, account or
+  capability is added, and it does not depend on the activation pass. If
+  `br0`, its address or the lease file is not there yet, it retries every
+  30 s and records nothing for the first 300 s after boot.
+- **When they are not in force.** While `az-opsd` is not running (the
+  socket not enabled, or the service stopped by hand). While paused (**上限をすべて止める**):
+  `az-opsd` removes its own qdiscs and keeps the settings. To remove them by
+  hand: `sudo tc qdisc del dev br0 root` only if `tc qdisc show dev br0`
+  shows `htb a28:`, and `sudo tc qdisc del dev br0 ingress` only if the
+  ingress qdisc is `az-opsd`'s.
+- **Undo.** Every change is undone by choosing the earlier value and
+  pressing again, or by pausing. There is no automatic rollback: the node's
+  own traffic to the LAN is never limited, so a limit cannot cut the
+  operator off from the console.
+- **Ledger.** `bw.set` records its validated arguments (an opaque id, the
+  operator's name for the device and its role, ceilings, or `enabled`), and
+  in the result the status, a reason, the rendered digest and the number of
+  devices limited each way; never an address.
+
+### Console re-commissioning (ADR-0028 D6 b, ADR-0031)
+
+Status: **implemented, not verified.** Code and unit tests
+(`tests/unit/test_opsd_recommission.py`, `tests/unit/test_recommission_helper.py`,
+which runs a full and a renewal run end to end with the product's
+commissioning, activation and trust calls faked). Nothing has run on a
+systemd host with polkit, on the target hardware, or with a real signature;
+whether polkit, systemd and login1 allow and refuse exactly what is written
+here is a host's to show.
+
+- **The run.** `recommission.state`, `.start`, `.next`, `.payload` and
+  `.cancel` keep a run's stages in `/var/lib/azazel/state/ops/recommission.json`
+  (0600): `full` (draft, proposal, activation, install, two reboots,
+  Knowledge Lite, verify) or `renew` (activation, install, two reboots,
+  verify). `needed` means network roles were confirmed in the console after
+  the last re-commissioning `az-opsd` recorded as done; `az-opsd` cannot read
+  the signed record (encrypted, root) and does not compare against it. A
+  `full` run commissions exactly the roles confirmed there: external as
+  `wan`, internal as `protected_ap` for a radio and `protected_wired`
+  otherwise, unused as `skip`.
+- **The root helper** (ADR-0031 D2). `azazel-recommission@<step>.service`,
+  the second and last root unit, runs `/usr/libexec/azazel/az-recommission-step
+  <step>` with `<step>` one of `draft`, `proposal`, `activation`, `install`,
+  `knowledge`, `abandon`; the program refuses any other argv. `az-opsd`
+  writes the request to `/var/lib/azazel/state/ops/recommission-request.json`
+  (`azops`, 0600; roles, a SHA-256 and a signature as hex, nothing else)
+  and calls `StartUnit` of that one instance through a session that can send
+  nothing else. The polkit rule
+  `/usr/share/polkit-1/rules.d/49-azazel-recommission.rules` allows `azops`
+  to start exactly those six instances (and to reboot, below);
+  `50-azazel-opsd.rules` still refuses it every other unit action. The
+  helper writes its result and the payload copy for download into
+  `/run/azazel-recommission` (tmpfs, `root:azops 2750`), and `az-opsd`
+  reads the answer from its loop (`tick`) because a step can take longer
+  than one console request waits (up to 15 minutes; the card says the
+  stage is working). An answer whose token is not the request's is ignored.
+  The helper runs the product's own code in process: the commissioning
+  wizard with the console's roles (`az-nexus-commission commission
+  --gateway --operator LABEL --console-roles`, which reads
+  `/etc/azazel/commissioning/console-roles.json`, root 0600), `commission-review`,
+  `proposal-export` (the M.I.O. ceiling of the previous proposal, `CORE`
+  without one), `proposal-review --check-current-hardware`, `az-activation
+  generation-publish`, `request` (`approval_id console-RUN`, the next
+  sequence above the high-water floor, the policy's lease cap) and `install
+  --replace`, and `trust-enroll`. The console's press and confirmation stand
+  for the typed words; every verifier is the terminal procedure's. The
+  operator label is the one enrolled, unrevoked operator (today `owner`);
+  with none or more than one the helper refuses.
+- **What it moves, never deletes.** `draft` moves the previous draft,
+  proposal, their signatures, `lite-enrollment.json` and the reviewed
+  signature under `/etc/azazel/mio-profile/` into
+  `/etc/azazel/commissioning/archive-RUN/previous/`. A cancel before install
+  (`abandon`) moves what the run made into `archive-RUN/abandoned-N/` and
+  puts `previous/` back. A cancel after the activation stage leaves the
+  generation it published; the installed approval is unchanged. `knowledge`
+  moves the old Knowledge Lite trust root's contents into
+  `/var/lib/azazel/lite-trust.previous-RUN/` and enrolls the previous
+  request under the new commissioning digest. An administrator removes the
+  archives by hand when they are no longer needed.
+- **Signatures** (ADR-0031 D1). No signing key is on the node. Each signature
+  stage keeps only the payload's purpose, SHA-256 and size; the operator
+  downloads the payload (D6: never displayed), signs it on the workstation
+  with `tools/operator_sign.py`, which prints the signature as
+  `signature_hex`, and pastes that back. `az-opsd` accepts it only with the
+  SHA-256 it showed; the helper places it only for a payload with that
+  SHA-256, and the product's verifiers decide. A refused signature changes
+  nothing and the stage is offered again.
+- **Reboots** (ADR-0031 D3). A reboot stage starts only after this boot's
+  activation pass wrote `/run/azazel-activation/last-pass`; it records the
+  boot id and the press, and the next `tick` asks login1 for `Reboot` (polkit:
+  `org.freedesktop.login1.reboot` and `reboot-multiple-sessions` for `azops`,
+  not `reboot-ignore-inhibit`). If login1 refuses (an inhibitor, polkit, no
+  bus), the card says to restart the machine by hand. After the boot,
+  `az-opsd` (started by the console's next request) sees the new boot's
+  pass summary, finishes the stage and records that with no session. It
+  never starts the activation controller and relies on one pass per boot.
+- **Re-entry** (ADR-0031 D4, [commissioning §10](commissioning.md#10-closing-and-re-entering-commissioning)).
+  Local console (loopback), the login code, a login made in the last 15
+  minutes and the run state are the re-entry condition for console
+  re-commissioning. A run can be called off until the activation approval is
+  replaced.
+- **Ledger.** The stage, the payload SHA-256, the SHA-256 of the pasted
+  signature (not the signature), the helper's answer, the reboot request and
+  its answer; `verify` records the granted count and the withheld units with
+  their reasons from the pass summary.
+
+#### The prototype's seed (ADR-0031 D7)
+
+The field console prototype (`proto/field-console-netroles`) signs with the
+owner's seed kept on the node (`/etc/azazel/field-console/owner.seed`). Once
+a console re-commissioning has completed on the pilot with this build, the
+seed is removed from the pilot by hand, and the prototype's unit with it:
+
+```sh
+sudo systemctl disable --now azazel-field-recommission.service 2>/dev/null || true
+sudo shred -u /etc/azazel/field-console/owner.seed
+sudo test ! -e /etc/azazel/field-console/owner.seed && echo removed
+```
+
+The owner's key stays on the workstation. If the seed was ever copied
+elsewhere, treat the owner key as exposed and rotate it (enroll a new
+operator key, revoke `owner`).
+
+### Edge-directed decoy (ADR-0029)
+
+Status: **implemented, not verified.** Off by default and not part of first
+light. Four governed units (`azazel-decoy-shape`, `azazel-decoy`,
+`azazel-wan-suricata`, `azazel-decoy-evidence`) start only when the
+activation policy and the signed approval name them, on a node with a signed
+gateway path and a launchable Edge. Edge alone redirects; Nexus ships Edge's
+redirect policy as a file (`/etc/azazel/decoy/edge-redirect-policy.yaml`)
+and never asks Edge for anything. The decoy's records are under
+`/var/lib/azazel/decoy-records` and are removed after 30 days; its SSH
+host key is generated on first start under `/var/lib/azazel/decoy-state`.
+Parts,
+privileges and what is left for later PRs: [deception](deception.md).
+
+To see what a running decoy holds on the host:
+
+```
+sudo nft list table inet azazel_decoy
+tc qdisc show dev <wan-interface>
+cat /run/azazel-decoy-evidence/decoy-separation.json
+sudo ls /var/lib/azazel/decoy-records
+```
+
+Stopping `azazel-decoy-shape.service` removes the table and the WAN qdisc
+and stops the units that require it; the evidence file goes with its unit,
+so Edge refuses to redirect.
 
 ## Activating the integrated loop (observe baseline, #206)
 
@@ -1502,7 +1753,10 @@ sudo python3 -IS tools/retired_residue_live.py --live /
 ```
 
 `--live` also asks the running systemd (`systemctl show`) and the kernel's
-ruleset (`nft list tables`). The activation pass, at boot, checks the files,
+ruleset (`nft list tables`). The Edge-directed decoy of
+[ADR-0029](adr/0029-edge-directed-decoy.md) uses the same table name; its
+table is not residue, and the check tells the two apart by the table's
+comment and chains ([deception](deception.md#residue-d7)). The activation pass, at boot, checks the files,
 the running units' cgroups, the kernel's interfaces and AppArmor profiles,
 and the firewall configurations a loader would read; it does not run tools.
 

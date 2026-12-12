@@ -69,14 +69,21 @@ ACTIVATION_POLICY_SCHEMA = "azazel-nexus/activation-policy/v1"
 #: policy.
 ACTIVATION_UNIT_ALLOWLIST = (
     "azazel-auditd-loop.service",
+    # The Edge-directed decoy (ADR-0029 D8): named only by a policy and a
+    # lease that choose it; nothing grants it otherwise.
+    "azazel-decoy-evidence.service",
+    "azazel-decoy-shape.service",
+    "azazel-decoy.service",
     "azazel-edge-core.service",
     EDGE_GATEWAY_UNIT,
     "azazel-edge-intaked.service",
     "azazel-edge-probed.service",
     "azazel-incident-explaind.service",
     "azazel-knowledge-lited.service",
+    "azazel-mio-advised.service",
     "azazel-mio-entryd.service",
     "azazel-mio-referenced.service",
+    "azazel-wan-suricata.service",
 )
 
 #: §6.1: a boot-free approval lives at most 72 hours.

@@ -6,8 +6,9 @@
  * constructor is used anywhere (tests/unit/test_ui_serve.py checks this
  * file). The requests are GET of the read model, POST of login/logout and
  * the operations ADR-0028 allows (/api/ops/...): a restart of a unit from
- * the fixed list, the access point's joining details and the operations
- * record. The page itself performs nothing; az-opsd does, and decides.
+ * the fixed list, the access point's joining details, the operations
+ * record and the network role assignment (state, plan, apply, confirm,
+ * rollback). The page itself performs nothing; az-opsd does, and decides.
  *
  * The console launcher (packaging/console/azazel-nexus-console) opens this
  * page at #login=<code>. The fragment is never sent to the server; the page
@@ -31,7 +32,7 @@
      repaint keeps an open confirmation or a result; dropped with the view. */
   function freshOps() {
     return { confirm: null, busy: {}, results: {}, ap: null, apBusy: false, apResult: null, apSeq: 0, apTimer: null,
-      records: null, recSeq: 0 };
+      records: null, recSeq: 0, net: freshNet(), rc: freshRc(), bw: freshBw(), mio: freshMio() };
   }
 
   var LOGIN_ERRORS = {
@@ -2657,6 +2658,53 @@
     return node;
   }
 
+  /* M.I.O. advice for one incident (ADR-0030 D9), from the advice unit's
+     snapshot (the UI's copy). Advice only: the label says whether a model
+     answered or M.I.O.'s deterministic path did; M.I.O.'s sentences are shown
+     as written, as display text and never as instructions; ports and
+     addresses it wrote that its input does not carry are listed as
+     unverified. Nothing here says that anything was done. */
+  function mioAdviceBlock(row) {
+    var sec = section("mio_advice") || {};
+    var node = el("div", "block mio-advice");
+    node.appendChild(el("h4", null, "◇ M.I.O. 助言（助言のみ・判断は Edge と運用者）"));
+    var snap = sec.snapshot;
+    if (!snap || !Array.isArray(snap.advice)) {
+      add(node, el("p", "small", sec.status === undefined
+        ? "助言の状態は読み取りモデルにありません。"
+        : "助言の記録を読めません（" + text(reasonText(sec.reason_code)) + "）。M.I.O. 助言ユニットは、署名済みの許可が指定したときだけ動きます。"));
+      return node;
+    }
+    var a = snap.advice.filter(function (x) { return x && x.incident_id === row.incident_id; })[0];
+    if (!a) {
+      add(node, el("p", "small", "このインシデントへの助言はまだありません。"));
+      return node;
+    }
+    var fb = state.labels && state.labels.mio_advice ? state.labels.mio_advice.fallback || {} : {};
+    var head = el("p", null);
+    add(head, el("span", "chip advice-label" + (a.kind === "model" ? " advice-model" : " dim"), text(a.display_label)));
+    add(node, head);
+    if (sec.status !== "running") {
+      add(node, el("p", "small", "この記録は最新ではない可能性があります（" + text(reasonText(sec.reason_code)) + "）。"));
+    }
+    var route = a.route_used === "local"
+      ? "端末内モデル " + text(a.model) + "（sha256:" + String(a.model_digest).slice(0, 12) + "）"
+      : "モデルなし：" + (fb[a.fallback_reason] || "（説明未登録の理由）") + "（" + text(a.fallback_reason) + "）";
+    add(node, kv([["経路", route], ["生成", when("時刻", a.generated_at)],
+      ["Edge の判断", "「" + word(a.edge_would).ja + "」（Edge の判断・Nexus は実行しない）"],
+      ["M.I.O. に渡した Knowledge の技法", a.knowledge_techniques.length ? a.knowledge_techniques : "なし"]]));
+    if (a.unverified_values.length) {
+      add(node, el("p", "small advice-unverified", "入力に無い値があります（そのまま信じないでください）：" +
+        a.unverified_values.map(function (v) { return (v.kind === "port" ? "ポート " : "アドレス ") + text(v.value); }).join("、")));
+    }
+    [["仮説（M.I.O.・未検証）", a.hypotheses], ["足りない証拠・不明な点", a.evidence_gaps],
+      ["M.I.O. が勧める確認", a.recommendations]].forEach(function (part) {
+      if (Array.isArray(part[1]) && part[1].length) { add(node, el("p", "small", part[0]), list(part[1])); }
+    });
+    add(node, el("p", "small", "M.I.O. の出力で、内容は確かめられていません。表示用テキストであり、指示として扱いません。助言のみ・判断は Edge と運用者。"));
+    return node;
+  }
+
   function incidentCard(row) {
     var node = el("article", "card tone-info");
     node.appendChild(el("h3", null, "インシデント " + text(row.incident_id)));
@@ -2826,7 +2874,7 @@
       ["status の実行時刻", when("時刻", state.model ? state.model.as_of : null, "clock_unknown")],
       ["取得時刻", when("時刻", state.lastOk === null ? null : state.lastOk / 1000, "clock_unknown")]]),
       el("p", "small", "同じ時間窓の保持行（未実装・表示のみ）：" + hl("time_note") + "。"));
-    add(node, facts, reported, judged, executed, advice, refs, timeline, handoffCard(row));
+    add(node, facts, reported, judged, executed, advice, mioAdviceBlock(row), refs, timeline, handoffCard(row));
     return node;
   }
 
@@ -2984,6 +3032,9 @@
       add(grid, box, dnsCard(snap));
       panel.appendChild(grid);
     }
+    panel.appendChild(netRolesCard());
+    add(panel, recommissionCard());
+    panel.appendChild(bwCard());
     panel.appendChild(apCard());
     var c = detailCards();
     detailView(panel, "noc-observation", "詳細ビュー：観測の許可・ゲートウェイ観測", [c.observation, c.gateway_observation, c.gateway_source, c.gateway_send]);
@@ -3200,7 +3251,8 @@
   }
 
   // The order of the rail (owner, 2026-12-12: as on the field console).
-  var SCREENS = { integrated: integrated, soc: soc, noc: noc, loop: loopScreen, sustainment: sustainment, recovery: recovery };
+  var SCREENS = { integrated: integrated, soc: soc, noc: noc, loop: loopScreen, sustainment: sustainment, recovery: recovery,
+    mio: mioScreen };
 
   function originBanner() {
     var box = $("origin");
@@ -3234,7 +3286,11 @@
     var active = document.activeElement, focusKey = active && active.dataset && active.dataset.focusKey;
     var focusPanel = active && active.closest ? active.closest("[role=tabpanel]") : null;
     var focusPanelId = focusPanel && focusPanel.id;
+    // A text field keeps its caret across the periodic redraw (the device names, ADR-0028 D6 d).
+    var caret = active && typeof active.selectionStart === "number" && active.tagName === "INPUT" ?
+      [active.selectionStart, active.selectionEnd] : null;
     originBanner();
+    netBar();
     recordThroughput();
     Object.keys(SCREENS).forEach(function (name) {
       var panel = $("panel-" + name);
@@ -3245,7 +3301,7 @@
       }
     });
     if (focusKey && focusPanelId) {
-      Array.prototype.some.call($(focusPanelId).querySelectorAll("[data-focus-key]"), function (n) { if (n.dataset.focusKey === focusKey) { n.focus({preventScroll:true}); return true; } return false; });
+      Array.prototype.some.call($(focusPanelId).querySelectorAll("[data-focus-key]"), function (n) { if (n.dataset.focusKey === focusKey) { n.focus({preventScroll:true}); if (caret && n.setSelectionRange) { n.setSelectionRange(caret[0], caret[1]); } return true; } return false; });
     }
     if (window.scrollY !== keepY) { window.scrollTo(0, keepY); }
     var said = summary();
@@ -3265,7 +3321,9 @@
   var RECORDS_SHOWN = 10;
   var RECORDS_REFRESH_MS = 30000;
   var OPS_DONE = { restart_requested: "ok", ap_details_shown: "ok", records_read: "ok", demo_no_operations: "info",
-    done_not_recorded: "warn" };
+    done_not_recorded: "warn", net_state_read: "ok", net_plan_ready: "ok", net_plan_blocked: "warn", net_plan_changed: "warn",
+    net_pending: "warn", net_applied: "warn", net_confirmed: "ok", net_confirm_too_late: "warn", net_nothing_pending: "info",
+    net_rolled_back: "ok", net_reverted_by_reboot: "info" };
   var OPS_NO_SERVER = "UI サーバーに接続できなかったので、少し待ってからもう一度押してください。";
 
   function opsLabels() {
@@ -3514,6 +3572,1354 @@
     return box;
   }
 
+  /* Network roles (ADR-0028 D6 a, D7), a card on NOC. The operator picks a
+     role for each device; each change is checked by az-opsd at once
+     (net-plan, which changes nothing) and its errors and notes are shown in
+     Japanese. 反映 is one press and one confirmation; after it, 確定 and
+     元に戻す are one press each, beside a countdown to the moment az-opsd
+     undoes the change by itself. The page shows a device's label, kind and
+     interface name, never a hardware address. Role names and note sentences
+     come from labels.json (equal to the contract), not from the answer. */
+  var NET_REFRESH_MS = 30000;
+  var NET_RELOAD_MS = 5000;  // after the countdown ends, read the state again this soon
+  var NET_ROLES = ["external", "internal", "unused"];
+  var NET_KIND_JA = { "builtin-wired": "本体・有線", "usb-wired": "USB・有線", "builtin-wifi": "本体・無線", "usb-wifi": "USB・無線" };
+  var NET_GONE = "確定を待っていた変更はなくなりました（時間切れで自動で元に戻ったか、別の画面で確定か取り消しをしました）。上の割り当ては今の状態です。";
+  var NET_UNREADABLE = "確定を待っている変更の情報を読めないので、管理者に連絡してください。";
+
+  function freshNet() {
+    return { data: null, at: 0, loadResult: null, loadSeq: 0, roles: {}, touched: false,
+      plan: null, planKey: null, planResult: null, planBusy: false, planSeq: 0,
+      asking: false, busy: null, result: null, deadline: null, timer: null, clock: null,
+      barClock: null, hadPending: false, acted: false };
+  }
+
+  function netLabels() {
+    var o = state.labels && state.labels.ops;
+    return { notes: (o && o.net_notes) || {}, roles: (o && o.net_roles) || {} };
+  }
+
+  function has(obj, key) { return Object.prototype.hasOwnProperty.call(obj, key); }
+
+  function netRoleWord(role) { var r = netLabels().roles; return has(r, role) ? r[role] : "不明"; }
+
+  function netDevices() {
+    var d = state.ops.net.data;
+    return d && Array.isArray(d.devices) ? d.devices.filter(function (x) { return x && typeof x.interface === "string"; }) : [];
+  }
+
+  function netDevice(iface) { return netDevices().filter(function (x) { return x.interface === iface; })[0] || null; }
+
+  function deviceLabel(dev) { return dev && typeof dev.label === "string" && dev.label ? dev.label : "機器"; }
+
+  function netPending() {
+    var d = state.ops.net.data;
+    return d && d.pending && typeof d.pending === "object" ? d.pending : null;
+  }
+
+  function currentRoles() {
+    var d = state.ops.net.data;
+    return d && d.current_roles && typeof d.current_roles === "object" ? d.current_roles : {};
+  }
+
+  function copyRoles(roles) { var out = {}; Object.keys(roles).forEach(function (k) { out[k] = roles[k]; }); return out; }
+
+  function rolesKey(roles) { return JSON.stringify(Object.keys(roles).sort().map(function (k) { return [k, roles[k]]; })); }
+
+  function validPlan(d) { return !!d && typeof d.plan === "string" && Array.isArray(d.errors) && Array.isArray(d.warnings); }
+
+  function planReady() {
+    var n = state.ops.net;
+    return !!n.plan && !n.planBusy && n.planKey === rolesKey(n.roles) && n.plan.errors.length === 0 &&
+      !!n.planResult && n.planResult.code === "net_plan_ready" && !netPending();
+  }
+
+  /* Read on the first view and every 30 s on any screen, so the bar above
+     the screens follows the server's pending apply (confirmed elsewhere,
+     undone, expired), not this page's timer. */
+  function netStale() {
+    var n = state.ops.net;
+    return !n.busy && Date.now() - n.at > NET_REFRESH_MS;
+  }
+
+  /* The roles the selectors show: what the node runs now, until the operator
+     picks one; a device that appeared is added with its current role, one
+     that went away is dropped. */
+  function syncRoles() {
+    var n = state.ops.net, now = currentRoles(), roles = {};
+    netDevices().forEach(function (dev) {
+      var name = dev.interface;
+      roles[name] = n.touched && has(n.roles, name) ? n.roles[name] : NET_ROLES.indexOf(now[name]) >= 0 ? now[name] : "unused";
+    });
+    n.roles = roles;
+    if (n.planKey !== rolesKey(roles)) { n.plan = null; n.planKey = null; n.planResult = null; }
+  }
+
+  function loadNet() {
+    var epoch = state.epoch, seq = ++state.ops.net.loadSeq;
+    state.ops.net.at = Date.now();
+    request("GET", "/api/ops/net-state", null, null, OPS_TIMEOUT_MS).then(function (r) {
+      if (epoch !== state.epoch || seq !== state.ops.net.loadSeq) { return; }
+      if (r.status === 401) { showLogin(SESSION_ENDED); return; }
+      var n = state.ops.net, res = opsResult(r), d = r.data && r.data.data;
+      n.at = Date.now();
+      if (res.code !== "net_state_read" || !d || !Array.isArray(d.devices)) {
+        n.data = null; n.loadResult = res; n.deadline = null; armNetTimer(); repaint();
+        return;
+      }
+      var had = n.hadPending;
+      n.data = d; n.loadResult = null;
+      var p = netPending();
+      n.hadPending = !!p;
+      if (had && !p && !n.acted) { n.result = { code: null, text: NET_GONE, tone: "info", at: Date.now() }; }
+      if (!p) { n.acted = false; }
+      n.deadline = p && typeof p.remaining_seconds === "number" ? Date.now() + Math.max(0, p.remaining_seconds) * 1000 : null;
+      syncRoles();
+      armNetTimer();
+      repaint();
+    }, function () {
+      if (epoch !== state.epoch || seq !== state.ops.net.loadSeq) { return; }
+      state.ops.net.loadResult = opsNoServer();
+      repaint();
+    });
+  }
+
+  function pickRole(iface, role) {
+    var n = state.ops.net;
+    if (NET_ROLES.indexOf(role) < 0 || n.roles[iface] === role || n.busy) { return; }
+    n.roles[iface] = role;
+    n.touched = true;
+    n.result = null;
+    planNet();
+  }
+
+  /* net-plan changes nothing and is not recorded: it runs on every change and
+     on 確認. An answer for roles the operator has since changed is dropped. */
+  function planNet() {
+    var n = state.ops.net, epoch = state.epoch, seq = ++n.planSeq, roles = copyRoles(n.roles), key = rolesKey(roles);
+    n.planBusy = true; n.plan = null; n.planKey = null; n.planResult = null; n.asking = false;
+    repaint();
+    request("POST", "/api/ops/net-plan", { roles: roles }, state.csrf, OPS_TIMEOUT_MS).then(function (r) {
+      if (epoch !== state.epoch || seq !== state.ops.net.planSeq) { return; }
+      var m = state.ops.net;
+      m.planBusy = false;
+      if (r.status === 401) { showLogin(SESSION_ENDED); return; }
+      var res = opsResult(r), d = r.data && r.data.data;
+      m.planResult = res;
+      if ((res.code === "net_plan_ready" || res.code === "net_plan_blocked") && validPlan(d)) { m.plan = d; m.planKey = key; }
+      repaint();
+    }, function () {
+      if (epoch !== state.epoch || seq !== state.ops.net.planSeq) { return; }
+      state.ops.net.planBusy = false;
+      state.ops.net.planResult = opsNoServer();
+      repaint();
+    });
+  }
+
+  function netAct(kind) {
+    var n = state.ops.net;
+    if (n.busy || (kind === "apply" && !planReady())) { return; }
+    var epoch = state.epoch, roles = copyRoles(n.roles), key = rolesKey(roles), digest = kind === "apply" ? n.plan.plan : null;
+    n.busy = kind; n.asking = false; n.result = null;
+    repaint();
+    var call = kind === "apply" ? request("POST", "/api/ops/net-apply", { roles: roles, plan: digest }, state.csrf, OPS_TIMEOUT_MS)
+      : kind === "confirm" ? request("POST", "/api/ops/net-confirm", {}, state.csrf, OPS_TIMEOUT_MS)
+      : request("POST", "/api/ops/net-rollback", {}, state.csrf, OPS_TIMEOUT_MS);
+    call.then(function (r) {
+      if (epoch !== state.epoch) { return; }
+      var m = state.ops.net, d = r.data && r.data.data;
+      m.busy = null;
+      if (r.status === 401) { showLogin(SESSION_ENDED); return; }
+      var res = m.result = opsResult(r);
+      if (res.code === "demo_no_operations") { repaint(); return; }
+      if (kind === "apply" && (res.code === "net_plan_changed" || res.code === "net_plan_blocked") && validPlan(d)) {
+        m.plan = d; m.planKey = key; m.planResult = null;
+      }
+      if (kind === "apply" && res.code === "net_applied") {
+        var left = d && typeof d.remaining_seconds === "number" ? d.remaining_seconds : null;
+        m.touched = false; m.plan = null; m.planKey = null; m.planResult = null;
+        if (m.data) { m.data.pending = { roles: roles, remaining_seconds: left }; }
+        m.hadPending = true;
+        m.deadline = left === null ? null : Date.now() + left * 1000;
+        armNetTimer();
+      }
+      if (kind !== "apply" && res.code !== "login_again") { m.acted = true; }
+      if (kind !== "apply" && NET_SETTLED[res.code]) {
+        if (m.data) { m.data.pending = null; }
+        m.hadPending = false; m.deadline = null;
+        armNetTimer();
+      }
+      repaint();
+      loadNet();
+      loadRecords();
+      if (kind === "confirm") { loadRc(); }
+    }, function () {
+      if (epoch !== state.epoch) { return; }
+      state.ops.net.busy = null;
+      state.ops.net.result = opsNoServer();
+      repaint();
+    });
+  }
+
+  // Answers after which nothing is pending any more: the bar goes at once.
+  var NET_SETTLED = { net_confirmed: true, net_rolled_back: true, net_confirm_too_late: true, net_nothing_pending: true };
+
+  function netLeft() {
+    var n = state.ops.net;
+    return n.deadline === null ? null : Math.max(0, Math.ceil((n.deadline - Date.now()) / 1000));
+  }
+
+  function countdownText(left) {
+    if (left === null) { return "残り時間は不明"; }
+    var s = left % 60;
+    return "残り " + Math.floor(left / 60) + "分" + (s < 10 ? "0" : "") + s + "秒";
+  }
+
+  function rollbackWords(seconds) {
+    var s = typeof seconds === "number" && seconds > 0 ? seconds : 180;
+    return s % 60 === 0 ? s / 60 + " 分" : s + " 秒";
+  }
+
+  /* The countdown text is updated every second in place; the panels are
+     redrawn only every five. When it reaches zero, az-opsd undoes the change
+     by itself, and the state is read again shortly after. */
+  function armNetTimer() {
+    var n = state.ops.net;
+    if (n.timer) { clearTimeout(n.timer); n.timer = null; }
+    if (n.deadline === null) { return; }
+    n.timer = setTimeout(tickNet, 1000);
+  }
+
+  function tickNet() {
+    var n = state.ops.net;
+    n.timer = null;
+    if (n.deadline === null) { return; }
+    var left = netLeft();
+    if (n.clock) { n.clock.textContent = countdownText(left); }
+    if (n.barClock) { n.barClock.textContent = countdownText(left); }
+    if (left > 0) { n.timer = setTimeout(tickNet, 1000); return; }
+    repaint();
+    n.timer = setTimeout(loadNet, NET_RELOAD_MS);
+  }
+
+  function roleOptions(dev, ap, now) {
+    var options = dev.interface === ap ? ["internal"] : /wifi$/.test(String(dev.kind)) ? ["external", "unused"] : NET_ROLES.slice();
+    var keep = [state.ops.net.roles[dev.interface], now[dev.interface]];
+    keep.forEach(function (role) { if (NET_ROLES.indexOf(role) >= 0 && options.indexOf(role) < 0) { options.push(role); } });
+    return NET_ROLES.filter(function (role) { return options.indexOf(role) >= 0; });
+  }
+
+  function netDeviceList() {
+    var n = state.ops.net, d = n.data, now = currentRoles(), ap = d.ap_interface;
+    var devices = netDevices();
+    if (!devices.length) { return el("p", null, "物理的なネットワーク機器が見つかりませんでした。"); }
+    var ul = el("ul", "net-devices");
+    devices.forEach(function (dev) {
+      var name = dev.interface, chosen = n.roles[name], changed = chosen !== now[name];
+      var li = el("li", "net-device" + (changed ? " is-changed" : ""));
+      var who = el("div", "net-who");
+      add(who, el("strong", null, deviceLabel(dev)), el("span", "net-kind", NET_KIND_JA[dev.kind] || "種類不明"), el("code", "net-if", name));
+      var facts = [];
+      if (name === ap) { facts.push("アクセスポイントに使用中（この画面では変えられません）"); }
+      if (dev.management === true) { facts.push("いま管理の接続に使用中"); }
+      if (!/wifi$/.test(String(dev.kind))) {
+        if (dev.carrier === true) { facts.push("ケーブル接続あり"); } else if (dev.carrier === false) { facts.push("ケーブルなし"); }
+      }
+      facts.push("今の役割：" + netRoleWord(now[name]));
+      who.appendChild(el("span", "small", facts.join("・")));
+      var pick = el("label", "net-pick");
+      var sel = el("select", "net-role");
+      sel.dataset.focusKey = "net-role-" + name;
+      roleOptions(dev, ap, now).forEach(function (role) {
+        var o = el("option", null, netRoleWord(role));
+        o.value = role;
+        if (role === chosen) { o.selected = true; }
+        sel.appendChild(o);
+      });
+      sel.value = chosen;
+      sel.disabled = !!n.busy || name === ap;
+      sel.addEventListener("change", function () { pickRole(name, sel.value); });
+      add(pick, el("span", "sr-only", deviceLabel(dev) + " の"), el("span", "small", "役割"), sel);
+      add(li, who, pick, changed ? el("span", "net-change", netRoleWord(now[name]) + " → " + netRoleWord(chosen)) : null);
+      ul.appendChild(li);
+    });
+    return ul;
+  }
+
+  function noteLines(items) {
+    var notes = netLabels().notes;
+    return items.filter(function (x) { return x && typeof x.code === "string"; }).map(function (x) {
+      var dev = typeof x.interface === "string" ? netDevice(x.interface) : null;
+      var said = has(notes, x.code) ? notes[x.code] : "内容を読めない注意があります。";
+      return (dev ? deviceLabel(dev) + "：" : "") + said;
+    });
+  }
+
+  function noteList(title, items, tone) {
+    var lines = noteLines(items);
+    if (!lines.length) { return null; }
+    var box = el("div", "net-notes tone-" + tone);
+    var ul = el("ul");
+    lines.forEach(function (t) { ul.appendChild(el("li", null, t)); });
+    add(box, el("p", "net-notes-title", title), ul);
+    return box;
+  }
+
+  function netChanges(roles) {
+    var now = currentRoles();
+    return netDevices().filter(function (dev) { return roles[dev.interface] !== now[dev.interface]; }).map(function (dev) {
+      return deviceLabel(dev) + " を「" + netRoleWord(now[dev.interface]) + "」から「" + netRoleWord(roles[dev.interface]) + "」に";
+    });
+  }
+
+  function netPlanBox() {
+    var n = state.ops.net, box = el("div", "net-plan");
+    if (n.planBusy) {
+      box.appendChild(el("p", "op-busy", "反映してよいか確かめています…"));
+    } else if (n.plan && n.planKey === rolesKey(n.roles)) {
+      if (n.planResult) { box.appendChild(opResultLine(n.planResult)); }
+      add(box, noteList("反映できない点", n.plan.errors, "bad"), noteList("注意", n.plan.warnings, "warn"));
+      var steps = Array.isArray(n.plan.steps) ? n.plan.steps.filter(function (s) { return typeof s === "string"; }) : [];
+      if (steps.length) {
+        var more = el("details", "net-steps analyst-only");
+        more.open = !!state.open["net-steps"];
+        more.addEventListener("toggle", function () { state.open["net-steps"] = more.open; });
+        add(more, el("summary", null, "詳細：反映で実行する命令"), el("pre", "net-steps-list", steps.join("\n")));
+        box.appendChild(more);
+      }
+    } else {
+      if (n.planResult) { box.appendChild(opResultLine(n.planResult)); }
+      box.appendChild(el("p", "small", "役割を選ぶと、反映してよいかをここに表示します。"));
+    }
+    var actions = el("div", "op net-actions");
+    if (n.busy === "apply") {
+      actions.appendChild(el("p", "op-busy", "反映しています…"));
+    } else if (n.asking && planReady()) {
+      var changes = netChanges(n.roles), ask = el("div", "op-confirm");
+      add(ask, el("p", "op-ask", (changes.length ? "次のとおり変えます：" + changes.join("、") + "。" : "役割は今のままで、通信の規則だけを入れ直します。") +
+          "反映したあと " + rollbackWords(n.plan.rollback_seconds) + "以内に「確定」を押さなければ、自動で元の割り当てに戻ります。" +
+          "確定しても、装置を再起動すると前の割り当てに戻ります。"),
+        opButton("反映する", "primary", "net-apply-yes", function () { netAct("apply"); }),
+        opButton("やめる", null, "net-apply-no", function () { state.ops.net.asking = false; repaint(); }));
+      actions.appendChild(ask);
+    } else {
+      var again = opButton("確認", null, "net-plan", planNet);
+      again.disabled = n.planBusy;
+      actions.appendChild(again);
+      if (planReady()) {
+        actions.appendChild(opButton("反映", "primary op-press", "net-apply", function () { state.ops.net.asking = true; repaint(); }));
+      }
+    }
+    box.appendChild(actions);
+    return box;
+  }
+
+  function netPendingBox(p) {
+    var n = state.ops.net, box = el("div", "net-pending");
+    if (p.unreadable) {
+      box.appendChild(el("p", "banner bad", NET_UNREADABLE));
+    } else {
+      box.appendChild(el("p", "net-pending-title", "反映した割り当ては、まだ確定していません"));
+      var roles = p.roles && typeof p.roles === "object" ? p.roles : {};
+      var ul = el("ul", "net-pending-roles");
+      Object.keys(roles).sort().forEach(function (name) {
+        ul.appendChild(el("li", null, deviceLabel(netDevice(name)) + "：" + netRoleWord(roles[name])));
+      });
+      box.appendChild(ul);
+      var left = netLeft();
+      if (left === 0) {
+        box.appendChild(el("p", "net-countdown tone-warn", "時間切れのため、自動で元の割り当てに戻しています…"));
+      } else {
+        var clock = el("strong", "net-clock", countdownText(left));
+        n.clock = clock;
+        add(box, add(el("p", "net-countdown"), document.createTextNode("自動で元に戻るまで "), clock),
+          el("p", "small", "通信を確かめて、よければ「確定」を押してください。確定しても、装置を再起動すると前の割り当てに戻ります。"));
+      }
+    }
+    var actions = el("div", "op net-actions");
+    if (n.busy === "confirm") {
+      actions.appendChild(el("p", "op-busy", "確定しています…"));
+    } else if (n.busy === "rollback") {
+      actions.appendChild(el("p", "op-busy", "元に戻しています…"));
+    } else {
+      if (!p.unreadable) { actions.appendChild(opButton("確定", "primary op-press", "net-confirm", function () { netAct("confirm"); })); }
+      actions.appendChild(opButton("元に戻す", "op-press", "net-rollback", function () { netAct("rollback"); }));
+    }
+    box.appendChild(actions);
+    return box;
+  }
+
+  /* The bar above every screen while an apply waits for 確定 (owner,
+     2026-12-12): the countdown, 確定 (the same net-confirm call) and a way to
+     the NOC card. Drawn from the last net-state, so a reload restores it and
+     a saved fixture (no net-state) never shows it. */
+  function netBar() {
+    var bar = $("net-bar"), n = state.ops.net, p = netPending();
+    clear(bar);
+    n.barClock = null;
+    bar.hidden = !p;
+    if (!p) { return; }
+    var line = el("p", "net-bar-text");
+    if (p.unreadable) {
+      line.textContent = NET_UNREADABLE;
+    } else {
+      var left = netLeft();
+      var clock = el("strong", "net-bar-clock", left === 0 ? "元に戻しています…" : countdownText(left));
+      if (left !== 0) { n.barClock = clock; }
+      add(line, document.createTextNode("ネットワークの割り当てを確定待ち　"), clock);
+    }
+    bar.appendChild(line);
+    if (n.busy === "confirm") {
+      bar.appendChild(el("span", "op-busy", "確定しています…"));
+    } else if (n.busy === "rollback") {
+      bar.appendChild(el("span", "op-busy", "元に戻しています…"));
+    } else if (!p.unreadable) {
+      bar.appendChild(opButton("確定", "primary", "net-bar-confirm", function () { netAct("confirm"); }));
+    }
+    if (state.screen !== "noc") {
+      bar.appendChild(opButton("NOC で確かめる", null, "net-bar-noc", function () { selectTab("noc", true); }));
+    }
+  }
+
+  function netRolesCard() {
+    var n = state.ops.net, notes = netLabels().notes, p = netPending();
+    var box = el("article", "card wide net-card tone-" + (p ? "warn" : "info"));
+    n.clock = null;
+    add(box, el("h3", null, "ネットワークの役割"),
+      el("p", "small", "機器ごとに、外部（上流）・内部・使わないを選びます。選ぶとすぐ、反映してよいかを確かめて表示します。" +
+        "反映しても " + rollbackWords(n.data && n.data.rollback_seconds) + "以内に「確定」を押さなければ、自動で元に戻ります。"));
+    if (!n.data) {
+      box.appendChild(n.loadResult ? opResultLine(n.loadResult) : el("p", "op-busy", "機器の一覧を読み込んでいます…"));
+      return box;
+    }
+    if (n.data.edge_gateway_rules === true && has(notes, "edge_gateway_rules")) {
+      box.appendChild(el("p", "banner", "▲ " + notes.edge_gateway_rules));
+    }
+    if (p) {
+      box.appendChild(netPendingBox(p));
+    } else {
+      add(box, netDeviceList(), netPlanBox());
+    }
+    if (n.result) { box.appendChild(opResultLine(n.result)); }
+    if (n.loadResult) { box.appendChild(opResultLine(n.loadResult)); }
+    return box;
+  }
+
+  /* Re-commissioning (ADR-0028 D6 b, D7; ADR-0031 accepted), a card on NOC
+     below the network roles. It is drawn whenever its state was read. When
+     the roles confirmed here no longer match the signed commissioning
+     (az-opsd's "needed") it offers the full run; otherwise it says so and
+     offers renewing the activation approval alone (mode "renew"). Each stage is one press and one confirmation that says what
+     changes and how it is undone. A signature stage offers the payload as a
+     download with its SHA-256, and one field for the signature the operator
+     made on the workstation (tools/operator_sign.py); the node holds no key.
+     A stage the root helper runs answers later: the card says it is working
+     and reads again every few seconds. The server asks for each reboot
+     itself (login1) and continues after it; the card says so. */
+  var RC_REFRESH_MS = 30000;
+  var RC_WORKING_REFRESH_MS = 3000;
+  var RC_SIGNED_BY = { proposal: "commissioning", activation: "commissioning-proposal", install: "activation" };
+  var RC_PURPOSE_JA = { "commissioning": "構成の下書き", "commissioning-proposal": "構成の提案", "activation": "守りの承認" };
+  var RC_ASK = {
+    draft: "署名済みのコミッショニングを、この画面で確定したネットワークの役割で作り直します。管理用の端末での署名が 3 回と、装置の再起動が 2 回あります。承認を入れ替える前なら「取りやめる」で元の構成に戻せます。",
+    proposal: "貼った署名で下書きを確かめ、構成の提案を作ります。署名が合わなければ何も変えません。",
+    activation: "守りの承認を作ります。今の承認はまだ入れ替えません。",
+    install: "貼った署名で承認を確かめ、今の承認と入れ替えます。入れ替えたあとは取りやめられず、次の起動から新しい承認で動きます。",
+    reboot_1: "再起動の段に進みます。再起動のあいだこの画面は使えず、起動したらログインし直すと続きから進みます。",
+    reboot_2: "再起動の段に進みます。再起動のあいだこの画面は使えず、起動したらログインし直すと続きから進みます。",
+    knowledge: "知識（Knowledge Lite）の信頼を新しい構成に合わせて登録し直します。前の登録は消さずに残します。",
+    verify: "今回の起動で動かす許可が出たサービスを確かめて、組み直しを終えます。何も変えません。"
+  };
+  function rcRenewAsk(reboot) {
+    return "守りの承認を作り直し、今の承認と入れ替えます。ネットワークの役割と署名済みのコミッショニングは変えません。" +
+      "管理用の端末での署名が 1 回と、装置の再起動が 2 回あります（" +
+      (reboot === "automatic" ? "再起動は装置が自動で行います" : "再起動はこの画面の案内に従って手で行います") +
+      "）。承認を入れ替える前なら「取りやめる」で今の承認のまま元に戻せます。";
+  }
+  var RC_CANCEL_ASK = "組み直しを取りやめ、作りかけの構成を捨てて元の構成に戻します。今の承認はそのままです。";
+  var RC_HELPER_ABSENT = "この装置には組み直しの処理を実行する仕組みが入っていません。組み直しが必要なことを管理者に伝えてください。";
+  var RC_WORKING = "この段を処理しています。終わるまでこの画面のまま待ってください（数分かかることがあります）。";
+  var RC_REBOOTING = "装置を再起動します。起動したらログインし直すと、この画面が続きから進めます。数分たっても再起動しないときは、装置を再起動してください。";
+  var RC_BAD_SIGNATURE = "署名は 128 桁の 16 進数です。管理用の端末に表示された署名をそのまま貼ってください。";
+  var RC_WAIT_BOOT = "装置を再起動してください。起動したらログインし直すと、この画面が続きから進めます。";
+
+  function freshRc() {
+    return { data: null, at: 0, loadResult: null, loadSeq: 0, busy: null, asking: null, result: null, sig: "", payload: null };
+  }
+
+  function rcStale() {
+    var r = state.ops.rc, run = rcRun();
+    return !r.busy && Date.now() - r.at > (run && run.working ? RC_WORKING_REFRESH_MS : RC_REFRESH_MS);
+  }
+
+  function rcStageWord(name) {
+    var t = state.labels && state.labels.ops && state.labels.ops.recommission_stages;
+    return t && has(t, name) ? t[name] : "不明な段";
+  }
+
+  function loadRc() {
+    var epoch = state.epoch, seq = ++state.ops.rc.loadSeq;
+    state.ops.rc.at = Date.now();
+    request("GET", "/api/ops/recommission-state", null, null, OPS_TIMEOUT_MS).then(function (r) {
+      if (epoch !== state.epoch || seq !== state.ops.rc.loadSeq) { return; }
+      if (r.status === 401) { showLogin(SESSION_ENDED); return; }
+      var rc = state.ops.rc, res = opsResult(r), d = r.data && r.data.data;
+      rc.at = Date.now();
+      if (res.code !== "recommission_state_read" || !d || typeof d !== "object") { rc.data = null; rc.loadResult = res; repaint(); return; }
+      rc.data = d; rc.loadResult = null;
+      var run = rcRun();
+      if (!run || !run.awaiting || !rc.payload || rc.payload.sha256 !== run.awaiting.sha256) { rc.payload = null; }
+      repaint();
+    }, function () {
+      if (epoch !== state.epoch || seq !== state.ops.rc.loadSeq) { return; }
+      state.ops.rc.loadResult = opsNoServer();
+      repaint();
+    });
+  }
+
+  function rcRun() {
+    var d = state.ops.rc.data;
+    return d && d.run && typeof d.run === "object" ? d.run : null;
+  }
+
+  function rcRunning() { var run = rcRun(); return !!run && run.status === "running"; }
+
+  function rcSignature() { return String(state.ops.rc.sig || "").replace(/\s+/g, "").toLowerCase(); }
+
+  /* One press of a stage, after its confirmation. A signature stage sends
+     the pasted signature with the SHA-256 the card showed. */
+  function rcAct(kind, stage) {
+    var rc = state.ops.rc, run = rcRun();
+    if (rc.busy) { return; }
+    var body = {};
+    if (kind === "start") {
+      body = { mode: stage === "renew" ? "renew" : "full" };
+    } else if (kind === "next") {
+      body = { stage: stage };
+      if (RC_SIGNED_BY[stage] && run && run.awaiting && run.awaiting.purpose === RC_SIGNED_BY[stage]) {
+        var sig = rcSignature();
+        if (!/^[0-9a-f]{128}$/.test(sig)) { rc.asking = null; rc.result = { code: null, text: RC_BAD_SIGNATURE, tone: "bad", at: Date.now() }; repaint(); return; }
+        body = { stage: stage, signature: sig, payload_sha256: run.awaiting.sha256 };
+      }
+    }
+    var epoch = state.epoch;
+    rc.busy = kind; rc.asking = null; rc.result = null;
+    repaint();
+    var call = kind === "start" ? request("POST", "/api/ops/recommission-start", body, state.csrf, OPS_TIMEOUT_MS)
+      : kind === "cancel" ? request("POST", "/api/ops/recommission-cancel", body, state.csrf, OPS_TIMEOUT_MS)
+      : request("POST", "/api/ops/recommission-next", body, state.csrf, OPS_TIMEOUT_MS);
+    call.then(function (r) {
+      if (epoch !== state.epoch) { return; }
+      var m = state.ops.rc;
+      m.busy = null;
+      if (r.status === 401) { showLogin(SESSION_ENDED); return; }
+      m.result = opsResult(r);
+      if (m.result.code === "demo_no_operations") { repaint(); return; }
+      if (m.result.code !== "login_again" && m.result.code !== "recommission_signature_refused" &&
+          m.result.code !== "recommission_payload_changed") { m.sig = ""; }
+      repaint();
+      loadRc();
+      loadRecords();
+    }, function () {
+      if (epoch !== state.epoch) { return; }
+      state.ops.rc.busy = null;
+      state.ops.rc.result = opsNoServer();
+      repaint();
+    });
+  }
+
+  /* The payload to sign, saved as a file. Its showing is recorded by az-opsd. */
+  function rcPayload() {
+    var rc = state.ops.rc;
+    if (rc.busy) { return; }
+    var epoch = state.epoch;
+    rc.busy = "payload"; rc.result = null;
+    repaint();
+    request("POST", "/api/ops/recommission-payload", {}, state.csrf, OPS_TIMEOUT_MS).then(function (r) {
+      if (epoch !== state.epoch) { return; }
+      var m = state.ops.rc, d = r.data && r.data.data;
+      m.busy = null;
+      if (r.status === 401) { showLogin(SESSION_ENDED); return; }
+      var res = opsResult(r);
+      m.result = res;
+      if (res.code === "recommission_payload_ready" && d && typeof d.payload_base64 === "string" && /^[0-9a-f]{64}$/.test(String(d.payload_sha256))) {
+        m.payload = { sha256: d.payload_sha256, name: typeof d.file_name === "string" ? d.file_name : "payload.json" };
+        if (typeof Blob === "function" && typeof atob === "function" && typeof URL !== "undefined") {
+          var raw = atob(d.payload_base64), bytes = new Uint8Array(raw.length);
+          for (var i = 0; i < raw.length; i++) { bytes[i] = raw.charCodeAt(i); }
+          saveBlob(m.payload.name, bytes, "application/octet-stream");
+        } else {
+          m.result = { code: null, text: "このブラウザーではファイルを保存できないので、別のブラウザーで開き直してください。", tone: "bad", at: Date.now() };
+        }
+      }
+      repaint();
+      if (res.code !== "demo_no_operations") { loadRecords(); }
+    }, function () {
+      if (epoch !== state.epoch) { return; }
+      state.ops.rc.busy = null;
+      state.ops.rc.result = opsNoServer();
+      repaint();
+    });
+  }
+
+  function rcStageList(run) {
+    var ol = el("ol", "rc-stages");
+    (Array.isArray(run.stages) ? run.stages : []).forEach(function (st) {
+      if (!st || typeof st.name !== "string") { return; }
+      var mark = st.status === "done" ? "済" : st.status === "rebooting" ? "再起動待ち" : st.status === "working" ? "処理中" : st.name === run.current ? "次" : "未";
+      ol.appendChild(el("li", "rc-stage is-" + (st.status === "done" ? "done" : st.name === run.current ? "current" : "todo"),
+        mark + "　" + rcStageWord(st.name)));
+    });
+    return ol;
+  }
+
+  function rcSignBox(run) {
+    var rc = state.ops.rc, a = run.awaiting, box = el("div", "rc-sign");
+    add(box, el("p", null, "署名するもの：" + (RC_PURPOSE_JA[a.purpose] || "不明")),
+      kv([["SHA-256", el("code", "rc-digest", a.sha256)], ["署名の用途", el("code", null, a.purpose)]]),
+      el("p", "small", "保存したデータを管理用の端末へ移し、tools/operator_sign.py --purpose " + a.purpose +
+        " で署名してください（--expect-payload-sha256 には上の SHA-256 を指定）。表示された signature_hex の値（128 桁）を下に貼ります。"));
+    var save = opButton("署名用データを保存", "op-press", "rc-payload", rcPayload);
+    save.disabled = !!rc.busy;
+    box.appendChild(save);
+    if (rc.payload && rc.payload.sha256 === a.sha256) { box.appendChild(el("p", "small", "保存したファイル：" + rc.payload.name)); }
+    var label = el("label", "rc-sig");
+    var input = el("input", "rc-sig-input");
+    input.type = "text";
+    input.value = rc.sig || "";
+    input.dataset.focusKey = "rc-signature";
+    input.addEventListener("input", function () { state.ops.rc.sig = input.value; });
+    add(label, el("span", "small", "署名（16 進数）"), input);
+    box.appendChild(label);
+    return box;
+  }
+
+  function recommissionCard() {
+    var rc = state.ops.rc, d = rc.data, run = rcRun();
+    if (!d) { return null; }  // a load failure is said once, on the network roles card
+    var running = rcRunning();
+    var box = el("article", "card wide rc-card tone-" + (running || d.needed ? "warn" : "info"));
+    box.appendChild(el("h3", null, "守りの組み直し（再コミッショニング）"));
+    if (d.needed && typeof d.roles_confirmed_at === "string") {
+      box.appendChild(el("p", null, "ネットワークの役割を " + recordTime(d.roles_confirmed_at) +
+        " に確定したため、署名済みのコミッショニングと合わなくなっています。組み直すまで、ゲートウェイの観測が止まることがあります。"));
+    }
+    if (run && run.unreadable) {
+      box.appendChild(el("p", "banner bad", rcResultText("recommission_state_unreadable")));
+    } else if (running) {
+      box.appendChild(rcStageList(run));
+      var stage = run.current;
+      var actions = el("div", "op rc-actions");
+      if (run.waiting_for_boot) {
+        box.appendChild(el("p", "banner", d.reboot === "automatic" ? RC_REBOOTING : RC_WAIT_BOOT));
+      } else if (run.working) {
+        box.appendChild(el("p", "op-busy", RC_WORKING));
+      } else if (stage) {
+        if (RC_SIGNED_BY[stage] && run.awaiting && run.awaiting.purpose === RC_SIGNED_BY[stage]) { box.appendChild(rcSignBox(run)); }
+        if (rc.busy && rc.busy !== "payload") {
+          actions.appendChild(el("p", "op-busy", "進めています…"));
+        } else if (rc.asking === "next") {
+          var ask = el("div", "op-confirm");
+          add(ask, el("p", "op-ask", (stage === "activation" && run.mode === "full"
+              ? "貼った署名で提案を確かめ、守りの承認を作ります。今の承認はまだ入れ替えません。" : RC_ASK[stage] || "この段を進めます。")),
+            opButton("進める", "primary", "rc-next-yes", function () { rcAct("next", stage); }),
+            opButton("やめる", null, "rc-next-no", function () { state.ops.rc.asking = null; repaint(); }));
+          actions.appendChild(ask);
+        } else if (rc.asking === "cancel") {
+          var no = el("div", "op-confirm");
+          add(no, el("p", "op-ask", RC_CANCEL_ASK),
+            opButton("取りやめる", "primary", "rc-cancel-yes", function () { rcAct("cancel"); }),
+            opButton("続ける", null, "rc-cancel-no", function () { state.ops.rc.asking = null; repaint(); }));
+          actions.appendChild(no);
+        } else {
+          actions.appendChild(opButton("進める：" + rcStageWord(stage), "primary op-press", "rc-next", function () { state.ops.rc.asking = "next"; state.ops.rc.result = null; repaint(); }));
+          if (run.cancellable) { actions.appendChild(opButton("取りやめる", "op-press", "rc-cancel", function () { state.ops.rc.asking = "cancel"; repaint(); })); }
+        }
+      }
+      box.appendChild(actions);
+    } else if (!d.needed) {
+      box.appendChild(el("p", null, d.needed === false
+        ? (typeof d.roles_confirmed_at === "string"
+          ? "ネットワークの役割は " + recordTime(d.roles_confirmed_at) + " に確定したものが、署名済みのコミッショニングに反映済みです。"
+          : "この画面ではネットワークの役割を変えていないので、署名済みのコミッショニングを組み直す必要はありません。")
+        : "役割の変更の記録を読めなかったので、組み直しが必要かどうかはわかりません。"));
+      if (typeof d.last_completed_at === "string") { box.appendChild(el("p", "small", "前回の組み直しの完了：" + recordTime(d.last_completed_at))); }
+      if (d.helper !== "available") {
+        box.appendChild(el("p", "banner", rcResultText("recommission_helper_absent")));
+      } else if (d.net_pending) {
+        box.appendChild(el("p", null, rcResultText("net_pending")));
+      } else if (rc.busy) {
+        box.appendChild(el("p", "op-busy", "始めています…"));
+      } else if (rc.asking === "renew") {
+        var renew = el("div", "op-confirm");
+        add(renew, el("p", "op-ask", rcRenewAsk(d.reboot)),
+          opButton("更新を始める", "primary", "rc-renew-yes", function () { rcAct("start", "renew"); }),
+          opButton("やめる", null, "rc-renew-no", function () { state.ops.rc.asking = null; repaint(); }));
+        box.appendChild(renew);
+      } else {
+        box.appendChild(el("p", "small", "守りの承認だけを作り直すときは「承認を更新」を押します。"));
+        box.appendChild(opButton("承認を更新", "op-press", "rc-renew", function () { state.ops.rc.asking = "renew"; state.ops.rc.result = null; repaint(); }));
+      }
+    } else {
+      if (d.helper !== "available") {
+        box.appendChild(el("p", "banner", RC_HELPER_ABSENT));
+      } else if (d.net_pending) {
+        box.appendChild(el("p", null, rcResultText("net_pending")));
+      } else if (rc.busy) {
+        box.appendChild(el("p", "op-busy", "始めています…"));
+      } else if (rc.asking === "start") {
+        var go = el("div", "op-confirm");
+        add(go, el("p", "op-ask", RC_ASK.draft),
+          opButton("始める", "primary", "rc-start-yes", function () { rcAct("start"); }),
+          opButton("やめる", null, "rc-start-no", function () { state.ops.rc.asking = null; repaint(); }));
+        box.appendChild(go);
+      } else {
+        box.appendChild(opButton("組み直す", "primary op-press", "rc-start", function () { state.ops.rc.asking = "start"; state.ops.rc.result = null; repaint(); }));
+      }
+    }
+    if (rc.result) { box.appendChild(opResultLine(rc.result)); }
+    if (rc.loadResult) { box.appendChild(opResultLine(rc.loadResult)); }
+    return box;
+  }
+
+  function rcResultText(code) { var r = opsLabels().results; return has(r, code) ? r[code] : ""; }
+
+  /* Bandwidth limits (ADR-0028 D6 d, D8), a card on NOC. Standing settings an
+     operator chooses: each user role's download and upload ceiling, a role
+     and a name for each device on the protected LAN, and the role of a device
+     nobody registered. Each change is one press and one confirmation that
+     says what changes and how it is undone; 上限をすべて止める is the same.
+     Nexus never changes these by itself and never from an alert. Devices are
+     shown by the operator's name, the announced host name and the address
+     the DHCP lease gives now; never by a hardware address (az-opsd sends an
+     opaque id). Role names and reasons come from labels.json. */
+  var BW_REFRESH_MS = 30000;
+  var BW_PRESETS = [0, 256, 512, 1000, 2000, 5000, 10000, 20000, 50000, 100000];
+  var BW_ROLES = ["admin", "operator", "user", "guest", "restricted"];
+  var BW_DONE = { bw_state_read: "ok", bw_saved: "ok", bw_paused: "warn", bw_resumed: "ok", bw_saved_partly: "warn",
+    bw_reapplied: "ok" };
+
+  function freshBw() {
+    return { data: null, at: 0, loadResult: null, loadSeq: 0, ceilings: {}, defaultRole: undefined,
+      edits: {}, asking: null, busy: null, result: null };
+  }
+
+  function bwLabels() {
+    var o = state.labels && state.labels.ops;
+    return { roles: (o && o.bw_roles) || {}, notes: (o && o.bw_notes) || {} };
+  }
+
+  function bwRoleWord(role) {
+    if (role === null || role === undefined || role === "") { return "制限なし"; }
+    var r = bwLabels().roles;
+    return has(r, role) ? r[role] : "不明";
+  }
+
+  function rateWord(kbit) {
+    if (typeof kbit !== "number" || kbit <= 0) { return "制限なし"; }
+    return kbit % 1000 === 0 ? kbit / 1000 + " Mbps" : kbit + " kbps";
+  }
+
+  function bwSavedRoles() {
+    var d = state.ops.bw.data, out = {};
+    (d && Array.isArray(d.roles) ? d.roles : []).forEach(function (r) {
+      if (r && BW_ROLES.indexOf(r.id) >= 0 && typeof r.down_kbit === "number" && typeof r.up_kbit === "number") {
+        out[r.id] = { down_kbit: r.down_kbit, up_kbit: r.up_kbit };
+      }
+    });
+    return out;
+  }
+
+  function bwDevices() {
+    var d = state.ops.bw.data;
+    return d && Array.isArray(d.devices) ? d.devices.filter(function (x) { return x && typeof x.id === "string" && /^[0-9a-f]{16}$/.test(x.id); }) : [];
+  }
+
+  function bwDevice(id) { return bwDevices().filter(function (x) { return x.id === id; })[0] || null; }
+
+  function bwSavedDefault() { var d = state.ops.bw.data; return d && typeof d.default_role === "string" ? d.default_role : null; }
+
+  function bwCeiling(role) {
+    var b = state.ops.bw, saved = bwSavedRoles()[role];
+    return has(b.ceilings, role) ? b.ceilings[role] : saved;
+  }
+
+  function bwDefault() { var b = state.ops.bw; return b.defaultRole !== undefined ? b.defaultRole : bwSavedDefault(); }
+
+  function bwRoleChanges() {
+    var saved = bwSavedRoles(), out = {};
+    BW_ROLES.forEach(function (role) {
+      var now = bwCeiling(role), was = saved[role];
+      if (now && was && (now.down_kbit !== was.down_kbit || now.up_kbit !== was.up_kbit)) { out[role] = { down_kbit: now.down_kbit, up_kbit: now.up_kbit }; }
+    });
+    return out;
+  }
+
+  function bwDeviceEdit(dev) {
+    var e = state.ops.bw.edits[dev.id];
+    var role = e && has(e, "role") ? e.role : dev.registered ? dev.role : "";
+    var name = e && has(e, "name") ? e.name : typeof dev.name === "string" ? dev.name : "";
+    return { role: role, name: name };
+  }
+
+  function bwDeviceChanged(dev) {
+    var e = bwDeviceEdit(dev);
+    if (!e.role) { return false; }
+    return !dev.registered || e.role !== dev.role || e.name.trim() !== (dev.name || "");
+  }
+
+  function bwDeviceWord(dev) {
+    var name = dev && typeof dev.name === "string" && dev.name ? dev.name : dev && typeof dev.host === "string" && dev.host ? dev.host : "名前のない端末";
+    return "「" + name + "」" + (dev && typeof dev.address === "string" ? "（" + dev.address + "）" : "");
+  }
+
+  function bwRoleCeilingWords(role) {
+    if (!role) { return "制限なし"; }
+    var c = bwSavedRoles()[role];
+    return c ? "下り " + rateWord(c.down_kbit) + "・上り " + rateWord(c.up_kbit) : "上限不明";
+  }
+
+  function bwStale() { var b = state.ops.bw; return !b.busy && Date.now() - b.at > BW_REFRESH_MS; }
+
+  function bwResult(r) {
+    var res = opsResult(r);
+    if (BW_DONE[res.code]) { res.tone = BW_DONE[res.code]; }
+    return res;
+  }
+
+  function loadBw() {
+    var epoch = state.epoch, seq = ++state.ops.bw.loadSeq;
+    state.ops.bw.at = Date.now();
+    request("GET", "/api/ops/bw-state", null, null, OPS_TIMEOUT_MS).then(function (r) {
+      if (epoch !== state.epoch || seq !== state.ops.bw.loadSeq) { return; }
+      if (r.status === 401) { showLogin(SESSION_ENDED); return; }
+      var b = state.ops.bw, res = bwResult(r), d = r.data && r.data.data;
+      b.at = Date.now();
+      if (res.code !== "bw_state_read" || !d || !Array.isArray(d.devices) || !Array.isArray(d.roles)) {
+        b.data = null; b.loadResult = res; repaint();
+        return;
+      }
+      b.data = d; b.loadResult = null;
+      Object.keys(b.edits).forEach(function (id) { if (!bwDevice(id)) { delete b.edits[id]; } });
+      repaint();
+    }, function () {
+      if (epoch !== state.epoch || seq !== state.ops.bw.loadSeq) { return; }
+      state.ops.bw.loadResult = opsNoServer();
+      repaint();
+    });
+  }
+
+  function bwAct(kind, id) {
+    var b = state.ops.bw;
+    if (b.busy) { return; }
+    var body;
+    if (kind === "roles") {
+      body = {};
+      var changes = bwRoleChanges();
+      if (Object.keys(changes).length) { body.roles = changes; }
+      if (bwDefault() !== bwSavedDefault()) { body.default_role = bwDefault(); }
+      if (!Object.keys(body).length) { return; }
+    } else if (kind === "device") {
+      var dev = bwDevice(id), e = dev && bwDeviceEdit(dev);
+      if (!dev || !e.role) { return; }
+      body = { devices: {} };
+      body.devices[id] = { name: e.name.trim(), role: e.role };
+    } else if (kind === "forget") {
+      body = { devices: {} };
+      body.devices[id] = null;
+    } else {
+      body = { enabled: kind === "resume" };
+    }
+    var epoch = state.epoch;
+    b.busy = kind === "device" || kind === "forget" ? kind + ":" + id : kind;
+    b.asking = null; b.result = null;
+    repaint();
+    request("POST", "/api/ops/bw-set", body, state.csrf, OPS_TIMEOUT_MS).then(function (r) {
+      if (epoch !== state.epoch) { return; }
+      var m = state.ops.bw;
+      m.busy = null;
+      if (r.status === 401) { showLogin(SESSION_ENDED); return; }
+      var res = m.result = bwResult(r);
+      if (res.code === "demo_no_operations") { repaint(); return; }
+      var done = res.code === "bw_saved" || res.code === "bw_saved_partly" || res.code === "bw_saved_not_applied";
+      if (done && kind === "roles") { m.ceilings = {}; m.defaultRole = undefined; }
+      if (done && (kind === "device" || kind === "forget")) { delete m.edits[id]; }
+      repaint();
+      loadBw();
+      loadRecords();
+    }, function () {
+      if (epoch !== state.epoch) { return; }
+      state.ops.bw.busy = null;
+      state.ops.bw.result = opsNoServer();
+      repaint();
+    });
+  }
+
+  function bwAsk(key, words, yes, onYes) {
+    var ask = el("div", "op-confirm");
+    add(ask, el("p", "op-ask", words),
+      opButton(yes, "primary", "bw-yes-" + key, onYes),
+      opButton("やめる", null, "bw-no-" + key, function () { state.ops.bw.asking = null; repaint(); }));
+    return ask;
+  }
+
+  function rateSelect(key, value, label, onPick) {
+    var sel = el("select", "net-role bw-rate");
+    sel.dataset.focusKey = key;
+    var options = BW_PRESETS.slice();
+    if (typeof value === "number" && options.indexOf(value) < 0) { options.push(value); options.sort(function (a, b) { return a - b; }); }
+    options.forEach(function (kbit) {
+      var o = el("option", null, rateWord(kbit));
+      o.value = String(kbit);
+      if (kbit === value) { o.selected = true; }
+      sel.appendChild(o);
+    });
+    sel.value = String(value);
+    sel.disabled = !!state.ops.bw.busy;
+    sel.addEventListener("change", function () { onPick(Number(sel.value)); });
+    return add(el("label", "bw-field"), el("span", "sr-only", label), sel);
+  }
+
+  function roleSelect(key, value, label, withNone, onPick) {
+    var sel = el("select", "net-role bw-role");
+    sel.dataset.focusKey = key;
+    (withNone ? [""] : []).concat(BW_ROLES).forEach(function (role) {
+      var o = el("option", null, role === "" ? (withNone === true ? "制限なし" : withNone) : bwRoleWord(role));
+      o.value = role;
+      if (role === (value || "")) { o.selected = true; }
+      sel.appendChild(o);
+    });
+    sel.value = value || "";
+    sel.disabled = !!state.ops.bw.busy;
+    sel.addEventListener("change", function () { onPick(sel.value); });
+    return add(el("label", "bw-field"), el("span", "sr-only", label), sel);
+  }
+
+  function bwRolesBox() {
+    var b = state.ops.bw, saved = bwSavedRoles(), box = el("div", "bw-roles");
+    box.appendChild(el("p", "net-notes-title", "役割ごとの上限（端末 1 台あたり）"));
+    var ul = el("ul", "net-devices");
+    BW_ROLES.forEach(function (role) {
+      var c = bwCeiling(role), was = saved[role];
+      if (!c || !was) { return; }
+      var changed = c.down_kbit !== was.down_kbit || c.up_kbit !== was.up_kbit;
+      var li = el("li", "net-device" + (changed ? " is-changed" : ""));
+      var pick = el("div", "net-pick");
+      add(pick, el("span", "small", "下り"), rateSelect("bw-down-" + role, c.down_kbit, bwRoleWord(role) + " の下りの上限", function (v) {
+        state.ops.bw.ceilings[role] = { down_kbit: v, up_kbit: bwCeiling(role).up_kbit }; state.ops.bw.result = null; repaint();
+      }), el("span", "small", "上り"), rateSelect("bw-up-" + role, c.up_kbit, bwRoleWord(role) + " の上りの上限", function (v) {
+        state.ops.bw.ceilings[role] = { down_kbit: bwCeiling(role).down_kbit, up_kbit: v }; state.ops.bw.result = null; repaint();
+      }));
+      add(li, el("strong", null, bwRoleWord(role)), pick);
+      ul.appendChild(li);
+    });
+    var dli = el("li", "net-device" + (bwDefault() !== bwSavedDefault() ? " is-changed" : ""));
+    var dpick = el("div", "net-pick");
+    add(dpick, el("span", "small", "役割"), roleSelect("bw-default", bwDefault(), "登録していない端末の役割", true, function (v) {
+      state.ops.bw.defaultRole = v === "" ? null : v; state.ops.bw.result = null; repaint();
+    }));
+    add(dli, el("strong", null, "登録していない端末"), dpick);
+    ul.appendChild(dli);
+    box.appendChild(ul);
+    var changes = bwRoleChanges(), defaultChanged = bwDefault() !== bwSavedDefault();
+    var actions = el("div", "op net-actions");
+    if (b.busy === "roles") {
+      actions.appendChild(el("p", "op-busy", "反映しています…"));
+    } else if (b.asking === "roles" && (Object.keys(changes).length || defaultChanged)) {
+      var words = Object.keys(changes).map(function (role) {
+        return "「" + bwRoleWord(role) + "」を下り " + rateWord(saved[role].down_kbit) + "・上り " + rateWord(saved[role].up_kbit) +
+          " から下り " + rateWord(changes[role].down_kbit) + "・上り " + rateWord(changes[role].up_kbit) + " に";
+      });
+      if (defaultChanged) { words.push("登録していない端末を「" + bwRoleWord(bwSavedDefault()) + "」から「" + bwRoleWord(bwDefault()) + "」に"); }
+      actions.appendChild(bwAsk("roles", "次のとおり変えて、すぐに反映します：" + words.join("、") + "。上限は端末 1 台ごとにかかります。" +
+        "戻すには、前の値を選んでもう一度反映してください。このコンソールとの通信は制限しません。", "反映する", function () { bwAct("roles"); }));
+    } else if (Object.keys(changes).length || defaultChanged) {
+      add(actions, opButton("上限を反映", "primary op-press", "bw-roles-apply", function () { state.ops.bw.asking = "roles"; repaint(); }),
+        opButton("選び直す", null, "bw-roles-reset", function () { state.ops.bw.ceilings = {}; state.ops.bw.defaultRole = undefined; repaint(); }));
+    }
+    box.appendChild(actions);
+    return box;
+  }
+
+  function bwDeviceList() {
+    var b = state.ops.bw, devices = bwDevices(), box = el("div", "bw-devices");
+    box.appendChild(el("p", "net-notes-title", "LAN の端末"));
+    if (!devices.length) {
+      box.appendChild(el("p", null, "アドレスを割り当てた端末はまだありません。"));
+      return box;
+    }
+    var ul = el("ul", "net-devices");
+    devices.forEach(function (dev) {
+      var e = bwDeviceEdit(dev), changed = bwDeviceChanged(dev), id = dev.id;
+      var li = el("li", "net-device" + (changed ? " is-changed" : ""));
+      var who = el("div", "net-who");
+      var facts = [];
+      if (typeof dev.host === "string" && dev.host) { facts.push("名乗り：" + dev.host); }
+      facts.push(typeof dev.address === "string" ? "アドレス " + dev.address : "いまは接続していません");
+      facts.push(dev.registered ? "今の役割：" + bwRoleWord(dev.role) + "（" + bwRoleCeilingWords(dev.role) + "）"
+        : "未登録：" + bwRoleWord(dev.role) + "（" + bwRoleCeilingWords(dev.role) + "）");
+      add(who, el("strong", null, dev.registered && dev.name ? dev.name : dev.host || "名前のない端末"), el("span", "small", facts.join("・")));
+      var pick = el("div", "net-pick");
+      var name = el("input", "net-role bw-name");
+      name.type = "text";
+      name.maxLength = 32;
+      name.value = e.name;
+      name.placeholder = "名前（例：受付の PC）";
+      name.dataset.focusKey = "bw-name-" + id;
+      name.disabled = !!b.busy;
+      name.addEventListener("input", function () {
+        var x = state.ops.bw.edits[id] || (state.ops.bw.edits[id] = {});
+        x.name = name.value;
+        if (!has(x, "role")) { x.role = bwDeviceEdit(dev).role; }
+      });
+      name.addEventListener("change", function () { repaint(); });
+      add(pick, add(el("label", "bw-field"), el("span", "sr-only", bwDeviceWord(dev) + " の名前"), name), roleSelect("bw-dev-" + id, e.role, bwDeviceWord(dev) + " の役割", dev.registered ? false : "役割を選ぶ", function (v) {
+        var x = state.ops.bw.edits[id] || (state.ops.bw.edits[id] = {});
+        x.role = v; if (!has(x, "name")) { x.name = bwDeviceEdit(dev).name; }
+        state.ops.bw.result = null; repaint();
+      }));
+      add(li, who, pick);
+      var actions = el("div", "op net-actions");
+      if (b.busy === "device:" + id || b.busy === "forget:" + id) {
+        actions.appendChild(el("p", "op-busy", "反映しています…"));
+      } else if (b.asking === "device:" + id && changed) {
+        var nameWord = e.name.trim() ? "名前を「" + e.name.trim() + "」、" : "";
+        actions.appendChild(bwAsk("device-" + id, bwDeviceWord(dev) + " を、" + nameWord + "役割を「" + bwRoleWord(e.role) + "」（" +
+          bwRoleCeilingWords(e.role) + "）にして、すぐに反映します。戻すには、前の役割を選んでもう一度「変更」を押してください。",
+          "変更する", function () { bwAct("device", id); }));
+      } else if (b.asking === "forget:" + id && dev.registered) {
+        actions.appendChild(bwAsk("forget-" + id, bwDeviceWord(dev) + " の登録を外して、登録していない端末と同じ扱い（" +
+          bwRoleWord(bwSavedDefault()) + "・" + bwRoleCeilingWords(bwSavedDefault()) + "）にします。戻すには、もう一度役割を選んで「変更」を押してください。",
+          "登録を外す", function () { bwAct("forget", id); }));
+      } else {
+        if (changed) { actions.appendChild(opButton("変更", "primary op-press", "bw-dev-apply-" + id, function () { state.ops.bw.asking = "device:" + id; repaint(); })); }
+        if (dev.registered && !changed) { actions.appendChild(opButton("登録を外す", "op-press", "bw-forget-" + id, function () { state.ops.bw.asking = "forget:" + id; repaint(); })); }
+      }
+      if (actions.children.length) { li.appendChild(actions); }
+      ul.appendChild(li);
+    });
+    box.appendChild(ul);
+    return box;
+  }
+
+  function bwStatusLine(d) {
+    var notes = bwLabels().notes;
+    if (d.enabled === false) { return el("p", "banner", "帯域の上限は止めています（設定は残っています）。"); }
+    if (typeof d.reason === "string" && has(notes, d.reason)) { return el("p", "banner", "▲ " + notes[d.reason]); }
+    if (d.in_force === true) { return el("p", "small", "保存した上限を、いまかけています。端末のアドレスが変わると " + (d.reconcile_seconds || 30) + " 秒ほどで追従します。"); }
+    if (d.limits === true) { return el("p", "small", "保存した上限を、まもなくかけ直します。"); }
+    return el("p", "small", "いまは、どの端末にも上限をかけていません。");
+  }
+
+  function bwCard() {
+    var b = state.ops.bw, d = b.data;
+    var box = el("article", "card wide bw-card tone-info");
+    add(box, el("h3", null, "帯域の上限（端末と役割）"),
+      el("p", "small", "保護側の LAN の端末に役割を決めると、その役割の下り・上りの上限が端末 1 台ごとにかかります。" +
+        "上限は運用者が決める設定で、警報などから自動で変わることはありません。不審な通信を止めるのは Edge です。"));
+    if (!d) {
+      box.appendChild(b.loadResult ? opResultLine(b.loadResult) : el("p", "op-busy", "端末の一覧を読み込んでいます…"));
+      return box;
+    }
+    box.appendChild(bwStatusLine(d));
+    add(box, bwDeviceList(), bwRolesBox());
+    var actions = el("div", "op net-actions");
+    if (b.busy === "pause" || b.busy === "resume") {
+      actions.appendChild(el("p", "op-busy", b.busy === "pause" ? "止めています…" : "再開しています…"));
+    } else if (b.asking === "pause" && d.enabled !== false) {
+      actions.appendChild(bwAsk("pause", "すべての端末の帯域の上限を、すぐに止めます。設定は残り、「上限を再開」を押すと元に戻ります。", "止める", function () { bwAct("pause"); }));
+    } else if (b.asking === "resume" && d.enabled === false) {
+      actions.appendChild(bwAsk("resume", "保存してある帯域の上限を、すべての端末にもう一度かけます。止めるには「上限をすべて止める」を押してください。", "再開する", function () { bwAct("resume"); }));
+    } else if (d.enabled === false) {
+      actions.appendChild(opButton("上限を再開", "primary op-press", "bw-resume", function () { state.ops.bw.asking = "resume"; repaint(); }));
+    } else if (d.configured === true) {
+      actions.appendChild(opButton("上限をすべて止める", "op-press", "bw-pause", function () { state.ops.bw.asking = "pause"; repaint(); }));
+    }
+    box.appendChild(actions);
+    if (b.result) { box.appendChild(opResultLine(b.result)); }
+    return box;
+  }
+
+  /* M.I.O. settings (ADR-0028 D6 c, ADR-0030), its own screen as on the field
+     console. The operator picks how M.I.O. advice may use a model: the
+     on-device model with the pinned models in the order to try them, or no
+     model. The external route is shown and cannot be chosen. 反映 is one
+     press and one confirmation that says what changes and how to undo it;
+     az-opsd writes the operator's settings, which only narrow the root-owned
+     pins (the allowlist and the digests stay with the administrator). The
+     state card says plainly when the advice unit is not granted and that the
+     model host is not in this build: the screen still works and says so. */
+  var MIO_REFRESH_MS = 30000;
+  var MIO_ROUTE_JA = { local: "端末内モデル", none: "モデルなし" };
+  var MIO_AUTHORITY = "どの設定でも、判断と遮断は Edge だけが行います。M.I.O. は助言だけを出し、モデルへは必ず M.I.O. を通ります。";
+  var MIO_HOST_ABSENT = "この版にはまだありません。HG-05（Core の余裕の測定）が済むまで動かす許可を出しません。それまでは端末内モデルを選んでも、モデルなしの案内になります。";
+
+  function freshMio() {
+    return { data: null, at: 0, loadResult: null, loadSeq: 0, route: null, models: [], touched: false,
+      asking: false, busy: false, result: null };
+  }
+
+  function mioStale() { var m = state.ops.mio; return !m.busy && Date.now() - m.at > MIO_REFRESH_MS; }
+
+  function mioPinned() {
+    var d = state.ops.mio.data;
+    return d && d.pins && d.pins.state === "loaded" && Array.isArray(d.pins.models)
+      ? d.pins.models.filter(function (m) { return m && typeof m.name === "string"; }) : [];
+  }
+
+  function mioAllowed() {
+    var d = state.ops.mio.data;
+    return d && Array.isArray(d.allowed_models) ? d.allowed_models.filter(function (n) { return typeof n === "string"; }) : [];
+  }
+
+  /* What the advice unit uses now: the baseline the form starts from and
+     returns to with 今の設定に戻す. */
+  function mioBaseline() {
+    var e = state.ops.mio.data && state.ops.mio.data.effective;
+    if (e && e.route === "local" && Array.isArray(e.models) && e.models.length) { return { route: "local", models: e.models.slice() }; }
+    return { route: "none", models: [] };
+  }
+
+  function mioKey(route, models) { return JSON.stringify(route === "local" ? [route, models] : [route]); }
+
+  function mioDirty() {
+    var m = state.ops.mio, b = mioBaseline();
+    return m.route !== null && mioKey(m.route, m.models) !== mioKey(b.route, b.models);
+  }
+
+  function mioValid() { var m = state.ops.mio; return m.route === "none" || (m.route === "local" && m.models.length > 0); }
+
+  function mioWords(route, models) {
+    return route === "local" ? MIO_ROUTE_JA.local + "（" + models.join(" → ") + " の順に試す）" : MIO_ROUTE_JA.none;
+  }
+
+  function mioFallbackWord(code) {
+    var fb = state.labels && state.labels.mio_advice ? state.labels.mio_advice.fallback || {} : {};
+    return (has(fb, code) ? fb[code] : "説明未登録の理由") + "（" + text(code) + "）";
+  }
+
+  function mioReset() {
+    var m = state.ops.mio, b = mioBaseline();
+    m.route = b.route; m.models = b.models; m.touched = false; m.asking = false;
+  }
+
+  function loadMio() {
+    var epoch = state.epoch, seq = ++state.ops.mio.loadSeq;
+    state.ops.mio.at = Date.now();
+    request("GET", "/api/ops/mio-settings", null, null, OPS_TIMEOUT_MS).then(function (r) {
+      if (epoch !== state.epoch || seq !== state.ops.mio.loadSeq) { return; }
+      if (r.status === 401) { showLogin(SESSION_ENDED); return; }
+      var m = state.ops.mio, res = opsResult(r), d = r.data && r.data.data;
+      m.at = Date.now();
+      if (res.code !== "mio_settings_read" || !d || typeof d !== "object" || !d.effective || !d.pins || !d.settings) {
+        m.data = null; m.loadResult = res; repaint();
+        return;
+      }
+      m.data = d; m.loadResult = null;
+      if (!m.touched) { mioReset(); }
+      repaint();
+    }, function () {
+      if (epoch !== state.epoch || seq !== state.ops.mio.loadSeq) { return; }
+      state.ops.mio.loadResult = opsNoServer();
+      repaint();
+    });
+  }
+
+  function mioPick(route) {
+    var m = state.ops.mio;
+    if (m.busy || (route === "local" && !mioPinned().length) || (route !== "local" && route !== "none")) { return; }
+    m.route = route; m.touched = true; m.asking = false; m.result = null;
+    if (route === "local" && !m.models.length) { m.models = mioPinned().map(function (x) { return x.name; }); }
+    repaint();
+  }
+
+  function mioToggle(name) {
+    var m = state.ops.mio;
+    if (m.busy || m.route !== "local") { return; }
+    var pinned = mioPinned().some(function (x) { return x.name === name; });
+    var on = m.models.indexOf(name) >= 0;
+    if (!on && !pinned) { return; }
+    m.models = on ? m.models.filter(function (n) { return n !== name; }) : m.models.concat([name]);
+    m.touched = true; m.asking = false; m.result = null;
+    repaint();
+  }
+
+  function mioEarlier(name) {
+    var m = state.ops.mio, pos = m.models.indexOf(name);
+    if (m.busy || pos <= 0) { return; }
+    var next = m.models.slice();
+    next[pos] = next[pos - 1]; next[pos - 1] = name;
+    m.models = next; m.touched = true; m.asking = false; m.result = null;
+    repaint();
+  }
+
+  function mioApply() {
+    var m = state.ops.mio;
+    if (m.busy || !mioDirty() || !mioValid()) { return; }
+    var epoch = state.epoch, body = { route: m.route, models: m.route === "local" ? m.models.slice() : [] };
+    m.busy = true; m.asking = false; m.result = null;
+    repaint();
+    request("POST", "/api/ops/mio-settings-set", body, state.csrf, OPS_TIMEOUT_MS).then(function (r) {
+      if (epoch !== state.epoch) { return; }
+      var n = state.ops.mio;
+      n.busy = false;
+      if (r.status === 401) { showLogin(SESSION_ENDED); return; }
+      n.result = opsResult(r);
+      if (n.result.code === "demo_no_operations") { repaint(); return; }
+      if (n.result.code === "mio_settings_saved") { n.touched = false; }
+      repaint();
+      loadMio();
+      loadRecords();
+    }, function () {
+      if (epoch !== state.epoch) { return; }
+      state.ops.mio.busy = false;
+      state.ops.mio.result = opsNoServer();
+      repaint();
+    });
+  }
+
+  function mioLatestAdvice() {
+    var sec = section("mio_advice") || {};
+    var snap = sec.snapshot;
+    if (!snap || !Array.isArray(snap.advice)) {
+      return sec.status === undefined ? "助言の状態は読み取りモデルにありません"
+        : "助言の記録を読めません（" + text(reasonText(sec.reason_code)) + "）";
+    }
+    var a = snap.advice[0];
+    if (!a) { return "まだありません"; }
+    var used = a.route_used === "local" ? MIO_ROUTE_JA.local + " " + text(a.model) : MIO_ROUTE_JA.none + "：" + mioFallbackWord(a.fallback_reason);
+    var t = typeof a.generated_at === "string" ? Date.parse(a.generated_at) : NaN;
+    return used + "（" + (isNaN(t) ? "時刻不明" : new Date(t).toLocaleString("ja-JP")) + "・インシデント " + text(a.incident_id) + "）";
+  }
+
+  function mioStateCard() {
+    var d = state.ops.mio.data;
+    var box = el("article", "card wide mio-now tone-info");
+    box.appendChild(el("h3", null, "いまの状態"));
+    if (!d) {
+      box.appendChild(state.ops.mio.loadResult ? opResultLine(state.ops.mio.loadResult) : el("p", "op-busy", "設定を読み込んでいます…"));
+      return box;
+    }
+    var e = d.effective, pins = mioPinned();
+    var next = e.route === "local" && Array.isArray(e.models) ? mioWords("local", e.models) : MIO_ROUTE_JA.none + "：" + mioFallbackWord(e.reason);
+    var source = d.settings.state === "loaded" ? "この画面で反映した設定（" + mioWords(d.settings.route, d.settings.models || []) + "）"
+      : d.settings.state === "refused" ? "設定のファイルを受け付けませんでした（モデルを使いません）。この画面で反映し直すと直ります。"
+      : "この画面での設定はまだありません（使ってよいモデルの一覧の順にそのまま使います）";
+    var pinWord = d.pins.state === "loaded"
+      ? pins.map(function (x) { return x.name + "（sha256:" + String(x.digest).slice(0, 12) + "…）"; }).join("、")
+      : d.pins.state === "refused" ? "一覧のファイルを受け付けませんでした（モデルを使いません）。直すのは管理者です。"
+      : "一覧のファイルが置かれていません（モデルを使いません）。置くのは管理者です。";
+    var unit = d.advice_unit === "granted" ? "今回の起動で動かす許可が出ています。"
+      : "動かす許可が出ていません（既定で止まっていて、署名済みの承認が指定したときだけ動きます）。設定は保存でき、許可が出たあとの助言から使います。";
+    add(box, kv([["次の助言で使うもの", next], ["設定", source], ["使ってよいモデル（ピン）", pinWord],
+      ["M.I.O. 助言のユニット", unit], ["モデルの提供元（Ollama）", MIO_HOST_ABSENT],
+      ["外部の AI", "使えません（使う許可の仕組みがまだありません）。"], ["最新の助言", mioLatestAdvice()]]));
+    if (d.advice_unit !== "granted") { box.appendChild(el("p", "banner", "▲ M.I.O. 助言のユニットは動いていません。この画面の設定は保存されますが、許可が出るまで助言は作られません。")); }
+    return box;
+  }
+
+  function mioRadio(value, caption, enabled) {
+    var m = state.ops.mio;
+    var label = el("label", "choice mio-route" + (enabled ? "" : " is-disabled"));
+    var input = el("input");
+    input.type = "radio";
+    input.name = "mio-route";
+    input.value = value;
+    input.checked = m.route === value;
+    input.disabled = !enabled || m.busy;
+    input.dataset.focusKey = "mio-route-" + value;
+    input.addEventListener("change", function () { mioPick(value); });
+    add(label, input, el("span", null, caption));
+    return label;
+  }
+
+  function mioModelList() {
+    var m = state.ops.mio, pins = mioPinned(), names = pins.map(function (x) { return x.name; });
+    var order = m.models.concat(mioAllowed().filter(function (n) { return m.models.indexOf(n) < 0; }));
+    var ol = el("ol", "mio-models");
+    order.forEach(function (name) {
+      var on = m.route === "local" && m.models.indexOf(name) >= 0, pos = m.models.indexOf(name), pinned = names.indexOf(name) >= 0;
+      var li = el("li", "mio-model" + (on ? " is-on" : ""));
+      var box = el("input");
+      box.type = "checkbox";
+      box.checked = on;
+      box.disabled = m.route !== "local" || !pinned || m.busy;
+      box.dataset.focusKey = "mio-model-" + name;
+      box.addEventListener("change", function () { mioToggle(name); });
+      var label = el("label", "choice");
+      add(label, box, el("code", "mio-name", name));
+      var up = opButton("先に試す", null, "mio-up-" + name, function () { mioEarlier(name); });
+      up.disabled = !on || pos === 0 || m.busy;
+      add(li, el("span", "mio-order", on ? (pos + 1) + "." : "－"), label,
+        el("span", "small", pinned ? "使ってよい一覧にあります" : "使ってよい一覧にないので選べません"), up);
+      ol.appendChild(li);
+    });
+    return ol;
+  }
+
+  function mioFormCard() {
+    var m = state.ops.mio, d = m.data;
+    if (!d) { return null; }
+    var box = el("article", "card wide mio-form tone-" + (mioDirty() ? "warn" : "info"));
+    box.appendChild(el("h3", null, "使い方を選ぶ"));
+    var routes = el("fieldset", "mio-routes");
+    add(routes, el("legend", null, "使い方"),
+      mioRadio("local", "端末内モデル（この端末の Ollama）", mioPinned().length > 0),
+      mioRadio("none", "モデルなし（決まった手順の案内だけ）", true),
+      mioRadio("external", "外部の AI（使う許可の仕組みができるまで選べません）", false));
+    if (!mioPinned().length) { routes.appendChild(el("p", "small", "使ってよいモデルの一覧がないので、端末内モデルは選べません。")); }
+    var models = el("fieldset", "mio-model-set");
+    add(models, el("legend", null, "使うモデルと試す順番（端末内モデルのとき）"), mioModelList());
+    add(box, routes, models);
+    var actions = el("div", "op mio-actions");
+    if (m.busy) {
+      actions.appendChild(el("p", "op-busy", "反映しています…"));
+    } else if (m.asking && mioDirty() && mioValid()) {
+      var b = mioBaseline();
+      var ask = el("div", "op-confirm");
+      add(ask, el("p", "op-ask", "M.I.O. の助言に使うモデルを「" + mioWords(b.route, b.models) + "」から「" + mioWords(m.route, m.models) +
+          "」に変えます。次のインシデントの助言から使い、もう出た助言は変わりません。元に戻すときは「" + mioWords(b.route, b.models) +
+          "」を選んで、もう一度反映してください。判断と遮断は、どの設定でも Edge だけが行います。"),
+        opButton("反映する", "primary", "mio-apply-yes", mioApply),
+        opButton("やめる", null, "mio-apply-no", function () { state.ops.mio.asking = false; repaint(); }));
+      actions.appendChild(ask);
+    } else {
+      var row = el("div", "actions");
+      var reset = opButton("今の設定に戻す", null, "mio-reset", function () { mioReset(); state.ops.mio.result = null; repaint(); });
+      reset.disabled = !mioDirty();
+      var apply = opButton("反映", "primary op-press", "mio-apply", function () {
+        if (!mioDirty() || !mioValid()) { return; }
+        state.ops.mio.asking = true; state.ops.mio.result = null; repaint();
+      });
+      apply.disabled = !mioDirty() || !mioValid();
+      add(row, reset, apply);
+      actions.appendChild(row);
+      if (mioDirty()) {
+        actions.appendChild(el("p", "small mio-dirty", mioValid() ? "▲ 変更はまだ反映していません。「反映」を押すと、次の助言からこの設定を使います。"
+          : "▲ 端末内モデルを使うときは、モデルを 1 つ以上選んでください。"));
+      }
+    }
+    box.appendChild(actions);
+    return box;
+  }
+
+  function mioScreen(panel) {
+    panel.appendChild(el("p", "small", "M.I.O. が助言を作るときに、モデルを使うかどうかと、使うモデルの順番を選びます。" +
+      "使ってよいモデルとその指紋（ダイジェスト）は管理者が置く一覧で決まり、この画面はそこから選ぶだけです。選んだモデルが使えないときは、" +
+      "モデルを使わない決まった手順の案内になります。"));
+    panel.appendChild(el("p", "mio-authority", MIO_AUTHORITY));
+    var grid = el("div", "grid");
+    add(grid, mioStateCard(), mioFormCard());
+    var m = state.ops.mio;
+    if (m.result || (m.data && m.loadResult)) {
+      var out = el("article", "card wide mio-result tone-info");
+      if (m.result) { out.appendChild(opResultLine(m.result)); }
+      if (m.data && m.loadResult) { out.appendChild(opResultLine(m.loadResult)); }
+      grid.appendChild(out);
+    }
+    panel.appendChild(grid);
+  }
+
   // -- connection, login, polling ---------------------------------------------
 
   // Fixed wording only: neither the response body nor an exception text is ever shown.
@@ -3589,6 +4995,8 @@
     // Selection, filters and layout belong to the view that was just discarded (logout, 401, 403, 421).
     state.selectedIncident = null; state.incidentFilter = "all"; state.incidentSort = "severity"; state.socLayout = true;
     if (state.ops.apTimer) { clearTimeout(state.ops.apTimer); }
+    if (state.ops.net.timer) { clearTimeout(state.ops.net.timer); }
+    clear($("net-bar")); $("net-bar").hidden = true;
     state.ops = freshOps();
     Object.keys(SCREENS).forEach(function (n) { clear($("panel-" + n)); });
     clear($("conn"));
@@ -3704,6 +5112,10 @@
           render();
           showConn();
           if (state.screen === "recovery" && (!state.ops.records || Date.now() - state.ops.records.at > RECORDS_REFRESH_MS)) { loadRecords(); }
+          if (netStale()) { loadNet(); }
+          if (state.screen === "noc" && rcStale()) { loadRc(); }
+          if (state.screen === "noc" && bwStale()) { loadBw(); }
+          if (state.screen === "mio" && mioStale()) { loadMio(); }
           state.timer = setTimeout(poll, POLL_MS);
           return;
         }
@@ -3726,6 +5138,11 @@
       state.ops.confirm = null;
       if (name !== "noc") { hideAp(); }
       if (name === "recovery" && state.model) { loadRecords(); }
+      if (name === "noc" && state.model) {
+        state.ops.net.asking = false; state.ops.rc.asking = null; state.ops.rc.result = null; state.ops.bw.asking = null;
+        loadNet(); loadRc(); loadBw();
+      }
+      if (name === "mio" && state.model) { state.ops.mio.asking = false; state.ops.mio.result = null; loadMio(); }
       repaint();
     }
     // The address follows the screen, so a reload stays where the operator is.
