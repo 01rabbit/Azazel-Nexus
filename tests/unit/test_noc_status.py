@@ -357,7 +357,9 @@ def test_the_noc_unit_is_passive_unprivileged_and_required_by_nothing():
         "azazel-activated.service", "azazel-commissiond.service",
         "azazel-edge-gateway-source.service", "azazel-gateway-observation-watch.service",
         "azazel-noc-observe.service", "azazel-observation-watch.service",
-        "azazel-opsd.service"])
+        "azazel-opsd.service",
+        # ADR-0029: the decoy's table and delay, and the WAN Suricata.
+        "azazel-decoy-shape.service", "azazel-wan-suricata.service"])
 
 
 def test_the_installer_creates_the_account_and_leaf_and_enables_nothing():

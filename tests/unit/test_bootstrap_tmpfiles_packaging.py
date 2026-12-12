@@ -21,6 +21,7 @@ _ENTRYPOINTS = (
     "az-mio-entryd", "az-mio-referenced", "az-knowledge-lited",
     "az-units-observe", "az-noc-observe", "az-ui", "az-opsd",
     "az-mio-advised",
+    "az-decoy", "az-decoy-shape", "az-wan-suricata", "az-decoy-evidence",
 )
 
 

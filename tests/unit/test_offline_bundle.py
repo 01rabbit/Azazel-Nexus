@@ -36,6 +36,7 @@ def _repo(root: Path) -> Path:
         "packaging/console/azazel-nexus-console": b"#!/bin/bash\nexit 0\n",
         "packaging/console/azazel-nexus-console.desktop": b"[Desktop Entry]\n",
         "packaging/console/azazel-nexus-console.png": b"\x89PNG\r\n",
+        "packaging/decoy/edge-redirect-policy.yaml": b"redirect_policy: {}\n",
         "tools/stage_runtime_entrypoints.py": b"def stage(): return 0\n",
         "tools/install_profile_fields.py": b"def install_profile(): return 0\n",
         "tools/purge_mio_profile_copies.py": b"def purge(): return []\n",

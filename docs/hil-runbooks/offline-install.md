@@ -310,8 +310,12 @@ the grantable `azazel-auditd-loop.service`, `azazel-edge-core.service`,
 `azazel-edge-probed.service`, `azazel-incident-explaind.service`,
 `azazel-edge-intaked.service`,
 `azazel-mio-entryd.service`, `azazel-mio-referenced.service`,
-`azazel-knowledge-lited.service` and `azazel-mio-advised.service`
-(ADR-0030). Of the rest, only
+`azazel-knowledge-lited.service`, M.I.O. advice's `azazel-mio-advised.service`
+(ADR-0030), and the Edge-directed decoy's
+`azazel-decoy-shape.service`, `azazel-decoy.service`,
+`azazel-wan-suricata.service` and `azazel-decoy-evidence.service`
+([ADR-0029](../adr/0029-edge-directed-decoy.md); they start only when the
+lease names them). Of the rest, only
 `azazel-activated.service` and `azazel-edge-probe-preflight.service` read
 `enabled`. Cross-check the masked set against the installed
 `packaging/install.sh` from the bundle, not against this list alone. The venv

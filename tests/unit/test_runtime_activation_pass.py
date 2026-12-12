@@ -821,7 +821,10 @@ def test_the_pass_scope_and_tripwire_share_one_unit_set():
     assert GRANTABLE_UNITS == frozenset(EDGE_SCOPE) | {
         "azazel-mio-referenced.service", "azazel-auditd-loop.service", EDGE_GATEWAY_UNIT,
         # ADR-0030: M.I.O. advice, granted only when named.
-        "azazel-mio-advised.service"}
+        "azazel-mio-advised.service",
+        # ADR-0029: the Edge-directed decoy, granted only when named.
+        "azazel-decoy-shape.service", "azazel-decoy.service",
+        "azazel-wan-suricata.service", "azazel-decoy-evidence.service"}
     assert NON_GRANTABLE_MARKER_UNITS == frozenset()
     assert not hasattr(activation_pass, "P4_UNIT_SCOPE")
     import ast

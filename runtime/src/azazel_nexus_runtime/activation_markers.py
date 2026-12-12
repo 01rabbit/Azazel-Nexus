@@ -79,6 +79,9 @@ __all__ = [
 #: the unit-content and loaded-unit checks (#253).
 GRANTABLE_UNITS = frozenset({
     "azazel-auditd-loop.service",
+    "azazel-decoy-evidence.service",
+    "azazel-decoy-shape.service",
+    "azazel-decoy.service",
     "azazel-edge-core.service",
     "azazel-edge-gateway.service",
     "azazel-edge-intaked.service",
@@ -88,6 +91,7 @@ GRANTABLE_UNITS = frozenset({
     "azazel-mio-advised.service",
     "azazel-mio-entryd.service",
     "azazel-mio-referenced.service",
+    "azazel-wan-suricata.service",
 })
 
 #: Unit files guarded by per-boot grant markers that no pass may ever mint.
