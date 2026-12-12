@@ -22,6 +22,11 @@ The WAN interface is the one the IPv4 default route leaves by, read from
 Binding this to the commissioned upstream role instead is follow-up work
 (docs/deception.md).
 
+At boot the upstream may not have its lease yet. `no_default_route` and
+`wan_has_no_ipv4` are retried for at most `DISCOVER_DEADLINE` seconds, inside
+the unit's 30-second start budget, before the unit refuses; nothing is set
+up on the host until the WAN is found, and every other refusal is at once.
+
 Every command is a fixed absolute argv with a fixed environment, no shell,
 bounded output and a deadline. A failure is a fixed label on stderr and a
 non-zero exit before READY, so the decoy, which requires this unit, does
@@ -37,6 +42,7 @@ import signal
 import subprocess
 import sys
 import tempfile
+import time
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable, Optional, Sequence
@@ -46,7 +52,7 @@ from . import decoy_contract as contract
 __all__ = [
     "NFT", "TC", "IP", "ShapeRefused", "Wan", "default_route_interface",
     "parse_ipv4", "nft_ruleset", "tc_setup_commands", "tc_teardown_commands",
-    "root_qdisc_kind", "Held", "set_up", "tear_down", "main",
+    "root_qdisc_kind", "discover_waiting", "Held", "set_up", "tear_down", "main",
 ]
 
 NFT = "/usr/sbin/nft"
@@ -63,6 +69,12 @@ _DEFAULT_ROOT_KINDS = frozenset({"noqueue", "pfifo_fast", "fq_codel", "fq", "mq"
 #: The default class carries everything that is not marked, at a rate no
 #: WAN link here reaches, under fq_codel as before.
 _DEFAULT_RATE = "10gbit"
+#: How long a start waits for the WAN's default route and address. The unit's
+#: TimeoutStartSec is 30 s; the set-up after discovery takes well under that.
+DISCOVER_DEADLINE = 15.0
+DISCOVER_INTERVAL = 0.5
+#: Refusals that mean "the uplink is not configured yet", not "refuse".
+_NOT_YET = frozenset({"no_default_route", "wan_has_no_ipv4"})
 
 
 class ShapeRefused(Exception):
@@ -216,6 +228,23 @@ def discover(run: Runner, route_text: str) -> Wan:
     return Wan(interface, address)
 
 
+def discover_waiting(run: Runner, route_file: Path, *,
+                     deadline: float = DISCOVER_DEADLINE,
+                     interval: float = DISCOVER_INTERVAL,
+                     clock: Callable[[], float] = time.monotonic,
+                     sleep: Callable[[float], None] = time.sleep) -> Wan:
+    """`discover`, retried only while the WAN has no route or address yet."""
+
+    started = clock()
+    while True:
+        try:
+            return discover(run, route_file.read_text(encoding="ascii"))
+        except ShapeRefused as error:
+            if str(error) not in _NOT_YET or clock() - started >= deadline:
+                raise
+        sleep(interval)
+
+
 @dataclass
 class Held:
     """What this process put on the host, so that it removes only that."""
@@ -288,7 +317,9 @@ def main(argv: Optional[list[str]] = None,
          *, run: Runner = _run, route_file: Path = _ROUTE_FILE,
          wan_file: Path = Path(contract.WAN_FILE),
          ready: Optional[Callable[[], None]] = None,
-         wait: Optional[Callable[[], None]] = None) -> int:
+         wait: Optional[Callable[[], None]] = None,
+         clock: Callable[[], float] = time.monotonic,
+         sleep: Callable[[float], None] = time.sleep) -> int:
     if argv is None:
         argv = sys.argv[1:]
     if argv:
@@ -301,7 +332,7 @@ def main(argv: Optional[list[str]] = None,
         wait = _wait_for_stop
     held = Held()
     try:
-        held.wan = discover(run, route_file.read_text(encoding="ascii"))
+        held.wan = discover_waiting(run, route_file, clock=clock, sleep=sleep)
         set_up(run, held.wan, held)
         write_wan(held.wan, wan_file)
     except (ShapeRefused, OSError, UnicodeDecodeError) as error:
