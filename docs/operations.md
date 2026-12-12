@@ -854,7 +854,7 @@ is decided (below).
   granted count and the withheld units with their reasons from the pass
   summary.
 - **M.I.O. settings** (D6 c, `ops_mio`, unblocked by ADR-0030).
-  `mio.settings.set` (fresh login) writes
+  `mio.settings.set` (the session only; owner decision 2026-12-12) writes
   `/var/lib/azazel/state/mio-settings/settings.json` (`azops`, 0640, in a
   setgid `azops:azmioadvice 2750` directory the installer creates; `az-opsd`
   has it as an optional write path): route `local` with one or two models the

@@ -9,7 +9,7 @@ Two verbs of `az-opsd`:
   unit, and the two fixed facts the screen states: the model host is not in
   this build and is not granted before HG-05 (ADR-0030 D5, Q4), and there is
   no external route (ADR-0014).
-- `mio.settings.set` (fresh login, recorded): writes the operator's settings
+- `mio.settings.set` (the session only, as ADR-0028 D4; recorded): writes the operator's settings
   file. Route `local` with one or two models the pins name, in the order to
   try them, or route `none`. The file holds no digest; a model the pins do
   not name, a missing or refused pin file, and the external route are each

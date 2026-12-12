@@ -26,7 +26,7 @@ The verbs (ADR-0028 D6, this PR's part):
 | `recommission.payload` | no | the payload waiting for a signature, for the operator to sign off the node |
 | `recommission.cancel` | no | call the run off before the activation approval is replaced |
 | `mio.settings.state` | no | the model pins, the operator's M.I.O. settings and what the advice unit will use (read-only, not recorded) |
-| `mio.settings.set` | yes | write the operator's M.I.O. settings: route `local` or `none`, and the pinned models to try in order |
+| `mio.settings.set` | no | write the operator's M.I.O. settings: route `local` or `none`, and the pinned models to try in order |
 
 Undoing is never behind a fresh login: it is the safe direction, and the
 automatic revert does it anyway. Re-commissioning (D6 b, `ops_recommission`)
@@ -139,7 +139,7 @@ VERBS = {
     "recommission.payload": False,
     "recommission.cancel": False,
     "mio.settings.state": False,
-    "mio.settings.set": True,
+    "mio.settings.set": False,
 }
 
 #: The console's routes, each one verb (POST).

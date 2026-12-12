@@ -511,7 +511,6 @@ const res = {};
     await boot("live");
     const A = "a".repeat(64), B = "b".repeat(64);
     const srv = { settings: null, granted: false, pins: [{ name: "qwen3.5:2b", digest: A }, { name: "qwen3:1.7b", digest: B }] };
-    let fresh = true;
     const effective = () => !srv.settings ? { route: "local", models: srv.pins.map(p => p.name), reason: null }
       : srv.settings.route === "none" ? { route: "none", models: [], reason: "model_off_by_operator" }
       : { route: "local", models: srv.settings.models, reason: null };
@@ -521,7 +520,6 @@ const res = {};
       effective: effective(), allowed_models: ["qwen3.5:2b", "qwen3:1.7b"], advice_unit: srv.granted ? "granted" : "not_granted",
       model_host: "not_in_this_build", external: "not_available" } });
     routes["/api/ops/mio-settings-set"] = o => {
-      if (!fresh) { return { status: 403, body: { code: "login_again", message: SENT.login_again } }; }
       const b = JSON.parse(o.body); srv.settings = { route: b.route, models: b.models };
       return ok({ code: "mio_settings_saved", message: SENT.mio_settings_saved, request_id: "r40", data: { settings: srv.settings } }); };
     routes["/api/ops/records"] = () => ok(RECORDS);
@@ -569,17 +567,12 @@ const res = {};
     res.no_typed_word = findAll(P(), x => x.tag === "input" && x.type !== "radio" && x.type !== "checkbox").length === 0;
     await advance(5000);
     res.confirmation_survives_repaint = btn("反映する").length === 1;
-    // An old login: the one sentence, nothing saved, the same button again.
-    fresh = false;
-    press(btn("反映する")[0]); await flush();
-    res.login_again_sentence = P().textContent.indexOf(SENT.login_again) >= 0 && srv.settings === null && btn("反映").length === 1 &&
-      btn("反映")[0].disabled === false;
-    fresh = true;
-    press(btn("反映")[0]); await flush();
+    // The session is enough (owner, 2026-12-12): 反映する sends at once, no login step.
     press(btn("反映する")[0]); await flush();
     const sent = posts();
-    res.one_post_with_csrf_route_and_order = sent.length === 2 && sent[1].csrf === "c" &&
-      sent[1].body === JSON.stringify({ route: "local", models: ["qwen3:1.7b", "qwen3.5:2b"] }) && !/digest/.test(sent[1].body);
+    res.session_only_no_login_step = sent.length === 1 && !/ログイン/.test(P().textContent);
+    res.one_post_with_csrf_route_and_order = sent.length === 1 && sent[0].csrf === "c" &&
+      sent[0].body === JSON.stringify({ route: "local", models: ["qwen3:1.7b", "qwen3.5:2b"] }) && !/digest/.test(sent[0].body);
     res.saved_sentence_and_state_reread = P().textContent.indexOf(SENT.mio_settings_saved) >= 0 &&
       /この画面で反映した設定（端末内モデル（qwen3:1\.7b → qwen3\.5:2b の順に試す））/.test(P().textContent) &&
       btn("反映")[0].disabled === true && calls.some(c => c.path === "/api/ops/records");
@@ -588,12 +581,12 @@ const res = {};
     press(btn("反映")[0]); await flush();
     res.none_confirmation = /「モデルなし」に変えます/.test(findAll(P(), x => x.className === "op-ask")[0].textContent);
     press(btn("反映する")[0]); await flush();
-    res.none_one_post = posts().length === 3 && posts()[2].body === JSON.stringify({ route: "none", models: [] }) &&
+    res.none_one_post = posts().length === 2 && posts()[1].body === JSON.stringify({ route: "none", models: [] }) &&
       /運用者が「モデルなし」を選んでいる/.test(P().textContent);
     // やめる sends nothing.
     radio("local").ls.change(); await flush();
     press(btn("反映")[0]); await flush(); press(btn("やめる")[0]); await flush();
-    res.cancel_sends_nothing = posts().length === 3 && btn("反映する").length === 0;
+    res.cancel_sends_nothing = posts().length === 2 && btn("反映する").length === 0;
     // Granted: the warning goes.
     srv.granted = true;
     doc.getElementById("tab-soc").ls.click(); await flush(); doc.getElementById("tab-mio").ls.click(); await flush();

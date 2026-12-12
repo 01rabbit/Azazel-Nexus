@@ -171,11 +171,18 @@ field console prototype's M.I.O. tab as its own screen.
   intersects it with the pins and refuses it whole when it is not
   `azops`-owned and private, a link, malformed, or names a model the pins do
   not. The settings can never add a model, a digest or the external route.
-- `mio.settings.set` asks for a fresh login, as the request for this
-  PR asked. D4 names only network roles and re-commissioning; whether the
-  M.I.O. setting should need one is left to the owner (a question in the PR).
 - The prototype's 「反映した設定で試す」 (a trial run on the demo incident) is
   not carried over: it needs a way to start advice outside the governed unit.
+
+オーナーの決定（2026-12-12, PR #580）:
+
+- Q1. `mio.settings.set` needs the logged-in session only, not a fresh
+  login, as D4: advice cannot reach enforcement, and the settings only
+  narrow the pins.
+- Q2. No 「反映した設定で試す」 button now; a trial is designed anew with the
+  model host in ADR-0030 slice 3.
+- Q3. A settings file naming a model outside the pins stays refused whole
+  (no model), never partly used.
 
 ## Consequences
 

@@ -2,7 +2,7 @@
 
 The operator's settings only narrow the root-owned model pins: a route
 (`local` or `none`) and the pinned models to try, in order, never a digest and
-never an external route. `az-opsd` writes them (fresh login, recorded before
+never an external route. `az-opsd` writes them (the session only, recorded before
 and after); the advice unit reads them and refuses a file that is not
 `azops`-owned and private, a link, malformed, or naming a model the pins do
 not.
@@ -280,13 +280,14 @@ def _set(service, route, models, context=CONTEXT):
                            "context": context})
 
 
-def test_the_verbs_are_in_the_contract_and_only_set_needs_a_fresh_login():
+def test_the_verbs_are_in_the_contract_and_need_the_session_only():
+    # Owner, 2026-12-12 (#580 Q1): no fresh login, as ADR-0028 D4.
     assert ops_contract.VERBS["mio.settings.state"] is False
-    assert ops_contract.VERBS["mio.settings.set"] is True
+    assert ops_contract.VERBS["mio.settings.set"] is False
     assert ops_contract.UI_GET_ROUTES["/api/ops/mio-settings"] == "mio.settings.state"
     assert ops_contract.UI_ROUTES["/api/ops/mio-settings-set"] == "mio.settings.set"
     verbs = opsd.production_verbs(AuditLedger(Path("/nonexistent/ops.jsonl")))
-    assert verbs["mio.settings.set"].fresh is True and verbs["mio.settings.state"].recorded is False
+    assert verbs["mio.settings.set"].fresh is False and verbs["mio.settings.state"].recorded is False
 
 
 def test_the_state_says_what_the_advice_unit_will_use_and_is_not_recorded(tmp_path):
@@ -337,12 +338,12 @@ def test_a_set_is_recorded_before_and_after_with_the_previous_settings(tmp_path)
     assert not any(f.startswith(".settings-") for f in os.listdir(written.parent))
 
 
-def test_an_old_login_cannot_set_and_nothing_is_written(tmp_path):
+def test_an_older_session_may_set_without_logging_in_again(tmp_path):
     settings = _mio(tmp_path)
     service, ledger = _service(tmp_path, settings)
     old = {"session": CONTEXT["session"], "login_age_s": opsd.FRESH_LOGIN_S + 1}
-    assert _set(service, "none", [], old) == {"code": "login_again"}
-    assert not settings.settings_path.exists() and _events(ledger) == []
+    assert _set(service, "none", [], old)["code"] == "mio_settings_saved"
+    assert settings.settings_path.exists() and _events(ledger)[0]["login_age_s"] == opsd.FRESH_LOGIN_S + 1
 
 
 @pytest.mark.parametrize("route,models,pins,code", [

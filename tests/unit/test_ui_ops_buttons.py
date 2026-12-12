@@ -17,8 +17,8 @@ and one confirmation, no hardware address), and the M.I.O. settings screen
 (its own tab; the state card says when the advice unit is not granted and
 that the model host is not in this build; the external route shown and never
 selectable; the pinned models' order; 今の設定に戻す; 反映 with one
-confirmation that says what changes and how to undo it; the fresh-login
-refusal; a demonstration shows the sentence only). The static checks pin the
+confirmation that says what changes and how to undo it; the session alone
+is enough, with no login step; a demonstration shows the sentence only). The static checks pin the
 labels to the contract the server uses.
 """
 

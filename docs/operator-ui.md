@@ -388,11 +388,11 @@ path); `ui_serve.py` still makes no socket.
 | `POST /api/ops/recommission-payload` | `recommission.payload` | `{}` |
 | `POST /api/ops/recommission-cancel` | `recommission.cancel` | `{}` |
 | `GET /api/ops/mio-settings` | `mio.settings.state` | none |
-| `POST /api/ops/mio-settings-set` | `mio.settings.set` (fresh) | `{"route": "local" \| "none", "models": ["<pinned model>", ...]}` (`[]` for `none`) |
+| `POST /api/ops/mio-settings-set` | `mio.settings.set` | `{"route": "local" \| "none", "models": ["<pinned model>", ...]}` (`[]` for `none`) |
 
 A POST needs the session and its CSRF token like logout. A verb flagged
 fresh in `ops_contract.VERBS` (`net.apply`, `net.confirm`,
-`recommission.start`, `recommission.next` and `mio.settings.set`) is refused with `login_again` when the
+`recommission.start` and `recommission.next`) is refused with `login_again` when the
 session's login is older than 900 s (D4), and nothing else is asked. Undoing
 (`net.rollback`, `recommission.cancel`) is never behind a fresh login. A saved fixture performs no operation
 (`demo_no_operations`). Each answer is `{"code", "message"}` with the code's
@@ -567,8 +567,10 @@ The screen M.I.O. 設定 follows the field console prototype's tab. It reads
   confirmation names the setting before and after, says the next incident's
   advice uses it and earlier advice does not change, says how to go back
   (choose the earlier setting and apply again) and that Edge alone decides
-  and blocks under any setting. The result is the code's sentence; the state
-  and the operations record are read again afterwards.
+  and blocks under any setting. The logged-in session is enough: no fresh
+  login is asked (owner decision 2026-12-12, as ADR-0028 D4). The result is
+  the code's sentence; the state and the operations record are read again
+  afterwards.
 
 What reaches the advice unit and how it is checked is in
 [M.I.O. advice](mio-advice.md#the-operators-settings-adr-0028-d6-c).
