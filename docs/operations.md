@@ -743,6 +743,20 @@ in a later PR.
   whose grant marker for this boot is absent is refused (`not_granted`)
   before the bus; a masked unit is refused by systemd. The activation
   controller still stops nothing.
+- **A later start in the same boot.** Every governed unit has `Requires=`
+  on `azazel-activated.service`, and the controller exits after its pass.
+  So `systemctl start` of a governed unit, a `service.restart` here, or a
+  unit's own `Restart=` starts the controller again. While this boot's
+  recorded grant is in use (its markers, its pass summary and its ledger
+  record agree, and at least one of its units is running), that start
+  records `activation.earlier_pass_in_force`, sends READY and changes
+  nothing; the unit still starts only under its marker. Otherwise it runs
+  a full pass as before. A new decision needs a reboot. Before this
+  change, such a start ran a second full pass that met the running units,
+  ended in `RollbackFailed` and left every governed unit masked
+  ([design §10, M-5](activation-observe-baseline.md)); this was seen on the
+  pilot machine on 2026-12-12. *Implemented*, not yet run on the target
+  hardware.
 - **Access point details.** `az-opsd` reads `/etc/hostapd/azazel-gateway.conf`
   (root-owned regular file, no symbolic link) through group `azops`:
   `install.sh` sets an existing root-owned file to `root:azops 0640`. A file

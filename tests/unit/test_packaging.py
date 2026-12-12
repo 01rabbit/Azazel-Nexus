@@ -403,6 +403,11 @@ def test_service_socket_directories_are_setgid_for_operator_group_inheritance():
         # The operator snapshots (U2): read leaves, operator group.
         "/var/lib/azazel/run/knowledge-status",
         "/var/lib/azazel/run/mio-status",
+        # M.I.O. advice's snapshot (ADR-0030): a read leaf, operator group.
+        "/var/lib/azazel/run/mio-advice-status",
+        # The explainer's recent copy for M.I.O. advice (ADR-0030 Q3): a
+        # read leaf of its own read-only group, not the operator group.
+        "/var/lib/azazel/run/incident-recent-advice",
         "/var/lib/azazel/run/units-status",
         "/var/lib/azazel/run/noc-status",
         "/var/lib/azazel/run/commission",
@@ -429,7 +434,8 @@ def test_service_socket_directories_are_setgid_for_operator_group_inheritance():
         "/var/lib/azazel/run/ops",
     }
     dedicated = {"knowledge-read": "azknowledge-read", "edge-intake": "azedge",
-                 "audit-submit": "azaudit-submit", "mio-advise": "azmio-advise"}
+                 "audit-submit": "azaudit-submit", "mio-advise": "azmio-advise",
+                 "incident-recent-advice": "azincident-recent"}
     for spec in socket_dirs.values():
         if spec.path == "/var/lib/azazel/run/ui-read":
             assert (spec.mode, spec.owner, spec.group) == (0o711, "root", "root")

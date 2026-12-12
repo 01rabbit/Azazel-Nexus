@@ -1110,7 +1110,11 @@ def test_publish_request_sign_install_then_one_pass_grants_exactly_the_scope(nod
     monkeypatch.setattr(activated, "_collect_input_status", lambda _root: {})
     (node.root / "run/azazel-activation").mkdir(parents=True)
     (node.root / "run/azazel-activation").chmod(0o755)
-    manager = RecordingUnitManager(d.name for d in CORE_UNITS)
+    manager = RecordingUnitManager(
+        (d.name for d in CORE_UNITS),
+        # A pass starts nothing: as at boot, no governed unit is running.
+        # (A running grant is `test_runtime_activated_same_boot.py`.)
+        inactive=[d.name for d in CORE_UNITS])
     for definition in CORE_UNITS:
         manager.unmask_and_enable(definition.name)
 
@@ -1229,7 +1233,11 @@ def test_publish_request_with_edge_core_sign_install_then_one_pass_grants_it(nod
     monkeypatch.setattr(activated, "_collect_input_status", lambda _root: {})
     (node.root / "run/azazel-activation").mkdir(parents=True)
     (node.root / "run/azazel-activation").chmod(0o755)
-    manager = RecordingUnitManager(d.name for d in CORE_UNITS)
+    manager = RecordingUnitManager(
+        (d.name for d in CORE_UNITS),
+        # A pass starts nothing: as at boot, no governed unit is running.
+        # (A running grant is `test_runtime_activated_same_boot.py`.)
+        inactive=[d.name for d in CORE_UNITS])
     for definition in CORE_UNITS:
         manager.unmask_and_enable(definition.name)
 

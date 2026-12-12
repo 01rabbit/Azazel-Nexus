@@ -149,7 +149,11 @@ class World:
     def __init__(self, root: Path, units=SCOPE, gateway_topology=None):
         self.root = root
         self.units = tuple(units)
-        self.manager = RecordingUnitManager(d.name for d in CORE_UNITS)
+        self.manager = RecordingUnitManager(
+            (d.name for d in CORE_UNITS),
+            # A pass starts nothing: as at boot, no governed unit is running.
+            # (A running grant is `test_runtime_activated_same_boot.py`.)
+            inactive=[d.name for d in CORE_UNITS])
         for definition in CORE_UNITS:  # the previous boot left everything wide
             self.manager.unmask_and_enable(definition.name)
         self.manager.calls.clear()
@@ -820,6 +824,8 @@ def test_the_pass_scope_and_tripwire_share_one_unit_set():
     assert activation_pass.UNIT_CHECK_SCOPE == GRANTABLE_UNITS | NON_GRANTABLE_MARKER_UNITS
     assert GRANTABLE_UNITS == frozenset(EDGE_SCOPE) | {
         "azazel-mio-referenced.service", "azazel-auditd-loop.service", EDGE_GATEWAY_UNIT,
+        # ADR-0030: M.I.O. advice, granted only when named.
+        "azazel-mio-advised.service",
         # ADR-0029: the Edge-directed decoy, granted only when named.
         "azazel-decoy-shape.service", "azazel-decoy.service",
         "azazel-wan-suricata.service", "azazel-decoy-evidence.service"}
