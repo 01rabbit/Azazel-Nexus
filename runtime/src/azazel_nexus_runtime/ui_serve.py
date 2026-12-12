@@ -866,11 +866,11 @@ class UiHandler(BaseHTTPRequestHandler):
                 if self.app.sessions.get(self._cookie(SESSION_COOKIE), now) is None:
                     raise Refused(401, "login_required")
                 self._send(200, self.app.view_document(), "application/json; charset=utf-8")
-            elif route == "/api/ops/records":
+            elif route in ops_contract.UI_GET_ROUTES:
                 session = self.app.sessions.lookup(self._cookie(SESSION_COOKIE), now)
                 if session is None:
                     raise Refused(401, "login_required")
-                status, body = self.app.operate("records.recent", {},
+                status, body = self.app.operate(ops_contract.UI_GET_ROUTES[route], {},
                                                 self._cookie(SESSION_COOKIE), session[1])
                 self._json(status, body)
             elif route.startswith("/api/handoff/"):

@@ -5,11 +5,14 @@ What it is
 The one process that performs what an operator presses in the console. The UI
 (`az-ui`, account `azui`) stays unprivileged and passes each request here over
 one local socket (D2). This service runs as its own account `azops`, not
-root, with no capability and `AF_UNIX` only (D3). It performs a verb from a
-fixed table (`VERBS` below, names in `ops_contract.VERBS`); each verb
-validates its arguments and calls one fixed function. There is no shell, no
-command line, no unit name or path taken from a request beyond a member of a
-fixed list.
+root (D3). Its one capability is `CAP_NET_ADMIN`, for the network role verbs
+(`ops_netroles`), with `AF_UNIX` and `AF_NETLINK` and the host's network
+namespace; nothing else it does uses either. It performs a verb from a fixed
+table (`VERBS` below, names in `ops_contract.VERBS`); each verb validates its
+arguments and calls one fixed function. There is no shell, no command line,
+no unit name or path taken from a request beyond a member of a fixed list;
+the network verbs run `/usr/sbin/ip` and `/usr/sbin/nft` with argument
+vectors built from validated interface names.
 
 Who may ask
 -----------
@@ -34,7 +37,17 @@ request record with no result record means the service stopped in between.
 The passphrase, a session id, a CSRF token or a login code is never written.
 
 `records.recent` reads the newest records back for the console; it is not an
-operation and is not itself recorded.
+operation and is not itself recorded. Nor are `net.state` and `net.plan`,
+which change nothing; `net.apply` records the plan's digest in its request
+and the steps, the applied ruleset's digest and the previous tables' digests
+in its result.
+
+The automatic revert of an unconfirmed network apply (`tick`, between
+requests) is recorded the same way, with no session: an `ops.request` for
+`net.rollback` with the reason, then its `ops.result`. It reverts even when
+that first record cannot be written: the revert is the undo the apply's own
+record already announced (its deadline), and leaving the node in an
+unconfirmed state is the worse failure.
 """
 
 from __future__ import annotations
@@ -57,6 +70,7 @@ from typing import Callable, Mapping, Optional
 
 from azazel_nexus.audit import AuditChainBroken, AuditLedger, AuditUnavailable
 
+from . import ops_netroles
 from .ops_contract import (
     FRESH_LOGIN_S,
     GOVERNED_RESTARTABLE_UNITS,
@@ -68,7 +82,8 @@ from .ops_contract import (
     VERBS as VERB_FRESHNESS,
 )
 
-__all__ = ["HOSTAPD_CONF", "OpsService", "OpsVerb", "main", "peer_allowed", "read_ap_details"]
+__all__ = ["HOSTAPD_CONF", "OpsService", "OpsVerb", "main", "net_verbs", "peer_allowed",
+           "read_ap_details", "read_ap_interface"]
 
 LISTEN_FD = 3
 LEDGER_SCHEMA = "azazel-ops/v1"
@@ -151,6 +166,8 @@ class Outcome:
     exit_status: str
     #: Returned to the UI only; never written to the ledger.
     data: Optional[dict] = None
+    #: Written to the result record (`detail`); never returned, never a secret.
+    record: Optional[dict] = None
 
 
 @dataclass(frozen=True)
@@ -164,6 +181,8 @@ class OpsVerb:
     recorded: bool = True
     #: Data that must not reach the UI unless its showing is recorded.
     withhold_unrecorded: bool = False
+    #: `run(arguments, request_id)`: the verb keeps the id with its own state.
+    with_request_id: bool = False
 
 
 def _no_arguments(arguments: Mapping) -> dict:
@@ -241,6 +260,45 @@ def records_verb(ledger: AuditLedger) -> OpsVerb:
                    recorded=False)
 
 
+def _net_roles_arguments(arguments: Mapping) -> dict:
+    if set(arguments) != {"roles"}:
+        raise Invalid("arguments")
+    try:
+        return {"roles": ops_netroles.validate_roles_argument(arguments["roles"])}
+    except ops_netroles.NetInvalid:
+        raise Invalid("roles") from None
+
+
+def _net_apply_arguments(arguments: Mapping) -> dict:
+    plan = arguments.get("plan")
+    if (set(arguments) != {"roles", "plan"} or type(plan) is not str
+            or not re.fullmatch(r"[0-9a-f]{64}", plan)):
+        raise Invalid("arguments")
+    return {"roles": _net_roles_arguments({"roles": arguments["roles"]})["roles"], "plan": plan}
+
+
+def _outcome(result: "ops_netroles.Result") -> Outcome:
+    return Outcome(result.code, result.exit_status, result.data, result.record)
+
+
+def net_verbs(net: "ops_netroles.NetRoles") -> list[OpsVerb]:
+    """`net.state`, `net.plan`, `net.apply`, `net.confirm`, `net.rollback` (D6 a)."""
+
+    return [
+        OpsVerb("net.state", VERB_FRESHNESS["net.state"], _no_arguments,
+                lambda arguments: _outcome(net.state(arguments)), recorded=False),
+        OpsVerb("net.plan", VERB_FRESHNESS["net.plan"], _net_roles_arguments,
+                lambda arguments: _outcome(net.plan(arguments)), recorded=False),
+        OpsVerb("net.apply", VERB_FRESHNESS["net.apply"], _net_apply_arguments,
+                lambda arguments, request_id: _outcome(net.apply(arguments, request_id)),
+                with_request_id=True),
+        OpsVerb("net.confirm", VERB_FRESHNESS["net.confirm"], _no_arguments,
+                lambda arguments: _outcome(net.confirm(arguments))),
+        OpsVerb("net.rollback", VERB_FRESHNESS["net.rollback"], _no_arguments,
+                lambda arguments: _outcome(net.rollback(arguments))),
+    ]
+
+
 # -- the access point ----------------------------------------------------------
 
 
@@ -253,14 +311,12 @@ def _security(conf: Mapping[str, str]) -> str:
     return "open"
 
 
-def read_ap_details(path: str = HOSTAPD_CONF) -> tuple[str, Optional[dict]]:
-    """`(code, data)` from the access point's hostapd configuration.
+def _read_hostapd(path: str) -> tuple[str, Optional[dict]]:
+    """`(code, key -> value)` of the hostapd configuration, or a refusal code.
 
     The file must be a regular root-owned file (no symbolic link) of bounded
     size; `azops` reads it through its group (packaging sets `root:azops
-    0640`). Only an inline `wpa_passphrase` is shown: a `wpa_psk_file` names
-    another path, and this service does not follow a path a file supplies,
-    and a 64-hex PSK is a derived key, not something a person can type.
+    0640`).
     """
 
     try:
@@ -286,6 +342,30 @@ def read_ap_details(path: str = HOSTAPD_CONF) -> tuple[str, Optional[dict]]:
         key, sep, value = line.strip().partition("=")
         if sep and not key.startswith("#"):
             conf[key] = value
+    return "ok", conf
+
+
+def read_ap_interface(path: str = HOSTAPD_CONF) -> Optional[str]:
+    """The radio hostapd is configured for, or None (absent or unreadable)."""
+
+    code, conf = _read_hostapd(path)
+    if code != "ok":
+        return None
+    name = conf.get("interface", "")
+    return name if re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.\-]{0,14}", name) else None
+
+
+def read_ap_details(path: str = HOSTAPD_CONF) -> tuple[str, Optional[dict]]:
+    """`(code, data)` from the access point's hostapd configuration.
+
+    Only an inline `wpa_passphrase` is shown: a `wpa_psk_file` names
+    another path, and this service does not follow a path a file supplies,
+    and a 64-hex PSK is a derived key, not something a person can type.
+    """
+
+    code, conf = _read_hostapd(path)
+    if code != "ok":
+        return code, None
     ssid = conf.get("ssid")
     if not ssid:
         return "ap_not_configured", None
@@ -315,11 +395,39 @@ class OpsService:
 
     def __init__(self, *, ledger: AuditLedger, verbs: Mapping[str, OpsVerb],
                  clock: Callable[[], float] = time.time,
-                 request_id: Callable[[], str] = lambda: secrets.token_hex(8)):
+                 request_id: Callable[[], str] = lambda: secrets.token_hex(8),
+                 tickers: tuple[Callable[..., None], ...] = ()):
         self.ledger = ledger
         self.verbs = dict(verbs)
         self.clock = clock
         self.request_id = request_id
+        #: Called between requests with `unattended` (the automatic revert).
+        self.tickers = tickers
+
+    def tick(self) -> None:
+        for ticker in self.tickers:
+            try:
+                ticker(self.unattended)
+            except Exception:  # noqa: BLE001 - the loop goes on; tried again next tick
+                _log("tick_failed")
+
+    def unattended(self, verb: str, arguments: dict, run: Callable[[], Outcome]) -> None:
+        """An action no operator pressed (the automatic revert), recorded like one."""
+
+        request_id = self.request_id()
+        if not self._append({
+                "schema": LEDGER_SCHEMA, "event_type": "ops.request",
+                "at": _now_iso(self.clock()), "request_id": request_id,
+                "verb": verb, "arguments": arguments, "session": None, "login_age_s": None}):
+            _log("unattended_not_recorded")
+        outcome = run()
+        detail = {"detail": outcome.record} if outcome.record is not None else {}
+        if not self._append({
+                "schema": LEDGER_SCHEMA, "event_type": "ops.result",
+                "at": _now_iso(self.clock()), "request_id": request_id,
+                "verb": verb, "result": outcome.code,
+                "exit_status": outcome.exit_status, **detail}):
+            _log("result_not_recorded")
 
     @staticmethod
     def _context(value) -> tuple[str, int]:
@@ -370,14 +478,16 @@ class OpsService:
             _log("refused: ledger_unavailable")
             return {"code": "ledger_unavailable", "request_id": request_id}
         try:
-            outcome = verb.run(validated)
+            outcome = (verb.run(validated, request_id) if verb.with_request_id
+                       else verb.run(validated))
         except Exception:  # noqa: BLE001 - recorded as a fixed result
             outcome = Outcome("request_refused", "failed")
+        detail = {"detail": outcome.record} if outcome.record is not None else {}
         recorded = self._append({
             "schema": LEDGER_SCHEMA, "event_type": "ops.result",
             "at": _now_iso(self.clock()), "request_id": request_id,
             "verb": verb.name, "result": outcome.code,
-            "exit_status": outcome.exit_status})
+            "exit_status": outcome.exit_status, **detail})
         if not recorded:
             _log("result_not_recorded")
             if verb.withhold_unrecorded:
@@ -390,11 +500,16 @@ class OpsService:
         return reply
 
 
-def production_verbs(ledger: AuditLedger) -> dict[str, OpsVerb]:
+def production_net_roles() -> "ops_netroles.NetRoles":
+    return ops_netroles.NetRoles(ops_netroles.Host(ap_interface=read_ap_interface))
+
+
+def production_verbs(ledger: AuditLedger,
+                     net: Optional["ops_netroles.NetRoles"] = None) -> dict[str, OpsVerb]:
     from .systemd_bus import UnitRestarter
 
     verbs = (restart_verb(UnitRestarter(), marker_present), ap_verb(read_ap_details),
-             records_verb(ledger))
+             records_verb(ledger), *net_verbs(net or production_net_roles()))
     return {verb.name: verb for verb in verbs}
 
 
@@ -434,6 +549,7 @@ def serve_listener(listener, service: OpsService, ui_uid: int,
                   stop: Callable[[], bool] = lambda: False) -> None:
     listener.settimeout(_ACCEPT_TIMEOUT_S)
     while not stop():
+        service.tick()
         try:
             connection, _ = listener.accept()
         except socket.timeout:
@@ -473,7 +589,12 @@ def main(argv=None) -> int:
     if listener is None:
         _log("refused: no_inherited_listener")
         return 2
-    service = OpsService(ledger=ledger, verbs=production_verbs(ledger))
+    net = production_net_roles()
+    service = OpsService(ledger=ledger, verbs=production_verbs(ledger, net),
+                         tickers=(net.tick,))
+    # A pending apply from before a restart is reverted now if it is due
+    # (or forgotten, after a reboot); otherwise at its deadline.
+    service.tick()
     _log("serving")
     try:
         serve_listener(listener, service, ui_uid)

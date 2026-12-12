@@ -502,10 +502,10 @@ def _ops_profile():
     {"account": "azui"},
     {"supplementary_groups": ("azazel-operator",)},
     {"capability_bounding_set": ("CAP_DAC_OVERRIDE",)},
-    {"address_families": ("AF_UNIX", "AF_NETLINK")},
+    {"address_families": ("AF_UNIX",)},
     {"read_write_paths": ("/var/lib/azazel/state/ops", "/var/lib/azazel/run/ops")},
     {"optional_read_write_paths": ("/var/lib/azazel/run/ui-login",)},
-    {"extra": (("ProtectProc", "invisible"),)},
+    {"extra": (("PrivateNetwork", "yes"),)},
     {"after": ()},
     {"requires": ("azazel-opsd.socket", "azazel-activated.service")},
     {"wanted_by": ("multi-user.target",)},
@@ -516,10 +516,12 @@ def test_the_operations_profile_is_pinned(change):
         replace(_ops_profile(), **change)
 
 
-@pytest.mark.parametrize("capability", ["CAP_NET_ADMIN", "CAP_SYS_ADMIN"])
-def test_the_operations_service_holds_no_admin_capability(capability):
+@pytest.mark.parametrize("capabilities", [(), ("CAP_SYS_ADMIN",),
+                                          ("CAP_NET_ADMIN", "CAP_SYS_ADMIN")])
+def test_the_operations_service_holds_cap_net_admin_and_no_other(capabilities):
+    # CAP_NET_ADMIN is the network roles' (PR B, test_opsd_netroles.py).
     with pytest.raises(ValueError):
-        replace(_ops_profile(), capability_bounding_set=(capability,))
+        replace(_ops_profile(), capability_bounding_set=capabilities)
 
 
 def test_azops_runs_no_other_unit():
@@ -539,9 +541,10 @@ def test_the_operations_socket_is_the_ui_group_s_and_the_service_unprivileged():
         assert line in socket_unit.splitlines()
     assert "ListenStream=127" not in socket_unit and "IPAddress" not in socket_unit
     service = render_unit(_ops_profile()).splitlines()
-    for line in ("User=azops", "RestrictAddressFamilies=AF_UNIX", "PrivateNetwork=yes",
-                 "CapabilityBoundingSet=", "AmbientCapabilities=", "NoNewPrivileges=yes",
-                 "ReadWritePaths=/var/lib/azazel/state/ops", "IPAddressDeny=any"):
+    for line in ("User=azops", "RestrictAddressFamilies=AF_UNIX AF_NETLINK",
+                 "CapabilityBoundingSet=CAP_NET_ADMIN", "AmbientCapabilities=CAP_NET_ADMIN",
+                 "NoNewPrivileges=yes", "ReadWritePaths=/var/lib/azazel/state/ops",
+                 "IPAddressDeny=any"):
         assert line in service
     assert not any(line.startswith(("SupplementaryGroups=", "ExecStartPre=", "AppArmorProfile="))
                    for line in service)
@@ -565,7 +568,7 @@ def test_the_ui_still_joins_no_group_and_holds_no_capability():
 # -- result codes (D7) ---------------------------------------------------------------
 
 
-_PRODUCED = (r'Outcome\("([a-z_]+)"', r'"code": "([a-z_]+)"', r'return "([a-z_]+)", None',
+_PRODUCED = (r'Outcome\("([a-z_]+)"', r'Result\("([a-z_]+)"', r'"code": "([a-z_]+)"', r'return "([a-z_]+)", None',
              r'code == "([a-z_]+)"', r'code in \("([a-z_]+)", "([a-z_]+)"\)')
 
 
@@ -587,13 +590,19 @@ def test_every_result_code_has_one_plain_sentence():
         "restart_requested", "ap_details_shown", "records_read", "login_again",
         "unit_not_allowed", "not_granted", "request_refused", "ledger_unavailable",
         "ops_unavailable", "demo_no_operations", "restart_refused", "bus_unavailable",
-        "ap_not_configured", "ap_unreadable", "ap_no_passphrase", "done_not_recorded"}
+        "ap_not_configured", "ap_unreadable", "ap_no_passphrase", "done_not_recorded",
+        "net_state_read", "net_plan_ready", "net_plan_blocked", "net_plan_changed",
+        "net_pending", "net_tools_unavailable", "net_not_saved", "net_applied",
+        "net_apply_failed", "net_apply_failed_unrestored", "net_confirmed",
+        "net_confirm_too_late", "net_nothing_pending", "net_rolled_back",
+        "net_rollback_failed", "net_reverted_by_reboot"}
     assert produced == set(RESULT_SENTENCES_JA)
     # Every code the service, the UI's client and the UI produce is in the table.
     runtime = REPO / "runtime" / "src" / "azazel_nexus_runtime"
     restarter = (runtime / "systemd_bus.py").read_text(encoding="utf-8")
     restarter = restarter[restarter.index("class UnitRestarter"):]
     produced_here = (_codes_in(runtime / "opsd.py") | _codes_in(runtime / "ops_client.py")
+                     | _codes_in(runtime / "ops_netroles.py")
                      | set(re.findall(r'return "([a-z_]+)"', restarter)))
     ui = (runtime / "ui_serve.py").read_text(encoding="utf-8")
     produced_here |= set(re.findall(r'_ops_body\(\{"code": "([a-z_]+)"\}\)', ui))
@@ -668,7 +677,7 @@ def test_only_the_listed_operation_routes_exist(console):
     sid, csrf = console.login()
     cookie = f"azui_session={sid}"
     for path in ("/api/ops/service-stop", "/api/ops/", "/api/ops/records",
-                 "/api/ops/service.restart", "/api/ops/net-apply"):
+                 "/api/ops/service.restart", "/api/ops/net-shell", "/api/ops/net-state"):
         assert console.post(path, {}, token=csrf, cookie=cookie).status == 404, path
     assert console.request("GET", "/api/ops/service-restart",
                            headers=[("Cookie", cookie)]).status == 404

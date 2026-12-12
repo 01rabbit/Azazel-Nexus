@@ -110,6 +110,21 @@ CONTRIBUTING.md and AGENTS.md carry this text.
   specialist, under stress, without added steps (D7). D4 therefore asks for
   nothing more than a login made in the last 15 minutes.
 
+### Implementation decisions (2026-12-12, PR #566, network roles)
+
+- The network roles write only Nexus-owned nftables tables
+  (`inet azazel_nexus_roles`, `ip azazel_nexus_roles_nat`) and never Edge's
+  tables, including the ones Edge's Debian gateway procedure installs. Where
+  those Edge tables forward only to another uplink, Nexus's tables cannot
+  widen that, and the plan says so.
+- Writing `/etc`, NetworkManager, DHCP for a new uplink, moving the access
+  point to another radio and restarting the gateway units are left out;
+  persistence waits for a separate ADR. A confirmed assignment lasts until
+  the next boot, and the console says so.
+- The automatic revert of an unconfirmed apply proceeds even when its first
+  ledger record cannot be written: the one exception to D5's refusal on a
+  failed append.
+
 ## Consequences
 
 - AGENTS.md, CONTRIBUTING.md, ADR-0019 and ADR-0021 are amended in the same

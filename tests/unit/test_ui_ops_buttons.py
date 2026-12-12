@@ -38,7 +38,9 @@ def test_labels_carry_the_contract_s_sentences_and_restart_list():
 def test_the_page_asks_only_the_console_s_operation_routes():
     script = (STATIC / "app.js").read_text(encoding="utf-8")
     posts = set(re.findall(r'request\("POST", "(/api/ops/[^"]+)"', script))
-    assert posts == set(ops_contract.UI_ROUTES)
+    # The network role routes (PR B) have no button yet; a later PR adds them.
+    net_routes = {r for r in ops_contract.UI_ROUTES if r.startswith("/api/ops/net-")}
+    assert posts == set(ops_contract.UI_ROUTES) - net_routes
     assert set(re.findall(r'request\("GET", "(/api/ops/[^"]+)"', script)) == {"/api/ops/records"}
     # Every operation POST carries the session's CSRF token, as logout does.
     for route in posts:

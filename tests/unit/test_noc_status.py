@@ -350,12 +350,14 @@ def test_the_noc_unit_is_passive_unprivileged_and_required_by_nothing():
             profile.requires + profile.binds_to + profile.after + profile.before)
         if profile.unit != "azazel-noc-observe.service":
             assert "aznoc" not in profile.supplementary_groups
-    # Netlink holders: the controller, commissioning, and observers that verify live links.
+    # Netlink holders: the controller, commissioning, observers that verify live
+    # links, and the operations service's network roles (ADR-0028 D3).
     netlink = sorted(p.unit for p in ALL_PROFILES if "AF_NETLINK" in p.address_families)
     assert netlink == sorted([
         "azazel-activated.service", "azazel-commissiond.service",
         "azazel-edge-gateway-source.service", "azazel-gateway-observation-watch.service",
         "azazel-noc-observe.service", "azazel-observation-watch.service",
+        "azazel-opsd.service",
         # ADR-0029: the decoy's table and delay, and the WAN Suricata.
         "azazel-decoy-shape.service", "azazel-wan-suricata.service"])
 

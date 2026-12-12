@@ -200,6 +200,10 @@ def test_baseline_matches_every_committed_unit_except_declared_exceptions():
                   and key in ("CapabilityBoundingSet", "AmbientCapabilities")):
                 # ADR-0029 D4: the WAN Suricata's packet ring.
                 assert f"{key}=CAP_NET_RAW CAP_NET_ADMIN" in lines
+            elif (path.name == "azazel-opsd.service"
+                  and key in ("CapabilityBoundingSet", "AmbientCapabilities")):
+                # ADR-0028 D3: the operations service's network roles, and only it.
+                assert f"{key}=CAP_NET_ADMIN" in lines
             elif (path.name in ("azazel-decoy-netd.service", "azazel-decoy-verify.service")
                     and key == "CapabilityBoundingSet"):
                 # #196 P1: the one-shot decoy network helper, and (#196 G2)

@@ -11,6 +11,7 @@ the parser has no bug.
 | `az-auditd` | `azaudit` | `AF_UNIX` | none |
 | `az-watchdog` | `azwatch` | `AF_UNIX` | none |
 | `az-activated` | `root` | `AF_UNIX AF_NETLINK` | `CAP_DAC_READ_SEARCH` only |
+| `az-opsd` | `azops` | `AF_UNIX AF_NETLINK` | `CAP_NET_ADMIN` only (ADR-0028 network roles) |
 
 `az-commissiond` reads `IFLA_PERM_ADDRESS` over a route netlink socket, which
 needs no `CAP_NET_ADMIN` and no internet address family. It therefore gets
@@ -219,7 +220,9 @@ class ServiceProfile:
     supplementary_groups: tuple[str, ...] = ()
     #: Capability bounding set override; empty means the shared empty set.
     #: AmbientCapabilities stays empty for every unit (uid 0 gains the
-    #: bounding-set capabilities on exec; nothing is granted to non-root).
+    #: bounding-set capabilities on exec) except two non-root units pinned
+    #: by name in `render_unit`: the gateway capture (`CAP_NET_RAW`) and the
+    #: operations service (`CAP_NET_ADMIN`, ADR-0028).
     capability_bounding_set: tuple[str, ...] = ()
     #: `WantedBy=` of the `[Install]` section: `multi-user.target`, or empty
     #: for the units listed in `__post_init__` that have no `[Install]`.
@@ -263,15 +266,17 @@ class ServiceProfile:
                 "daemon that could open an internet socket makes "
                 "`IPAddressDeny=any` the only thing standing between it and one"
             )
-        # No unit holds CAP_SYS_ADMIN or CAP_NET_ADMIN: nothing in this
-        # product creates a namespace or changes the host's network.
-        # ADR-0029 D4 names the two exceptions to CAP_NET_ADMIN, each pinned
-        # whole in `_check_decoy_unit`: the decoy's table and delay, and the
-        # WAN Suricata's packet ring. CAP_SYS_ADMIN stays held by no unit.
+        # No unit holds CAP_SYS_ADMIN: nothing in this product creates a
+        # namespace. CAP_NET_ADMIN is held by the operations service for the
+        # network roles an operator assigns (ADR-0028 D3, pinned in
+        # `_check_ops_unit`) and by two parts of the Edge-directed decoy
+        # (ADR-0029 D4, pinned in `_check_decoy_unit`): its table and delay,
+        # and the WAN Suricata's packet ring.
         net_admin = (decoy.SHAPE_UNIT, decoy.SURICATA_UNIT)
         held = sorted(set(self.capability_bounding_set) & (
             {"CAP_SYS_ADMIN"} if self.unit in net_admin else {"CAP_SYS_ADMIN", "CAP_NET_ADMIN"}))
-        if held:
+        if held and not (self.unit == OPS_UNIT and self.account == "azops"
+                         and self.capability_bounding_set == ("CAP_NET_ADMIN",)):
             raise ValueError(f"{self.unit}: {held} is held by no unit")
         if self.unit == UI_UNIT:
             self._check_ui_unit()
@@ -362,24 +367,30 @@ class ServiceProfile:
     def _check_ops_unit(self) -> None:
         """The operations service (ADR-0028 D2, D3), pinned whole.
 
-        Its own account (`azops`), never root, with no supplementary group
-        and no capability: the one privileged act in this build,
-        `RestartUnit` of a fixed list, is systemd's polkit decision for
-        `azops`, not a capability of the process. `AF_UNIX` only and
-        `PrivateNetwork=yes`. It writes only its ledger leaf. It requires
-        only its own socket (`OPS_SOCKET`), is not governed (no grant marker),
-        and has no `[Install]` section. A verb that needs a capability (the
-        network roles' `CAP_NET_ADMIN`, ADR-0028 D3) changes this pin in its
-        own PR, where a reviewer sees it.
+        Its own account (`azops`), never root, with no supplementary group.
+        `RestartUnit` of a fixed list is systemd's polkit decision for
+        `azops`, not a capability of the process. Its one capability is
+        `CAP_NET_ADMIN` (bounding and ambient, nothing else), for the network
+        role verbs: `ip link set ... master/nomaster/up` and `nft -f -` on
+        the gateway's own two tables (`ops_netroles`). Those talk to the
+        kernel over netlink and act on the host's interfaces, so the unit
+        has `AF_UNIX AF_NETLINK` and no `PrivateNetwork=` (a private
+        namespace would hide the interfaces); `IPAddressDeny=any` still
+        stands and no internet family is allowed. It writes only its state
+        leaf (the ledger and the pending network apply). It requires only
+        its own socket (`OPS_SOCKET`), is not governed (no grant marker),
+        and has no `[Install]` section.
         """
 
         settings = dict(self.extra)
         if (self.unit != OPS_UNIT or self.account != "azops" or self.supplementary_groups
-                or self.capability_bounding_set or self.address_families != ("AF_UNIX",)
-                or settings.get("PrivateNetwork") != "yes"):
+                or self.capability_bounding_set != ("CAP_NET_ADMIN",)
+                or self.address_families != ("AF_UNIX", "AF_NETLINK")
+                or "PrivateNetwork" in settings):
             raise ValueError(
-                f"{OPS_UNIT} runs as azops with no supplementary group, no "
-                "capability, AF_UNIX only and PrivateNetwork=yes; azops runs nothing else")
+                f"{OPS_UNIT} runs as azops with no supplementary group, CAP_NET_ADMIN "
+                "only, AF_UNIX AF_NETLINK only and the host's network namespace; "
+                "azops runs nothing else")
         if (self.read_write_paths != (OPS_STATE_DIRECTORY,)
                 or self.optional_read_write_paths or self.runtime_directory):
             raise ValueError(f"{self.unit} writes only {OPS_STATE_DIRECTORY}")
@@ -1413,13 +1424,13 @@ OPS_PROFILES: tuple[ServiceProfile, ...] = (
         account="azops",
         description="Azazel-Nexus operator console operations",
         documentation="https://github.com/01rabbit/Azazel-Nexus/blob/main/docs/adr/0028-operator-console-operations.md",
-        address_families=("AF_UNIX",),
+        address_families=("AF_UNIX", "AF_NETLINK"),
+        capability_bounding_set=("CAP_NET_ADMIN",),
         read_write_paths=(OPS_STATE_DIRECTORY,),
         after=(OPS_SOCKET,),
         requires=(OPS_SOCKET,),
         unit_type="simple",
         extra=(
-            ("PrivateNetwork", "yes"),
             ("ProtectProc", "invisible"),
             ("RemoveIPC", "yes"),
             ("Restart", "on-failure"),
@@ -1440,12 +1451,15 @@ OPS_PROFILES: tuple[ServiceProfile, ...] = (
             "free-form command (ADR-0028). It accepts only on the Unix socket "
             "azazel-opsd.socket passes, which only the azui group can open, and "
             "refuses every peer uid but azui's. It runs as azops: not root, no "
-            "supplementary group, no capability, AF_UNIX only and "
-            "PrivateNetwork=yes. It restarts a unit only from a fixed list, "
+            "supplementary group. Its one capability, CAP_NET_ADMIN, with "
+            "AF_UNIX AF_NETLINK and the host's network namespace, is for the "
+            "network roles an operator assigns: ip link bridge ports and the "
+            "gateway's own two nftables tables, undone automatically unless "
+            "confirmed; no internet family. It restarts a unit only from a fixed list, "
             "through systemd's D-Bus, where a polkit rule allows azops exactly "
             "those restarts. It records every operation in a hash chain before "
             "and after it acts and refuses when it cannot. It writes only its "
-            "ledger leaf. Not governed and required by no unit: stopping it "
+            "state leaf. Not governed and required by no unit: stopping it "
             "stops nothing else"
         ),
     ),
@@ -1714,6 +1728,10 @@ def render_unit(profile: ServiceProfile) -> str:
             # through the ambient set, which the pin keeps equal to the
             # bounding set.
             value = " ".join(profile.capability_bounding_set)
+        if key == "AmbientCapabilities" and profile.unit == OPS_UNIT:
+            # A non-root account keeps a capability across exec only as an
+            # ambient one: `ip` and `nft` inherit it from az-opsd.
+            value = "CAP_NET_ADMIN"
         if key == "CapabilityBoundingSet" and profile.capability_bounding_set:
             value = " ".join(profile.capability_bounding_set)
         lines.append(f"{key}={value}")

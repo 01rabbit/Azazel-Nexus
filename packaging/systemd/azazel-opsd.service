@@ -4,10 +4,11 @@
 #
 # Performs what an operator presses in the console, one verb from a fixed table with validated arguments, and runs no shell and no free-form command (ADR-0028).
 # It accepts only on the Unix socket azazel-opsd.socket passes, which only the azui group can open, and refuses every peer uid but azui's.
-# It runs as azops: not root, no supplementary group, no capability, AF_UNIX only and PrivateNetwork=yes.
+# It runs as azops: not root, no supplementary group.
+# Its one capability, CAP_NET_ADMIN, with AF_UNIX AF_NETLINK and the host's network namespace, is for the network roles an operator assigns: ip link bridge ports and the gateway's own two nftables tables, undone automatically unless confirmed; no internet family.
 # It restarts a unit only from a fixed list, through systemd's D-Bus, where a polkit rule allows azops exactly those restarts.
 # It records every operation in a hash chain before and after it acts and refuses when it cannot.
-# It writes only its ledger leaf.
+# It writes only its state leaf.
 # Not governed and required by no unit: stopping it stops nothing else.
 
 [Unit]
@@ -20,7 +21,6 @@ Requires=azazel-opsd.socket
 Type=simple
 User=azops
 ExecStart=/usr/libexec/azazel/az-opsd
-PrivateNetwork=yes
 ProtectProc=invisible
 RemoveIPC=yes
 Restart=on-failure
@@ -33,7 +33,7 @@ LimitNOFILE=64
 LimitFSIZE=16777216
 LogRateLimitIntervalSec=30
 LogRateLimitBurst=50
-RestrictAddressFamilies=AF_UNIX
+RestrictAddressFamilies=AF_UNIX AF_NETLINK
 ReadWritePaths=/var/lib/azazel/state/ops
 NoNewPrivileges=yes
 ProtectSystem=strict
@@ -49,7 +49,7 @@ LockPersonality=yes
 MemoryDenyWriteExecute=yes
 SystemCallArchitectures=native
 SystemCallFilter=@system-service
-CapabilityBoundingSet=
-AmbientCapabilities=
+CapabilityBoundingSet=CAP_NET_ADMIN
+AmbientCapabilities=CAP_NET_ADMIN
 IPAddressDeny=any
 UMask=0027
