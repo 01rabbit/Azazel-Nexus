@@ -904,12 +904,22 @@ def test_the_observed_grantable_units_are_the_controllers():
         u for u in snap.OBSERVED_UNITS if u in GRANTABLE_UNITS)
 
 
-def test_a_v2_snapshot_carries_only_grantable_units_in_order():
+def test_a_v3_snapshot_carries_only_grantable_units_in_order():
     value = snap.units_snapshot({}, NOW, ["sshd.service", "azazel-mio-entryd.service",
                                           "azazel-edge-core.service", "azazel-auditd.service"])
-    assert value["schema"] == snap.UNITS_SCHEMA == "azazel-nexus/units-status/v2"
+    assert value["schema"] == snap.UNITS_SCHEMA == "azazel-nexus/units-status/v3"
     assert value["granted"] == ["azazel-edge-core.service", "azazel-mio-entryd.service"]
+    assert value["activation_pass"] == {"status": "absent", "summary": None}
     assert snap.read_units_status(_raw(value)) == value
+
+
+def test_a_v2_snapshot_is_still_read_and_says_nothing_of_the_pass():
+    value = _units(granted=["azazel-edge-core.service"])
+    del value["activation_pass"]
+    value["schema"] = snap.UNITS_SCHEMA_V2
+    assert snap.read_units_status(_raw(value)) == value
+    value["activation_pass"] = {"status": "absent", "summary": None}
+    assert snap.read_units_status(_raw(value)) is None
 
 
 @pytest.mark.parametrize("granted", [
@@ -925,7 +935,7 @@ def test_a_v2_snapshot_with_another_grant_list_is_refused(granted):
 
 def test_a_v1_snapshot_is_still_read_and_says_nothing_of_grants():
     value = _units()
-    del value["granted"]
+    del value["granted"], value["activation_pass"]
     value["schema"] = snap.UNITS_SCHEMA_V1
     assert snap.read_units_status(_raw(value)) == value
     value["granted"] = []
@@ -971,7 +981,7 @@ def test_granted_and_running_units_read_as_read(root):
 
 def test_a_v1_or_stale_snapshot_claims_nothing_about_grants(root):
     old = _with_states([], **{"azazel-mio-entryd.service": ("inactive", "dead")})
-    del old["granted"]
+    del old["granted"], old["activation_pass"]
     old["schema"] = snap.UNITS_SCHEMA_V1
     _place(paths.units_status_path(), _raw(old))
     value = status_view._services(NOW + 1)

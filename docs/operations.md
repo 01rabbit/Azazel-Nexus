@@ -106,7 +106,7 @@ so that an account that is not root reads what root would:
 | --- | --- | --- | --- |
 | `knowledge_status` | `az-knowledge-lited` writes `knowledge.status` as codes (`knowledge-status/v1`) after READY and every 30 s; its `freshness` is as of the write (`content_freshness_evaluated_at`) | `run/knowledge-status`, `2750 azknowledge:azazel-operator` | 150 s |
 | `mio_status` | `az-mio-entryd` writes the last **recorded** capability reading (`mio-status/v2`; an older build's `v1` is read until the first rewrite) at start, on each recorded change and every 60 s; the route ledger stays `0700` | `run/mio-status`, `2750 azmioentry:azazel-operator` | 300 s |
-| `services` | `azazel-units-observe.timer` runs `az-units-observe` (as `azprobe`, `AF_UNIX` only) every 30 s; it reads `LoadState`/`ActiveState`/`SubState` of the packaged services through a read-only reader, and which grant markers this boot's pass wrote (`units-status/v2`) | `run/units-status`, `2750 azprobe:azazel-operator` | 120 s |
+| `services` | `azazel-units-observe.timer` runs `az-units-observe` (as `azprobe`, `AF_UNIX` only) every 30 s; it reads `LoadState`/`ActiveState`/`SubState` of the packaged services through a read-only reader, which grant markers this boot's pass wrote, and the pass's summary (`units-status/v3`) | `run/units-status`, `2750 azprobe:azazel-operator` | 120 s |
 | `noc` | `azazel-noc-observe.timer` runs `az-noc-observe` (as `aznoc`, `AF_NETLINK AF_UNIX`, `IPAddressDeny=any`) every 60 s: the passive collection of `az-nexus-noc`, projected to counts and codes by ifindex (`noc-status/v1`, [NOC observation](noc-observation.md) §7a) | `run/noc-status`, `2750 aznoc:azazel-operator` | 300 s |
 | `storage` | `statvfs` at read time under fixed labels (`state_root`, `audit`, `edge_incidents`, `models`, `mission_data`); no path is reported | none | measured now |
 | `resources` | read at read time from world-readable host files: PSI (`/proc/pressure/{cpu,memory,io}`), `/proc/meminfo`, `/proc/loadavg`, AC and battery attributes, the `x86_pkg_temp` zone and the CPU throttle counters ([ADR-0020](adr/0020-resource-telemetry-at-read.md)); supplies by kind and index, no identity file, no ACPI zone, no RAPL; each group `measured` or `unknown` with `absent`, `permission_denied`, `unparsable` or `not_reported` | none | measured now |
@@ -744,7 +744,7 @@ launchable.
   again; otherwise systemd skips it (`unmet condition check`). Markers vanish
   at reboot and are recreated by every pass.
 - **Granted, not started.** `az-units-observe` also records which grant
-  markers it found (`units-status/v2`, `granted`). A unit that is granted
+  markers it found (`units-status/v2` and later, `granted`). A unit that is granted
   this boot and reads `inactive` is listed by `azazel-nexus status` under the
   unit-states line as `granted, not started`, and the `services` section is
   `degraded` / `granted_not_started`
@@ -759,6 +759,24 @@ launchable.
   once and exits, so it reads `inactive` after a good run too; it is not
   listed when its result (`az-edge-probed`, probe contract v2) names this
   boot, and is listed when there is no result from this boot.
+- **Why this boot's pass withheld.** After a pass has appended its
+  `activation.inputs_incomplete` record to the activation ledger, it writes
+  a copy of its decision to `/run/azazel-activation/last-pass` (root-owned
+  `0644`, fixed labels only;
+  [ADR-0027](adr/0027-status-shows-activation-decision.md)).
+  `az-units-observe` carries it into `units-status/v3`, and status shows it
+  under the unit-states line: when the pass ran, the ledger record's
+  sequence number, how many units it granted and withheld, each withheld
+  unit grouped by its reason label (for example `health_not_established`),
+  the health checks that were not `ok` (for example
+  `commissioning_mount_timeout`) and the producers that were missing. The
+  UI's unit map shows the same line. The ledger is the record and the
+  summary a copy for reading: a pass that fails to write it changes no
+  grant. When there is no summary, status says why: no pass completed in
+  this boot or a narrowing removed it, the file was refused, it is from
+  another boot, or this boot's id could not be read. To check the copy
+  against the record, find the row with that sequence number in
+  `/var/lib/azazel/state/activation.jsonl` (root only).
 - **Commissioning mount timeout.** The pass is unhealthy
   (`commissioning_mount_timeout`) and grants nothing while the
   `x-systemd.device-timeout=` of the `/etc/azazel/commissioning` fstab line is

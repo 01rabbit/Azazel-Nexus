@@ -801,8 +801,36 @@
     });
     add(box, map, el("p", "small", Object.keys(tally).map(function (k) { return k + " " + tally[k]; }).join("　") +
       "。停止は異常の意味ではありません（統制下の unit は activation が許可するまで masked のままです）。"),
+      passLine(sec.snapshot.activation_pass),
       when("観測時刻", sec.source ? sec.source.written_at : null));
     return box;
+  }
+
+  /* This boot's activation pass as the observer copied it (ADR-0027). The
+     activation ledger is the record; this is a copy for reading. */
+  var PASS_NOT_SHOWN = {
+    absent: "この起動のパスの要約はありません（パスが完了していないか、縮退で消されました）。",
+    refused: "パスの要約を拒否しました（コントローラーが書く形と違います）。",
+    stale: "パスの要約は別の起動のものなので表示しません。",
+    boot_unknown: "この起動の ID を読めないため、パスの要約を表示しません。"
+  };
+
+  function passLine(observation) {
+    if (!observation || typeof observation !== "object") return null;
+    var s = observation.summary;
+    if (!s) return el("p", "small", "活性化パス：" + (PASS_NOT_SHOWN[observation.status] || "表示できません。"));
+    var withheld = Array.isArray(s.withheld_units) ? s.withheld_units : [];
+    var reasons = {};
+    withheld.forEach(function (w) { (reasons[w.reason] = reasons[w.reason] || []).push(text(w.unit)); });
+    var parts = ["この起動の活性化パス（" + text(s.occurred_at) + "、活性化台帳 #" + text(s.ledger_sequence) +
+      "）：許可 " + (Array.isArray(s.granted) ? s.granted.length : 0) + "、保留 " + withheld.length];
+    Object.keys(reasons).sort().forEach(function (r) {
+      parts.push("保留の理由 " + r + "：" + reasons[r].join("、"));
+    });
+    if (Array.isArray(s.failed_health_checks) && s.failed_health_checks.length) {
+      parts.push("ok でなかった健康検査：" + s.failed_health_checks.join("、"));
+    }
+    return el("p", "small", parts.join("。") + "。");
   }
 
   /* Setup as a track: one segment per step in the guide's order, the next

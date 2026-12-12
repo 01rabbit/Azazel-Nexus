@@ -41,6 +41,7 @@ from pathlib import Path
 import stat
 from typing import Iterable
 
+from azazel_nexus.activation_pass_summary import PASS_SUMMARY_FILE, encode_summary
 from azazel_nexus.grant_marker import (
     GRANT_MARKER_DIRECTORY,
     GRANT_MARKER_DIRECTORY_FLAGS as _DIR_FLAGS,
@@ -55,6 +56,8 @@ from azazel_nexus.grant_marker import (
 )
 
 __all__ = [
+    "remove_pass_summary",
+    "write_pass_summary",
     "MarkerIdentity",
     "inspect_grant_marker",
     "GRANTABLE_UNITS",
@@ -188,5 +191,58 @@ def withdraw_grant_marker(unit: str, root: Path = Path("/")) -> None:
             os.unlink(name, dir_fd=leaf)
         finally:
             os.close(leaf)
+    finally:
+        os.close(parent)
+
+
+_SUMMARY_TEMPORARY = ".last-pass.tmp"
+
+
+def remove_pass_summary(root: Path = Path("/")) -> None:
+    """Remove this boot's pass summary (ADR-0027); a missing one is fine.
+
+    Called where the markers are removed: before a pass decides, and by an
+    emergency narrowing, so a summary never outlives the grant it describes.
+    """
+    parent = open_marker_parent(root, owner_uid=_OWNER)
+    if parent is None:
+        return
+    try:
+        for name in (_SUMMARY_TEMPORARY, PASS_SUMMARY_FILE):
+            try:
+                os.unlink(name, dir_fd=parent)
+            except FileNotFoundError:
+                pass
+    finally:
+        os.close(parent)
+
+
+def write_pass_summary(summary: dict, root: Path = Path("/")) -> None:
+    """Write the summary of a recorded pass, root-owned ``0644``, by rename.
+
+    A reader sees the previous file or this one, never a partial one. The
+    content is checked against the closed shape before anything is written.
+    """
+    data = encode_summary(summary)
+    parent = open_marker_parent(root, owner_uid=_OWNER)
+    if parent is None:
+        raise GrantMarkerRefused("activation directory unavailable")
+    try:
+        try:
+            os.unlink(_SUMMARY_TEMPORARY, dir_fd=parent)
+        except FileNotFoundError:
+            pass
+        fd = os.open(_SUMMARY_TEMPORARY, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW
+                     | os.O_CLOEXEC, 0o644, dir_fd=parent)
+        try:
+            os.fchmod(fd, 0o644)
+            view = memoryview(data)
+            while view:
+                view = view[os.write(fd, view):]
+            os.fsync(fd)
+        finally:
+            os.close(fd)
+        os.rename(_SUMMARY_TEMPORARY, PASS_SUMMARY_FILE,
+                  src_dir_fd=parent, dst_dir_fd=parent)
     finally:
         os.close(parent)
