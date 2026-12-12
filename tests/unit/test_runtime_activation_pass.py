@@ -1600,3 +1600,92 @@ def test_missing_gateway_capability_withholds_only_gateway_before_handoff(tmp_pa
     assert world.markers() == list(EDGE_SCOPE)
     verdict, = (row for row in outcome.verdicts if row.unit == EDGE_GATEWAY_UNIT)
     assert verdict.reason.startswith("gateway_package_unverified")
+
+
+# -- the pass summary for operators (ADR-0027) ---------------------------------
+
+_SUMMARY_BOOT = "6b0f1c9e-1c1a-4f0e-9a51-0d6f3c2b7a10"
+
+
+@pytest.fixture
+def summary_world(world, monkeypatch):
+    monkeypatch.setattr(activated, "read_boot_id", lambda: _SUMMARY_BOOT)
+    return world
+
+
+def _summary(world):
+    from azazel_nexus.activation_pass_summary import inspect_pass_summary
+
+    return inspect_pass_summary(world.root, owner_uid=os.getuid())
+
+
+def _inputs_sequence(world):
+    return [entry.sequence for entry in AuditLedger(world.ledger_path)
+            if entry.event["event_type"] == "activation.inputs_incomplete"][-1]
+
+
+def test_a_recorded_pass_writes_its_summary_beside_the_markers(summary_world):
+    world = summary_world
+    outcome = world.run()
+    status, summary = _summary(world)
+    assert status == "read"
+    path = world.root / "run/azazel-activation/last-pass"
+    assert path.stat().st_mode & 0o777 == 0o644
+    assert summary["boot_id"] == _SUMMARY_BOOT and summary["occurred_at"] == NOW
+    assert summary["granted"] == list(SCOPE) == world.markers()
+    withheld = {item["unit"]: item["reason"] for item in summary["withheld"]}
+    assert set(withheld) == set(outcome.withheld)
+    assert withheld["azazel-edge-core.service"] == "outside_lease_scope"
+    assert summary["failed_health_checks"] == []
+    assert summary["missing_producers"] == sorted(world.inputs_event()["missing_producers"])
+    assert summary["ledger_sequence"] == _inputs_sequence(world)
+    assert NODE not in path.read_text()
+
+
+def test_an_unhealthy_pass_names_the_failed_check(summary_world):
+    world = summary_world
+    world.healthy = False
+    outcome = world.run()
+    assert outcome.granted == ()
+    status, summary = _summary(world)
+    assert status == "read" and summary["granted"] == []
+    assert summary["failed_health_checks"] == ["state_capacity"]
+    assert {item["reason"] for item in summary["withheld"]} == {
+        verdict.reason.split(":", 1)[0] for verdict in outcome.verdicts}
+
+
+def test_a_pass_that_narrows_leaves_no_summary_of_an_earlier_pass(summary_world):
+    world = summary_world
+    world.run()
+    assert _summary(world)[0] == "read"
+    with pytest.raises(RuntimeError, match="high water could not be raised"):
+        world.run(raise_high_water=_raises())
+    assert _summary(world) == ("absent", None)
+
+
+def test_the_emergency_narrowing_removes_the_summary(summary_world):
+    world = summary_world
+    world.run()
+    with pytest.raises(RuntimeError):
+        activated._emergency_narrow(world.manager, world.root, "synthetic")
+    assert _summary(world) == ("absent", None)
+
+
+def test_a_summary_that_cannot_be_written_changes_no_grant(summary_world, monkeypatch, capsys):
+    world = summary_world
+
+    def refuse(summary, root):
+        raise OSError("synthetic")
+
+    monkeypatch.setattr(activated, "write_pass_summary", refuse)
+    outcome = world.run()
+    assert sorted(outcome.granted) == list(SCOPE) == world.markers()
+    assert _summary(world) == ("absent", None)
+    assert "could not write the pass summary" in capsys.readouterr().err
+
+
+def test_no_boot_id_means_no_summary_and_the_same_grant(world, monkeypatch):
+    monkeypatch.setattr(activated, "read_boot_id", lambda: None)
+    outcome = world.run()
+    assert sorted(outcome.granted) == list(SCOPE) == world.markers()
+    assert _summary(world) == ("absent", None)

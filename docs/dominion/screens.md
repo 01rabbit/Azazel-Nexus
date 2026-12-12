@@ -112,7 +112,7 @@ vertically.
 | Interface table | `noc.snapshot.interfaces.value[]`: `operstate`, `carrier`, `mtu`, `speed_mbps`, `quality` (bps, error and drop deltas), `addresses` (counts), `dhcp` | Keyed by ifindex; no name or address (inventory confidentiality §6). Each cell keeps its own `state`/`reason`; an unknown cell says so |
 | Role | `noc.role` | ROLE UNKNOWN unless commissioning evidence is provided (`role_evidence_not_provided`); never inferred from the default route |
 | DNS / routes | `noc.snapshot.dns.*`, `noc.snapshot.routes` | Counts only; resolution not measured |
-| Observation permission | `observation`, `gateway_observation` (ADR-0017, ADR-0018), gateway units from `services` | Evaluated; a ready word expires with `valid_for_ms` |
+| Observation permission | `observation`, `gateway_observation` (ADR-0017, ADR-0018), gateway units from `services` | Evaluated; a ready word expires with `valid_for_ms`. A ready gateway signed with no protected Ethernet port shows that line (`protected_ethernet`, ADR-0026) |
 
 ### 4. SUSTAINMENT
 

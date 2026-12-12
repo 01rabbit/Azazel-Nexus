@@ -13,7 +13,7 @@ import uuid
 
 from .commissioning import (
     CommissioningRecord, CommissioningRefused, ConfirmedRole, GatewayDraft, GatewayScope,
-    GATEWAY_ROLES, GATEWAY_SCOPE_FIELDS, Proposal, REQUIRED_PROFILES, confirm_roles,
+    GATEWAY_ROLES, GATEWAY_SCOPE_FIELDS, OPTIONAL_GATEWAY_ROLE, Proposal, REQUIRED_PROFILES, confirm_roles,
 )
 from .activation import ActivationRefused, _utc_lease_time
 from .hil_preflight import (
@@ -105,8 +105,12 @@ def _decode_draft(payload: bytes) -> CommissioningRecord:
         if document["schema"] == "azazel-nexus/commissioning-draft/v2":
             topology = body["gateway_topology"]
             scope = GatewayScope(**{field: topology[field] for field in GATEWAY_SCOPE_FIELDS})
-            gateway = GatewayDraft(**{role: _composite(topology[role]) for role in GATEWAY_ROLES},
-                                   bridge=topology["bridge"], scope=scope)
+            # The wired key must be present; JSON null is its signed absence
+            # (ADR-0026), and only that role may carry it.
+            gateway = GatewayDraft(**{
+                role: None if role == OPTIONAL_GATEWAY_ROLE and topology[role] is None
+                else _composite(topology[role]) for role in GATEWAY_ROLES
+            }, bridge=topology["bridge"], scope=scope)
         record = CommissioningRecord(tuple(roles), tuple(profiles), body["created_at"], gateway)
         # Also rejects duplicate JSON fields, extra fields, altered digest,
         # wrong schema/status, and alternate serialization.
@@ -159,7 +163,9 @@ def verify_draft_review(*, payload: bytes, signature: bytes, operator: str,
                 gateway.append((matches[0], role))
         rebuilt = confirm_roles(current, tuple(confirmations), operator=operator,
                                 at=record.created_at, profiles_present=record.profiles_present,
-                                gateway=tuple(gateway))
+                                gateway=tuple(gateway),
+                                gateway_without_wired=(record.gateway_topology is not None
+                                                       and not record.gateway_topology.wired_signed))
         if rebuilt.digest() != record.digest():
             raise DraftRefused("draft bindings are inconsistent")
     except (ApprovalRefused, CommissioningRefused):

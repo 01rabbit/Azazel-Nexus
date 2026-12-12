@@ -301,16 +301,17 @@ for u in $(systemctl list-unit-files 'azazel-*' --no-legend | awk '{print $1}');
 stat -c '%U %a' /opt/azazel-nexus/venv
 ```
 
-Expect every governed operational unit `masked` and inactive — the
-installer masks `azazel-commissiond.service`, `azazel-auditd.service`,
-`azazel-auditd-loop.service`, `azazel-watchdog.service`, `azazel-edge-core.service`,
+Expect every governed operational unit masked and inactive. The installer
+masks `azazel-commissiond.service`, `azazel-auditd.service` and
+`azazel-watchdog.service` persistently (`masked`), and enables and masks for
+this boot only (`masked-runtime`, [ADR-0025](../adr/0025-granted-units-start-after-withholding-boot.md))
+the grantable `azazel-auditd-loop.service`, `azazel-edge-core.service`,
 `azazel-edge-gateway.service`,
 `azazel-edge-probed.service`, `azazel-incident-explaind.service`,
 `azazel-edge-intaked.service`,
 `azazel-mio-entryd.service`, `azazel-mio-referenced.service` and
-`azazel-knowledge-lited.service`
-— and only
-`azazel-activated.service` and `azazel-edge-probe-preflight.service`
+`azazel-knowledge-lited.service`. Of the rest, only
+`azazel-activated.service` and `azazel-edge-probe-preflight.service` read
 `enabled`. Cross-check the masked set against the installed
 `packaging/install.sh` from the bundle, not against this list alone. The venv
 must read `root 755`. Continue with [HG-01](hg-01.md) steps 3–6 (the

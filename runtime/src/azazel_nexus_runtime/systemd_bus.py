@@ -25,6 +25,7 @@ from .observation_ticket import EDGE_UNIT, WATCH_UNIT
 from .activation_unit_files import GATEWAY_SOURCE_UNIT
 from .observation_ticket import GATEWAY_UNIT, GATEWAY_WATCH_UNIT
 from .activation_markers import (
+    GRANTABLE_UNITS,
     MARKER_GUARDED_UNITS,
     NON_GRANTABLE_MARKER_UNITS,
 )
@@ -48,6 +49,25 @@ _SYSTEM_BUS_ADDRESS = SYSTEM_BUS_ADDRESS
 
 _UNITS = frozenset(UNIT_NAMES.values())
 _CORE_UNIT_NAMES = frozenset(definition.name for definition in CORE_UNITS)
+
+
+def _runtime_mask(unit: str) -> bool:
+    """Whether the controller's mask of `unit` lives in /run (ADR-0025).
+
+    A grantable unit's mask ends with the boot, so a withholding pass does not
+    leave the next boot without start jobs; the per-boot grant marker and
+    `Requires=azazel-activated.service` remain its start guard. The other
+    governed units (commissiond, auditd, watchdog) keep the persistent mask
+    the installer placed and the bootstrap path reads.
+    """
+    return unit in GRANTABLE_UNITS
+
+
+def _mask_file_states(unit: str) -> frozenset:
+    """The unit-file states that count as masked for an unloaded `unit`."""
+    if _runtime_mask(unit):
+        return frozenset({"masked", "masked-runtime"})
+    return frozenset({"masked"})
 _ACTIVE_STATES = frozenset(
     {
         "active",
@@ -169,7 +189,7 @@ class SystemdUnitCalls:
                 state_reply = self._exchange(
                     MANAGER_INTERFACE, "GetUnitFileState", "s", [unit]
                 )
-                if self._one(state_reply, "s", "GetUnitFileState") != "masked":
+                if self._one(state_reply, "s", "GetUnitFileState") not in _mask_file_states(unit):
                     raise UnitOperationFailed(
                         "systemd reported an unloaded unit that is not masked"
                     )
@@ -210,7 +230,9 @@ class SystemdUnitCalls:
         signature, expected_reply = contract
         body: list[object]
         if method == "UnmaskUnitFiles":
-            body = [[unit], False]
+            body = [[unit], _runtime_mask(unit)]
+        elif method == "MaskUnitFiles":
+            body = [[unit], _runtime_mask(unit), False]
         else:
             body = [[unit], False, False]
         reply = self._exchange(MANAGER_INTERFACE, method, signature, body)

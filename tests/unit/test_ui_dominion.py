@@ -70,11 +70,18 @@ def test_measured_marks_are_not_drawn_in_brand_or_state_colour():
     for rule in (r"\.bar \{[^}]*background: var\(--data\)", r"\.ring\.p-50 \{ background: conic-gradient\(var\(--data\)",
                  r"\.cop-link\.is-observed \{[^}]*var\(--data\)"):
         assert re.search(rule, css), rule
-    # The Field COP palette the owner specified on 2026-12-09 (ADR-0021, proposed).
-    for name, value in (("bg", "#0C111B"), ("panel", "#131D2A"), ("border", "#293647"), ("text", "#E3EBF4"),
-                        ("interactive", "#77BCD8"), ("healthy", "#5BA99A"), ("warning", "#EFB35E"),
-                        ("critical", "#F87171"), ("unknown", "#8290A0"), ("joint", "#C5A2F2")):
+    # The owner's brand palette (2026-12-12) on the Field COP's tokens; healthy,
+    # critical and unknown keep the Field COP state colours.
+    for name, value in (("indigo-navy", "#182E4C"), ("titanium", "#C4C9CF"), ("carbon", "#101820"),
+                        ("cyan", "#13C8E5"), ("amethyst", "#7938D9"), ("hazard", "#E9AF19")):
+        assert f"--{name}: {value};" in css
+    for name, value in (("bg", "var(--carbon)"), ("text", "var(--titanium)"), ("interactive", "var(--cyan)"),
+                        ("warning", "var(--hazard)"), ("healthy", "#5BA99A"), ("critical", "#F87171"),
+                        ("unknown", "#8290A0")):
         assert f"--fc-{name}: {value};" in css
+    assert "--rail: var(--indigo-navy);" in css
+    # Amethyst itself (below 3:1 on a panel) carries no meaning: only the brand rule.
+    assert re.findall(r"var\(--amethyst\)", css) == ["var(--amethyst)"]
 
 
 def test_no_value_is_invented_for_what_the_read_model_lacks():

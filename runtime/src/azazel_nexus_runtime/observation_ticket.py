@@ -69,7 +69,10 @@ def write_observation_ticket(evidence, root: Path, *, gateway: bool = False) -> 
         if (topology is None or topology != context.get("gateway_topology")
                 or topology.bridge != "br0"):
             raise ValueError("signed gateway topology is unavailable")
-        bindings = {role: _seal_binding(key, inventory, getattr(topology, role))
+        # A signed-absent protected Ethernet path (ADR-0026) is published as
+        # null, so the watcher learns the absence from the signed topology.
+        bindings = {role: None if getattr(topology, role) is None
+                    else _seal_binding(key, inventory, getattr(topology, role))
                     for role in GATEWAY_ROLES}
     else:
         bindings = [_seal_binding(key, inventory, assignment.selector)

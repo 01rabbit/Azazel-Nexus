@@ -33,6 +33,7 @@ from .commissioning import (
     CommissioningRecord,
     CommissioningRefused,
     GATEWAY_ROLES,
+    OPTIONAL_GATEWAY_ROLE,
     Proposal,
 )
 from .inventory import InterfaceReadout
@@ -44,6 +45,13 @@ __all__ = [
     "commission",
     "render_rows",
 ]
+
+#: Asked only in a gateway commission that gave no interface the
+#: protected_wired role (ADR-0026). The answer is signed with the topology.
+NO_PROTECTED_ETHERNET_PROMPT = (
+    "No interface was given protected_wired. Sign this gateway with no "
+    "protected Ethernet port (br0 will hold the protected AP only)?"
+)
 
 #: What the wizard is allowed to do with an answer it does not understand.
 #:
@@ -147,8 +155,19 @@ def commission(
 
     if gateway and not gateway_paths:
         raise CommissioningRefused("gateway roles require explicit confirmation")
+    without_wired = False
+    if gateway and OPTIONAL_GATEWAY_ROLE not in {role for _, role in gateway_paths}:
+        # ADR-0026: no protected Ethernet port is the operator's signed choice,
+        # asked for explicitly; declining it leaves the gateway incomplete.
+        if not confirm(NO_PROTECTED_ETHERNET_PROMPT):
+            raise CommissioningRefused(
+                "no interface was given the protected_wired role and its absence "
+                "was not confirmed; nothing was written")
+        without_wired = True
     summary = _summarise(answers)
     if gateway:
+        if without_wired:
+            summary += "\nProtected Ethernet: none (signed)."
         summary += ("\nGateway capture is limited to transit on br0. "
                     "Management uses the protected LAN. Recovery uses the local console.")
     if not confirm(summary):
@@ -161,6 +180,7 @@ def commission(
     return confirm_roles(
         proposal, tuple(confirmations), operator=operator, at=at,
         profiles_present=tuple(profiles_present), gateway=tuple(gateway_paths),
+        gateway_without_wired=without_wired,
     )
 
 

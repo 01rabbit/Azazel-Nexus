@@ -155,6 +155,71 @@ def test_a_mac_alone_is_not_an_identity(tmp_path):
     assert readout.fields["permanent_mac"] == "aa:bb:cc:dd:ee:ff"
 
 
+def _usb_tree(tmp_path: Path, name: str = "enxusb0") -> Path:
+    """A USB NIC as sysfs has it: `device` is the USB interface (`…:1.0`),
+    and the vendor/product IDs sit on the USB device one level up."""
+
+    root = tmp_path / "sys"
+    usb_device = root / "devices" / "pci0000:00" / "0000:00:14.0" / "usb2" / "2-1"
+    usb_interface = usb_device / "2-1:1.0"
+    usb_interface.mkdir(parents=True)
+    (usb_device / "idVendor").write_text("0bda\n")
+    (usb_device / "idProduct").write_text("8153\n")
+    (usb_device / "serial").write_text("fixture-usb-serial\n")
+    (usb_interface / "bInterfaceNumber").write_text("00\n")
+    net = root / "class" / "net"
+    interface = net / name
+    interface.mkdir(parents=True)
+    (interface / "device").symlink_to("../../../devices/pci0000:00/0000:00:14.0/usb2/2-1/2-1:1.0")
+    (interface / "address").write_text(CURRENT_MAC + "\n")
+    return net
+
+
+def test_a_usb_nic_is_identified_by_its_usb_device(tmp_path):
+    """A USB adapter (a dock's Ethernet, a USB Wi-Fi AP) reads its IDs from the
+    USB device above its interface; before this it was never commissionable."""
+
+    (readout,) = read_interfaces(_usb_tree(tmp_path), permanent_mac_reader=a_reader())
+
+    assert readout.fields["usb_vid_pid"] == "0bda:8153"
+    assert readout.fields["serial"] == "fixture-usb-serial"
+    assert readout.fields["pci_id"] is None
+    assert readout.is_commissionable is True
+
+
+def test_a_usb_nic_with_only_a_serial_is_identified_by_it(tmp_path):
+    """The serial on the USB device is a discriminator on its own."""
+
+    tree = _usb_tree(tmp_path)
+    usb_device = tmp_path / "sys" / "devices" / "pci0000:00" / "0000:00:14.0" / "usb2" / "2-1"
+    (usb_device / "idVendor").unlink()
+    (usb_device / "idProduct").unlink()
+
+    (readout,) = read_interfaces(tree, permanent_mac_reader=a_reader())
+
+    assert readout.fields["usb_vid_pid"] is None
+    assert readout.fields["serial"] == "fixture-usb-serial"
+    assert readout.is_commissionable is True
+
+
+def test_a_parent_is_read_only_for_a_usb_interface(tmp_path):
+    """A PCI device never borrows IDs from the directory above it."""
+
+    tree = _tree(tmp_path)
+    bus = tmp_path / "sys" / "devices" / "pci0000:00" / "0000:04:00.0"
+    (bus / "vendor").unlink()
+    (bus / "device").unlink()
+    (bus.parent / "idVendor").write_text("0bda\n")
+    (bus.parent / "idProduct").write_text("8153\n")
+    (bus.parent / "serial").write_text("fixture-usb-serial\n")
+
+    (readout,) = read_interfaces(tree, permanent_mac_reader=a_reader())
+
+    assert readout.fields["usb_vid_pid"] is None
+    assert readout.fields["serial"] is None
+    assert readout.is_commissionable is False
+
+
 @pytest.mark.parametrize(
     "raw", ["00:00:00:00:00:00", "", None, "not-a-mac", "aa:bb:cc:dd:ee", "AA-BB-CC-DD-EE-FF"]
 )
@@ -247,3 +312,80 @@ def test_a_permanent_mac_never_keeps_a_trailing_line_ending(suffix: str) -> None
 
     assert normalize_permanent_mac("aa:bb:cc:dd:ee:ff" + suffix) in (None, "aa:bb:cc:dd:ee:ff")
     assert normalize_permanent_mac("aa:bb:cc:dd:ee:ff\x00") is None
+
+
+# --------------------------------------------------------------------------
+# The radio identity (#551)
+# --------------------------------------------------------------------------
+
+
+def _radio(net: Path, name: str, phy: str) -> None:
+    """A `phy80211` link to the named radio, as sysfs has it."""
+
+    radio = net.parent / "ieee80211" / phy
+    radio.mkdir(parents=True, exist_ok=True)
+    (radio / "name").write_text(phy + "\n")
+    (net / name / "phy80211").symlink_to(f"../../ieee80211/{phy}")
+
+
+def test_the_radio_identity_does_not_follow_the_kernels_phy_number(tmp_path):
+    """The kernel numbers radios in registration order. The same adapter in
+    the same port was phy5 at commissioning and phy1 at the next boot on the
+    pilot, and an identity carrying the number never matched again."""
+
+    first = _tree(tmp_path / "a", "wlan0")
+    _radio(first, "wlan0", "phy5")
+    second = _tree(tmp_path / "b", "wlan0")
+    _radio(second, "wlan0", "phy1")
+
+    (before,) = read_interfaces(first, permanent_mac_reader=a_reader())
+    (after,) = read_interfaces(second, permanent_mac_reader=a_reader())
+
+    assert before.fields["wireless_phy"] == after.fields["wireless_phy"]
+    assert before.fields["wireless_phy"].startswith("radio:")
+    assert "phy" not in before.fields["wireless_phy"].removeprefix("radio:")
+    assert len(before.fields["wireless_phy"]) <= 64
+
+
+def test_a_radio_in_another_port_is_another_radio(tmp_path):
+    net = _tree(tmp_path, "wlan0")
+    _radio(net, "wlan0", "phy0")
+    (here,) = read_interfaces(net, permanent_mac_reader=a_reader())
+
+    other = tmp_path / "other"
+    moved = _tree(other, "wlan0")
+    (moved / "wlan0" / "device").unlink()
+    bus = other / "sys" / "devices" / "pci0000:00" / "0000:05:00.0"
+    bus.mkdir(parents=True)
+    (moved / "wlan0" / "device").symlink_to("../../../devices/pci0000:00/0000:05:00.0")
+    _radio(moved, "wlan0", "phy0")
+    (there,) = read_interfaces(moved, permanent_mac_reader=a_reader())
+
+    assert here.fields["wireless_phy"] != there.fields["wireless_phy"]
+
+
+def test_two_interfaces_on_one_radio_name_the_same_radio(tmp_path):
+    """A station and an AP on one `phy` share the radio's device, so the
+    gateway's "WAN and AP are different radios" check still refuses them."""
+
+    net = _tree(tmp_path, "wlan0")
+    _radio(net, "wlan0", "phy3")
+    (net / "wlan1").mkdir()
+    (net / "wlan1" / "device").symlink_to("../../../devices/pci0000:00/0000:04:00.0")
+    (net / "wlan1" / "phy80211").symlink_to("../../ieee80211/phy3")
+
+    readouts = read_interfaces(net, permanent_mac_reader=a_reader())
+
+    assert len({item.fields["wireless_phy"] for item in readouts}) == 1
+
+
+def test_a_wired_interface_has_no_radio(tmp_path):
+    (readout,) = read_interfaces(_tree(tmp_path), permanent_mac_reader=a_reader())
+
+    assert readout.fields["wireless_phy"] is None
+
+
+def test_the_reader_never_records_the_kernels_phy_name():
+    source = (ROOT / "src" / "azazel_nexus" / "inventory.py").read_text(encoding="utf-8")
+
+    assert '"phy80211" / "name"' not in source

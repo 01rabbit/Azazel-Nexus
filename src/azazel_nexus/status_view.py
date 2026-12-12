@@ -48,6 +48,7 @@ process or writes a file, and nothing here decides anything.
 
 from __future__ import annotations
 
+import functools
 import json
 import math
 import re
@@ -116,6 +117,8 @@ REASON_CODES = frozenset({
     "nexus_70_review_pending", "age_out_of_range", "audit_capacity_warning",
     # The operator snapshots (U2): their own words, beside Knowledge Lite's.
     "capability_record_uncertain", "unit_failed", "unit_state_unread",
+    # A unit this boot's pass granted that is not running (ADR-0025).
+    "granted_not_started",
     "no_location_measured", "status_unrecognised",
     # The resources section (ADR-0020).
     "no_resource_measured",
@@ -1042,27 +1045,80 @@ def _mio_status(now, reader: str = "operator") -> dict:
     return section
 
 
-def _services(now, reader: str = "operator") -> dict:
+#: The grantable unit that runs once and exits. Inactive after a successful
+#: run looks the same as inactive with no job, so its own result tells them
+#: apart: a probe result written in this boot means the boot started it.
+PROBE_UNIT = "azazel-edge-probed.service"
+
+
+def _ran_this_boot(edge, current_boot: Optional[str]) -> frozenset:
+    probe = getattr(edge, "probe", None) if edge is not None else None
+    if probe is None or not probe.from_boot(current_boot):
+        return frozenset()
+    return frozenset({PROBE_UNIT})
+
+
+def _services(now, reader: str = "operator", ran_this_boot: frozenset = frozenset()) -> dict:
     from . import operator_snapshots as snap
     from .runtime_paths import units_status_path
 
     def extra(value, snapshot):
         snapshot["units"] = [_pick(unit, UNIT_FIELDS) for unit in value["units"]]
+        # v1 says nothing about grants: `None`, never an empty grant.
+        snapshot["granted"] = list(value["granted"]) if "granted" in value else None
+        # v1 and v2 say nothing about the pass: `None`, never "absent".
+        snapshot["activation_pass"] = _activation_pass(value.get("activation_pass"))
 
     section = _snapshot_section(
         units_status_path(reader=reader), snap.read_units_status, snap.UNITS_BYTES, now,
-        snap.UNITS_STALE_S, (), schema=snap.UNITS_SCHEMA, writer="az-units-observe",
+        snap.UNITS_STALE_S, (), schema=snap.UNITS_SCHEMAS, writer="az-units-observe",
         extra=extra, leaf=reader)
     section["source"]["reader"] = "systemd_bus.UnitStatesReader (read-only)"
+    # Granted by this boot's pass, read, and inactive: the boot queued no
+    # start job, or the unit stopped. An observation only; nothing starts it.
+    # A one-shot unit whose result shows it ran in this boot is not counted.
+    section["granted_not_started"] = None
+    if _fresh(section) and section["snapshot"]["granted"] is not None:
+        granted = set(section["snapshot"]["granted"]) - ran_this_boot
+        section["granted_not_started"] = [
+            u["unit"] for u in section["snapshot"]["units"]
+            if u["unit"] in granted and u["status"] == "read" and u["active_state"] == "inactive"]
     if _fresh(section):
         units = section["snapshot"]["units"]
         if any(u["active_state"] == "failed" for u in units):
             section["status"], section["reason_code"] = "degraded", "unit_failed"
+        elif section["granted_not_started"]:
+            section["status"], section["reason_code"] = "degraded", "granted_not_started"
         elif any(u["status"] != "read" for u in units):
             section["status"], section["reason_code"] = "unknown", "unit_state_unread"
         else:
             section["status"], section["reason_code"] = "read", None
     return section
+
+
+def _activation_pass(observation) -> Optional[dict]:
+    """The checked copy of this boot's pass summary (ADR-0027), by allowlist.
+
+    The boot id is withheld: the observer kept the summary only because it
+    is this boot's, and the view has no use for the identifier itself.
+    """
+
+    if observation is None:
+        return None
+    summary = observation["summary"]
+    if summary is None:
+        return {"status": observation["status"], "summary": None}
+    return {"status": observation["status"], "summary": {
+        "occurred_at": summary["occurred_at"],
+        "generation": summary["generation"],
+        "ledger_sequence": summary["ledger_sequence"],
+        "granted": list(summary["granted"]),
+        "withheld_units": [dict(item) for item in summary["withheld"]],
+        "missing_producers": list(summary["missing_producers"]),
+        "failed_health_checks": (None if summary["failed_health_checks"] is None
+                                 else list(summary["failed_health_checks"])),
+        "withheld": ["boot_id"],
+    }}
 
 
 def _storage(now) -> dict:
@@ -1200,6 +1256,7 @@ def build(
     audit_seen: Optional[list] = None,
     probe: str = "not_read",
     boot_id: str = "not_read",
+    current_boot: Optional[str] = None,
     preamble: str = "",
     reader: str = "operator",
 ) -> StatusView:
@@ -1210,7 +1267,8 @@ def build(
     integration broker has always been asked at. `audit_seen` is the list
     `cli._health_reports` appended auditd's snapshot to, so the `audit` line
     and its source come from one read. `probe` and `boot_id` are fixed codes
-    for what reading the probe result and this boot's id came to; `preamble`
+    for what reading the probe result and this boot's id came to, and
+    `current_boot` is that id itself (`None` when not read); `preamble`
     is the text the command printed about them, which only a terminal shows.
     `reader` picks which copy of the operator snapshots is read: the operator
     group's leaves, or the read-only UI's copies (ADR-0007).
@@ -1255,6 +1313,8 @@ def build(
         "observation": {**public_section(observation), "valid_for_ms": observation.valid_for_ms},
         "gateway_observation": {
             **public_section(gateway_observation), "valid_for_ms": gateway_observation.valid_for_ms,
+            # ADR-0026: what the ready watcher's signed topology says.
+            "protected_ethernet": gateway_observation.protected_ethernet,
         },
         "integration": _integration(integration, broker, terminal),
         "fabric": _fabric(report),
@@ -1262,7 +1322,8 @@ def build(
         "health": _health(report, audit_seen, now, terminal),
         "knowledge_status": _guarded_section(_knowledge_status, now, reader),
         "mio_status": mio_status,
-        "services": _guarded_section(_services, now, reader),
+        "services": _guarded_section(
+            functools.partial(_services, ran_this_boot=_ran_this_boot(edge, current_boot)), now, reader),
         "storage": storage,
         "noc": _guarded_section(_noc, now, reader),
         "resources": _guarded_section(_resources, now),
@@ -1317,6 +1378,8 @@ def render_text(status: StatusView, out: TextIO) -> None:
         observation = s.get(key)
         if observation is not None:
             print(f"{label}: {observation['status']} ({observation['reason_code']})", file=out)
+            if observation.get("protected_ethernet") == "none_signed":
+                print("    protected Ethernet: none (signed)", file=out)
     from .operator_snapshots import GATEWAY_OBSERVED_UNITS
 
     services = s.get("services")
@@ -1512,12 +1575,56 @@ def _text_operator_snapshots(sections, out) -> None:
                 else f"written {age} s before as-of" if type(age) is int else "written at an unreadable time")
         print(f"    {label}: {section.get('status', 'unavailable')}"
               + (f" ({reason})" if reason else "") + f"; {when}", file=out)
+        idle = section.get("granted_not_started") if name == "services" else None
+        if idle:
+            print("        granted, not started: " + ", ".join(idle)
+                  + " (this boot's grant marker is present and the unit is inactive;"
+                  " Nexus starts nothing, see docs/operations.md)", file=out)
+        if name == "services":
+            _text_activation_pass(section, out)
     storage = sections.get("storage") or {}
     print(f"    storage: {storage.get('status', 'unavailable')}"
           + (f" ({storage['reason_code']})" if storage.get("reason_code") else ""), file=out)
     _text_resources(sections.get("resources"), out)
     print("    an observer that is not enabled writes nothing: its line says never read "
           "(azazel-nexus setup, step operator-observers)", file=out)
+
+
+#: What the text screen says when there is no summary to show (ADR-0027).
+_PASS_NOT_SHOWN = {
+    "absent": "no pass summary in this boot (no pass completed, or a narrowing removed it)",
+    "refused": "the pass summary was refused (not exactly what the controller writes)",
+    "stale": "the pass summary is from another boot and is not shown",
+    "boot_unknown": "this boot's id could not be read, so the pass summary is not shown",
+}
+
+
+def _text_activation_pass(section, out) -> None:
+    """This boot's activation pass, as the observer copied it; a copy of the ledger."""
+
+    snapshot = section.get("snapshot") if _fresh(section) else None
+    observation = (snapshot or {}).get("activation_pass")
+    if observation is None:
+        return
+    summary = observation.get("summary")
+    if summary is None:
+        print("        activation pass: " + _PASS_NOT_SHOWN.get(observation.get("status"),
+                                                               "not shown"), file=out)
+        return
+    print(f"        activation pass (this boot, {summary['occurred_at']}, activation ledger"
+          f" #{summary['ledger_sequence']}): granted {len(summary['granted'])},"
+          f" withheld {len(summary['withheld_units'])}", file=out)
+    by_reason: dict = {}
+    for item in summary["withheld_units"]:
+        by_reason.setdefault(item["reason"], []).append(item["unit"])
+    for reason in sorted(by_reason):
+        print(f"            withheld for {reason}: " + ", ".join(by_reason[reason]), file=out)
+    if summary["failed_health_checks"]:
+        print("            health checks not ok: " + ", ".join(summary["failed_health_checks"]),
+              file=out)
+    if summary["missing_producers"]:
+        print("            producers missing: " + ", ".join(summary["missing_producers"]),
+              file=out)
 
 
 def _text_resources(section, out) -> None:

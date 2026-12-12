@@ -119,24 +119,33 @@ and in bright rooms.
 
 ## Palette
 
-The owner specified this palette on 2026-12-09. It replaces the eight colours
-of ADR-0019. The screen is calm and low in saturation at rest; colour appears
-where a state needs attention.
+The owner specified the Field COP palette on 2026-12-09 and the brand palette
+(Indigo Navy #182E4C, Titanium #C4C9CF, Carbon #101820, Cyan #13C8E5,
+Amethyst #7938D9, Hazard #E9AF19) on 2026-12-12. The brand palette now fills
+the Field COP's tokens; healthy, critical and unknown keep their 2026-12-09
+colours because the brand palette has no green or red. The screen is calm and
+low in saturation at rest; colour appears where a state needs attention.
 
 | Token | Value | Role | Contrast on the panel |
 | --- | --- | --- | --- |
-| `--fc-bg` | #0C111B | background | — |
-| `--fc-panel` | #131D2A | information area | — |
-| `--fc-border` | #293647 | dividers (decorative only: 1.4:1) | — |
-| `--fc-text` | #E3EBF4 | primary text | 14.1:1 |
-| `--fc-interactive` | #77BCD8 | what can be pressed, selection, focus | 8.1:1 |
-| `--fc-healthy` | #5BA99A | `ok` words only | 6.1:1 |
-| `--fc-warning` | #EFB35E | warning | 9.1:1 |
-| `--fc-critical` | #F87171 | fault | 6.1:1 |
-| `--fc-unknown` | #8290A0 | unknown | 5.2:1 |
-| `--fc-joint` | #C5A2F2 | Azazel brand and joint SOC/NOC work only | 7.9:1 |
+| `--fc-bg` | #101820 (Carbon) | background | — |
+| `--rail` | #182E4C (Indigo Navy) | navigation rail, in every mode | — |
+| `--fc-panel` | #18263A | information area | — |
+| `--fc-border` | #2A3B55 | dividers (decorative only: 1.3:1) | — |
+| `--fc-text` | #C4C9CF (Titanium) | primary text | 9.2:1 |
+| `--fc-interactive` | #13C8E5 (Cyan) | what can be pressed, selection, focus | 7.6:1 |
+| `--fc-healthy` | #5BA99A | `ok` words only | 5.5:1 |
+| `--fc-warning` | #E9AF19 (Hazard) | warning | 7.7:1 |
+| `--fc-critical` | #F87171 | fault | 5.5:1 |
+| `--fc-unknown` | #8290A0 | unknown | 4.7:1 |
+| `--fc-joint` | #A57BEB (Amethyst, lightened) | Azazel brand and joint SOC/NOC work only | 4.8:1 |
 
-Control edges use `--control` #5F7C96 (3.9:1 on the panel, 4.3:1 on the
+Amethyst itself (2.5:1) is below 3:1 on the panel, so it appears only
+in the rule under the mark (Cyan into Amethyst). In day mode Cyan, Amethyst and
+Hazard are darkened to #0A7A8F, #5E2BB0 and #7A5600 (5.0:1, 8.6:1 and 6.7:1 on
+white); the rail stays Indigo Navy.
+
+Control edges use `--control` #6A7FA0 (3.7:1 on the panel, 4.4:1 on the
 background), because the border colour is too faint for a control. Every
 state keeps its word and symbol (● ▲ ■ ？ ◆) beside its colour, and unknown
 keeps a dashed edge.

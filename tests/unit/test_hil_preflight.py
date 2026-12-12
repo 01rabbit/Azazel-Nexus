@@ -1580,3 +1580,32 @@ def test_a_host_that_cannot_protect_raw_identity_is_refused_and_writes_nothing(t
             protection=Protection(luks_backed=False, key_available=True),
         )
     assert not directory.exists()
+
+
+@pytest.mark.parametrize("signed", [True, False])
+def test_gateway_preflight_without_protected_ethernet_needs_the_signed_absence(tmp_path, signed):
+    """ADR-0026: no interface given protected_wired; the operator confirms its absence."""
+    node = _protected_node(tmp_path)
+    seen = []
+
+    def topology_reader(topology, readouts):
+        seen.append(topology.protected_wired)
+        return True
+
+    code, output = _cli(
+        tmp_path, node,
+        answers=["wan", "skip", "protected_ap"],
+        texts=[SYNTHETIC_ASSET, "approval-synthetic-1"],
+        confirms=[signed, True, True, True, True],
+        gateway=True,
+        gateway_reader=topology_reader,
+    )
+    path = node["record_dir"] / "commissioning.json"
+    if signed:
+        assert code == 0 and READY in output
+        assert "protected_ap=1, wan=1" in output and "protected_wired" not in output.split("roles")[-1]
+        assert seen == [None]
+        topology = json.loads(path.read_text())["gateway_topology"]
+        assert "protected_wired" in topology and topology["protected_wired"] is None
+    else:
+        assert code != 0 and not path.exists() and seen == []

@@ -64,7 +64,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable, Mapping, Optional, Sequence
 
-from .commissioning import GATEWAY_ROLES, CommissioningRecord, Proposal
+from .commissioning import CommissioningRecord, Proposal
 from .inventory import InterfaceReadout
 from .resource_profile import ResourceProfile, select_profile
 from .wizard import Answer
@@ -884,7 +884,8 @@ def evaluate(
     for confirmed in decisions.record.roles:
         roles[confirmed.role] = roles.get(confirmed.role, 0) + 1
     if decisions.record.gateway_topology is not None:
-        roles.update(dict.fromkeys(GATEWAY_ROLES, 1))
+        # A signed-absent protected Ethernet path (ADR-0026) is no role here.
+        roles.update(dict.fromkeys(decisions.record.gateway_topology.paths(), 1))
     runbook = "hil-8gib-" + fingerprint(
         f"{digest}:{generation}", key=key
     ).split(":", 1)[1][:12]

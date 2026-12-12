@@ -430,6 +430,7 @@ ALLOWED = {
     "sections.gateway_observation", "sections.gateway_observation.available",
     "sections.gateway_observation.status", "sections.gateway_observation.reason_code",
     "sections.gateway_observation.valid_for_ms",
+    "sections.gateway_observation.protected_ethernet",
     # profile
     "sections.profile", *(f"sections.profile.{k}" for k in (
         "status", "reason_code", "profile", "usable_mib", "source", "source.kind",
@@ -570,7 +571,8 @@ for _name, _fields in (
                         "reasons.health", "reasons.health.{code}", "observed_at",
                         "record_uncertain")),
         ("services", ("units", "units[]", *(f"units[].{f}" for f in (
-            "unit", "status", "load_state", "active_state", "sub_state", "reason_code"))))):
+            "unit", "status", "load_state", "active_state", "sub_state", "reason_code")),
+            "granted", "granted[]"))):
     ALLOWED |= {f"sections.{_name}", f"sections.{_name}.status", f"sections.{_name}.freshness",
                 f"sections.{_name}.conditions", f"sections.{_name}.conditions[]",
                 f"sections.{_name}.source.age_reason",
@@ -583,6 +585,17 @@ ALLOWED |= {"sections.knowledge_status.content_freshness_evaluated_at",
             "sections.knowledge_status.cryptographic_implementation.status",
             "sections.knowledge_status.cryptographic_implementation.reason_code",
             "sections.mio_status.notice", "sections.services.source.reader",
+            # ADR-0025: granted this boot, read inactive.
+            "sections.services.granted_not_started", "sections.services.granted_not_started[]",
+            # ADR-0027: this boot's activation pass, as the observer copied it.
+            *(f"sections.services.snapshot.activation_pass{k}" for k in (
+                "", ".status", ".summary", ".summary.occurred_at", ".summary.generation",
+                ".summary.ledger_sequence", ".summary.granted", ".summary.granted[]",
+                ".summary.withheld_units", ".summary.withheld_units[]",
+                ".summary.withheld_units[].unit", ".summary.withheld_units[].reason",
+                ".summary.missing_producers", ".summary.missing_producers[]",
+                ".summary.failed_health_checks", ".summary.failed_health_checks[]",
+                ".summary.withheld", ".summary.withheld[]")),
             "sections.storage", *(f"sections.storage.{k}" for k in (
                 "status", "reason_code", "locations", "locations[]",
                 *(f"locations[].{f}" for f in (

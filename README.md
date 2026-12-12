@@ -1,5 +1,9 @@
 # Azazel-Nexus
 
+> **Codename:** `DOMINION`
+
+DOMINION represents the ability to maintain operational control and freedom of action within an explicitly authorized mission environment, even under cyber threats, disruption and resource constraints. It reflects Nexus's role in integrating SOC/NOC capabilities, supporting operator decisions and sustaining legitimate services. The name does not imply expanded enforcement authority: Azazel-Edge alone retains deterministic decision and enforcement authority.
+
 ## Cyber Operational Sustainment System
 
 **Preserve Capability. Extend Endurance. Sustain the Mission.**

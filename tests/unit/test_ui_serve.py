@@ -754,10 +754,13 @@ def test_the_page_has_no_inline_code_style_or_outside_resource():
     assert "<style" not in page and " style=" not in page
     assert not re.search(r"\son[a-z]+\s*=", page, flags=re.I)
     assert not re.search(r"https?://|//[a-z]", page.replace("http://127.0.0.1", ""))
-    # Outside the two static files, a reference may only name an icon of the
-    # inline sprite in the same page (`#i-…`), never another document.
+    # Outside the packaged files (the brand mark, also the favicon, the style,
+    # the script and the login screen's logo), a reference may only name an
+    # icon of the inline sprite in the same page (`#i-…`), never another document.
     refs = re.findall(r'(?:src|href)="([^"]+)"', page)
-    assert [r for r in refs if not re.fullmatch(r"#i-[a-z-]+", r)] == ["/static/app.css", "/static/app.js"]
+    assert [r for r in refs if not re.fullmatch(r"#i-[a-z-]+", r)] == [
+        "/static/mark.png", "/static/app.css", "/static/app.js", "/static/mark.png",
+        "/static/logo.png"]
     assert all(r[3:] in page.split("<!-- icons:end -->")[0] for r in refs if r.startswith("#i-"))
     # The login form posts a body; without the script it is refused (415),
     # and the code never goes into a URL.

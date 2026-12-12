@@ -2044,3 +2044,18 @@ def test_gateway_edge_slot_requires_separate_reviewed_pin_and_signature(tmp_path
     result = offline_bundle.verify_edge_slot(directory)
     assert result["state"] == "verified-integrity"
     assert result["admitted"] is False
+
+
+def test_the_venv_children_run_at_umask_022_whatever_the_caller_has(tmp_path):
+    """#525: pip writes with the process umask; at 077 no service account could import."""
+
+    probe = ("import os, sys; path = sys.argv[1]; open(path, 'w').close(); "
+             "os.mkdir(path + '.d'); "
+             "assert oct(os.umask(0)) == '0o22', 'umask'; "
+             "assert os.stat(path).st_mode & 0o777 == 0o644, 'file'; "
+             "assert os.stat(path + '.d').st_mode & 0o777 == 0o755, 'dir'")
+    previous = os.umask(0o077)
+    try:
+        offline_bundle._run([sys.executable, "-I", "-c", probe, str(tmp_path / "f")])
+    finally:
+        os.umask(previous)

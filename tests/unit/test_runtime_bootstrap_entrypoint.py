@@ -692,6 +692,12 @@ def test_marker_refusal_through_the_real_bootstrap_narrowing(tmp_path, monkeypat
     real_reset = activation_markers.reset_grant_markers
     monkeypatch.setattr(entrypoint, "reset_grant_markers", lambda: real_reset(tmp_path))
     monkeypatch.setattr(activated, "reset_grant_markers", lambda _root: real_reset(tmp_path))
+    # The pass summary (ADR-0027) is removed with the markers, here under the
+    # test's root rather than the host's `/run`.
+    summary = tmp_path / "run/azazel-activation/last-pass"
+    summary.write_bytes(b"{}")
+    real_remove = activation_markers.remove_pass_summary
+    monkeypatch.setattr(activated, "remove_pass_summary", lambda _root: real_remove(tmp_path))
     masked = []
 
     class Session:
@@ -727,6 +733,7 @@ def test_marker_refusal_through_the_real_bootstrap_narrowing(tmp_path, monkeypat
     assert sorted(masked) == sorted(definition.name for definition in activated.CORE_UNITS)
     assert entrypoint.EMERGENCY_UNCONFIRMED in refused.value.__notes__
     assert (tmp_path / "run/azazel-activation/granted/unexpected").is_dir()
+    assert not summary.exists()
     assert capsys.readouterr().err == (
         "az-activated could not remove grant markers before the bootstrap claim\n"
         "az-activated could not remove grant markers during bootstrap narrowing\n")

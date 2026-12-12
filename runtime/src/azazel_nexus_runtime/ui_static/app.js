@@ -822,8 +822,36 @@
     });
     add(box, map, el("p", "small", Object.keys(tally).map(function (k) { return k + " " + tally[k]; }).join("　") +
       "。停止は異常の意味ではありません（統制下の unit は activation が許可するまで masked のままです）。"),
+      passLine(sec.snapshot.activation_pass),
       when("観測時刻", sec.source ? sec.source.written_at : null));
     return box;
+  }
+
+  /* This boot's activation pass as the observer copied it (ADR-0027). The
+     activation ledger is the record; this is a copy for reading. */
+  var PASS_NOT_SHOWN = {
+    absent: "この起動のパスの要約はありません（パスが完了していないか、縮退で消されました）。",
+    refused: "パスの要約を拒否しました（コントローラーが書く形と違います）。",
+    stale: "パスの要約は別の起動のものなので表示しません。",
+    boot_unknown: "この起動の ID を読めないため、パスの要約を表示しません。"
+  };
+
+  function passLine(observation) {
+    if (!observation || typeof observation !== "object") return null;
+    var s = observation.summary;
+    if (!s) return el("p", "small", "活性化パス：" + (PASS_NOT_SHOWN[observation.status] || "表示できません。"));
+    var withheld = Array.isArray(s.withheld_units) ? s.withheld_units : [];
+    var reasons = {};
+    withheld.forEach(function (w) { (reasons[w.reason] = reasons[w.reason] || []).push(text(w.unit)); });
+    var parts = ["この起動の活性化パス（" + text(s.occurred_at) + "、活性化台帳 #" + text(s.ledger_sequence) +
+      "）：許可 " + (Array.isArray(s.granted) ? s.granted.length : 0) + "、保留 " + withheld.length];
+    Object.keys(reasons).sort().forEach(function (r) {
+      parts.push("保留の理由 " + r + "：" + reasons[r].join("、"));
+    });
+    if (Array.isArray(s.failed_health_checks) && s.failed_health_checks.length) {
+      parts.push("ok でなかった健康検査：" + s.failed_health_checks.join("、"));
+    }
+    return el("p", "small", parts.join("。") + "。");
   }
 
   /* Setup as a track: one segment per step in the guide's order, the next
@@ -1383,6 +1411,7 @@
     check_uplink: { who: "現場の担当者が", changes: false, expect: "ケーブル・無線・上流の機器の電源を、目で見て確かめます。", otherwise: "直らなければ、ネットワークの担当者に連絡してください。" },
     review_incidents_and_hand_off: { who: "現場の担当者が", changes: false, expect: "SOC 画面でインシデントを選び、引継ぎの資料を取り出して専門家に送ります。", otherwise: "専門家と連絡が取れなければ、資料を保存して待ちます。Nexus は何も止めません。" },
     check_failed_units: { who: "管理者が", changes: false, expect: "止まった unit の名前を管理者に伝えます。", otherwise: "管理者がいなければ、名前と時刻を記録しておきます。" },
+    check_granted_not_started: { who: "管理者が", changes: false, expect: "許可されたのに起動していない unit の名前が出ます。Nexus は unit を起動しません。", otherwise: "名前と時刻を記録し、運用文書の手順に沿って管理者が対処します。" },
     enable_observers: { who: "管理者が（いなければ現場の担当者が）", changes: true, expect: "1〜2 分で、NOC と unit の表示が出ます。", otherwise: "出なければ、表示されたエラーを専門家に伝えてください。" },
     check_unreadable_sources: { who: "管理者が", changes: false, expect: "読めない情報源の名前が出ます。", otherwise: "直すには導入のやり直しが要ることがあります。専門家に相談してください。" },
     check_stale_sources: { who: "管理者が", changes: false, expect: "古くなった情報源を書く daemon が動いているか確かめます。", otherwise: "止まっていれば、専門家に伝えてください。" },
@@ -1392,12 +1421,13 @@
 
   var NEXT_ICON = {
     read_model_unavailable: "eye", check_uplink: "wifi-off", review_incidents_and_hand_off: "send",
-    check_failed_units: "server", enable_observers: "eye", check_unreadable_sources: "lock",
+    check_failed_units: "server", check_granted_not_started: "server", enable_observers: "eye", check_unreadable_sources: "lock",
     check_stale_sources: "clock", continue_setup: "settings", keep_monitoring: "circle-check"
   };
   var NEXT_SHORT = {
     read_model_unavailable: "この画面が状態を読めない", check_uplink: "外への経路を確かめる",
     review_incidents_and_hand_off: "インシデントを専門家へ引き継ぐ", check_failed_units: "止まった機能を管理者に伝える",
+    check_granted_not_started: "起動していない機能を管理者に伝える",
     enable_observers: "観測を有効にする", check_unreadable_sources: "読めない情報を管理者に伝える",
     check_stale_sources: "古い情報を管理者に伝える", continue_setup: "セットアップを進める",
     keep_monitoring: "このまま見守る"
@@ -1877,8 +1907,13 @@
       if (reading && reading.status === "ready" && !observationCurrent(entry[0])) {
         reading = { status: "unavailable", reason_code: "observation_status_stale" };
       }
+      // ADR-0026: a gateway signed with no protected Ethernet port says so.
+      var signedAbsence = entry[0] === "gateway_observation" && reading
+        && reading.protected_ethernet === "none_signed";
       c[entry[0]] = reading ? card(entry[1], reading.status, {
-        reason: reading.reason_code, time: evaluatedAt()
+        reason: reading.reason_code, time: evaluatedAt(),
+        children: signedAbsence
+          ? [kv([[keyLabel("protected_ethernet"), badge(reading.protected_ethernet)]])] : undefined
       }) : pendingCard(entry[1], entry[0]);
     });
     var services = section("services");

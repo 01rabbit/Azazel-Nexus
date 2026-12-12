@@ -286,6 +286,12 @@ fixed checks whose thresholds come from the activation policy:
 4. no lab marker;
 5. the watchdog fence store is readable and holds no fence.
 
+Later additions, in `activation_health.HEALTH_CHECKS`: no residue of a
+retired component (ADR-0012, ADR-0013, ADR-0014, ADR-0016), and the
+commissioning mount's device timeout is not below the measured TPM unlock
+times two (`commissioning_mount_timeout`,
+[ADR-0025](adr/0025-granted-units-start-after-withholding-boot.md)).
+
 It does not claim that services respond, that Edge is healthy, or anything a
 service reports about itself. Any exception or absence is unhealthy.
 
