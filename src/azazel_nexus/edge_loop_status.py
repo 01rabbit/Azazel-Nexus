@@ -15,20 +15,51 @@ from .incident_explain import CONTENT_LABELS, RECENT_BYTES, read_explainer_statu
 FORWARD_STALE_S = 900
 
 
+#: Why a snapshot read gave nothing, when the open itself said so: the
+#: account running status may not open the leaf (EACCES or EPERM). Every
+#: other failure stays `snapshot_absent_or_refused`.
+NOT_READABLE = "snapshot_not_readable"
+ABSENT_OR_REFUSED = "snapshot_absent_or_refused"
+
+
 def read_snapshot(path, reader, limit):
     """Read one operator-readable snapshot file, or `None`. Never raises.
 
     No symlink is followed and only a regular file is read, at most `limit`
     + 1 bytes, so `reader`'s own size check sees an oversized file.
     """
+    return read_snapshot_or_reason(path, reader, limit)[0]
+
+
+def read_snapshot_or_reason(path, reader, limit):
+    """`(value, None)`, or `(None, reason)` with `NOT_READABLE` or `ABSENT_OR_REFUSED`.
+
+    The same single read as `read_snapshot`; the reason is only the errno the
+    open already returned, so nothing is opened, listed or stat'ed twice.
+    """
     try:
         fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    except PermissionError:
+        return None, NOT_READABLE
+    except (OSError, ValueError):
+        return None, ABSENT_OR_REFUSED
+    try:
         with os.fdopen(fd, "rb") as stream:
             if not stat.S_ISREG(os.fstat(stream.fileno()).st_mode):
-                return None
-            return reader(stream.read(limit + 1))
+                return None, ABSENT_OR_REFUSED
+            value = reader(stream.read(limit + 1))
     except (OSError, ValueError):
-        return None
+        return None, ABSENT_OR_REFUSED
+    return value, (None if value is not None else ABSENT_OR_REFUSED)
+
+
+#: The plain words for a leaf this account may not open (#553). The operator
+#: leaves are `2750 <writer>:azazel-operator` (ADR-0007, docs/mio-runtime.md).
+NOT_READABLE_TEXT = "not readable by this account; add it to the azazel-operator group"
+
+
+def _why_unavailable(name, not_readable):
+    return NOT_READABLE_TEXT if name in not_readable else "snapshot absent or refused"
 
 
 def _availability(value):
@@ -50,19 +81,27 @@ def _guarded(out, fallback, render):
 def read_edge_loop(reader="operator"):
     """The three loop snapshots, each through its strict reader (or `None`).
 
-    `reader` picks the operator group's leaves or the read-only UI's
+    `not_readable` names those whose open was refused to this account by
+    permission. `reader` picks the operator group's leaves or the read-only UI's
     byte-identical copies (`runtime_paths`, ADR-0007).
     """
     from .runtime_paths import (
         edge_intake_status_path, incident_explain_status_path, incident_recent_path,
     )
-    return {
-        "intake": read_snapshot(edge_intake_status_path(reader=reader), read_intake_status, 8192),
-        "explainer": read_snapshot(incident_explain_status_path(reader=reader),
-                                   read_explainer_status, 8192),
-        "recent": read_snapshot(incident_recent_path(reader=reader), read_recent_incidents,
-                                RECENT_BYTES),
+    reads = {
+        "intake": read_snapshot_or_reason(edge_intake_status_path(reader=reader),
+                                          read_intake_status, 8192),
+        "explainer": read_snapshot_or_reason(incident_explain_status_path(reader=reader),
+                                             read_explainer_status, 8192),
+        "recent": read_snapshot_or_reason(incident_recent_path(reader=reader),
+                                          read_recent_incidents, RECENT_BYTES),
     }
+    loop = {name: value for name, (value, _) in reads.items()}
+    # Which of the three this account may not open, so the screen can say
+    # so instead of "absent or refused" (#553). Not a snapshot of its own.
+    loop["not_readable"] = frozenset(
+        name for name, (_, why) in reads.items() if why == NOT_READABLE)
+    return loop
 
 
 def render_edge_loop(out, *, now, snapshots=None):
@@ -82,9 +121,10 @@ def _render_edge_loop(out, now, snapshots=None):
     if snapshots is None:
         snapshots = read_edge_loop()
     intake, explain, recent = snapshots["intake"], snapshots["explainer"], snapshots["recent"]
+    not_readable = snapshots.get("not_readable") or ()
     for name, value in (("intake", intake), ("explainer", explain)):
         if value is None:
-            print(f"    {name}: unavailable (snapshot absent or refused)", file=out)
+            print(f"    {name}: unavailable ({_why_unavailable(name, not_readable)})", file=out)
             continue
         stale = now - value["written_at"] > 30 or value["written_at"] > now + 5
         print(f"    {name}: {'stale (snapshot expired)' if stale else 'running'}", file=out)
@@ -116,7 +156,8 @@ def _render_edge_loop(out, now, snapshots=None):
                 refusals.append((code, count))
         print("        refusals: " + (", ".join(f"{k}={v}" for k, v in refusals) or "none"), file=out)
     if recent is None:
-        print("    recent incidents: unavailable (snapshot absent or refused)", file=out)
+        print(f"    recent incidents: unavailable ({_why_unavailable('recent', not_readable)})",
+              file=out)
         return
     stale = now - recent["written_at"] > 30 or recent["written_at"] > now + 5
     print("    recent incidents:" + (" stale (snapshot expired)" if stale else ""), file=out)
