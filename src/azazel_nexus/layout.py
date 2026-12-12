@@ -336,6 +336,9 @@ LAYOUT = (
         owner="azmioadvice", group="azazel-operator",
     ),
     # The root-owned model pin file (ADR-0030 D4). Absent means no model.
+    PathSpec("/var/lib/azazel/run/incident-recent-advice", 0o2750,
+             "the explainer's recent-incidents copy for M.I.O. advice (ADR-0030 Q3)",
+             owner="azexplain", group="azincident-recent"),
     PathSpec("/etc/azazel/mio-advice", 0o755,
              "root-owned M.I.O. model pins: allowed model names and exact digests"),
     PathSpec(

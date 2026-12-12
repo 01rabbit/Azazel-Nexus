@@ -286,6 +286,12 @@ if [ "$WITH_ACCOUNTS" = yes ]; then
     if ! getent group azknowledge-read >/dev/null 2>&1; then
         groupadd --system azknowledge-read
     fi
+    # ADR-0030 Q3: the read-only group of the explainer's recent-incidents
+    # copy for M.I.O. advice. Nobody is added; the advice unit carries it as
+    # SupplementaryGroups.
+    if ! getent group azincident-recent >/dev/null 2>&1; then
+        groupadd --system azincident-recent
+    fi
     if ! getent group azmission-read >/dev/null 2>&1; then
         groupadd --system azmission-read
     fi
@@ -431,6 +437,7 @@ make_owned_dir 0700 azmioref root /var/lib/azazel/state/mio-reference
 # without one the advice unit uses no model (deny by default).
 make_owned_dir 0700 azmioadvice root /var/lib/azazel/state/mio-advice
 make_owned_dir 2750 azmioadvice azazel-operator /var/lib/azazel/run/mio-advice-status
+make_owned_dir 2750 azexplain azincident-recent /var/lib/azazel/run/incident-recent-advice
 make_dir 0755 root /etc/azazel/mio-advice
 make_owned_dir 2710 azmioentry azazel-operator /var/lib/azazel/run/mio-entry
 make_owned_dir 2710 azmioentry azmio-advise /var/lib/azazel/run/mio-advise

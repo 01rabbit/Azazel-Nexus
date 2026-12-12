@@ -192,8 +192,9 @@ the Mission Pack `model` kind.
   only). Do not restore the removed code for it.
 
 **Exceptions for M.I.O. advice
-([ADR-0030](docs/adr/0030-linked-loop-fabric-protocol-mio-advice.md)).** They
-name two units and nothing wider:
+([ADR-0030](docs/adr/0030-linked-loop-fabric-protocol-mio-advice.md), accepted
+2026-12-12 by the owner; it supersedes ADR-0022).** They name two units and
+nothing wider:
 
 - `azazel-mio-advised.service` (account `azmioadvice`) asks M.I.O.'s
   `AssistantCore` for advice on validated Edge incidents. M.I.O. writes every
@@ -204,9 +205,14 @@ name two units and nothing wider:
   `IPAddressDeny=any`, for the model host on `127.0.0.1`; the runtime's one
   egress module is its transport (`mio_model_transport.py`). A model is used
   only when the root-owned pin file names it with its exact digest; otherwise
-  M.I.O.'s model-free path answers.
-- `azazel-mio-modeld.service` (Ollama on `127.0.0.1`, account `azmiomodel`)
-  is the model host the ADR allows; it is not built yet (ADR-0030 slice 3).
+  M.I.O.'s model-free path answers. It reads the explainer's recent
+  snapshot from its own copy (`/var/lib/azazel/run/incident-recent-advice`)
+  through the read-only group `azincident-recent`; it is never a member of
+  `azazel-operator`.
+- `azazel-mio-modeld.service` (Ollama `v0.40.22` pinned by digest and
+  carried in the offline bundle, on `127.0.0.1`, account `azmiomodel`) is
+  the model host the ADR allows. It is not built yet (ADR-0030 slice 3) and
+  is not granted on the pilot until HG-05 is measured.
 - Still removed: the model fetcher, a model store with import and admission,
   `Route.LOCAL` in the entry service, the explainer's slow lane,
   `local_cognition`, `AF_INET6` for any unit, an external model route, and

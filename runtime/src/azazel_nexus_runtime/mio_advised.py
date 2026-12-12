@@ -1,7 +1,10 @@
 """az-mio-advised: M.I.O. advice for the operator on each Edge incident (ADR-0030 D3).
 
 Reads the explainer's recent-incidents snapshot (Edge incidents that intake
-and the explainer have already validated; read through the strict reader),
+and the explainer have already validated; read through the strict reader)
+from the explainer's copy in `/var/lib/azazel/run/incident-recent-advice`,
+whose read-only group `azincident-recent` only this unit carries (ADR-0030
+Q3; never `azazel-operator`),
 asks Knowledge Lite through its read socket for the techniques the incident
 names, and asks M.I.O.'s `AssistantCore` for advice. M.I.O. compiles every
 prompt, validates every model answer and falls back to its model-free path
@@ -45,7 +48,7 @@ from azazel_nexus.mio_advice import (
 )
 
 from .mio_model_transport import PIN_FILE, PinsRefused, TIMEOUT_S, open_transport, read_model_pins
-from .runtime_paths import ROOT, incident_recent_path
+from .runtime_paths import ROOT, incident_recent_advice_path
 
 __all__ = ["Advisor", "LEDGER_NAME", "STATE_DIR", "STATUS_DIR", "load_mio", "main"]
 
@@ -129,7 +132,7 @@ class Advisor:
         self.root = Path(root)
         self.ledger = AuditLedger(self.root / STATE_DIR.lstrip("/") / LEDGER_NAME, private=True)
         self.status_path = self.root / STATUS_DIR.lstrip("/") / STATUS_NAME
-        self.recent_path = recent_path or incident_recent_path()
+        self.recent_path = recent_path or incident_recent_advice_path()
         self.mio = mio
         self.knowledge_lookup = knowledge_lookup
         self.pins_reader = pins_reader

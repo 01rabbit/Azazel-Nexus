@@ -245,7 +245,10 @@ def test_no_unit_is_allowed_an_internet_family():
     {"address_families": ("AF_UNIX", "AF_INET", "AF_INET6")},
     {"address_families": ("AF_UNIX", "AF_INET", "AF_PACKET")},
     {"capability_bounding_set": ("CAP_NET_RAW",)},
-    {"supplementary_groups": ("azazel-operator", "azknowledge-read", "azaudit-submit")},
+    {"supplementary_groups": ("azincident-recent", "azknowledge-read", "azaudit-submit")},
+    # ADR-0030 Q3 (owner, 2026-12-12): never the operator group.
+    {"supplementary_groups": ("azazel-operator", "azknowledge-read")},
+    {"supplementary_groups": ("azincident-recent", "azknowledge-read", "azazel-operator")},
     {"extra": (("PrivateNetwork", "yes"),)},
     {"read_write_paths": ("/var/lib/azazel/state/mio-advice", "/var/lib/azazel/edge-core")},
     {"account": "azmioentry"},
@@ -258,6 +261,18 @@ def test_the_mio_advice_unit_is_pinned_whole(change):
     profile = next(p for p in PROFILES if p.unit == "azazel-mio-advised.service")
     with pytest.raises(ValueError):
         replace(profile, **change)
+
+
+def test_only_the_advice_unit_carries_the_recent_copy_group():
+    """ADR-0030 Q3: the explainer's copy for advice is read by one unit."""
+
+    carriers = [p.unit for p in PROFILES
+                if "azincident-recent" in p.supplementary_groups]
+    assert carriers == ["azazel-mio-advised.service"]
+    advice = next(p for p in PROFILES if p.unit == "azazel-mio-advised.service")
+    assert "azazel-operator" not in advice.supplementary_groups
+    explainer = next(p for p in PROFILES if p.unit == "azazel-incident-explaind.service")
+    assert "/var/lib/azazel/run/incident-recent-advice" in explainer.optional_read_write_paths
 
 
 def test_no_other_unit_may_borrow_the_advice_units_family():
@@ -382,8 +397,9 @@ def test_every_unit_but_the_controller_has_an_empty_capability_bounding_set():
             assert settings["SupplementaryGroups"] == [
                 "azincident-read azknowledge-read azaudit-submit azmio-advise"]
         elif profile.unit == "azazel-mio-advised.service":
-            # ADR-0030 D6: the recent snapshot and the Lite read socket.
-            assert settings["SupplementaryGroups"] == ["azazel-operator azknowledge-read"]
+            # ADR-0030 D6 and Q3: the explainer's recent copy, through a
+            # read-only group of its own, and the Lite read socket.
+            assert settings["SupplementaryGroups"] == ["azincident-recent azknowledge-read"]
         else:
             assert "SupplementaryGroups" not in settings
 

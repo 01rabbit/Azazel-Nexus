@@ -161,6 +161,11 @@ MIO_ADVICE_UNIT = "azazel-mio-advised.service"
 MIO_ADVICE_ACCOUNT = "azmioadvice"
 MIO_ADVICE_STATE = "/var/lib/azazel/state/mio-advice"
 MIO_ADVICE_STATUS = "/var/lib/azazel/run/mio-advice-status"
+#: ADR-0030 Q3 (owner, 2026-12-12): the explainer's copy of its recent
+#: snapshot for the advice unit, in a leaf whose setgid group only the advice
+#: unit carries. Not `azazel-operator`.
+MIO_ADVICE_RECENT = "/var/lib/azazel/run/incident-recent-advice"
+MIO_ADVICE_RECENT_GROUP = "azincident-recent"
 
 #: Keys no profile may put in `ServiceProfile.extra`: every shared key, and the
 #: identity, capability, address-family, system-call and path settings the
@@ -340,10 +345,10 @@ class ServiceProfile:
         the service manager as `IPAddressAllow=localhost` beside the shared
         `IPAddressDeny=any`. No `AF_INET6`, no `AF_PACKET`, no
         `PrivateNetwork=` (a private namespace has its own loopback, without
-        the model host). Two groups: `azazel-operator` to read the
-        explainer's recent snapshot (every operator socket refuses this
-        account by uid, `principal.DAEMON_ACCOUNTS`) and `azknowledge-read`
-        for the Lite read socket. It writes its ledger and, optionally, its
+        the model host). Two groups: `azincident-recent`, the read-only
+        group of the explainer's copy of its recent snapshot (ADR-0030 Q3;
+        never `azazel-operator`), and `azknowledge-read` for the Lite read
+        socket. It writes its ledger and, optionally, its
         status leaf. Governed: grant marker, after and requiring the
         controller.
         """
@@ -352,11 +357,11 @@ class ServiceProfile:
         if (self.unit != MIO_ADVICE_UNIT or self.account != MIO_ADVICE_ACCOUNT
                 or self.address_families != ("AF_UNIX", "AF_INET")
                 or self.capability_bounding_set
-                or self.supplementary_groups != ("azazel-operator", "azknowledge-read")
+                or self.supplementary_groups != (MIO_ADVICE_RECENT_GROUP, "azknowledge-read")
                 or "PrivateNetwork" in settings):
             raise ValueError(
                 f"{MIO_ADVICE_UNIT} runs as {MIO_ADVICE_ACCOUNT} with no capability, "
-                "AF_UNIX AF_INET only, the groups azazel-operator and "
+                f"AF_UNIX AF_INET only, the groups {MIO_ADVICE_RECENT_GROUP} and "
                 "azknowledge-read, and the host's loopback; nothing else runs as it")
         if (self.read_write_paths != (MIO_ADVICE_STATE,)
                 or self.optional_read_write_paths != (MIO_ADVICE_STATUS,)
@@ -892,7 +897,9 @@ PROFILES: tuple[ServiceProfile, ...] = (
                           "/var/lib/azazel/run/incident-explain-status"),
         # The read-only UI's copies (ADR-0007), optional like every snapshot
         # leaf: a node upgraded without re-running install.sh still starts.
-        optional_read_write_paths=("/var/lib/azazel/run/ui-read/incident-explain",),
+        optional_read_write_paths=("/var/lib/azazel/run/ui-read/incident-explain",
+                                   # ADR-0030 Q3: M.I.O. advice's copy of recent.json.
+                                   MIO_ADVICE_RECENT),
         # Each group reaches exactly one thing: the incident chains, and the
         # explainer-only listeners of Knowledge, auditd and M.I.O. entry. Not
         # azazel-operator: that would reach every operator socket (#213 O1).
@@ -1046,14 +1053,15 @@ PROFILES: tuple[ServiceProfile, ...] = (
             "recorded through auditd's append-only listener. Trust promotion "
             "and revocations remain with commissiond."
         ),
-    ),    ServiceProfile(
+    ),
+    ServiceProfile(
         unit=MIO_ADVICE_UNIT,
         executable="/usr/libexec/azazel/az-mio-advised",
         account=MIO_ADVICE_ACCOUNT,
         description="Azazel-Nexus M.I.O. advice (advice only; Edge decides)",
         documentation="https://github.com/01rabbit/Azazel-Nexus/blob/main/docs/mio-advice.md",
         address_families=("AF_UNIX", "AF_INET"),
-        supplementary_groups=("azazel-operator", "azknowledge-read"),
+        supplementary_groups=(MIO_ADVICE_RECENT_GROUP, "azknowledge-read"),
         read_write_paths=(MIO_ADVICE_STATE,),
         # Its operator-readable status leaf, optional like every snapshot
         # leaf: a node upgraded without re-running install.sh still starts.

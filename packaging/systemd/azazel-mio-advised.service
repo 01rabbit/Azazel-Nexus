@@ -16,7 +16,7 @@ Requires=azazel-activated.service
 [Service]
 Type=exec
 User=azmioadvice
-SupplementaryGroups=azazel-operator azknowledge-read
+SupplementaryGroups=azincident-recent azknowledge-read
 ExecStart=/usr/libexec/azazel/az-mio-advised
 TimeoutStartSec=30s
 MemoryMax=256M

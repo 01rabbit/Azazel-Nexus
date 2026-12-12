@@ -535,3 +535,38 @@ def test_the_reader_refuses_an_advice_event_that_claims_more(tmp_path, change):
     change(event)
     with pytest.raises(mio_advice.AdviceRefused):
         mio_advice.read_advice_event(event)
+
+
+# -- ADR-0030 Q3: the advice unit's own copy of the recent snapshot ----------
+
+
+def test_the_explainer_copies_recent_for_advice_byte_for_byte(tmp_path):
+    """The advice unit reads a copy in a leaf of its own read-only group,
+    never the operator snapshot through `azazel-operator` (owner, Q3)."""
+
+    import stat
+
+    from test_incident_explaind import make
+
+    advice = tmp_path / "advice-copy"
+    advice.mkdir()
+    e = make(tmp_path, advice_recent_path=advice / "recent.json")
+    e.poll()
+    assert (advice / "recent.json").read_bytes() == (tmp_path / "recent.json").read_bytes()
+    assert stat.S_IMODE((advice / "recent.json").stat().st_mode) == 0o640
+
+
+def test_the_advice_unit_reads_the_copy_not_the_operator_snapshot():
+    from azazel_nexus_runtime import runtime_paths
+
+    from azazel_nexus.layout import LAYOUT
+
+    path = runtime_paths.incident_recent_advice_path()
+    assert path.parent == runtime_paths._under("/var/lib/azazel/run/incident-recent-advice")
+    assert path != runtime_paths.incident_recent_path()
+    spec = next(s for s in LAYOUT if s.path == "/var/lib/azazel/run/incident-recent-advice")
+    assert (spec.mode, spec.owner, spec.group) == (0o2750, "azexplain", "azincident-recent")
+    source = (Path(__file__).resolve().parents[2] / "runtime/src/azazel_nexus_runtime"
+              / "mio_advised.py").read_text(encoding="utf-8")
+    assert "incident_recent_advice_path()" in source
+    assert "incident_recent_path()" not in source
