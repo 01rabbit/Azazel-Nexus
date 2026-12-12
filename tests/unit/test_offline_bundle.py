@@ -34,6 +34,7 @@ def _repo(root: Path) -> Path:
         "packaging/tmpfiles.d/azazel-nexus-bootstrap.conf": b"d /run/systemd/system.control :0755 :root :root - -\n",
         "packaging/console/azazel-nexus-console": b"#!/bin/bash\nexit 0\n",
         "packaging/console/azazel-nexus-console.desktop": b"[Desktop Entry]\n",
+        "packaging/console/azazel-nexus-console.png": b"\x89PNG\r\n",
         "tools/stage_runtime_entrypoints.py": b"def stage(): return 0\n",
         "tools/install_profile_fields.py": b"def install_profile(): return 0\n",
         "tools/purge_mio_profile_copies.py": b"def purge(): return []\n",

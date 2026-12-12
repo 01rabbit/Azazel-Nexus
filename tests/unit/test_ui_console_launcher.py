@@ -316,3 +316,9 @@ def test_without_a_login_fragment_nothing_changes(value):
     assert not [e for e in result["events"] if "replace" in e and e["hash_before"].startswith("#login")]
     assert not [e for e in result["events"] if e.get("fetch") == "/api/login"]
     assert result["login_hidden"] is False
+
+
+def test_the_desktop_icon_is_the_pages_brand_mark():
+    """Shipped beside the launcher so the installer needs nothing outside packaging/."""
+    icon = REPO / "packaging" / "console" / "azazel-nexus-console.png"
+    assert icon.read_bytes() == (STATIC / "mark.png").read_bytes()

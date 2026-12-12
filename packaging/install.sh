@@ -473,7 +473,7 @@ install -m 0644 "$HERE"/systemd/azazel-ui.service "$UNIT_DIR"
 install -d -m 0755 "${DESTDIR:-}/usr/share/azazel" "${DESTDIR:-}/usr/share/azazel/console"
 install -m 0755 "$HERE"/console/azazel-nexus-console "${DESTDIR:-}/usr/share/azazel/console/azazel-nexus-console"
 install -m 0644 "$HERE"/console/azazel-nexus-console.desktop "${DESTDIR:-}/usr/share/azazel/console/azazel-nexus-console.desktop"
-install -m 0644 "$REPO_ROOT"/runtime/src/azazel_nexus_runtime/ui_static/mark.png "${DESTDIR:-}/usr/share/azazel/console/azazel-nexus-console.png"
+install -m 0644 "$HERE"/console/azazel-nexus-console.png "${DESTDIR:-}/usr/share/azazel/console/azazel-nexus-console.png"
 install -m 0644 "$HERE"/azazel-nexus.preset "$PRESET_DIR"/99-azazel-nexus.preset
 install -d -m 0755 "${DESTDIR:-}/usr/lib/tmpfiles.d"
 install -m 0644 "$HERE"/tmpfiles.d/azazel-nexus-bootstrap.conf "${DESTDIR:-}/usr/lib/tmpfiles.d/azazel-nexus-bootstrap.conf"

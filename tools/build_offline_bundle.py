@@ -164,6 +164,8 @@ def _inputs(root: Path) -> list[tuple[Path, str]]:
          "packaging/console/azazel-nexus-console"),
         (root / "packaging" / "console" / "azazel-nexus-console.desktop",
          "packaging/console/azazel-nexus-console.desktop"),
+        (root / "packaging" / "console" / "azazel-nexus-console.png",
+         "packaging/console/azazel-nexus-console.png"),
         (
             root / "tools" / "stage_runtime_entrypoints.py",
             "tools/stage_runtime_entrypoints.py",
