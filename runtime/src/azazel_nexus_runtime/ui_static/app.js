@@ -32,7 +32,7 @@
      repaint keeps an open confirmation or a result; dropped with the view. */
   function freshOps() {
     return { confirm: null, busy: {}, results: {}, ap: null, apBusy: false, apResult: null, apSeq: 0, apTimer: null,
-      records: null, recSeq: 0, net: freshNet() };
+      records: null, recSeq: 0, net: freshNet(), rc: freshRc() };
   }
 
   var LOGIN_ERRORS = {
@@ -3033,6 +3033,7 @@
       panel.appendChild(grid);
     }
     panel.appendChild(netRolesCard());
+    add(panel, recommissionCard());
     panel.appendChild(apCard());
     var c = detailCards();
     detailView(panel, "noc-observation", "詳細ビュー：観測の許可・ゲートウェイ観測", [c.observation, c.gateway_observation, c.gateway_source, c.gateway_send]);
@@ -3746,6 +3747,7 @@
       repaint();
       loadNet();
       loadRecords();
+      if (kind === "confirm") { loadRc(); }
     }, function () {
       if (epoch !== state.epoch) { return; }
       state.ops.net.busy = null;
@@ -3998,6 +4000,246 @@
     return box;
   }
 
+  /* Re-commissioning (ADR-0028 D6 b, D7; ADR-0031 proposed), a card on NOC
+     below the network roles. It is drawn when the roles confirmed here no
+     longer match the signed commissioning (az-opsd's "needed") or a run is in
+     progress. Each stage is one press and one confirmation that says what
+     changes and how it is undone. A signature stage offers the payload as a
+     download with its SHA-256, and one field for the signature the operator
+     made on the workstation (tools/operator_sign.py); the node holds no key.
+     After a reboot the server continues by itself; the card says so. */
+  var RC_REFRESH_MS = 30000;
+  var RC_SIGNED_BY = { proposal: "commissioning", activation: "commissioning-proposal", install: "activation" };
+  var RC_PURPOSE_JA = { "commissioning": "構成の下書き", "commissioning-proposal": "構成の提案", "activation": "守りの承認" };
+  var RC_ASK = {
+    draft: "署名済みのコミッショニングを、この画面で確定したネットワークの役割で作り直します。管理用の端末での署名が 3 回と、装置の再起動が 2 回あります。承認を入れ替える前なら「取りやめる」で元の構成に戻せます。",
+    proposal: "貼った署名で下書きを確かめ、構成の提案を作ります。署名が合わなければ何も変えません。",
+    activation: "守りの承認を作ります。今の承認はまだ入れ替えません。",
+    install: "貼った署名で承認を確かめ、今の承認と入れ替えます。入れ替えたあとは取りやめられず、次の起動から新しい承認で動きます。",
+    reboot_1: "再起動の段に進みます。再起動のあいだこの画面は使えず、起動したらログインし直すと続きから進みます。",
+    reboot_2: "再起動の段に進みます。再起動のあいだこの画面は使えず、起動したらログインし直すと続きから進みます。",
+    knowledge: "知識（Knowledge Lite）の信頼を新しい構成に合わせて登録し直します。前の登録は消さずに残します。",
+    verify: "今回の起動で動かす許可が出たサービスを確かめて、組み直しを終えます。何も変えません。"
+  };
+  var RC_CANCEL_ASK = "組み直しを取りやめ、作りかけの構成を捨てて元の構成に戻します。今の承認はそのままです。";
+  var RC_HELPER_ABSENT = "この版には組み直しの処理を実行する仕組みがまだありません（ADR-0031 の承認待ち）。組み直しが必要なことを管理者に伝えてください。";
+  var RC_BAD_SIGNATURE = "署名は 128 桁の 16 進数です。管理用の端末に表示された署名をそのまま貼ってください。";
+  var RC_WAIT_BOOT = "装置を再起動してください。起動したらログインし直すと、この画面が続きから進めます。";
+
+  function freshRc() {
+    return { data: null, at: 0, loadResult: null, loadSeq: 0, busy: null, asking: null, result: null, sig: "", payload: null };
+  }
+
+  function rcStale() { var r = state.ops.rc; return !r.busy && Date.now() - r.at > RC_REFRESH_MS; }
+
+  function rcStageWord(name) {
+    var t = state.labels && state.labels.ops && state.labels.ops.recommission_stages;
+    return t && has(t, name) ? t[name] : "不明な段";
+  }
+
+  function loadRc() {
+    var epoch = state.epoch, seq = ++state.ops.rc.loadSeq;
+    state.ops.rc.at = Date.now();
+    request("GET", "/api/ops/recommission-state", null, null, OPS_TIMEOUT_MS).then(function (r) {
+      if (epoch !== state.epoch || seq !== state.ops.rc.loadSeq) { return; }
+      if (r.status === 401) { showLogin(SESSION_ENDED); return; }
+      var rc = state.ops.rc, res = opsResult(r), d = r.data && r.data.data;
+      rc.at = Date.now();
+      if (res.code !== "recommission_state_read" || !d || typeof d !== "object") { rc.data = null; rc.loadResult = res; repaint(); return; }
+      rc.data = d; rc.loadResult = null;
+      var run = rcRun();
+      if (!run || !run.awaiting || !rc.payload || rc.payload.sha256 !== run.awaiting.sha256) { rc.payload = null; }
+      repaint();
+    }, function () {
+      if (epoch !== state.epoch || seq !== state.ops.rc.loadSeq) { return; }
+      state.ops.rc.loadResult = opsNoServer();
+      repaint();
+    });
+  }
+
+  function rcRun() {
+    var d = state.ops.rc.data;
+    return d && d.run && typeof d.run === "object" ? d.run : null;
+  }
+
+  function rcRunning() { var run = rcRun(); return !!run && run.status === "running"; }
+
+  function rcSignature() { return String(state.ops.rc.sig || "").replace(/\s+/g, "").toLowerCase(); }
+
+  /* One press of a stage, after its confirmation. A signature stage sends
+     the pasted signature with the SHA-256 the card showed. */
+  function rcAct(kind, stage) {
+    var rc = state.ops.rc, run = rcRun();
+    if (rc.busy) { return; }
+    var body = {};
+    if (kind === "start") {
+      body = { mode: "full" };
+    } else if (kind === "next") {
+      body = { stage: stage };
+      if (RC_SIGNED_BY[stage] && run && run.awaiting && run.awaiting.purpose === RC_SIGNED_BY[stage]) {
+        var sig = rcSignature();
+        if (!/^[0-9a-f]{128}$/.test(sig)) { rc.asking = null; rc.result = { code: null, text: RC_BAD_SIGNATURE, tone: "bad", at: Date.now() }; repaint(); return; }
+        body = { stage: stage, signature: sig, payload_sha256: run.awaiting.sha256 };
+      }
+    }
+    var epoch = state.epoch;
+    rc.busy = kind; rc.asking = null; rc.result = null;
+    repaint();
+    var call = kind === "start" ? request("POST", "/api/ops/recommission-start", body, state.csrf, OPS_TIMEOUT_MS)
+      : kind === "cancel" ? request("POST", "/api/ops/recommission-cancel", body, state.csrf, OPS_TIMEOUT_MS)
+      : request("POST", "/api/ops/recommission-next", body, state.csrf, OPS_TIMEOUT_MS);
+    call.then(function (r) {
+      if (epoch !== state.epoch) { return; }
+      var m = state.ops.rc;
+      m.busy = null;
+      if (r.status === 401) { showLogin(SESSION_ENDED); return; }
+      m.result = opsResult(r);
+      if (m.result.code === "demo_no_operations") { repaint(); return; }
+      if (m.result.code !== "login_again" && m.result.code !== "recommission_signature_refused" &&
+          m.result.code !== "recommission_payload_changed") { m.sig = ""; }
+      repaint();
+      loadRc();
+      loadRecords();
+    }, function () {
+      if (epoch !== state.epoch) { return; }
+      state.ops.rc.busy = null;
+      state.ops.rc.result = opsNoServer();
+      repaint();
+    });
+  }
+
+  /* The payload to sign, saved as a file. Its showing is recorded by az-opsd. */
+  function rcPayload() {
+    var rc = state.ops.rc;
+    if (rc.busy) { return; }
+    var epoch = state.epoch;
+    rc.busy = "payload"; rc.result = null;
+    repaint();
+    request("POST", "/api/ops/recommission-payload", {}, state.csrf, OPS_TIMEOUT_MS).then(function (r) {
+      if (epoch !== state.epoch) { return; }
+      var m = state.ops.rc, d = r.data && r.data.data;
+      m.busy = null;
+      if (r.status === 401) { showLogin(SESSION_ENDED); return; }
+      var res = opsResult(r);
+      m.result = res;
+      if (res.code === "recommission_payload_ready" && d && typeof d.payload_base64 === "string" && /^[0-9a-f]{64}$/.test(String(d.payload_sha256))) {
+        m.payload = { sha256: d.payload_sha256, name: typeof d.file_name === "string" ? d.file_name : "payload.json" };
+        if (typeof Blob === "function" && typeof atob === "function" && typeof URL !== "undefined") {
+          var raw = atob(d.payload_base64), bytes = new Uint8Array(raw.length);
+          for (var i = 0; i < raw.length; i++) { bytes[i] = raw.charCodeAt(i); }
+          saveBlob(m.payload.name, bytes, "application/octet-stream");
+        } else {
+          m.result = { code: null, text: "このブラウザーではファイルを保存できないので、別のブラウザーで開き直してください。", tone: "bad", at: Date.now() };
+        }
+      }
+      repaint();
+      if (res.code !== "demo_no_operations") { loadRecords(); }
+    }, function () {
+      if (epoch !== state.epoch) { return; }
+      state.ops.rc.busy = null;
+      state.ops.rc.result = opsNoServer();
+      repaint();
+    });
+  }
+
+  function rcStageList(run) {
+    var ol = el("ol", "rc-stages");
+    (Array.isArray(run.stages) ? run.stages : []).forEach(function (st) {
+      if (!st || typeof st.name !== "string") { return; }
+      var mark = st.status === "done" ? "済" : st.status === "rebooting" ? "再起動待ち" : st.name === run.current ? "次" : "未";
+      ol.appendChild(el("li", "rc-stage is-" + (st.status === "done" ? "done" : st.name === run.current ? "current" : "todo"),
+        mark + "　" + rcStageWord(st.name)));
+    });
+    return ol;
+  }
+
+  function rcSignBox(run) {
+    var rc = state.ops.rc, a = run.awaiting, box = el("div", "rc-sign");
+    add(box, el("p", null, "署名するもの：" + (RC_PURPOSE_JA[a.purpose] || "不明")),
+      kv([["SHA-256", el("code", "rc-digest", a.sha256)], ["署名の用途", el("code", null, a.purpose)]]),
+      el("p", "small", "保存したデータを管理用の端末へ移し、tools/operator_sign.py --purpose " + a.purpose +
+        " で署名してください（--expect-payload-sha256 には上の SHA-256 を指定）。表示された signature_hex の値（128 桁）を下に貼ります。"));
+    var save = opButton("署名用データを保存", "op-press", "rc-payload", rcPayload);
+    save.disabled = !!rc.busy;
+    box.appendChild(save);
+    if (rc.payload && rc.payload.sha256 === a.sha256) { box.appendChild(el("p", "small", "保存したファイル：" + rc.payload.name)); }
+    var label = el("label", "rc-sig");
+    var input = el("input", "rc-sig-input");
+    input.type = "text";
+    input.value = rc.sig || "";
+    input.dataset.focusKey = "rc-signature";
+    input.addEventListener("input", function () { state.ops.rc.sig = input.value; });
+    add(label, el("span", "small", "署名（16 進数）"), input);
+    box.appendChild(label);
+    return box;
+  }
+
+  function recommissionCard() {
+    var rc = state.ops.rc, d = rc.data, run = rcRun();
+    if (!d) { return null; }  // a load failure is said once, on the network roles card
+    var running = rcRunning();
+    if (!d.needed && !running && !(run && run.unreadable) && !rc.result) { return null; }
+    var box = el("article", "card wide rc-card tone-" + (running || d.needed ? "warn" : "info"));
+    box.appendChild(el("h3", null, "守りの組み直し（再コミッショニング）"));
+    if (d.needed && typeof d.roles_confirmed_at === "string") {
+      box.appendChild(el("p", null, "ネットワークの役割を " + recordTime(d.roles_confirmed_at) +
+        " に確定したため、署名済みのコミッショニングと合わなくなっています。組み直すまで、ゲートウェイの観測が止まることがあります。"));
+    }
+    if (run && run.unreadable) {
+      box.appendChild(el("p", "banner bad", rcResultText("recommission_state_unreadable")));
+    } else if (running) {
+      box.appendChild(rcStageList(run));
+      var stage = run.current;
+      var actions = el("div", "op rc-actions");
+      if (run.waiting_for_boot) {
+        box.appendChild(el("p", "banner", RC_WAIT_BOOT));
+      } else if (stage) {
+        if (RC_SIGNED_BY[stage] && run.awaiting && run.awaiting.purpose === RC_SIGNED_BY[stage]) { box.appendChild(rcSignBox(run)); }
+        if (rc.busy && rc.busy !== "payload") {
+          actions.appendChild(el("p", "op-busy", "進めています…"));
+        } else if (rc.asking === "next") {
+          var ask = el("div", "op-confirm");
+          add(ask, el("p", "op-ask", (stage === "activation" && run.mode === "full"
+              ? "貼った署名で提案を確かめ、守りの承認を作ります。今の承認はまだ入れ替えません。" : RC_ASK[stage] || "この段を進めます。")),
+            opButton("進める", "primary", "rc-next-yes", function () { rcAct("next", stage); }),
+            opButton("やめる", null, "rc-next-no", function () { state.ops.rc.asking = null; repaint(); }));
+          actions.appendChild(ask);
+        } else if (rc.asking === "cancel") {
+          var no = el("div", "op-confirm");
+          add(no, el("p", "op-ask", RC_CANCEL_ASK),
+            opButton("取りやめる", "primary", "rc-cancel-yes", function () { rcAct("cancel"); }),
+            opButton("続ける", null, "rc-cancel-no", function () { state.ops.rc.asking = null; repaint(); }));
+          actions.appendChild(no);
+        } else {
+          actions.appendChild(opButton("進める：" + rcStageWord(stage), "primary op-press", "rc-next", function () { state.ops.rc.asking = "next"; state.ops.rc.result = null; repaint(); }));
+          if (run.cancellable) { actions.appendChild(opButton("取りやめる", "op-press", "rc-cancel", function () { state.ops.rc.asking = "cancel"; repaint(); })); }
+        }
+      }
+      box.appendChild(actions);
+    } else if (d.needed) {
+      if (d.helper !== "available") {
+        box.appendChild(el("p", "banner", RC_HELPER_ABSENT));
+      } else if (d.net_pending) {
+        box.appendChild(el("p", null, rcResultText("net_pending")));
+      } else if (rc.busy) {
+        box.appendChild(el("p", "op-busy", "始めています…"));
+      } else if (rc.asking === "start") {
+        var go = el("div", "op-confirm");
+        add(go, el("p", "op-ask", RC_ASK.draft),
+          opButton("始める", "primary", "rc-start-yes", function () { rcAct("start"); }),
+          opButton("やめる", null, "rc-start-no", function () { state.ops.rc.asking = null; repaint(); }));
+        box.appendChild(go);
+      } else {
+        box.appendChild(opButton("組み直す", "primary op-press", "rc-start", function () { state.ops.rc.asking = "start"; state.ops.rc.result = null; repaint(); }));
+      }
+    }
+    if (rc.result) { box.appendChild(opResultLine(rc.result)); }
+    if (rc.loadResult) { box.appendChild(opResultLine(rc.loadResult)); }
+    return box;
+  }
+
+  function rcResultText(code) { var r = opsLabels().results; return has(r, code) ? r[code] : ""; }
+
   // -- connection, login, polling ---------------------------------------------
 
   // Fixed wording only: neither the response body nor an exception text is ever shown.
@@ -4191,6 +4433,7 @@
           showConn();
           if (state.screen === "recovery" && (!state.ops.records || Date.now() - state.ops.records.at > RECORDS_REFRESH_MS)) { loadRecords(); }
           if (netStale()) { loadNet(); }
+          if (state.screen === "noc" && rcStale()) { loadRc(); }
           state.timer = setTimeout(poll, POLL_MS);
           return;
         }
@@ -4213,7 +4456,7 @@
       state.ops.confirm = null;
       if (name !== "noc") { hideAp(); }
       if (name === "recovery" && state.model) { loadRecords(); }
-      if (name === "noc" && state.model) { state.ops.net.asking = false; loadNet(); }
+      if (name === "noc" && state.model) { state.ops.net.asking = false; state.ops.rc.asking = null; state.ops.rc.result = null; loadNet(); loadRc(); }
       repaint();
     }
     // The address follows the screen, so a reload stays where the operator is.

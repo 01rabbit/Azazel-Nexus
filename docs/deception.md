@@ -92,6 +92,17 @@ pass wrote their markers, which it does only when the policy and the signed
 approval name them. The sockets have no `[Install]` section and carry the
 decoy's grant condition; only the granted decoy pulls them in.
 
+The sockets are ordered `After=azazel-activated.service`, with
+`DefaultDependencies=no` (the default `Before=sockets.target` would close a
+cycle through the controller's `After=basic.target`) and an explicit
+`Before=`/`Conflicts=shutdown.target`. Without that order the boot started
+them as soon as the decoy's `Requires=` pulled them in, before the pass had
+written the marker: the condition failed, a skipped socket does not fail
+`Requires=`, and the decoy then refused to start without its listeners
+(`az-decoy: refused: listeners`). This was seen on the pilot machine on
+2026-12-12, the first time the decoy was granted. The order is
+*implemented*; it has not yet been run on the target hardware.
+
 The first-light policy names none of them.
 
 ## Records (D6, owner Q4)

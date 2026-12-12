@@ -130,6 +130,34 @@ def test_the_decoy_answers_only_the_sockets_systemd_passes_it():
         assert "WantedBy" not in socket_settings
 
 
+@pytest.mark.parametrize("unit", list(contract.DECOY_SOCKETS))
+def test_each_socket_waits_for_the_pass_before_its_condition(unit):
+    """Pilot 2026-12-12: the decoy's `Requires=` started its sockets before the pass.
+
+    Their condition then failed (no marker yet), the sockets were skipped,
+    which does not fail `Requires=`, and the decoy started later without its
+    listeners ("refused: listeners"). Ordered after the controller, the
+    condition is evaluated only once the pass has written or withheld the
+    marker. The default `Before=sockets.target` would close a cycle through
+    the controller's `After=basic.target`, so default dependencies are off
+    and the shutdown pair is explicit.
+    """
+
+    settings = _settings((UNIT_DIR / unit).read_text(encoding="utf-8"))
+    assert settings["After"] == ["azazel-activated.service"]
+    assert settings["DefaultDependencies"] == ["no"]
+    assert settings["Before"] == ["shutdown.target"]
+    assert settings["Conflicts"] == ["shutdown.target"]
+    # Ordering only: the socket neither pulls the controller in nor binds to it.
+    assert "Requires" not in settings and "BindsTo" not in settings and "Wants" not in settings
+    assert settings["ConditionPathExists"] == [
+        f"/run/azazel-activation/granted/{contract.DECOY_UNIT}"]
+    # The controller is not ordered after anything the socket is before.
+    controller = _settings((UNIT_DIR / "azazel-activated.service").read_text(encoding="utf-8"))
+    assert "sockets.target" not in controller.get("After", [])
+    assert unit not in controller.get("After", []) + controller.get("Requires", [])
+
+
 @pytest.mark.parametrize("unit", list(contract.DECOY_UNITS))
 @pytest.mark.parametrize("change", [
     {"account": "root"},

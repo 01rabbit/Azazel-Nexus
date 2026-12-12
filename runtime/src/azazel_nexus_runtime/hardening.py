@@ -1718,6 +1718,17 @@ def render_decoy_socket(socket_unit: str) -> str:
     flow Edge redirected reaches them. No `[Install]` section: only the
     granted decoy pulls a socket in (`Requires=`), and the socket carries
     the decoy's grant condition too.
+
+    The socket is ordered after the activation controller, so its condition
+    is evaluated only once this boot's pass has written (or withheld) the
+    marker. Without that order the boot transaction started the sockets that
+    the decoy's `Requires=` pulled in at once, before the pass: the
+    condition failed, the sockets were skipped (which does not fail
+    `Requires=`) and the decoy started later without its listeners
+    (observed on the pilot, 2026-12-12). `DefaultDependencies=no` because
+    the default `Before=sockets.target` would close a cycle through the
+    controller's `After=basic.target`; the controller is itself after
+    `sysinit.target`, and the shutdown pair is kept explicitly.
     """
 
     port, name = {decoy.SSH_SOCKET: (decoy.SSH_PORT, "ssh"),
@@ -1731,7 +1742,11 @@ def render_decoy_socket(socket_unit: str) -> str:
         "[Unit]",
         f"Description=Azazel-Nexus decoy listener ({name}, port {port})",
         "Documentation=https://github.com/01rabbit/Azazel-Nexus/blob/main/docs/deception.md",
+        "DefaultDependencies=no",
+        f"After={ACTIVATION_CONTROLLER_UNIT}",
         f"ConditionPathExists={grant_marker_path(decoy.DECOY_UNIT)}",
+        "Before=shutdown.target",
+        "Conflicts=shutdown.target",
         "",
         "[Socket]",
         f"ListenStream={port}",

@@ -596,6 +596,10 @@ def test_every_result_code_has_one_plain_sentence():
         "net_apply_failed", "net_apply_failed_unrestored", "net_confirmed",
         "net_confirm_too_late", "net_nothing_pending", "net_rolled_back",
         "net_rollback_failed", "net_reverted_by_reboot"}
+    # Re-commissioning's codes: every one `ops_recommission` answers
+    # (test_opsd_recommission.py checks each is in the table).
+    recommission = Path(opsd.ops_recommission.__file__).read_text(encoding="utf-8")
+    produced |= set(re.findall(r'"(recommission_[a-z_]+)"', recommission))
     assert produced == set(RESULT_SENTENCES_JA)
     # Every code the service, the UI's client and the UI produce is in the table.
     runtime = REPO / "runtime" / "src" / "azazel_nexus_runtime"

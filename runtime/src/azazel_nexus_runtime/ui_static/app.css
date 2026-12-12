@@ -1022,3 +1022,13 @@ table.kv th { color: var(--muted); font-size: .8rem; font-weight: 700; }
 .net-bar[hidden] { display: none; }
 .net-bar-text { margin: 0; font-weight: 700; }
 .net-bar-clock { font-family: var(--mono); font-size: 1.2rem; }
+
+/* Re-commissioning card (ADR-0028 D6 b). */
+.rc-stages { margin: .5rem 0; padding-left: 1.4rem; display: grid; gap: .2rem; }
+.rc-stage.is-done { color: var(--muted); }
+.rc-stage.is-current { font-weight: 700; }
+.rc-sign { margin: .5rem 0; padding: .5rem .6rem; border-left: 4px solid var(--warn); background: var(--warn-bg); }
+.rc-digest { font-family: var(--mono); font-size: .78rem; overflow-wrap: anywhere; }
+.rc-sig { display: flex; flex-direction: column; gap: .2rem; margin-top: .5rem; }
+.rc-sig-input { min-height: 44px; padding: 0 .6rem; font-family: var(--mono); font-size: .8rem; color: var(--fg);
+  background: var(--card); border: 1px solid var(--control); border-radius: var(--radius); }

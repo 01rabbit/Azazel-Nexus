@@ -707,7 +707,8 @@ The UI groups information by mission state rather than by internal service. Ever
 ### Operator console operations (`az-opsd`, ADR-0028)
 
 Status: **implemented, not verified.** Code and unit tests
-(`tests/unit/test_opsd.py`, `tests/unit/test_opsd_netroles.py`) only. Nothing
+(`tests/unit/test_opsd.py`, `tests/unit/test_opsd_netroles.py`,
+`tests/unit/test_opsd_recommission.py`) only. Nothing
 has run on a systemd host with polkit, with `CAP_NET_ADMIN` as `azops`, or on
 the target hardware; whether polkit, systemd, `ip` and `nft` allow and refuse
 exactly what is written here is a host's to show.
@@ -715,7 +716,9 @@ exactly what is written here is a host's to show.
 [ADR-0028](adr/0028-operator-console-operations.md) lets the operator console
 perform a fixed set of operations. This build has the operations service,
 service restart, the access point's joining details and network role
-assignment; re-commissioning comes in a later PR.
+assignment, and the unprivileged part of re-commissioning, which does
+nothing on a node until [ADR-0031](adr/0031-console-recommissioning-signing.md)
+is decided (below).
 
 - **Service.** `azazel-opsd.service` runs `az-opsd` as `azops`: not root, no
   supplementary group, `CAP_NET_ADMIN` only (bounding and ambient, for the
@@ -727,8 +730,9 @@ assignment; re-commissioning comes in a later PR.
   and systemd starts it on the UI's first request. Only `az-ui` can reach the
   socket ([operator UI](operator-ui.md#operations-adr-0028)).
 - **Verbs.** A fixed table: `service.restart`, `ap.details`, the read-only
-  `records.recent`, and `net.state`, `net.plan`, `net.apply`, `net.confirm`,
-  `net.rollback`. Each validates its arguments; there is no shell and no
+  `records.recent`, `net.state`, `net.plan`, `net.apply`, `net.confirm`,
+  `net.rollback`, and `recommission.state`, `.start`, `.next`, `.payload`,
+  `.cancel`. Each validates its arguments; there is no shell and no
   free-form command or path.
 - **Service restart.** One unit from `ops_contract.RESTARTABLE_UNITS`: the
   intake, the explainer, Knowledge Lite, the M.I.O. entry and reference
@@ -741,6 +745,20 @@ assignment; re-commissioning comes in a later PR.
   whose grant marker for this boot is absent is refused (`not_granted`)
   before the bus; a masked unit is refused by systemd. The activation
   controller still stops nothing.
+- **A later start in the same boot.** Every governed unit has `Requires=`
+  on `azazel-activated.service`, and the controller exits after its pass.
+  So `systemctl start` of a governed unit, a `service.restart` here, or a
+  unit's own `Restart=` starts the controller again. While this boot's
+  recorded grant is in use (its markers, its pass summary and its ledger
+  record agree, and at least one of its units is running), that start
+  records `activation.earlier_pass_in_force`, sends READY and changes
+  nothing; the unit still starts only under its marker. Otherwise it runs
+  a full pass as before. A new decision needs a reboot. Before this
+  change, such a start ran a second full pass that met the running units,
+  ended in `RollbackFailed` and left every governed unit masked
+  ([design §10, M-5](activation-observe-baseline.md)); this was seen on the
+  pilot machine on 2026-12-12. *Implemented*, not yet run on the target
+  hardware.
 - **Access point details.** `az-opsd` reads `/etc/hostapd/azazel-gateway.conf`
   (root-owned regular file, no symbolic link) through group `azops`:
   `install.sh` sets an existing root-owned file to `root:azops 0640`. A file
@@ -800,6 +818,38 @@ assignment; re-commissioning comes in a later PR.
   an owner decision (ADR-0028 D3). Changing roles also leaves the signed
   commissioning behind: the gateway observation may stop until the node is
   commissioned again, and the plan says so.
+- **Re-commissioning** (D6 b, `ops_recommission`; waits for
+  [ADR-0031](adr/0031-console-recommissioning-signing.md), proposed). The
+  verbs `recommission.state`, `.start`, `.next`, `.payload` and `.cancel`
+  keep a run's stages in `/var/lib/azazel/state/ops/recommission.json`
+  (0600): `full` (draft, proposal, activation, install, two reboots,
+  Knowledge Lite, verify) or `renew` (activation, install, two reboots,
+  verify). `needed` means network roles were confirmed in the console after
+  the last re-commissioning `az-opsd` recorded as done; `az-opsd` cannot read
+  the signed record (encrypted, root) and does not compare against it. A
+  `full` run commissions exactly the roles confirmed there. Every root step
+  (the commissioning CLI, `az-activation`, the Knowledge Lite trust
+  enrollment) goes to a helper; **this build has none**, so a start answers
+  `recommission_helper_absent`, writes no state and changes nothing.
+  ADR-0031 asks the owner whether a fixed root oneshot may run those steps
+  (AGENTS.md allows no root unit but the activation controller). No signing
+  key is on the node: each signature stage keeps only the payload's purpose,
+  SHA-256 and size (the draft and proposal carry raw identity and stay in the
+  encrypted commissioning directory); the operator downloads the payload,
+  signs it with `tools/operator_sign.py`, which also prints the signature as
+  `signature_hex`, and pastes that back; `az-opsd` accepts it only with the
+  SHA-256 it showed and leaves the cryptographic check to the product's own
+  CLI verifiers. A reboot stage starts only after this boot's activation
+  pass wrote `/run/azazel-activation/last-pass`, records the boot id and asks
+  the operator to restart the machine (no reboot permission is granted;
+  ADR-0031 question 3); after the boot, `az-opsd` (started by the console's
+  next request) sees the new boot's pass summary, finishes the stage and
+  records that with no session. It never starts a pass and relies on one per
+  boot. A run can be called off until the activation approval is replaced.
+  The ledger keeps the stage, the payload SHA-256, the SHA-256 of the pasted
+  signature (not the signature) and the helper's answer; `verify` records the
+  granted count and the withheld units with their reasons from the pass
+  summary.
 - **Nexus decides nothing.** The roles are exactly what the operator chose;
   nothing is proposed from an alert or another record, and the ruleset is a
   fixed template (CONTRIBUTING.md).
