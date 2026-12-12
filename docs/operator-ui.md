@@ -341,7 +341,7 @@ equal to `ops_contract.RESULT_SENTENCES_JA`), beside the button.
 | Joining details | NOC, card Wi-Fi アクセスポイント | **接続情報を表示**: SSID, passphrase and a QR code drawn with DOM cells from `qr_rows` (no image, no `data:` URL). No confirmation, since nothing on the node changes. |
 | Network roles | NOC, card ネットワークの役割 | Picking a role is checked at once (no press); **確認** checks again. **反映**, then **反映する** in the confirmation. While unconfirmed, **確定** or **元に戻す**, one press each. See below. |
 | Bandwidth limits | NOC, card 帯域の上限（端末と役割） | A device's role or name: pick or type, **変更**, then **変更する**. A registered device: **登録を外す**, then **登録を外す** in the confirmation. The roles' ceilings and the role of unregistered devices: pick, **上限を反映**, then **反映する**. **上限をすべて止める** / **上限を再開**, each with one confirmation. See below. |
-| Re-commissioning | NOC, card 守りの組み直し, below the network roles, when the roles confirmed there need it or a run is in progress | **組み直す**, then **始める**; each later stage **進める：…**, then **進める**; **取りやめる** before the approval is replaced. Root steps by the helper of [ADR-0031](adr/0031-console-recommissioning-signing.md); see below. |
+| Re-commissioning | NOC, card 守りの組み直し, below the network roles, whenever its state was read | When the roles confirmed there need it: **組み直す**, then **始める**. Otherwise: **承認を更新**, then **更新を始める** (mode `renew`). Each later stage **進める：…**, then **進める**; **取りやめる** before the approval is replaced. Root steps by the helper of [ADR-0031](adr/0031-console-recommissioning-signing.md); see below. |
 | M.I.O. settings | M.I.O. 設定 (`#mio`), its own screen | Choosing a route or the model order changes nothing yet; **今の設定に戻す** returns the form to what is in use. **反映**, then **反映する** in the confirmation, which names the setting before and after and how to go back. See below. |
 | Operations record | 復旧, card 操作の記録（最近） | none: read when the screen opens and every 30 s while it is shown; the newest 10, each with time, the operation in Japanese and its result sentence. A request with no result among the rows says so. |
 
@@ -517,12 +517,30 @@ On a node without the helper the card says so in one sentence and offers no
 button.
 
 The card reads `recommission-state` when NOC opens and every 30 s while it
-is shown, and again after **確定** of network roles. It is drawn when
-`az-opsd` says re-commissioning is `needed` (roles were confirmed in this
-console after the last re-commissioning it recorded as done; it cannot read
-the signed record itself) or a run is in progress. It then shows when the
-roles were confirmed and that the gateway observation may stop until the node
-is commissioned again.
+is shown, and again after **確定** of network roles. It is drawn whenever
+the state was read. When `az-opsd` says re-commissioning is `needed` (roles
+were confirmed in this console after the last re-commissioning it recorded as
+done; it cannot read the signed record itself) it shows when the roles were
+confirmed, that the gateway observation may stop until the node is
+commissioned again, and **組み直す** (mode `full`).
+
+When nothing is needed and no run is in progress, the card says that the
+roles confirmed here are already in the signed commissioning (or that no
+roles were confirmed in this console; or, when `needed` could not be read,
+that it does not know), shows the last completed run time
+(`last_completed_at`) if there is one, and offers **承認を更新**: one press
+and one confirmation that starts mode `renew`, which renews the activation
+approval alone. The confirmation says that the approval is replaced while
+the roles and the signed commissioning stay, that one signature on the
+operator's workstation and two reboots are needed (made by the node itself
+when `reboot` is `automatic`, by hand otherwise), and that **取りやめる**
+before the replacement keeps the current approval. **組み直す** is not
+offered then, and **承認を更新** is not offered while re-commissioning is
+needed. Without the helper, or with network roles not yet confirmed, the
+card says so in one sentence (`recommission_helper_absent`, `net_pending`)
+and offers no button. Like the full run, the start needs a fresh login
+(`login_again`) and a saved fixture performs nothing
+(`demo_no_operations`).
 
 A run lists its stages (済 / 次 / 処理中 / 再起動待ち / 未) from labels.json
 `ops.recommission_stages` (equal to `ops_contract.RECOMMISSION_STAGES_JA`).
