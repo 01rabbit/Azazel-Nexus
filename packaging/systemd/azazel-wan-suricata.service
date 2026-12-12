@@ -1,0 +1,50 @@
+# Generated from azazel_nexus_runtime.hardening. Do not edit by hand:
+# tests/unit/test_runtime_hardening.py compares this file against what
+# the declaration renders, and a hand edit is a difference.
+#
+# Reads every packet on the WAN through an AF_PACKET ring and writes alerts for the decoy loop's three rules, which Edge reads.
+# CAP_NET_RAW and CAP_NET_ADMIN, never root (ADR-0029 D4); no internet address family.
+# It redirects, blocks and asks for nothing.
+
+[Unit]
+Description=Azazel-Nexus WAN Suricata for the Edge-directed decoy
+Documentation=https://github.com/01rabbit/Azazel-Nexus/blob/main/docs/deception.md
+After=azazel-activated.service
+After=azazel-decoy-shape.service
+ConditionPathExists=/run/azazel-activation/granted/azazel-wan-suricata.service
+Requires=azazel-activated.service
+Requires=azazel-decoy-shape.service
+
+[Service]
+Type=simple
+User=azwanids
+ExecStart=/usr/libexec/azazel/az-wan-suricata
+RuntimeDirectory=azazel-wan-suricata
+RuntimeDirectoryMode=0750
+MemoryMax=768M
+TasksMax=64
+LimitNOFILE=4096
+LimitFSIZE=128M
+RestrictAddressFamilies=AF_UNIX AF_NETLINK AF_PACKET
+ReadWritePaths=/var/lib/azazel/wan-suricata
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictNamespaces=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+CapabilityBoundingSet=CAP_NET_RAW CAP_NET_ADMIN
+AmbientCapabilities=CAP_NET_RAW CAP_NET_ADMIN
+IPAddressDeny=any
+UMask=0027
+
+[Install]
+WantedBy=multi-user.target

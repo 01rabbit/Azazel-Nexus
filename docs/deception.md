@@ -1,0 +1,117 @@
+# The Edge-directed decoy (ADR-0029)
+
+Status: **implemented, not verified.** Code, rendered units and unit tests
+(`tests/unit/test_decoy.py`) only. Nothing here has run on a systemd host or
+on the target hardware, and Edge's acceptance of the separation evidence
+written here has not been checked against Edge's source. Not part of first
+light: no first-light step depends on it, and it stays off unless the signed
+lease names its units.
+
+[ADR-0029](adr/0029-edge-directed-decoy.md) brings back the decoy that the
+field prototype ran (`tools/edge_decoy` on `proto/field-console-netroles`),
+rebuilt to the product's rules. Edge alone decides each redirect (D2). This
+build ships the parts that answer a redirect Edge has already made; nothing
+in Nexus asks Edge to redirect, chooses a source or starts Edge.
+
+```
+upstream attacker --22/80/8080--> gateway (WAN)
+  azazel-wan-suricata      EVE alert, severity 2 (sids 9100001-9100003)
+  Edge (enforcing; Edge's own unit, First Defense #513)
+                           reads the alert, redirects that source and port to
+                           12222 or 18080, lets the redirect expire; refuses
+                           without fresh separation evidence
+  azazel-decoy-{ssh,http}.socket   systemd listens on 12222 and 18080
+  azazel-decoy             answers on the passed sockets; no network of its own
+  azazel-decoy-shape       nft table inet azazel_decoy: decoy replies on NATed
+                           flows get skb mark 0x2e; htb 64 kbit/s + netem
+                           650+-120 ms on the WAN egress for that mark only
+  azazel-decoy-evidence    writes Edge's separation evidence every minute,
+                           only while it holds
+```
+
+## Parts and privileges (D3, D4)
+
+No part runs as root. Each is pinned whole in
+`hardening.ServiceProfile._check_decoy_unit`, so a wider declaration fails
+before a unit file can be rendered.
+
+| Unit | Account | Privilege | Why |
+| --- | --- | --- | --- |
+| `azazel-decoy-shape.service` | `azdecoyshape` | `CAP_NET_ADMIN` (bounding and ambient), `AF_UNIX AF_NETLINK` | loads the nft table and the WAN qdisc through `nft`, `tc` and `ip`; removes both when it stops |
+| `azazel-decoy.service` | `azlure` | none, `AF_UNIX` only, `PrivateNetwork=yes` | accepts on the two listeners systemd passes it; can open nothing |
+| `azazel-wan-suricata.service` | `azwanids` | `CAP_NET_RAW CAP_NET_ADMIN` (bounding and ambient), `AF_UNIX AF_NETLINK AF_PACKET` | an `AF_PACKET` ring on the WAN; no internet family |
+| `azazel-decoy-evidence.service` | `azdecoyproof` | none, `AF_UNIX` only, `PrivateNetwork=yes` | reads world-readable procfs: `/proc/<pid>/status`, `/proc/<pid>/net/dev`, `/proc/1/net/tcp{,6}` |
+
+The separation evidence's "narrowest read" (D4) is that procfs read. Another
+account can read `/proc/<pid>/net/dev` of a process in a separate network
+namespace, but not `/proc/<pid>/ns/net`; this was checked in a container,
+not on the target host. The check therefore compares interface tables (the
+decoy's namespace holds `lo` alone, the host's holds the WAN interface) and
+the host's listener table, instead of the prototype's namespace link and
+TCP connection. The record keeps the prototype's schema
+(`azazel-edge/decoy-separation/v1`) with `ingress_path_check.result` set to
+`reachable` when the decoy ports listen on the host; whether Edge 0.2.0
+accepts it unchanged is not verified.
+
+## Governance (D8)
+
+The four services are governed units (`CORE_UNITS`, tier `EDGE_BASELINE`):
+in the activation policy allowlist, grantable, guarded by this boot's grant
+marker and `Requires=`/`After=` the controller. The library withholds them
+unless the node has a signed gateway path (the same check as the gateway
+producer) and a launchable Edge. The installer enables them with a runtime
+mask like the other grantable units, so they start only when this boot's
+pass wrote their markers, which it does only when the policy and the signed
+approval name them. The sockets have no `[Install]` section and carry the
+decoy's grant condition; only the granted decoy pulls them in.
+
+The first-light policy names none of them.
+
+## Records (D6, owner Q4)
+
+One JSON line per connection (`azazel-nexus/decoy-record/v1`) in a daily
+segment under `/var/lib/azazel/decoy-records` (`azlure`, 2750): the time, the
+service, the decoy port, the port the attacker was going to when conntrack
+still knows it, the outcome, the username (escaped printable ASCII, at most
+64 characters) and the password's length. Never the password, a request
+body or the source address. The decoy removes segments older than 30 days
+at start and at each new day.
+
+## Edge's configuration
+
+`packaging/decoy/edge-redirect-policy.yaml`, installed to
+`/etc/azazel/decoy/edge-redirect-policy.yaml`, is the owner's Q2 redirect
+policy (22 to 12222, 80 and 8080 to 18080) with the separation evidence path
+`/run/azazel-decoy-evidence/decoy-separation.json`. It is a file for Edge to
+read. The WAN Suricata writes EVE to `/var/lib/azazel/wan-suricata/eve.json`
+(group `azedge`). Edge's enforcing unit, its protected flows and its own nft
+table are Edge's (First Defense, #513) and are not in this build.
+
+## Residue (D7)
+
+The removed design used the same table name. `tools/retired_residue_live.py`
+accepts a live `inet azazel_decoy` table only when `nft -j list table`
+shows exactly this product's table (its comment and its two chains,
+`contact_police` and `reply_mark`); the removed design's table, or anything
+else under the name, is still refused. The shaping unit itself refuses to
+replace a table of that name that is not its own. The file check
+(`retired_deception`) is unchanged: none of this build's names is one it
+refuses, and the removed design's namespace, `azdecoy`, AppArmor profiles,
+units and directories are still refused beside it. A firewall configuration
+that would load the table at boot is still refused; this product never
+persists it.
+
+## Not in this build
+
+- Intake of the decoy's records and of Edge's redirect decisions as their own
+  record classes, and their display in status and the console (D6). The
+  intake still refuses Edge events that are not observe-only.
+- The SSH password prompt. The prototype completed the SSH handshake with
+  paramiko; the runtime ships no SSH library, so the decoy sends a banner,
+  reads the client's identification and first packet, and closes. Adding one
+  is an owner decision (a new runtime dependency).
+- Binding the WAN interface to the commissioned upstream role. The shaping
+  unit takes the interface of the IPv4 default route, as the prototype did.
+- Edge's enforcing unit and protected flows (#513).
+- Retiring `tools/edge_decoy` from the pilot machine (the ADR's consequence),
+  which happens once this build's decoy runs there.

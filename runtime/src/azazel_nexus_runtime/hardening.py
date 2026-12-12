@@ -64,6 +64,7 @@ from azazel_nexus_runtime.ops_contract import (
     OPS_SOCKET as OPS_LISTEN_STREAM,
     OPS_STATE_DIRECTORY,
 )
+from azazel_nexus_runtime import decoy_contract as decoy
 
 __all__ = [
     "ALL_PROFILES",
@@ -90,6 +91,8 @@ __all__ = [
     "OPS_UNIT",
     "render_observer_timer",
     "render_ops_socket",
+    "render_decoy_socket",
+    "DECOY_UNIT_FILES",
 ]
 
 #: The operator observers (U2): oneshot units that only read and write one
@@ -249,6 +252,10 @@ class ServiceProfile:
                     or self.capability_bounding_set != ("CAP_NET_RAW",)
                     or self.account != "azgatewaycapture"):
                 raise ValueError("gateway source requires the fixed capture sandbox")
+        elif self.unit == decoy.SURICATA_UNIT:
+            # ADR-0029 D4: the WAN Suricata reads packets; pinned whole below.
+            if overlap != ["AF_PACKET"]:
+                raise ValueError(f"{self.unit} takes AF_PACKET and no internet family")
         elif overlap:
             raise ValueError(
                 f"{self.unit} would be allowed {overlap}. Nothing in this "
@@ -258,13 +265,20 @@ class ServiceProfile:
             )
         # No unit holds CAP_SYS_ADMIN or CAP_NET_ADMIN: nothing in this
         # product creates a namespace or changes the host's network.
-        held = sorted(set(self.capability_bounding_set) & {"CAP_SYS_ADMIN", "CAP_NET_ADMIN"})
+        # ADR-0029 D4 names the two exceptions to CAP_NET_ADMIN, each pinned
+        # whole in `_check_decoy_unit`: the decoy's table and delay, and the
+        # WAN Suricata's packet ring. CAP_SYS_ADMIN stays held by no unit.
+        net_admin = (decoy.SHAPE_UNIT, decoy.SURICATA_UNIT)
+        held = sorted(set(self.capability_bounding_set) & (
+            {"CAP_SYS_ADMIN"} if self.unit in net_admin else {"CAP_SYS_ADMIN", "CAP_NET_ADMIN"}))
         if held:
             raise ValueError(f"{self.unit}: {held} is held by no unit")
         if self.unit == UI_UNIT:
             self._check_ui_unit()
         if self.unit == OPS_UNIT or self.account == "azops":
             self._check_ops_unit()
+        if self.unit in decoy.DECOY_UNITS or self.account in decoy.DECOY_ACCOUNTS:
+            self._check_decoy_unit()
         # `extra` renders before the shared lines, so a shared key, an
         # identity, a capability or a path setting placed there would sit
         # beside the declared one and loosen or contradict it (systemd
@@ -376,6 +390,74 @@ class ServiceProfile:
                 f"{self.unit} is after and requires {OPS_SOCKET} only, has no "
                 "grant marker and no [Install] section")
 
+    def _check_decoy_unit(self) -> None:
+        """The Edge-directed decoy's four services (ADR-0029 D3, D4), each pinned whole.
+
+        One account per part, and each account runs only its part. None is
+        root and none holds `CAP_SYS_ADMIN`.
+
+        - `azazel-decoy.service` (`azlure`): no capability, `AF_UNIX` only,
+          `PrivateNetwork=yes`. It accepts on the two sockets systemd passes
+          (`Sockets=`) and can open nothing. It writes only its records.
+        - `azazel-decoy-shape.service` (`azdecoyshape`): `CAP_NET_ADMIN` only,
+          bounding and ambient, `AF_UNIX AF_NETLINK`, in the host's network
+          namespace (it changes the host's ruleset and the WAN qdisc). It
+          writes only its runtime directory.
+        - `azazel-wan-suricata.service` (`azwanids`): `CAP_NET_RAW
+          CAP_NET_ADMIN`, bounding and ambient, `AF_UNIX AF_NETLINK
+          AF_PACKET`, no internet family. It writes its runtime directory and
+          its EVE leaf.
+        - `azazel-decoy-evidence.service` (`azdecoyproof`): no capability,
+          `AF_UNIX` only, `PrivateNetwork=yes`; it reads world-readable
+          procfs and writes only its runtime directory.
+
+        Each is governed (a grant marker, `Requires=` and `After=` on the
+        controller) and requires the shaping unit, which holds the table and
+        the delay they depend on; the decoy also requires its sockets.
+        """
+
+        settings = dict(self.extra)
+        pins = {
+            decoy.DECOY_UNIT: (decoy.DECOY_ACCOUNT, (), ("AF_UNIX",), True,
+                               (decoy.RECORDS_DIRECTORY,), ""),
+            decoy.SHAPE_UNIT: (decoy.SHAPE_ACCOUNT, ("CAP_NET_ADMIN",),
+                               ("AF_UNIX", "AF_NETLINK"), False, (), "azazel-decoy-shape"),
+            decoy.SURICATA_UNIT: (decoy.SURICATA_ACCOUNT, ("CAP_NET_RAW", "CAP_NET_ADMIN"),
+                                  ("AF_UNIX", "AF_NETLINK", "AF_PACKET"), False,
+                                  (decoy.SURICATA_STATE,), "azazel-wan-suricata"),
+            decoy.EVIDENCE_UNIT: (decoy.EVIDENCE_ACCOUNT, (), ("AF_UNIX",), True, (),
+                                  "azazel-decoy-evidence"),
+        }
+        if self.unit not in pins:
+            raise ValueError(f"{self.account} runs only its own decoy part")
+        account, capabilities, families, private, writes, runtime = pins[self.unit]
+        if (self.account != account or self.supplementary_groups
+                or self.capability_bounding_set != capabilities
+                or self.address_families != families
+                or (settings.get("PrivateNetwork") == "yes") != private
+                or ("PrivateNetwork" in settings and not private)):
+            raise ValueError(
+                f"{self.unit} runs as {account} with exactly {capabilities or 'no capability'}, "
+                f"{' '.join(families)} and PrivateNetwork={'yes' if private else 'unset'}")
+        if (self.read_write_paths != writes or self.optional_read_write_paths
+                or self.runtime_directory != runtime):
+            raise ValueError(f"{self.unit} writes only its own leaves")
+        required = [ACTIVATION_CONTROLLER_UNIT]
+        if self.unit != decoy.SHAPE_UNIT:
+            required.append(decoy.SHAPE_UNIT)
+        if self.unit == decoy.DECOY_UNIT:
+            required += list(decoy.DECOY_SOCKETS)
+        if (list(self.requires) != required or list(self.after) != required
+                or self.binds_to or self.before or self.conflicts
+                or self.conditions != _grant_condition(self.unit)
+                or self.wanted_by != ("multi-user.target",) or not self.default_dependencies):
+            raise ValueError(
+                f"{self.unit} is governed: its grant marker, the controller and "
+                "the shaping unit, nothing else")
+        if self.unit == decoy.DECOY_UNIT and settings.get("Sockets") != " ".join(
+                decoy.DECOY_SOCKETS):
+            raise ValueError(f"{self.unit} answers only the sockets systemd passes it")
+
 
 #: The governed units that start only with this boot's grant marker (#206
 #: §5): the loop units, and the watchdog -- the other `Requires=` dependent
@@ -386,6 +468,9 @@ class ServiceProfile:
 #: ordinary path and are bound to the controller (`BindsTo=`).
 GRANT_MARKER_UNITS = (
     "azazel-auditd-loop.service",
+    "azazel-decoy-evidence.service",
+    "azazel-decoy-shape.service",
+    "azazel-decoy.service",
     "azazel-edge-core.service",
     "azazel-edge-gateway.service",
     "azazel-edge-intaked.service",
@@ -394,6 +479,7 @@ GRANT_MARKER_UNITS = (
     "azazel-knowledge-lited.service",
     "azazel-mio-entryd.service",
     "azazel-mio-referenced.service",
+    "azazel-wan-suricata.service",
     "azazel-watchdog.service",
 )
 
@@ -492,6 +578,9 @@ SYSTEM_ACCOUNTS = (
     # The operations service (ADR-0028). In no group but its own; polkit
     # lets it restart a fixed list of units and nothing else.
     "azops",
+    # The Edge-directed decoy (ADR-0029): one account per part. Not the
+    # removed design's `azdecoy`, which the residue check still refuses.
+    *decoy.DECOY_ACCOUNTS,
 )
 
 
@@ -980,6 +1069,107 @@ PROFILES: tuple[ServiceProfile, ...] = (
             "and revocations remain with commissiond."
         ),
     ),
+    # The Edge-directed decoy (ADR-0029). Governed, off by default (D8):
+    # each starts only when the signed lease names it, on a gateway node.
+    ServiceProfile(
+        unit=decoy.SHAPE_UNIT,
+        executable="/usr/libexec/azazel/az-decoy-shape",
+        account=decoy.SHAPE_ACCOUNT,
+        description="Azazel-Nexus decoy reply mark and delay (Edge-directed decoy)",
+        documentation="https://github.com/01rabbit/Azazel-Nexus/blob/main/docs/deception.md",
+        address_families=("AF_UNIX", "AF_NETLINK"),
+        read_write_paths=(),
+        runtime_directory="azazel-decoy-shape",
+        runtime_directory_mode="0755",
+        capability_bounding_set=("CAP_NET_ADMIN",),
+        after=(ACTIVATION_CONTROLLER_UNIT,),
+        requires=(ACTIVATION_CONTROLLER_UNIT,),
+        conditions=_grant_condition(decoy.SHAPE_UNIT),
+        unit_type="notify",
+        extra=(("TimeoutStartSec", "30s"), ("TimeoutStopSec", "30s"),
+               ("MemoryMax", "64M"), ("TasksMax", "8"), ("LimitNOFILE", "64")),
+        rationale=(
+            "Holds the decoy's nft table and the delay of the decoy's replies on "
+            "the WAN egress while it runs, and removes both when it stops. "
+            "CAP_NET_ADMIN only, never root (ADR-0029 D4). It marks only replies "
+            "from a decoy port on flows that were NATed there, so a flow Edge did "
+            "not redirect is never slowed (D5). It decides nothing about any "
+            "source and creates no interface, namespace or Edge table"
+        ),
+    ),
+    ServiceProfile(
+        unit=decoy.DECOY_UNIT,
+        executable="/usr/libexec/azazel/az-decoy",
+        account=decoy.DECOY_ACCOUNT,
+        description="Azazel-Nexus decoy (answers flows Edge redirected; records only)",
+        documentation="https://github.com/01rabbit/Azazel-Nexus/blob/main/docs/deception.md",
+        address_families=("AF_UNIX",),
+        read_write_paths=(decoy.RECORDS_DIRECTORY,),
+        after=(ACTIVATION_CONTROLLER_UNIT, decoy.SHAPE_UNIT, *decoy.DECOY_SOCKETS),
+        requires=(ACTIVATION_CONTROLLER_UNIT, decoy.SHAPE_UNIT, *decoy.DECOY_SOCKETS),
+        conditions=_grant_condition(decoy.DECOY_UNIT),
+        unit_type="simple",
+        extra=(("Sockets", " ".join(decoy.DECOY_SOCKETS)),
+               ("PrivateNetwork", "yes"),
+               ("ProtectProc", "invisible"),
+               ("MemoryMax", "96M"), ("TasksMax", "16"), ("LimitNOFILE", "128"),
+               ("LimitFSIZE", "16M")),
+        rationale=(
+            "Answers only the two listeners systemd passes it and can open no "
+            "socket of its own: no capability, AF_UNIX only and "
+            "PrivateNetwork=yes (ADR-0029 D3). It runs no command and relays "
+            "nothing. It records the time, port, username and password length "
+            "of each contact, never a password, and removes its records after "
+            "30 days"
+        ),
+    ),
+    ServiceProfile(
+        unit=decoy.SURICATA_UNIT,
+        executable="/usr/libexec/azazel/az-wan-suricata",
+        account=decoy.SURICATA_ACCOUNT,
+        description="Azazel-Nexus WAN Suricata for the Edge-directed decoy",
+        documentation="https://github.com/01rabbit/Azazel-Nexus/blob/main/docs/deception.md",
+        address_families=("AF_UNIX", "AF_NETLINK", "AF_PACKET"),
+        read_write_paths=(decoy.SURICATA_STATE,),
+        runtime_directory="azazel-wan-suricata",
+        capability_bounding_set=("CAP_NET_RAW", "CAP_NET_ADMIN"),
+        after=(ACTIVATION_CONTROLLER_UNIT, decoy.SHAPE_UNIT),
+        requires=(ACTIVATION_CONTROLLER_UNIT, decoy.SHAPE_UNIT),
+        conditions=_grant_condition(decoy.SURICATA_UNIT),
+        unit_type="simple",
+        extra=(("MemoryMax", "768M"), ("TasksMax", "64"), ("LimitNOFILE", "4096"),
+               ("LimitFSIZE", "128M")),
+        rationale=(
+            "Reads every packet on the WAN through an AF_PACKET ring and writes "
+            "alerts for the decoy loop's three rules, which Edge reads. "
+            "CAP_NET_RAW and CAP_NET_ADMIN, never root (ADR-0029 D4); no internet "
+            "address family. It redirects, blocks and asks for nothing"
+        ),
+    ),
+    ServiceProfile(
+        unit=decoy.EVIDENCE_UNIT,
+        executable="/usr/libexec/azazel/az-decoy-evidence",
+        account=decoy.EVIDENCE_ACCOUNT,
+        description="Azazel-Nexus decoy separation evidence for Edge",
+        documentation="https://github.com/01rabbit/Azazel-Nexus/blob/main/docs/deception.md",
+        address_families=("AF_UNIX",),
+        read_write_paths=(),
+        runtime_directory="azazel-decoy-evidence",
+        runtime_directory_mode="0755",
+        after=(ACTIVATION_CONTROLLER_UNIT, decoy.SHAPE_UNIT),
+        requires=(ACTIVATION_CONTROLLER_UNIT, decoy.SHAPE_UNIT),
+        conditions=_grant_condition(decoy.EVIDENCE_UNIT),
+        unit_type="simple",
+        extra=(("PrivateNetwork", "yes"),
+               ("MemoryMax", "48M"), ("TasksMax", "4"), ("LimitNOFILE", "64")),
+        rationale=(
+            "Every minute, writes the separation evidence Edge requires before it "
+            "redirects, only after it has seen the decoy's processes in a network "
+            "namespace with loopback alone and the decoy ports listening on the "
+            "host, and withdraws it otherwise. It reads world-readable procfs "
+            "only: no capability, no group, AF_UNIX only and PrivateNetwork=yes"
+        ),
+    ),
 )
 
 
@@ -1401,11 +1591,52 @@ def render_ops_socket() -> str:
 OPS_UNIT_FILES: tuple[tuple[str, str], ...] = ((OPS_SOCKET, render_ops_socket()),)
 
 
+def render_decoy_socket(socket_unit: str) -> str:
+    """One of the decoy's two listeners, byte for byte (ADR-0029 D3).
+
+    systemd, not the decoy, listens: on the redirect target, in the host's
+    network namespace, and passes the listener (named `ssh` or `http`) to
+    `azazel-decoy.service`, which only accepts on it. The decoy's table
+    drops any connection to these ports that was not NATed there, so only a
+    flow Edge redirected reaches them. No `[Install]` section: only the
+    granted decoy pulls a socket in (`Requires=`), and the socket carries
+    the decoy's grant condition too.
+    """
+
+    port, name = {decoy.SSH_SOCKET: (decoy.SSH_PORT, "ssh"),
+                  decoy.HTTP_SOCKET: (decoy.HTTP_PORT, "http")}[socket_unit]
+    return "\n".join((
+        *_GENERATED_HEADER,
+        f"# Where Edge's redirect lands ({name}). systemd listens and passes the socket to",
+        f"# {decoy.DECOY_UNIT}, which has no network of its own. Started only by",
+        "# the granted decoy; not enabled by the installer.",
+        "",
+        "[Unit]",
+        f"Description=Azazel-Nexus decoy listener ({name}, port {port})",
+        "Documentation=https://github.com/01rabbit/Azazel-Nexus/blob/main/docs/deception.md",
+        f"ConditionPathExists={grant_marker_path(decoy.DECOY_UNIT)}",
+        "",
+        "[Socket]",
+        f"ListenStream={port}",
+        "Accept=no",
+        "FreeBind=no",
+        "Backlog=32",
+        f"FileDescriptorName={name}",
+        f"Service={decoy.DECOY_UNIT}",
+        "",
+    ))
+
+
+#: The decoy's socket units, with their rendering.
+DECOY_UNIT_FILES: tuple[tuple[str, str], ...] = tuple(
+    (unit, render_decoy_socket(unit)) for unit in decoy.DECOY_SOCKETS)
+
+
 def packaged_unit_files() -> tuple[tuple[str, str], ...]:
     """`(name, text)` of every file in `packaging/systemd/`, in order."""
 
     return tuple((profile.unit, render_unit(profile)) for profile in ALL_PROFILES) + (
-        OBSERVER_UNIT_FILES + UI_UNIT_FILES + OPS_UNIT_FILES)
+        OBSERVER_UNIT_FILES + UI_UNIT_FILES + OPS_UNIT_FILES + DECOY_UNIT_FILES)
 
 
 def render_unit(profile: ServiceProfile) -> str:
@@ -1477,6 +1708,12 @@ def render_unit(profile: ServiceProfile) -> str:
     for key, value in SHARED_HARDENING:
         if key == "AmbientCapabilities" and profile.unit == GATEWAY_SOURCE:
             value = "CAP_NET_RAW"
+        if key == "AmbientCapabilities" and profile.unit in (decoy.SHAPE_UNIT,
+                                                            decoy.SURICATA_UNIT):
+            # Not root (D4): a non-root process holds a capability only
+            # through the ambient set, which the pin keeps equal to the
+            # bounding set.
+            value = " ".join(profile.capability_bounding_set)
         if key == "CapabilityBoundingSet" and profile.capability_bounding_set:
             value = " ".join(profile.capability_bounding_set)
         lines.append(f"{key}={value}")

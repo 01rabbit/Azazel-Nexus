@@ -1,7 +1,10 @@
 # ADR-0029 · An Edge-directed decoy in the product
 
 Status: **accepted (2026-12-12), owner decision** (all questions answered as
-recommended). Nothing here is implemented on `main` yet. It answers the owner's choice of 2026-12-12 to make the decoy that
+recommended). Implementation: [deception](../deception.md), **implemented,
+not verified** (units, governance, decoy, table and delay, WAN Suricata,
+separation evidence, residue check); intake and display of the records are
+still to come. It answers the owner's choice of 2026-12-12 to make the decoy that
 runs on the pilot machine part of the product, instead of a prototype that
 the installer refuses.
 

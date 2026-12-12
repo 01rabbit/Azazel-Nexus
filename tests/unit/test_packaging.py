@@ -47,6 +47,9 @@ OBSERVATION_WATCH = "azazel-observation-watch.service"
 GATEWAY_DEPENDENCIES = (
     "azazel-gateway-observation-watch.service", "azazel-edge-gateway-source.service",
 )
+#: The decoy's two listeners (ADR-0029): pulled in only by the granted
+#: decoy, no [Install] section, never masked, enabled or preset.
+DECOY_SOCKETS = ("azazel-decoy-ssh.socket", "azazel-decoy-http.socket")
 ALL_UNITS = GOVERNED + (
     ACTIVATION_CONTROLLER_UNIT, PROBE_PREFLIGHT, OBSERVATION_WATCH, *GATEWAY_DEPENDENCIES,
 )
@@ -112,7 +115,8 @@ def test_no_unit_file_exists_for_a_component_this_slice_does_not_install():
     """
 
     present = sorted(path.name for path in UNIT_DIR.iterdir())
-    assert present == sorted(ALL_UNITS + OBSERVER_FILES + UI_FILES + OPS_FILES), (
+    assert present == sorted(ALL_UNITS + OBSERVER_FILES + UI_FILES + OPS_FILES
+                             + DECOY_SOCKETS), (
         f"the packaged units are {present}; the controller governs "
         f"{sorted(GOVERNED)} plus {ACTIVATION_CONTROLLER_UNIT}, "
         f"{PROBE_PREFLIGHT}, {OBSERVATION_WATCH}, the "

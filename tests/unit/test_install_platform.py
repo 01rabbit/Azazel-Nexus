@@ -130,6 +130,9 @@ def test_install_plan_uses_absolute_destinations_and_existing_declarations():
         "packaging/systemd/azazel-observation-watch.service",
         "packaging/systemd/azazel-gateway-observation-watch.service",
         "packaging/systemd/azazel-edge-gateway-source.service",
+        # The Edge-directed decoy's listeners (ADR-0029).
+        "packaging/systemd/azazel-decoy-ssh.socket",
+        "packaging/systemd/azazel-decoy-http.socket",
     } | {
         # The operator observers (U2): installed, never masked or enabled.
         "packaging/systemd/azazel-units-observe.service",
