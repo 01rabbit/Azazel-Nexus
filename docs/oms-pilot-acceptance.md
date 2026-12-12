@@ -1,6 +1,6 @@
 # OMS-021/022 pilot evidence worksheet (unmeasured)
 
-Owner-ratified CF-20, actual HG-05 reserve, the First Light gates and explicit physical admission precede pilot operation. Record reviewer, UTC range, component SHAs, signed policy/fixture hashes, resource accounting and redacted evidence locations. Never record permanent device identifiers. This worksheet is for the admitted test operator.
+The owner-ratified pilot machine in the [deployment candidate table](deployment-candidates.md), actual HG-05 reserve, the First Light gates and explicit physical admission precede pilot operation. Record reviewer, UTC range, component SHAs, signed policy/fixture hashes, resource accounting and redacted evidence locations. Never record permanent device identifiers. This worksheet is for the admitted test operator.
 
 | Trial | Required observation |
 |---|---|
