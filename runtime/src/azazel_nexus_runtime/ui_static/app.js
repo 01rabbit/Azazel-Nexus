@@ -1151,7 +1151,7 @@
       time: audit.source ? when("観測時刻", audit.source.written_at, audit.source.reason_code) : evaluatedAt(), children: children });
   }
 
-  /* -- Field COP (ADR-0021, proposed) -----------------------------------------
+  /* -- Field COP (ADR-0021) ---------------------------------------------------
      One read model at two levels of detail. The field view answers four
      questions in plain words for an operator who is not a specialist: what is
      happening, what it touches, what is not known, what to check next. The

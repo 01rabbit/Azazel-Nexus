@@ -1,4 +1,4 @@
-/* DOMINION Field COP — Azazel-Nexus operator console (ADR-0019, ADR-0021 proposed, #523).
+/* DOMINION Field COP — Azazel-Nexus operator console (ADR-0019, ADR-0021, #523).
    Tokens are specified in docs/dominion/field-cop.md. Cyan (brand) marks what can be
    pressed, selection and focus; Amethyst marks identity and joint work only; state colours mark state only, and never alone: every
    tone keeps its word and symbol, and its edge keeps its own line style.
@@ -532,7 +532,7 @@ table.loc td.unit { font-family: var(--mono); font-size: .82rem; overflow-wrap: 
 .hmeter .fill.lv-20 { width: 100%; }
 
 
-/* -- Field COP (ADR-0021 proposed) ---------------------------------------------------
+/* -- Field COP (ADR-0021) ------------------------------------------------------------
    Two levels of detail over one read model, and four display modes. */
 .view-field .analyst-only { display: none; }
 .view-analyst .field-only { display: none; }

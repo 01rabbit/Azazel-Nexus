@@ -209,7 +209,7 @@ def test_the_resource_meter_is_quantized_without_inline_style():
 
 
 
-# -- Field COP (ADR-0021, proposed) ----------------------------------------------------------------
+# -- Field COP (ADR-0021) --------------------------------------------------------------------------
 
 
 def test_field_and_detail_views_are_one_page_over_one_read_model():

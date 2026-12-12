@@ -1,9 +1,9 @@
 # DOMINION Field COP — design
 
-Status: **prototype** on the branch `design/523-field-cop`, proposed in
-[ADR-0021](../adr/0021-dominion-field-cop.md). Not accepted, not deployed.
-Nothing here has been evaluated with operators or on the pilot machine's
-touch screen.
+Status: accepted in [ADR-0021](../adr/0021-dominion-field-cop.md) on
+2026-12-12 and implemented in the operator UI. Not verified: nothing here has
+been evaluated with operators. The touch sizes come from one measurement on the
+pilot machine ([field-touch-measurement.md](field-touch-measurement.md)).
 
 ## Principle
 
@@ -180,9 +180,9 @@ centre):
   device has touch points: the pilot's Firefox reports no coarse pointer;
 - nothing depends on hover: hover only changes an edge colour.
 
-## Adoption of the proposed concept
+## Adoption of the concept
 
-| Element | In this prototype | Why, or what it needs |
+| Element | In this design | Why, or what it needs |
 | --- | --- | --- |
 | Mission- and service-centric COP | yes, on INTEGRATED | |
 | Service dependency map at the centre | the product's structure with observed unit states | observed dependencies between services need a data source and an ADR |

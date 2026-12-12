@@ -1,8 +1,9 @@
 # ADR-0021 · DOMINION Field COP
 
-**Proposed** for [#523](https://github.com/01rabbit/Azazel-Nexus/issues/523).
-Not accepted. The design and the prototype are in
-[field-cop.md](../dominion/field-cop.md).
+**Accepted** by the owner on 2026-12-12 for
+[#523](https://github.com/01rabbit/Azazel-Nexus/issues/523), on the design and
+prototype of PR #535 ([field-cop.md](../dominion/field-cop.md)). The owner's
+brand palette (2026-12-12) fills the Field COP's tokens (decision 4).
 
 ## Context
 
@@ -13,7 +14,7 @@ characters per screen, mostly 11 to 13 CSS px text, and no layout for a
 touch screen. A Nexus site often has no SOC or NOC analyst; the operator on
 site has to read the screen alone.
 
-## Decision (proposed)
+## Decision
 
 1. The top-level design principle of the console: give a specialist the
    depth to analyse, and give an operator who is not a specialist a screen
@@ -26,17 +27,21 @@ site has to read the screen alone.
    shows the product's structure with each unit's observed state and says
    that its lines are not observed dependencies.
 4. The owner's Field COP palette (2026-12-09) replaces the eight colours of
-   ADR-0019. Interactive blue marks what can be pressed; the violet is kept for
-   the brand and joint SOC/NOC work.
+   ADR-0019, and the owner's brand palette (2026-12-12: Indigo Navy, Titanium,
+   Carbon, Cyan, Amethyst, Hazard) fills its tokens. Cyan marks what can be
+   pressed; Amethyst marks the brand and joint SOC/NOC work; the rail is
+   Indigo Navy in every mode. Healthy, critical and unknown keep their
+   2026-12-09 colours, because the brand palette has no green or red.
 5. Display modes DAY, NIGHT, FOCUS and WALL over the same design system and
    data. FOCUS never hides a warning or a fault.
-6. Touch first under a coarse pointer: controls of at least 56 CSS px, a
-   bottom bar for the five screens, no text under 14 CSS px, no hover
-   dependence.
+6. Touch first under a coarse pointer: controls of at least 56 CSS px, the
+   screens in a left rail of large rows (the pilot's viewport is too short for
+   a bottom bar of that height), no text under 14 CSS px, no hover dependence.
 
 Unchanged from ADR-0019: the server, login, session, CSRF, Host check,
-headers and CSP; the four static files; `ui-model/1` and the status read
-model; the label vocabulary; the handoff; the absence of any action; Edge as
+headers and CSP; the static files (now six, with the brand mark and logo);
+`ui-model/1` and the status read model (its `resources` section is
+[ADR-0020](0020-resource-telemetry-at-read.md)'s); the label vocabulary; the handoff; the absence of any action; Edge as
 the only decision and enforcement authority.
 
 ## Consequences
