@@ -138,7 +138,9 @@ refused every redirect.
   evidence is written by `azdecoyproof`, not root, and Edge trusts an
   evidence file only from root or its own user unless this names one more
   owner ([Azazel-Edge#632](https://github.com/01rabbit/Azazel-Edge/pull/632),
-  not merged yet). Without it Edge decides the redirect and refuses it with
+  released as Edge Core 0.2.1 by
+  [Azazel-Edge#633](https://github.com/01rabbit/Azazel-Edge/pull/633); 0.2.0
+  ignores the setting). Without it Edge decides the redirect and refuses it with
   `decoy_separation_evidence_untrusted:untrusted_owner`. Edge resolves the
   name once at start, so `azdecoyproof` must exist before Edge starts.
 
