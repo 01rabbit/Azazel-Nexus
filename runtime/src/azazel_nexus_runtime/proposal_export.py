@@ -26,7 +26,7 @@ def _now():
     return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
-def run(operator: str, addresses) -> int:
+def run(operator: str, addresses, *, console_ceiling: str | None = None) -> int:
     """Export only locally assembled bytes after explicit consent and rechecks.
 
     Node labels and all raw inventory stay inside the encrypted record. IDs
@@ -34,7 +34,11 @@ def run(operator: str, addresses) -> int:
     observations keep their own timestamps; this path does not authenticate
     them or load an externally replaced proposal as its own expected context.
     """
-    if not (sys.stdin.isatty() and sys.stdout.isatty()):
+    # `console_ceiling` is the re-commissioning helper's path (ADR-0031): the
+    # operator confirmed the stage in the operator console, and the M.I.O.
+    # ceiling is the one the previous proposal carried (CORE without one).
+    # No CLI flag reaches it.
+    if console_ceiling is None and not (sys.stdin.isatty() and sys.stdout.isatty()):
         print("Proposal export requires a local interactive terminal.", file=sys.stderr)
         return 1
     reason = "node declaration unavailable or refused"
@@ -67,7 +71,8 @@ def run(operator: str, addresses) -> int:
             draft_topology, inventory=inventory, topology_profile=topology,
         )
         reason = "M.I.O. ceiling selection invalid or export incomplete"
-        profile = input("M.I.O. ceiling [CORE, LITE, FULL] (does not admit providers): ").strip()
+        profile = (console_ceiling if console_ceiling is not None else
+                   input("M.I.O. ceiling [CORE, LITE, FULL] (does not admit providers): ").strip())
         if profile not in {"CORE", "LITE", "FULL"}:
             raise DraftRefused("unknown M.I.O. profile")
         context = dict(
@@ -78,7 +83,7 @@ def run(operator: str, addresses) -> int:
         if gateway is not None:
             context["gateway_topology"] = gateway
         commissioning_proposal_payload(**context)  # Validate before asking for consent.
-        if input(f"Create a protected unsigned full proposal with M.I.O. {profile} for separate review/signing? Type EXPORT: ") != "EXPORT":
+        if console_ceiling is None and input(f"Create a protected unsigned full proposal with M.I.O. {profile} for separate review/signing? Type EXPORT: ") != "EXPORT":
             raise DraftRefused("export declined")
         reason = "hardware or protected inputs changed during export"
         if not addresses.unchanged():

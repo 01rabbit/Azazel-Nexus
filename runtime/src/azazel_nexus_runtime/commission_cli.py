@@ -9,13 +9,17 @@ process, which needs neither this CLI nor a TTY.
 
 import io
 import json
+import os
+import re
+import stat
 import sys
+from datetime import datetime, timezone
 
 from azazel_nexus.cli import main as library_main
 from azazel_nexus.commissioning import GATEWAY_ROLES, GatewayDraft
-from azazel_nexus.hil_preflight import BLOCKED
+from azazel_nexus.hil_preflight import BLOCKED, COMMISSIONING_DIR
 from azazel_nexus.inventory import read_interfaces
-from azazel_nexus.wizard import WizardAbandoned
+from azazel_nexus.wizard import NO_PROTECTED_ETHERNET_PROMPT, WizardAbandoned
 
 from .gateway_topology import read_gateway_topology
 from .hardware_inventory import HardwareUnavailable, collect_hardware_observations
@@ -114,6 +118,119 @@ def run_hil_preflight(preflight, args, source, out, err) -> int:
         return 2
 
 
+#: The non-interactive input of `commission --gateway --console-roles`
+#: (ADR-0031, accepted 2026-12-12): the roles an operator confirmed in the
+#: operator console, by kernel interface name, written by the
+#: re-commissioning helper into the encrypted commissioning directory
+#: (root-owned 0600, one link). It names commissioning roles only.
+CONSOLE_ROLES = COMMISSIONING_DIR / "console-roles.json"
+CONSOLE_ROLES_SCHEMA = "azazel-console-roles/v1"
+CONSOLE_ROLE_WORDS = ("wan", "protected_wired", "protected_ap", "skip")
+_IFNAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.\-]{0,14}", re.ASCII)
+_HANDLE = re.compile(r"if-([1-9][0-9]{0,2}) ", re.ASCII)
+
+
+class ConsoleRolesRefused(Exception):
+    """The console roles file is absent or not exactly its shape."""
+
+
+def check_console_roles(value) -> dict:
+    """`{kernel name: role}` if `value` is exactly the file's shape."""
+    if (not isinstance(value, dict) or set(value) != {"schema", "roles"}
+            or value["schema"] != CONSOLE_ROLES_SCHEMA or not isinstance(value["roles"], dict)
+            or not 0 < len(value["roles"]) <= 32):
+        raise ConsoleRolesRefused("shape")
+    roles = value["roles"]
+    for name, role in roles.items():
+        if type(name) is not str or not _IFNAME.fullmatch(name) or role not in CONSOLE_ROLE_WORDS:
+            raise ConsoleRolesRefused("roles")
+    if list(roles.values()).count("wan") != 1:
+        raise ConsoleRolesRefused("wan")
+    return dict(roles)
+
+
+def read_console_roles(path=CONSOLE_ROLES) -> dict:
+    try:
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC)
+    except OSError:
+        raise ConsoleRolesRefused("absent") from None
+    try:
+        info = os.fstat(fd)
+        if (not stat.S_ISREG(info.st_mode) or info.st_uid != 0 or info.st_nlink != 1
+                or info.st_mode & 0o077 or info.st_size > 4096):
+            raise ConsoleRolesRefused("protection")
+        raw = os.read(fd, 4097)
+    finally:
+        os.close(fd)
+    try:
+        return check_console_roles(json.loads(raw.decode("utf-8")))
+    except (ValueError, UnicodeDecodeError):
+        raise ConsoleRolesRefused("json") from None
+
+
+def run_commission_from_roles(roles: dict, *, operator: str, at: str, out=None,
+                              addresses=None, library=None) -> int:
+    """`commission --gateway` with the console's roles in place of typed answers.
+
+    The wizard, its refusals, the record and the draft export are the
+    library's, unchanged. Each answer is the role given for the interface the
+    row is about (by its position in the proposal, never by matching the
+    prompt's text); an interface with no role is `skip`. A role for an
+    interface that is not a commissionable row refuses, as does a change of
+    the link inventory between reading and confirming. The absence of a
+    protected Ethernet port is confirmed only when no role names one. The
+    summary's confirmation is the operator's press in the console.
+    """
+    out = out if out is not None else sys.stdout
+    roles = check_console_roles({"schema": CONSOLE_ROLES_SCHEMA, "roles": roles})
+    addresses = addresses if addresses is not None else _PermanentAddresses()
+    library = library if library is not None else library_main
+    held = {}
+
+    def proposal_reader():
+        held["observation"] = collect_hardware_observations(
+            permanent_mac_reader=addresses, gateway=True)
+        held["proposal"] = held["observation"].commissioning_proposal()
+        names = {item.kernel_name for item in held["proposal"].commissionable}
+        if not set(roles) <= names:
+            raise ConsoleRolesRefused("unknown interface")
+        return held["proposal"]
+
+    def snapshot_unchanged():
+        if not addresses.unchanged() or "observation" not in held:
+            return False
+        latest = collect_hardware_observations(permanent_mac_reader=addresses, gateway=True)
+        return all(getattr(latest, field) == getattr(held["observation"], field) for field in (
+            "interfaces", "platform", "storage_devices", "limitations", "excluded_loopbacks"
+        )) and addresses.unchanged()
+
+    def ask(prompt, choices):
+        match = _HANDLE.match(prompt)
+        rows = held["proposal"].commissionable
+        if match is None or not 1 <= int(match.group(1)) <= len(rows):
+            return ""  # the wizard asks again and then refuses
+        answer = roles.get(rows[int(match.group(1)) - 1].kernel_name, "skip")
+        return answer if answer in choices else ""
+
+    def confirm(summary):
+        if summary == NO_PROTECTED_ETHERNET_PROMPT:
+            return "protected_wired" not in roles.values()
+        if not snapshot_unchanged():
+            raise NetlinkUnavailable("link inventory changed during confirmation")
+        return True
+
+    args = ["commission", "--gateway", "--operator", operator, "--at", at,
+            "--draft-output", str(COMMISSIONING_DIR / "commissioning-draft.json")]
+    try:
+        return library(args, out=out, ask=ask, confirm=confirm, permanent_mac_reader=addresses,
+                       commissioning_proposal_reader=proposal_reader)
+    except (ConsoleRolesRefused, HardwareUnavailable, NetlinkMalformed, NetlinkUnavailable,
+            OSError):
+        print("Commissioning from the console's roles stopped: the roles, the kernel evidence "
+              "or the inventory refused. Nothing was written or activated.", file=sys.stderr)
+        return 1
+
+
 def main(argv=None) -> int:
     args = list(sys.argv[1:] if argv is None else argv)
     if args in (["--help"], ["-h"]):
@@ -193,6 +310,25 @@ def main(argv=None) -> int:
         print("Choose resources, inventory, commission or commission-review; global path overrides are not accepted.", file=sys.stderr)
         return 2
     command = args[0]
+    if command == "commission" and "--console-roles" in args:
+        # ADR-0031: the console's confirmed roles, from the fixed protected file.
+        rest = [a for a in args[1:] if a != "--console-roles"]
+        if (len(rest) != 3 or rest[0] != "--gateway" or rest[1] != "--operator"
+                or args.count("--console-roles") != 1):
+            print("Use commission --gateway --operator LABEL --console-roles; the roles are read "
+                  f"from {CONSOLE_ROLES}.", file=sys.stderr)
+            return 2
+        if os.geteuid() != 0:
+            print("Commissioning from the console's roles runs as root.", file=sys.stderr)
+            return 1
+        try:
+            roles = read_console_roles()
+        except ConsoleRolesRefused:
+            print(f"No readable console roles at {CONSOLE_ROLES}; nothing was written.",
+                  file=sys.stderr)
+            return 1
+        at = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+        return run_commission_from_roles(roles, operator=rest[2], at=at)
     # Inventory/wizard output contains operator-local physical facts. Do not
     # silently turn that display into a redirected report.
     if command in {"inventory", "commission"} and not (sys.stdin.isatty() and sys.stdout.isatty()):

@@ -28,8 +28,9 @@ The verbs (ADR-0028 D6, this PR's part):
 
 Undoing is never behind a fresh login: it is the safe direction, and the
 automatic revert does it anyway. Re-commissioning (D6 b, `ops_recommission`)
-waits for ADR-0031: every root step goes to a helper that is absent in this
-build, so a start is refused and nothing changes. Bandwidth (D6 d, D8)
+sends every root step to the helper of ADR-0031 (accepted 2026-12-12), a
+fixed root oneshot `az-opsd` starts through systemd; a node without it
+refuses a start and nothing changes. Bandwidth (D6 d, D8)
 needs the session only (D4): it is standing configuration an operator sets,
 applied by `ops_bandwidth` on the protected LAN's bridge only, and undone by
 setting the earlier value again or pausing.
@@ -213,9 +214,9 @@ RESULT_SENTENCES_JA = {
     "bw_unavailable": "帯域の設定を読み書きできなかったので、管理者に連絡してください。",
     "bw_reapplied": "端末のアドレスの変化に合わせて、帯域の上限をかけ直しました。",
     "bw_reapply_failed": "帯域の上限をかけ直せなかったので、管理者に連絡してください。",
-    # Re-commissioning (D6 b, ADR-0031 proposed).
+    # Re-commissioning (D6 b, ADR-0031 accepted 2026-12-12).
     "recommission_state_read": "組み直しの状態を表示しています。",
-    "recommission_helper_absent": "この版には組み直しの処理を実行する仕組みがまだなく何も変えなかったので、管理者に連絡してください。",
+    "recommission_helper_absent": "この装置には組み直しの処理を実行する仕組みが入っておらず何も変えなかったので、管理者に連絡してください。",
     "recommission_running": "組み直しはすでに進んでいるので、下に表示された段の「進める」を押してください。",
     "recommission_no_roles": "この画面で確定したネットワークの役割がないので、先に役割を反映して確定してください。",
     "recommission_sign_needed": "署名用のデータを保存して管理用の端末で署名し、できた署名をここに貼って「進める」を押してください。",
@@ -225,6 +226,10 @@ RESULT_SENTENCES_JA = {
     "recommission_payload_changed": "署名したデータが今のものと違うので、データを保存し直して署名し直してください。",
     "recommission_signature_refused": "署名を確かめられず何も変えなかったので、登録済みの鍵で今のデータに署名し直してください。",
     "recommission_step_failed": "この段の処理が失敗したので、少し待ってからもう一度押し、また失敗したら管理者に連絡してください。",
+    "recommission_step_started": "この段の処理を始めたので、終わるまでこの画面のまま待ってください（数分かかることがあります）。",
+    "recommission_step_running": "この段の処理がまだ終わっていないので、終わるまで待ってから押してください。",
+    "recommission_reboot_soon": "装置をまもなく再起動します（再起動のあとログインし直すと、この画面が続きから進みます）。",
+    "recommission_reboot_requested": "装置の再起動を始めました（再起動のあとログインし直すと、この画面が続きから進みます）。",
     "recommission_reboot_by_hand": "装置を再起動してください（再起動のあとログインし直すと、この画面が続きから進みます）。",
     "recommission_pass_running": "起動時の承認処理がまだ終わっていないので、1分ほど待ってからもう一度押してください。",
     "recommission_boot_unknown": "装置の起動の識別を読めなかったので、管理者に連絡してください。",

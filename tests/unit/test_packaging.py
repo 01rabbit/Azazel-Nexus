@@ -37,6 +37,7 @@ EXPECTED_BOOTSTRAP_TMPFILES = (
     b"d /run/azazel-gateway-observation 0755 azgatewaywatch azgatewaywatch - -\n"
     b"d /run/azazel-gateway-observation/source 2750 azgatewaywatch azedgegateway - -\n"
     b"d /run/azazel-gateway-source-proof 2755 azgatewaycapture azgatewaycapture - -\n"
+    b"d /run/azazel-recommission 2750 root azops - -\n"
 )
 
 GOVERNED = tuple(d.name for d in CORE_UNITS)
@@ -61,6 +62,9 @@ OBSERVER_FILES = ("azazel-units-observe.service", "azazel-units-observe.timer",
 UI_FILES = ("azazel-ui.service", "azazel-ui.socket")
 #: The console's operations service (ADR-0028): the same as the UI.
 OPS_FILES = ("azazel-opsd.service", "azazel-opsd.socket")
+#: The re-commissioning helper template az-opsd starts (ADR-0031): no
+#: [Install], so not in the preset; never masked or enabled.
+RECOMMISSION_FILES = ("azazel-recommission@.service",)
 
 
 def _installer() -> str:
@@ -116,7 +120,7 @@ def test_no_unit_file_exists_for_a_component_this_slice_does_not_install():
 
     present = sorted(path.name for path in UNIT_DIR.iterdir())
     assert present == sorted(ALL_UNITS + OBSERVER_FILES + UI_FILES + OPS_FILES
-                             + DECOY_SOCKETS), (
+                             + RECOMMISSION_FILES + DECOY_SOCKETS), (
         f"the packaged units are {present}; the controller governs "
         f"{sorted(GOVERNED)} plus {ACTIVATION_CONTROLLER_UNIT}, "
         f"{PROBE_PREFLIGHT}, {OBSERVATION_WATCH}, the "

@@ -430,12 +430,19 @@ def _confirm_word(source, out, word: str, what: str) -> None:
 # -- generation-publish ------------------------------------------------------
 
 
-def run_generation_publish(*, source, out) -> int:
-    """Measure, show, confirm twice, re-measure, publish, read back, record."""
+def run_generation_publish(*, source, out, console: bool = False) -> int:
+    """Measure, show, confirm twice, re-measure, publish, read back, record.
+
+    `console=True` is the re-commissioning helper's path (ADR-0031, accepted):
+    the operator pressed and confirmed the stage in the operator console, which
+    stands for the typed digest and `PUBLISH` (ADR-0028 D7). Everything else --
+    root, the measurement twice, the store's checks, the record -- is the same.
+    No CLI flag reaches it.
+    """
     try:
         if not _is_root():
             raise Refused("generation-publish requires root")
-        if not source.isatty():
+        if not console and not source.isatty():
             raise Refused("interactive terminal confirmation required")
         measured = _measure_baseline()
         store = _store()
@@ -465,10 +472,11 @@ def run_generation_publish(*, source, out) -> int:
         print("Generation digest: " + digest, file=out)
         print("Publishing is NOT admission: only an operator's signature over this "
               "digest, installed with `az-activation install`, can name it.", file=out)
-        if _terminal_line(source, out, "Re-enter the generation digest (sha256:...):",
-                          71) != digest:
-            raise Refused("generation digest confirmation differs")
-        _confirm_word(source, out, "PUBLISH", "this generation publication")
+        if not console:
+            if _terminal_line(source, out, "Re-enter the generation digest (sha256:...):",
+                              71) != digest:
+                raise Refused("generation digest confirmation differs")
+            _confirm_word(source, out, "PUBLISH", "this generation publication")
         if _measure_baseline() != measured:
             raise Refused("measured inputs changed during confirmation")
         try:
@@ -840,12 +848,19 @@ def _floor_values(value: HighWater) -> dict:
 
 
 def run_install(*, payload_path, signature_path, confirm_sha256, replace, recover,
-                source, out) -> int:
-    """Verify against fresh context and floors, then place and record (§3.1, §3.5, §7)."""
+                source, out, console: bool = False) -> int:
+    """Verify against fresh context and floors, then place and record (§3.1, §3.5, §7).
+
+    `console=True` is the re-commissioning helper's path (ADR-0031): the
+    console's confirmation of the install stage stands for typing `REPLACE`.
+    High-water recovery is never done that way. No CLI flag reaches it.
+    """
     stage = "nothing changed"
     try:
         if not _is_root():
             raise Refused("install requires root")
+        if console and recover is not None:
+            raise Refused("high-water recovery is not done from the console")
         if type(confirm_sha256) is not str or not _HEX.fullmatch(confirm_sha256):
             raise Refused("--confirm-sha256 must be 64 lowercase hex characters")
         payload = _step("approval payload file refused", _read_operator_file,
@@ -934,7 +949,8 @@ def run_install(*, payload_path, signature_path, confirm_sha256, replace, recove
               f"{new_floor.time_floor}", file=out)
         if present:
             print("An approval is already installed and would be REPLACED.", file=out)
-            _confirm_word(source, out, "REPLACE", "replacing the installed approval")
+            if not console:
+                _confirm_word(source, out, "REPLACE", "replacing the installed approval")
         if retained is not None:
             print("HIGH-WATER RECOVERY (docs/activation-observe-baseline.md §7). Retained "
                   f"floor: epoch {retained.security_epoch}, seq {retained.approval_seq}, "

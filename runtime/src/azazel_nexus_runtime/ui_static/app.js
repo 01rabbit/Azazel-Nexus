@@ -4004,15 +4004,18 @@
     return box;
   }
 
-  /* Re-commissioning (ADR-0028 D6 b, D7; ADR-0031 proposed), a card on NOC
+  /* Re-commissioning (ADR-0028 D6 b, D7; ADR-0031 accepted), a card on NOC
      below the network roles. It is drawn when the roles confirmed here no
      longer match the signed commissioning (az-opsd's "needed") or a run is in
      progress. Each stage is one press and one confirmation that says what
      changes and how it is undone. A signature stage offers the payload as a
      download with its SHA-256, and one field for the signature the operator
      made on the workstation (tools/operator_sign.py); the node holds no key.
-     After a reboot the server continues by itself; the card says so. */
+     A stage the root helper runs answers later: the card says it is working
+     and reads again every few seconds. The server asks for each reboot
+     itself (login1) and continues after it; the card says so. */
   var RC_REFRESH_MS = 30000;
+  var RC_WORKING_REFRESH_MS = 3000;
   var RC_SIGNED_BY = { proposal: "commissioning", activation: "commissioning-proposal", install: "activation" };
   var RC_PURPOSE_JA = { "commissioning": "構成の下書き", "commissioning-proposal": "構成の提案", "activation": "守りの承認" };
   var RC_ASK = {
@@ -4026,7 +4029,9 @@
     verify: "今回の起動で動かす許可が出たサービスを確かめて、組み直しを終えます。何も変えません。"
   };
   var RC_CANCEL_ASK = "組み直しを取りやめ、作りかけの構成を捨てて元の構成に戻します。今の承認はそのままです。";
-  var RC_HELPER_ABSENT = "この版には組み直しの処理を実行する仕組みがまだありません（ADR-0031 の承認待ち）。組み直しが必要なことを管理者に伝えてください。";
+  var RC_HELPER_ABSENT = "この装置には組み直しの処理を実行する仕組みが入っていません。組み直しが必要なことを管理者に伝えてください。";
+  var RC_WORKING = "この段を処理しています。終わるまでこの画面のまま待ってください（数分かかることがあります）。";
+  var RC_REBOOTING = "装置を再起動します。起動したらログインし直すと、この画面が続きから進めます。数分たっても再起動しないときは、装置を再起動してください。";
   var RC_BAD_SIGNATURE = "署名は 128 桁の 16 進数です。管理用の端末に表示された署名をそのまま貼ってください。";
   var RC_WAIT_BOOT = "装置を再起動してください。起動したらログインし直すと、この画面が続きから進めます。";
 
@@ -4034,7 +4039,10 @@
     return { data: null, at: 0, loadResult: null, loadSeq: 0, busy: null, asking: null, result: null, sig: "", payload: null };
   }
 
-  function rcStale() { var r = state.ops.rc; return !r.busy && Date.now() - r.at > RC_REFRESH_MS; }
+  function rcStale() {
+    var r = state.ops.rc, run = rcRun();
+    return !r.busy && Date.now() - r.at > (run && run.working ? RC_WORKING_REFRESH_MS : RC_REFRESH_MS);
+  }
 
   function rcStageWord(name) {
     var t = state.labels && state.labels.ops && state.labels.ops.recommission_stages;
@@ -4150,7 +4158,7 @@
     var ol = el("ol", "rc-stages");
     (Array.isArray(run.stages) ? run.stages : []).forEach(function (st) {
       if (!st || typeof st.name !== "string") { return; }
-      var mark = st.status === "done" ? "済" : st.status === "rebooting" ? "再起動待ち" : st.name === run.current ? "次" : "未";
+      var mark = st.status === "done" ? "済" : st.status === "rebooting" ? "再起動待ち" : st.status === "working" ? "処理中" : st.name === run.current ? "次" : "未";
       ol.appendChild(el("li", "rc-stage is-" + (st.status === "done" ? "done" : st.name === run.current ? "current" : "todo"),
         mark + "　" + rcStageWord(st.name)));
     });
@@ -4196,7 +4204,9 @@
       var stage = run.current;
       var actions = el("div", "op rc-actions");
       if (run.waiting_for_boot) {
-        box.appendChild(el("p", "banner", RC_WAIT_BOOT));
+        box.appendChild(el("p", "banner", d.reboot === "automatic" ? RC_REBOOTING : RC_WAIT_BOOT));
+      } else if (run.working) {
+        box.appendChild(el("p", "op-busy", RC_WORKING));
       } else if (stage) {
         if (RC_SIGNED_BY[stage] && run.awaiting && run.awaiting.purpose === RC_SIGNED_BY[stage]) { box.appendChild(rcSignBox(run)); }
         if (rc.busy && rc.busy !== "payload") {

@@ -66,6 +66,11 @@ from azazel_nexus_runtime.ops_contract import (
     OPS_STATE_DIRECTORY,
 )
 from azazel_nexus_runtime import decoy_contract as decoy
+from azazel_nexus_runtime.recommission_contract import (
+    HELPER_EXECUTABLE as RECOMMISSION_EXECUTABLE,
+    HELPER_TEMPLATE as RECOMMISSION_UNIT,
+    OUTPUT_DIRECTORY as RECOMMISSION_OUTPUT,
+)
 
 __all__ = [
     "ALL_PROFILES",
@@ -90,6 +95,9 @@ __all__ = [
     "OPS_PROFILES",
     "OPS_SOCKET",
     "OPS_UNIT",
+    "RECOMMISSION_PROFILES",
+    "RECOMMISSION_UNIT",
+    "ROOT_UNITS",
     "render_observer_timer",
     "render_ops_socket",
     "render_decoy_socket",
@@ -253,7 +261,7 @@ class ServiceProfile:
         # them has an [Install] section; nothing else may lack one.
         no_install = (self.unit in OBSERVER_SERVICE_UNITS
                       or self.unit in (UI_UNIT, OPS_UNIT, WATCH_UNIT, GATEWAY_WATCH,
-                                       GATEWAY_SOURCE))
+                                       GATEWAY_SOURCE, RECOMMISSION_UNIT))
         if self.wanted_by != (() if no_install else ("multi-user.target",)):
             raise ValueError(
                 f"{self.unit}: only dependent services and the operator observers "
@@ -304,6 +312,8 @@ class ServiceProfile:
             self._check_ui_unit()
         if self.unit == OPS_UNIT or self.account == "azops":
             self._check_ops_unit()
+        if self.unit == RECOMMISSION_UNIT:
+            self._check_recommission_unit()
         if self.unit in decoy.DECOY_UNITS or self.account in decoy.DECOY_ACCOUNTS:
             self._check_decoy_unit()
         # `extra` renders before the shared lines, so a shared key, an
@@ -351,6 +361,8 @@ class ServiceProfile:
             raise ValueError(
                 f"{self.unit} would run as root; only {', '.join(ROOT_UNITS)} do"
             )
+        if self.account == "root" and self.unit == RECOMMISSION_UNIT:
+            self._check_recommission_unit()
     def _check_mio_advice_unit(self) -> None:
         """M.I.O. advice (ADR-0030 D6), pinned whole.
 
@@ -461,6 +473,45 @@ class ServiceProfile:
             raise ValueError(
                 f"{self.unit} is after and requires {OPS_SOCKET} only, has no "
                 "grant marker and no [Install] section")
+
+    def _check_recommission_unit(self) -> None:
+        """The re-commissioning helper (ADR-0031 P1, owner 2026-12-12), pinned whole.
+
+        The second and last root unit. A oneshot template whose one argument
+        is the instance name (`%i`), which the program checks against
+        `recommission_contract.STEPS` and polkit lets `azops` start for
+        exactly those names. No shell, no other program, no `ExecStartPre`
+        or `ExecStop*`, no `[Install]` section: it starts only when `az-opsd`
+        asks, never at boot. `AF_UNIX AF_NETLINK` (the commissioning
+        inventory reads links over netlink) and no internet family. The
+        capabilities are what the terminal procedure's commissioning,
+        activation and trust-enrollment code needs as root, and nothing
+        that reaches the network, the kernel's modules or a namespace: no
+        `CAP_SYS_ADMIN`, no `CAP_NET_ADMIN`. It writes the node
+        configuration and state trees the terminal procedure writes, and its
+        own tmpfs output leaf; not the systemd tree, the bootstrap overlay
+        or the grant markers (the controller's).
+        """
+
+        settings = dict(self.extra)
+        if (self.unit != RECOMMISSION_UNIT or self.account != "root"
+                or self.executable != f"{RECOMMISSION_EXECUTABLE} %i"
+                or self.unit_type != "oneshot"
+                or self.address_families != ("AF_UNIX", "AF_NETLINK")
+                or self.capability_bounding_set != RECOMMISSION_CAPABILITIES
+                or self.supplementary_groups or "PrivateNetwork" in settings):
+            raise ValueError(
+                f"{RECOMMISSION_UNIT} is the fixed root oneshot {RECOMMISSION_EXECUTABLE} %i, "
+                "AF_UNIX AF_NETLINK only, with its pinned capabilities and no group")
+        if (self.read_write_paths != ("/etc/azazel", "/var/lib/azazel", RECOMMISSION_OUTPUT)
+                or self.optional_read_write_paths or self.runtime_directory):
+            raise ValueError(f"{self.unit} writes the node's configuration and state "
+                             f"trees and {RECOMMISSION_OUTPUT} only")
+        if (self.wanted_by or self.requires or self.binds_to or self.before
+                or self.conflicts or self.conditions or not self.default_dependencies):
+            raise ValueError(f"{self.unit} has no [Install] section and depends on nothing")
+        if any(key.startswith("Exec") for key in settings):
+            raise ValueError(f"{self.unit} runs its one program and no other (no Exec* in extra)")
 
     def _check_decoy_unit(self) -> None:
         """The Edge-directed decoy's four services (ADR-0029 D3, D4), each pinned whole.
@@ -660,8 +711,18 @@ SYSTEM_ACCOUNTS = (
 )
 
 
-#: The one unit that runs as root: the activation controller.
-ROOT_UNITS = (ACTIVATION_CONTROLLER_UNIT,)
+#: The units that run as root: the activation controller, and the
+#: re-commissioning helper (ADR-0031 P1, owner decision 2026-12-12; AGENTS.md
+#: names it). Nothing else, and the helper is pinned whole in
+#: `ServiceProfile._check_recommission_unit`.
+ROOT_UNITS = (ACTIVATION_CONTROLLER_UNIT, RECOMMISSION_UNIT)
+#: What the helper's code needs as root and nothing more: reading and placing
+#: the protected commissioning and activation files of other accounts
+#: (`CAP_DAC_OVERRIDE`, `CAP_DAC_READ_SEARCH`, `CAP_FOWNER`, `CAP_CHOWN`), and
+#: the trust enrollment's child becoming `azcommission` (`CAP_SETUID`,
+#: `CAP_SETGID`).
+RECOMMISSION_CAPABILITIES = ("CAP_CHOWN", "CAP_DAC_OVERRIDE", "CAP_DAC_READ_SEARCH",
+                             "CAP_FOWNER", "CAP_SETGID", "CAP_SETUID")
 
 
 PROFILES: tuple[ServiceProfile, ...] = (
@@ -1605,9 +1666,49 @@ def render_observer_timer(timer: str, service: str, period: str, description: st
 
 
 #: Every packaged service, governed or not, for the renderer and the installer.
+#: The re-commissioning helper (ADR-0031 P1). Not governed: no grant marker,
+#: never masked, in no lease, no `[Install]`; started only by `az-opsd`
+#: through systemd, as polkit allows for the fixed instances.
+RECOMMISSION_PROFILES: tuple[ServiceProfile, ...] = (
+    ServiceProfile(
+        unit=RECOMMISSION_UNIT,
+        executable=f"{RECOMMISSION_EXECUTABLE} %i",
+        account="root",
+        description="Azazel-Nexus console re-commissioning step %i",
+        documentation="https://github.com/01rabbit/Azazel-Nexus/blob/main/docs/adr/0031-console-recommissioning-signing.md",
+        address_families=("AF_UNIX", "AF_NETLINK"),
+        capability_bounding_set=RECOMMISSION_CAPABILITIES,
+        read_write_paths=("/etc/azazel", "/var/lib/azazel", RECOMMISSION_OUTPUT),
+        unit_type="oneshot",
+        extra=(
+            ("ProtectProc", "invisible"),
+            ("RemoveIPC", "yes"),
+            ("TimeoutStartSec", "15min"),
+            ("MemoryMax", "512M"),
+            ("MemorySwapMax", "0"),
+            ("TasksMax", "32"),
+            ("LimitNOFILE", "256"),
+            ("SetLoginEnvironment", "no"),
+            ("UnsetEnvironment", " ".join(BOOTSTRAP_UNSET_ENVIRONMENT)),
+        ),
+        wanted_by=(),
+        rationale=(
+            "Console re-commissioning, one step per instance (ADR-0031, accepted "
+            "2026-12-12). The second root unit the owner allowed: a fixed program "
+            "whose one argument is the instance name, checked against a fixed list "
+            "of steps. No shell and no other program. az-opsd starts an instance "
+            "through systemd, which polkit allows azops for exactly those names. "
+            "It reads the request az-opsd wrote, runs that step with the product's "
+            "own commissioning, activation and trust code, and writes one result. "
+            "It never holds a signing key: every signature comes from the operator's "
+            "workstation. Not governed and wanted by nothing: it never starts at boot"
+        ),
+    ),
+)
+
 ALL_PROFILES: tuple[ServiceProfile, ...] = (
     PROFILES + UNGOVERNED_PROFILES + OBSERVER_PROFILES
-    + UI_PROFILES + OPS_PROFILES)
+    + UI_PROFILES + OPS_PROFILES + RECOMMISSION_PROFILES)
 
 _GENERATED_HEADER = (
     "# Generated from azazel_nexus_runtime.hardening. Do not edit by hand:",
