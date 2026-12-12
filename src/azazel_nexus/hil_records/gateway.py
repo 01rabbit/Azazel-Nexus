@@ -119,9 +119,14 @@ def validate_gateway_gate(record, manifest, reasons):
                                               "uname_machine": "x86_64", "dpkg_arch": "amd64"}):
         reasons.append("observations.scope: Debian 13 amd64 gateway required")
     roles = observations["roles"]
+    # ADR-0026: protected_wired is null when the signed topology has no
+    # protected Ethernet port; the key stays, and no other role may be null.
+    present = ({role: value for role, value in roles.items()
+                if not (role == "protected_wired" and value is None)}
+               if isinstance(roles, dict) else {})
     if (observations["signed_identity_bound"] is not True or not _map(roles, GATEWAY_ROLES)
-            or not all(_match(value, HMAC) for value in roles.values())
-            or len(set(roles.values())) != len(GATEWAY_ROLES)):
+            or not all(_match(value, HMAC) for value in present.values())
+            or len(set(present.values())) != len(present)):
         reasons.append("observations.roles: distinct authenticated physical roles required")
 
     package = observations["package"]

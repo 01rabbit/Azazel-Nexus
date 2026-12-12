@@ -21,8 +21,8 @@ its first screen answers four questions (below). The record of that change,
 with the installer's own uids, gids and modes, is
 [ui-read-2026-10-30.md](evidence/ui-read-2026-10-30.md).
 
-The page follows the OBSIDIAN design ([ADR-0019](adr/0019-obsidian-operator-console.md),
-[design](obsidian/design.md)): five screens, SOC and NOC coequal.
+The page follows the DOMINION design ([ADR-0019](adr/0019-dominion-operator-console.md),
+[design](dominion/design.md)): five screens, SOC and NOC coequal.
 
 The UI is a local web page that shows what `azazel-nexus status --json`
 (schema `azazel-nexus/status-view/4`) and `azazel-nexus setup --json` show,
@@ -38,13 +38,13 @@ Each of these is a default the owner can change later (see
 
 | Topic | Default |
 | --- | --- |
-| Technology | Python standard library (`http.server`, `socketserver`) and four static files shipped in the runtime package (`ui_static/`). No CDN, web font, external request or new dependency. Same code on Arm and amd64. |
+| Technology | Python standard library (`http.server`, `socketserver`) and six static files shipped in the runtime package (`ui_static/`: the page, style, script, labels, and the brand mark and logo images). No CDN, web font, external request or new dependency. Same code on Arm and amd64. |
 | Listening | systemd socket activation: `azazel-ui.socket` has `ListenStream=127.0.0.1:8443` and passes the socket (fd 3) to `azazel-ui.service`, which only accepts on it. |
 | Transport | Loopback HTTP, no TLS. The session cookie therefore cannot carry `Secure`. |
 | Activation | Not governed by the activation controller (no grant marker, never masked or unmasked by a pass, in no lease). The preset says `disable`; an operator enables the socket explicitly. No unit requires, binds to or wants the UI. |
 | Account | `azui`, no shell, no home, **no supplementary group** (not `azazel-operator`, no daemon socket group). No new read group: `azui` is the setgid group of the UI read leaves (`run/ui-read/<leaf>`, `2750 <writer>:azui`, [ADR-0007](adr/0007-ui-read-leaves.md)), which it reads and never writes. |
 | Login | `azazel-nexus ui-login` (read-only, operator group) prints a one-use code valid for 60 seconds. |
-| Screens | INTEGRATED (the four answers), SOC, NOC, SUSTAINMENT and RECOVERY ([ADR-0019](adr/0019-obsidian-operator-console.md)). |
+| Screens | INTEGRATED (the four answers), SOC, NOC, SUSTAINMENT and RECOVERY ([ADR-0019](adr/0019-dominion-operator-console.md)). |
 
 ## How it runs
 
@@ -101,7 +101,7 @@ copies with the same strict readers and the same freshness:
 | `incident-explain-status/v1`, recent incidents | `az-incident-explaind` | `run/ui-read/incident-explain` |
 | `knowledge-status/v1` | `az-knowledge-lited` | `run/ui-read/knowledge` |
 | `mio-status/v2` | `az-mio-entryd` | `run/ui-read/mio` |
-| `units-status/v1` | `az-units-observe` | `run/ui-read/units` |
+| `units-status/v3` (old `v1` and `v2` still read) | `az-units-observe` | `run/ui-read/units` |
 | `noc-status/v1` | `az-noc-observe` | `run/ui-read/noc` |
 
 The recent incident card renders a complete slow M.I.O. result in its own
@@ -132,7 +132,7 @@ has not run) is **absent**; one whose observer timer is not enabled is
 | Slow or broken clients | Each read has a 5-second timeout and each connection a 10-second total deadline from accept, after which the server shuts the socket down and frees the slot (at most 16 at once). A `Content-Length` that is not ASCII digits is `411`; a body that is shorter than declared or stops arriving is `400 body_unreadable`. A handler failure is journalled as the one word `request_error`, never a traceback or a client address. |
 | URL | No query string or fragment is accepted anywhere (`400`), so no token can travel in a URL. |
 | Headers | Every response, refusals included: `Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`, `Cache-Control: no-store`, `X-Frame-Options: DENY`, `Cross-Origin-Opener-Policy` and `-Resource-Policy: same-origin`, a `Permissions-Policy` that disables device features. |
-| Static files | Five request paths mapped to four files read once at start; a request path is never joined to a filesystem path. |
+| Static files | Seven request paths mapped to six files read once at start; a request path is never joined to a filesystem path. |
 | XSS | The page writes with `textContent` only. `innerHTML`, `outerHTML`, `insertAdjacentHTML`, `document.write`, `eval` and the `Function` constructor are absent (tested by scanning `app.js`). JSON is escaped (`<`, `>`, `&`, U+2028, U+2029). An AI summary or a Knowledge name is shown as text and never linked. |
 | Not sent | Keys, credentials, the login code (only the operator's terminal shows it), raw logs, journal lines, exception text, interface names or addresses. The document (`azazel-nexus/ui-model/1`, `azazel_nexus.ui_model`) is an allowlist over the status read model, which is itself an allowlist; the interface list is not copied at all. |
 

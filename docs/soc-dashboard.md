@@ -1,6 +1,6 @@
 # Optional SOC read layout
 
-Refs #415. Since [ADR-0019](adr/0019-obsidian-operator-console.md) the SOC
+Refs #415. Since [ADR-0019](adr/0019-dominion-operator-console.md) the SOC
 screen opens on this table; the card list is one press away ("全件をカードで表示"),
 and the table is the default again on reload and after logout. This is a
 browser presentation of existing read-model sections. It adds no endpoint,

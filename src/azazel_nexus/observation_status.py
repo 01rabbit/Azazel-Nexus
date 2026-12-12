@@ -19,7 +19,11 @@ from .operator_trust import ApprovalRefused
 
 STATUS_SCHEMA = "azazel-nexus/observation-status/1"
 STATUS_PATH = Path("/run/azazel-observation/status.json")
-GATEWAY_STATUS_SCHEMA = "azazel-nexus/observation-status/2"
+#: /3 adds ``protected_ethernet`` (ADR-0026); /2, an earlier watcher's, is
+#: still read and reports that field as unknown.
+GATEWAY_STATUS_SCHEMA = "azazel-nexus/observation-status/3"
+GATEWAY_STATUS_SCHEMAS = frozenset({"azazel-nexus/observation-status/2", GATEWAY_STATUS_SCHEMA})
+PROTECTED_ETHERNET = frozenset({"signed", "none_signed"})
 GATEWAY_STATUS_PATH = Path("/run/azazel-gateway-observation/status.json")
 MAX_READY_AGE_NS = 2_000_000_000
 MAX_READY_AGE_MS = MAX_READY_AGE_NS // 1_000_000
@@ -53,6 +57,9 @@ class ObservationState:
     ready_epoch: tuple[int, int, int, int, int] | None = None
     valid_for_ms: int | None = None
     acquisition_epoch: str | None = None
+    #: Gateway only: "signed" or "none_signed" from a ready watcher's signed
+    #: topology (ADR-0026); None when not ready or not reported.
+    protected_ethernet: str | None = None
 
     @property
     def available(self) -> bool:
@@ -175,12 +182,18 @@ def observation_state(route: str = "passive") -> ObservationState:
     gateway = route == "gateway"
     try:
         document = _read_document(GATEWAY_STATUS_PATH, "azgatewaywatch") if gateway else _read_document()
-        fields = _FIELDS | {"acquisition_epoch"} if gateway else _FIELDS
-        schema = GATEWAY_STATUS_SCHEMA if gateway else STATUS_SCHEMA
-        if (type(document) is not dict or set(document) != fields
-                or document["schema"] != schema
+        if type(document) is not dict:
+            return _UNAVAILABLE
+        if gateway:
+            current = document.get("schema") == GATEWAY_STATUS_SCHEMA
+            fields = _FIELDS | {"acquisition_epoch"} | ({"protected_ethernet"} if current else set())
+            schemas = GATEWAY_STATUS_SCHEMAS
+        else:
+            fields, schemas = _FIELDS, {STATUS_SCHEMA}
+        if (set(document) != fields or document["schema"] not in schemas
                 or document["boot_id"] != read_current_boot_id()):
             return _UNAVAILABLE
+        protected_ethernet = document.get("protected_ethernet")
         state, reason = document["state"], document["reason"]
         if type(state) is not str or type(reason) is not str or reason not in _REASONS.get(state, ()):
             return _UNAVAILABLE
@@ -192,10 +205,12 @@ def observation_state(route: str = "passive") -> ObservationState:
             return _UNAVAILABLE
         if state != "ready":
             if (marker is not None or watch_pid is not None or watch_ticks is not None
-                    or acquisition_epoch is not None):
+                    or acquisition_epoch is not None or protected_ethernet is not None):
                 return _UNAVAILABLE
             return ObservationState(state, reason)
         if gateway and not is_acquisition_epoch(acquisition_epoch):
+            return _UNAVAILABLE
+        if "protected_ethernet" in document and protected_ethernet not in PROTECTED_ETHERNET:
             return _UNAVAILABLE
         if (type(marker) is not list or len(marker) != 3
                 or any(type(part) is not int or part < 0 for part in marker)):
@@ -219,7 +234,7 @@ def observation_state(route: str = "passive") -> ObservationState:
             return ObservationState("unavailable", "observation_status_stale")
         return ObservationState(
             state, reason, (watch_pid, watch_ticks, *marker_identity), remaining // 1_000_000,
-            acquisition_epoch
+            acquisition_epoch, protected_ethernet
         )
     except (ApprovalRefused, BootIdRefused, KeyError, OSError, ValueError, RecursionError):
         return _UNAVAILABLE
@@ -227,6 +242,14 @@ def observation_state(route: str = "passive") -> ObservationState:
 
 def public_section(state: ObservationState) -> dict:
     return {"available": state.available, "status": state.status, "reason_code": state.reason_code}
+
+
+def read_protected_ethernet(raw) -> str | None:
+    """The gateway section's signed protected Ethernet word, or None (ADR-0026)."""
+    if type(raw) is not dict or raw.get("available") is not True:
+        return None
+    value = raw.get("protected_ethernet")
+    return value if type(value) is str and value in PROTECTED_ETHERNET else None
 
 
 def read_public_section(raw) -> dict | None:

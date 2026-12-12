@@ -232,12 +232,22 @@ class GatewayScope:
                     recovery_path=self.recovery_path)
 
 
+#: The one gateway path an operator may sign as absent (ADR-0026). The value
+#: ``None`` is that signed absence; it is never inferred from missing hardware.
+OPTIONAL_GATEWAY_ROLE = "protected_wired"
+
+
 @dataclass(frozen=True, repr=False)
 class GatewayDraft:
-    """Explicit local role choices awaiting the protected proposal signature."""
+    """Explicit local role choices awaiting the protected proposal signature.
+
+    ``protected_wired`` has no default: it is either a composite identity or
+    ``None``, the operator's signed choice of no protected Ethernet port
+    (ADR-0026). The WAN and the protected AP are always required.
+    """
 
     wan: Composite
-    protected_wired: Composite
+    protected_wired: Composite | None
     protected_ap: Composite
     bridge: str = "br0"
     scope: GatewayScope = GatewayScope()
@@ -246,26 +256,42 @@ class GatewayDraft:
     def composite(readout: InterfaceReadout) -> Composite:
         return tuple(sorted((field, readout.fields.get(field)) for field in IDENTITY_FIELDS))
 
+    @property
+    def wired_signed(self) -> bool:
+        return self.protected_wired is not None
+
     def paths(self) -> dict[str, Composite]:
-        return dict(wan=self.wan, protected_wired=self.protected_wired, protected_ap=self.protected_ap)
+        """The signed physical paths; a signed-absent wired path is not one."""
+        paths = dict(wan=self.wan, protected_wired=self.protected_wired, protected_ap=self.protected_ap)
+        return {role: path for role, path in paths.items() if path is not None}
 
     def __post_init__(self):
         composites = tuple(self.paths().values())
+        expected = len(GATEWAY_ROLES) - (0 if self.wired_signed else 1)
         if (self.bridge != "br0" or type(self.scope) is not GatewayScope
-                or len(set(composites)) != len(GATEWAY_ROLES)):
+                or self.wan is None or self.protected_ap is None
+                or len(composites) != expected or len(set(composites)) != expected):
             raise CommissioningRefused("distinct gateway paths and the protected bridge are required")
         for composite in composites:
-            fields = dict(composite)
+            fields = dict(composite) if type(composite) is tuple else {}
             if (len(composite) != len(IDENTITY_FIELDS) or set(fields) != set(IDENTITY_FIELDS)
                     or not fields["bus_path"] or not fields["permanent_mac"]
                     or not any(fields[key] for key in ("pci_id", "usb_vid_pid", "serial"))):
                 raise CommissioningRefused("gateway path requires a complete composite identity")
-        if dict(self.protected_wired)["wireless_phy"] or not dict(self.protected_ap)["wireless_phy"]:
+        if ((self.wired_signed and dict(self.protected_wired)["wireless_phy"])
+                or not dict(self.protected_ap)["wireless_phy"]):
             raise CommissioningRefused("gateway protected paths require wired and wireless identities")
+        wan_phy = dict(self.wan)["wireless_phy"]
+        if wan_phy and wan_phy == dict(self.protected_ap)["wireless_phy"]:
+            # One radio cannot be both the upstream station and the protected
+            # AP (ADR-0026): the two roles need different physical devices.
+            raise CommissioningRefused("the WAN and the protected AP require different radios")
 
     def document(self):
         return {"bridge": self.bridge, **self.scope.document(), **{
-            role: [list(pair) for pair in composite] for role, composite in self.paths().items()
+            role: None if composite is None else [list(pair) for pair in composite]
+            for role, composite in (("wan", self.wan), ("protected_wired", self.protected_wired),
+                                    ("protected_ap", self.protected_ap))
         }}
 
 
@@ -389,6 +415,7 @@ def confirm_roles(
     at: str,
     profiles_present: tuple[str, ...],
     gateway: tuple[tuple[InterfaceReadout, str], ...] = (),
+    gateway_without_wired: bool = False,
 ) -> CommissioningRecord:
     """Turn explicit operator confirmations into a record. Infer nothing.
 
@@ -424,14 +451,23 @@ def confirm_roles(
             "rather than a pair of bindings"
         )
     gateway_topology = None
+    if gateway_without_wired and not gateway:
+        raise CommissioningRefused("no protected Ethernet is a choice within a gateway commission")
     if gateway:
         paths = {}
         for readout, role in gateway:
             if id(readout) not in offered or role not in GATEWAY_ROLES or role in paths:
                 raise CommissioningRefused("unoffered or repeated gateway role")
             paths[role] = GatewayDraft.composite(readout)
-        if set(paths) != set(GATEWAY_ROLES) or set(paths.values()) & set(seen):
-            raise CommissioningRefused("separate WAN, protected wired and protected AP paths are required")
+        # ADR-0026: the protected Ethernet path is either confirmed or signed
+        # absent by the operator's explicit choice, never left out silently.
+        required = set(GATEWAY_ROLES) - ({OPTIONAL_GATEWAY_ROLE} if gateway_without_wired else set())
+        if set(paths) != required or set(paths.values()) & set(seen):
+            raise CommissioningRefused(
+                "separate WAN and protected AP paths, and a protected wired path or its "
+                "signed absence, are required")
+        if gateway_without_wired:
+            paths[OPTIONAL_GATEWAY_ROLE] = None
         gateway_topology = GatewayDraft(**paths)
     return CommissioningRecord(
         roles=tuple(roles),

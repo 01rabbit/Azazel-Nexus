@@ -516,7 +516,7 @@
   }
 
   function layoutToggle(panel) {
-    // OBSIDIAN opens SOC on the table (#415's layout); the card list stays one press away.
+    // DOMINION opens SOC on the table (#415's layout); the card list stays one press away.
     var toggle = el("button", null, state.socLayout ? "全件をカードで表示" : "一覧表に戻す");
     toggle.type = "button";
     toggle.dataset.focusKey = "layout";
@@ -801,8 +801,36 @@
     });
     add(box, map, el("p", "small", Object.keys(tally).map(function (k) { return k + " " + tally[k]; }).join("　") +
       "。停止は異常の意味ではありません（統制下の unit は activation が許可するまで masked のままです）。"),
+      passLine(sec.snapshot.activation_pass),
       when("観測時刻", sec.source ? sec.source.written_at : null));
     return box;
+  }
+
+  /* This boot's activation pass as the observer copied it (ADR-0027). The
+     activation ledger is the record; this is a copy for reading. */
+  var PASS_NOT_SHOWN = {
+    absent: "この起動のパスの要約はありません（パスが完了していないか、縮退で消されました）。",
+    refused: "パスの要約を拒否しました（コントローラーが書く形と違います）。",
+    stale: "パスの要約は別の起動のものなので表示しません。",
+    boot_unknown: "この起動の ID を読めないため、パスの要約を表示しません。"
+  };
+
+  function passLine(observation) {
+    if (!observation || typeof observation !== "object") return null;
+    var s = observation.summary;
+    if (!s) return el("p", "small", "活性化パス：" + (PASS_NOT_SHOWN[observation.status] || "表示できません。"));
+    var withheld = Array.isArray(s.withheld_units) ? s.withheld_units : [];
+    var reasons = {};
+    withheld.forEach(function (w) { (reasons[w.reason] = reasons[w.reason] || []).push(text(w.unit)); });
+    var parts = ["この起動の活性化パス（" + text(s.occurred_at) + "、活性化台帳 #" + text(s.ledger_sequence) +
+      "）：許可 " + (Array.isArray(s.granted) ? s.granted.length : 0) + "、保留 " + withheld.length];
+    Object.keys(reasons).sort().forEach(function (r) {
+      parts.push("保留の理由 " + r + "：" + reasons[r].join("、"));
+    });
+    if (Array.isArray(s.failed_health_checks) && s.failed_health_checks.length) {
+      parts.push("ok でなかった健康検査：" + s.failed_health_checks.join("、"));
+    }
+    return el("p", "small", parts.join("。") + "。");
   }
 
   /* Setup as a track: one segment per step in the guide's order, the next
@@ -1426,7 +1454,7 @@
   }
 
   /* The cards of the former "専門情報" screen, unchanged in content. Each is
-     placed in the detail view of the screen it belongs to (docs/obsidian/
+     placed in the detail view of the screen it belongs to (docs/dominion/
      migration.md); none is dropped. */
   function detailCards() {
     var c = {};
@@ -1456,8 +1484,13 @@
       if (reading && reading.status === "ready" && !observationCurrent(entry[0])) {
         reading = { status: "unavailable", reason_code: "observation_status_stale" };
       }
+      // ADR-0026: a gateway signed with no protected Ethernet port says so.
+      var signedAbsence = entry[0] === "gateway_observation" && reading
+        && reading.protected_ethernet === "none_signed";
       c[entry[0]] = reading ? card(entry[1], reading.status, {
-        reason: reading.reason_code, time: evaluatedAt()
+        reason: reading.reason_code, time: evaluatedAt(),
+        children: signedAbsence
+          ? [kv([[keyLabel("protected_ethernet"), badge(reading.protected_ethernet)]])] : undefined
       }) : pendingCard(entry[1], entry[0]);
     });
     var services = section("services");

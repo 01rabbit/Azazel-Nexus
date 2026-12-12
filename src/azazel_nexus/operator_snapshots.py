@@ -11,7 +11,7 @@ pattern as auditd's capacity snapshot (#211, `audit_status`):
 | --- | --- | --- |
 | `knowledge-status/v1` | `az-knowledge-lited` | `2750 azknowledge:azazel-operator` |
 | `mio-status/v2` | `az-mio-entryd` | `2750 azmioentry:azazel-operator` |
-| `units-status/v1` | `az-units-observe` (oneshot, timer) | `2750 azprobe:azazel-operator` |
+| `units-status/v3` | `az-units-observe` (oneshot, timer) | `2750 azprobe:azazel-operator` |
 
 Writer and reader share the builders and readers here, so a writer cannot
 put a shape on disk that the reader would refuse, and the reader refuses
@@ -54,7 +54,10 @@ __all__ = [
     "MIO_SCHEMA_V1",
     "OBSERVED_UNITS",
     "STORAGE_LOCATIONS",
+    "GRANTABLE_OBSERVED_UNITS",
     "UNITS_SCHEMA",
+    "UNITS_SCHEMAS",
+    "UNITS_SCHEMA_V1",
     "freshness",
     "knowledge_snapshot",
     "mio_snapshot",
@@ -293,7 +296,16 @@ def read_mio_status(raw) -> Optional[dict]:
 
 # -- systemd unit states ------------------------------------------------------
 
-UNITS_SCHEMA = "azazel-nexus/units-status/v1"
+UNITS_SCHEMA_V1 = "azazel-nexus/units-status/v1"
+#: v2 adds `granted`: the grantable units whose grant marker this boot's pass
+#: wrote, as the observer found them (ADR-0025). v1 is still read, and says
+#: nothing about grants.
+UNITS_SCHEMA_V2 = "azazel-nexus/units-status/v2"
+#: v3 adds `activation_pass`: this boot's activation pass summary as the
+#: observer found it (ADR-0027). v2 and v1 are still read, and say nothing
+#: about the pass.
+UNITS_SCHEMA = "azazel-nexus/units-status/v3"
+UNITS_SCHEMAS = (UNITS_SCHEMA_V1, UNITS_SCHEMA_V2, UNITS_SCHEMA)
 UNITS_BYTES = 16384
 #: `azazel-units-observe.timer` runs the observer this often.
 UNITS_INTERVAL_S = 30
@@ -324,6 +336,20 @@ OBSERVED_UNITS = (
     "azazel-units-observe.service",
     "azazel-watchdog.service",
 )
+#: The units a pass may grant, in `OBSERVED_UNITS` order. Fixed here so the
+#: reader refuses any other name; `tests/unit/test_operator_snapshots.py`
+#: keeps it equal to the controller's `activation_markers.GRANTABLE_UNITS`.
+GRANTABLE_OBSERVED_UNITS = (
+    "azazel-auditd-loop.service",
+    "azazel-edge-core.service",
+    "azazel-edge-gateway.service",
+    "azazel-edge-intaked.service",
+    "azazel-edge-probed.service",
+    "azazel-incident-explaind.service",
+    "azazel-knowledge-lited.service",
+    "azazel-mio-entryd.service",
+    "azazel-mio-referenced.service",
+)
 #: systemd's LoadState words, plus the reader's `not-loaded` for a unit
 #: systemd holds no object for (`GetUnit` never loads one).
 LOAD_STATES = frozenset({"stub", "loaded", "not-found", "bad-setting", "error", "merged",
@@ -334,7 +360,9 @@ _SUB_STATE = re.compile(r"[a-z][a-z-]{0,31}")
 #: Why one unit's state is unknown: the bus could not be reached at all, or
 #: this unit's reply was refused by the reader.
 UNIT_REASONS = ("bus_unavailable", "read_refused")
-_UNITS_KEYS = ("schema", "written_at", "units")
+_UNITS_KEYS_V1 = ("schema", "written_at", "units")
+_UNITS_KEYS_V2 = (*_UNITS_KEYS_V1, "granted")
+_UNITS_KEYS = (*_UNITS_KEYS_V2, "activation_pass")
 _UNIT_KEYS = ("unit", "status", "load_state", "active_state", "sub_state", "reason_code")
 
 
@@ -363,15 +391,27 @@ def _check_units(value: dict) -> None:
                 raise ValueError("unknown")
         else:
             raise ValueError("status")
+    if value["schema"] in (UNITS_SCHEMA_V2, UNITS_SCHEMA):
+        granted = value["granted"]
+        if (type(granted) is not list
+                or tuple(granted) != tuple(u for u in GRANTABLE_OBSERVED_UNITS if u in granted)):
+            raise ValueError("granted")
+    if value["schema"] == UNITS_SCHEMA:
+        from .activation_pass_summary import check_observation
+
+        check_observation(value["activation_pass"])
 
 
-def units_snapshot(states: dict, written_at: float) -> dict:
+def units_snapshot(states: dict, written_at: float, granted=(), activation_pass=None) -> dict:
     """One entry per `OBSERVED_UNITS` name, in that order.
 
     `states` maps a unit name to `{"LoadState", "ActiveState", "SubState"}`
     as the read-only reader returned them, or to one of `UNIT_REASONS`. A
     name missing from `states`, or a value outside the vocabulary, is
-    `unknown` / `read_refused`.
+    `unknown` / `read_refused`. `granted` names the units whose grant marker
+    the observer found; only grantable names are kept. `activation_pass`
+    is `activation_pass_summary.observe_pass_summary`'s answer; `None` is
+    taken as no summary found.
     """
 
     units = []
@@ -391,14 +431,27 @@ def units_snapshot(states: dict, written_at: float) -> dict:
                     and _SUB_STATE.fullmatch(candidate["sub_state"])):
                 entry = candidate
         units.append(entry)
-    return {"schema": UNITS_SCHEMA, "written_at": written_at, "units": units}
+    granted = set(granted)
+    if activation_pass is None:
+        activation_pass = {"status": "absent", "summary": None}
+    return {"schema": UNITS_SCHEMA, "written_at": written_at, "units": units,
+            "granted": [u for u in GRANTABLE_OBSERVED_UNITS if u in granted],
+            "activation_pass": activation_pass}
 
 
 def read_units_status(raw) -> Optional[dict]:
     """Decode the unit-state snapshot, or `None` outside its closed shape."""
 
     def read():
-        value = _decode(raw, UNITS_BYTES, _UNITS_KEYS, UNITS_SCHEMA)
+        value = None
+        for keys, schema in ((_UNITS_KEYS, UNITS_SCHEMA), (_UNITS_KEYS_V2, UNITS_SCHEMA_V2)):
+            try:
+                value = _decode(raw, UNITS_BYTES, keys, schema)
+                break
+            except ValueError:
+                continue
+        if value is None:
+            value = _decode(raw, UNITS_BYTES, _UNITS_KEYS_V1, UNITS_SCHEMA_V1)
         _check_units(value)
         return value
     return _guard(read)

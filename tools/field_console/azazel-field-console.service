@@ -2,7 +2,7 @@
 # Runs as root because the network-role view rewrites /etc and restarts the
 # gateway units. That is below the Zero Trust baseline (no operator identity,
 # no least privilege) and is accepted only for this prototype; see
-# docs/obsidian/field-console.md.
+# docs/dominion/field-console.md.
 [Unit]
 Description=Azazel field console (prototype, 127.0.0.1:8450)
 After=network.target

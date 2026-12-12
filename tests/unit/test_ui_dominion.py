@@ -1,4 +1,4 @@
-"""The OBSIDIAN console (ADR-0019, #523): five screens, SOC and NOC coequal,
+"""The DOMINION console (ADR-0019, #523): five screens, SOC and NOC coequal,
 no invented state or value, every former detail card still placed.
 
 The page's browser rules (text only, CSP, labels, polling, handoff) are tested
@@ -70,10 +70,17 @@ def test_measured_marks_are_not_drawn_in_brand_or_state_colour():
     for rule in (r"\.bar \{[^}]*background: var\(--data\)", r"\.ring\.p-50 \{ background: conic-gradient\(var\(--data\)",
                  r"\.cop-link\.is-observed \{[^}]*var\(--data\)"):
         assert re.search(rule, css), rule
-    for name, value in (("obsidian", "#0B0D12"), ("graphite", "#1B202B"), ("wisteria", "#A18DCD"),
-                        ("crimson", "#D74949"), ("amber", "#E3B66F"), ("emerald", "#4ADE80"),
+    # The owner's brand palette (2026-12-12) and the state colours it keeps.
+    for name, value in (("indigo-navy", "#182E4C"), ("titanium", "#C4C9CF"), ("carbon", "#101820"),
+                        ("cyan", "#13C8E5"), ("amethyst", "#7938D9"), ("hazard", "#E9AF19"),
+                        ("crimson", "#D74949"), ("emerald", "#4ADE80"),
                         ("silver", "#E5E7EB"), ("slate", "#9CA3AF")):
         assert f"--{name}: {value};" in css
+    # Brand is never a state: no state token is drawn in a brand colour, and
+    # Amethyst (below 3:1 on a card) carries no meaning, only the brand rule.
+    assert "--warn: var(--hazard);" in css and "--accent: var(--cyan);" in css
+    assert re.findall(r"var\(--amethyst\)", css) == ["var(--amethyst)"]
+    assert "--brand-rule: linear-gradient(90deg, var(--cyan), var(--amethyst));" in css
 
 
 def test_no_value_is_invented_for_what_the_read_model_lacks():

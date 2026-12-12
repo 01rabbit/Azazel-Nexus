@@ -5,7 +5,11 @@ that already reads one unit's state for the Edge probe, with `AF_UNIX` only
 and `IPAddressDeny=any`. It reads `LoadState`/`ActiveState`/`SubState` of
 the fixed `operator_snapshots.OBSERVED_UNITS` through
 `systemd_bus.UnitStatesReader` (read-only; no unit name is taken from
-anyone) and writes `units-status/v1` into its own leaf
+anyone), and which grantable units hold this boot's grant marker under
+`/run/azazel-activation/granted/` (read-only, `grant_marker.inspect_grant_marker`;
+ADR-0025), and this boot's activation pass summary beside them (read-only,
+`activation_pass_summary.observe_pass_summary`; ADR-0027), and writes
+`units-status/v3` into its own leaf
 (`/var/lib/azazel/run/units-status`, `2750 azprobe:azazel-operator`).
 
 It takes no argument, it decides nothing, and no unit requires or binds to
@@ -17,17 +21,43 @@ from __future__ import annotations
 
 import sys
 import time
+from pathlib import Path
 from typing import Callable, Optional, Sequence
 
-from azazel_nexus.operator_snapshots import UNITS_BYTES, units_snapshot
+from azazel_nexus.activation_pass_summary import current_boot_id, observe_pass_summary
+from azazel_nexus.grant_marker import inspect_grant_marker
+from azazel_nexus.operator_snapshots import GRANTABLE_OBSERVED_UNITS, UNITS_BYTES, units_snapshot
 
-__all__ = ["main", "observe"]
+__all__ = ["activation_pass", "granted_units", "main", "observe"]
 
 
-def observe(reader, *, clock: Callable[[], float] = time.time) -> dict:
-    """One `units-status/v1` snapshot from one pass of `reader.read_all()`."""
+def granted_units(root: Path = Path("/"), *, owner_uid: int = 0) -> list:
+    """The grantable units whose marker is exactly what a pass writes."""
 
-    return units_snapshot(reader.read_all(), clock())
+    return [unit for unit in GRANTABLE_OBSERVED_UNITS
+            if inspect_grant_marker(unit, root, owner_uid=owner_uid) is not None]
+
+
+def activation_pass(root: Path = Path("/"), *, owner_uid: int = 0) -> dict:
+    """This boot's pass summary as the observer found it (ADR-0027)."""
+
+    return observe_pass_summary(root, owner_uid=owner_uid, boot_id=current_boot_id())
+
+
+def observe(reader, *, clock: Callable[[], float] = time.time,
+            granted: Callable[[], list] = granted_units,
+            summary: Callable[[], dict] = activation_pass) -> dict:
+    """One `units-status/v3` snapshot from one pass of `reader.read_all()`.
+
+    The markers are read before the states, so a grant written between the
+    two reads is missed for one period rather than shown beside a state from
+    before it. A unit whose start job is still queued just after the pass
+    reads inactive too; the next period shows it started.
+    """
+
+    found = granted()
+    last_pass = summary()
+    return units_snapshot(reader.read_all(), clock(), found, last_pass)
 
 
 def main(argv: Optional[Sequence[str]] = None, *, reader=None,

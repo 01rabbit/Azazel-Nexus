@@ -226,7 +226,7 @@ rehearsal create it by hand. It is not a grant and vanishes at reboot:
 ```sh
 sudo install -d -m 0755 -o root -g root /run/azazel-activation/granted
 sudo install -m 0644 -o root -g root /dev/null /run/azazel-activation/granted/azazel-mio-entryd.service
-sudo systemctl unmask azazel-mio-entryd.service && sudo systemctl daemon-reload
+sudo systemctl unmask --runtime azazel-mio-entryd.service && sudo systemctl daemon-reload
 sudo systemctl start --job-mode=ignore-requirements azazel-mio-entryd.service
 sudo ls -l /run/credentials/azazel-mio-entryd.service/
 ```
@@ -243,7 +243,7 @@ with the reasons from the last `mio.capability.transition`.
 ## 7. Clean up and restore
 
 ```sh
-sudo systemctl stop azazel-mio-entryd.service && sudo systemctl mask azazel-mio-entryd.service
+sudo systemctl stop azazel-mio-entryd.service && sudo systemctl mask --runtime azazel-mio-entryd.service
 sudo umount /data && sudo losetup -D
 sudo umount /etc/azazel/commissioning && sudo cryptsetup close azn-commissioning
 ```

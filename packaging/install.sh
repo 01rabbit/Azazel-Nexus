@@ -17,6 +17,11 @@
 # without the other fails CI, so the mandatory defaults in IMPLEMENTATION_SPEC
 # 3 cannot drift away from the installer that is supposed to apply them.
 set -eu
+# Every mode below is meant to be the declared one, not the caller's. `install
+# -d -m` and `install -m` already say so; the libexec wrappers' directory and
+# anything a helper creates follow the process umask, and a root shell at 077
+# left /usr/libexec/azazel at 0700 so that no unit could start (#525).
+umask 022
 
 HERE=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 REPO_ROOT=$(CDPATH= cd -- "$HERE/.." && pwd)
@@ -216,6 +221,18 @@ if ! RETIRED=$(python_fixed -IS "$REPO_ROOT/tools/retired_residue_live.py" $RETI
     exit 1
 fi
 
+# The commissioning mount must wait for the TPM unlock (ADR-0025): its
+# x-systemd.device-timeout may not be below the longest unlock measured on
+# this machine times two, or 300 s until three boots have been measured. A
+# host with no fstab line for /etc/azazel/commissioning has nothing to check.
+if ! MOUNT_TIMEOUT=$(python_fixed -IS "$REPO_ROOT/tools/commissioning_mount_timeout.py" check "$RETIRED_ROOT"); then
+    echo "refusing to install: $MOUNT_TIMEOUT" >&2
+    echo "Raise x-systemd.device-timeout= on the /etc/azazel/commissioning line of" >&2
+    echo "/etc/fstab (and the crypttab timeout with it), see" >&2
+    echo "docs/commissioning-storage-at-boot.md. Nothing was changed." >&2
+    exit 1
+fi
+
 UNIT_DIR="${DESTDIR:-}$UNIT_DIR"
 PRESET_DIR="${DESTDIR:-}$PRESET_DIR"
 LIBEXEC="${DESTDIR:-}$LIBEXEC"
@@ -290,6 +307,29 @@ else
     echo "ACCOUNT STAGE NOT EXECUTED: no account or group was created, and"
     echo "no directory was given an owner. The modes below are applied; the"
     echo "ownership the layout declares is not."
+fi
+
+# The staging check above imports the runtime as root, and root reads and
+# executes whatever the modes say. The units run as service accounts. A venv
+# built at umask 077 passes as root and fails every unit with 203/EXEC or an
+# ImportError (#525), so repeat the check as one of them now that it exists.
+# azui is in no supplementary group, and the venv and the wrappers are
+# root-owned, so what azui can reach every daemon account can reach.
+if [ "$WITH_ACCOUNTS" = yes ] && [ -z "${DESTDIR:-}" ]; then
+    if ! python_fixed -IS "$STAGER" --python "$PYTHON" \
+        --platform-profile "$INSTALL_PROFILE_ID" --verify-account azui; then
+        echo "refusing to install: the service accounts cannot run the runtime." >&2
+        echo "The Python environment behind $PYTHON and $LIBEXEC must be" >&2
+        echo "readable (and its directories searchable) by accounts other than" >&2
+        echo "root. An environment built under umask 077 is not: rebuild it" >&2
+        echo "under umask 022 (docs/debian-live-install.md). No directory or" >&2
+        echo "unit was installed; the accounts above were created." >&2
+        exit 1
+    fi
+else
+    echo "SERVICE ACCOUNT ACCESS NOT VERIFIED: without accounts on this host,"
+    echo "or with DESTDIR, nothing checked that the units' accounts can execute"
+    echo "the wrappers and import the runtime."
 fi
 
 # One declaration, two ways of applying it. The ownership is what needs root,
@@ -438,21 +478,58 @@ fi
 
 systemctl daemon-reload
 
-# Masked, not merely disabled. A disabled unit is one `systemctl start` away
-# from running; a masked one refuses until the activation controller unmasks
-# it, which it does only against a generation whose digest it just re-derived.
+# The governed units the controller never grants stay masked, not merely
+# disabled: a disabled unit is one `systemctl start` away from running. The
+# bootstrap path reads these links in /etc.
 systemctl mask azazel-commissiond.service
 systemctl mask azazel-auditd.service
-systemctl mask azazel-auditd-loop.service
 systemctl mask azazel-watchdog.service
-systemctl mask azazel-edge-core.service
-systemctl mask azazel-edge-gateway.service
-systemctl mask azazel-edge-probed.service
-systemctl mask azazel-incident-explaind.service
-systemctl mask azazel-edge-intaked.service
-systemctl mask azazel-mio-entryd.service
-systemctl mask azazel-mio-referenced.service
-systemctl mask azazel-knowledge-lited.service
+
+# The grantable units (ADR-0025). Each is enabled, so every boot queues its
+# start job, and that job runs only if this boot's pass wrote its grant
+# marker under /run (`ConditionPathExists=`) after `azazel-activated.service`
+# (`Requires=`, `After=`). Their masks are runtime masks, which end with the
+# boot: a persistent mask left by a withholding pass would give the next boot
+# no start job, and the controller holds no authority to start one.
+GRANTABLE_UNITS="azazel-auditd-loop.service azazel-edge-core.service azazel-edge-gateway.service azazel-edge-probed.service azazel-incident-explaind.service azazel-edge-intaked.service azazel-mio-entryd.service azazel-mio-referenced.service azazel-knowledge-lited.service"
+
+# An older build left persistent masks on them, which the controller (runtime
+# masks only) cannot lift. They are removed here and named in a note the next
+# pass records in the activation ledger. A link the operator placed by hand
+# looks the same and is removed too; the message below says so.
+unmasked=""
+for unit in $GRANTABLE_UNITS; do
+    link="/etc/systemd/system/$unit"
+    if [ -L "$link" ] && [ "$(readlink "$link")" = /dev/null ]; then
+        rm -f "$link"
+        unmasked="$unmasked $unit"
+    fi
+done
+if [ -n "$unmasked" ]; then
+    note=/var/lib/azazel/state/install-unmask.json
+    units_json=$(printf '"%s",' $unmasked)
+    umask 077
+    printf '{"schema":"azazel-install-unmask/v1","units":[%s]}\n' "${units_json%,}" > "$note.tmp"
+    umask 022
+    chown root:root "$note.tmp"
+    chmod 0600 "$note.tmp"
+    mv -f "$note.tmp" "$note"
+    systemctl daemon-reload
+    echo "Removed persistent masks an older build left on:$unmasked"
+    echo "The next activation pass records them. If you had masked any of"
+    echo "these yourself, mask it again with: systemctl mask --runtime <unit>"
+fi
+# A re-run in the same boot, or after a pass that withheld, finds the runtime
+# mask already there, and `systemctl enable` refuses a masked unit. Lift it
+# only for the enable and put it back at once: no start job is queued in
+# between, because only the boot transaction queues one.
+for unit in $GRANTABLE_UNITS; do
+    if [ "$(readlink "/run/systemd/system/$unit" 2>/dev/null)" = /dev/null ]; then
+        systemctl unmask --runtime "$unit"
+    fi
+    systemctl enable "$unit"
+    systemctl mask --runtime "$unit"
+done
 
 # Resolve this fixed rule name through tmpfiles configuration precedence so
 # administrator overrides are not bypassed. The vendor rule preserves existing

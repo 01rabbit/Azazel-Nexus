@@ -460,6 +460,10 @@
     "invalid": [
       "壊れている",
       "bad"
+    ],
+    "none_signed": [
+      "なし（署名済み）",
+      "info"
     ]
   },
   "reasons": {
@@ -531,6 +535,7 @@
     "capability_record_uncertain": "能力の記録が確定していない（記録の途中で読めなかった）",
     "unit_failed": "失敗した unit がある",
     "unit_state_unread": "状態を読めなかった unit がある",
+    "granted_not_started": "この起動で許可されたのに起動していない unit がある",
     "no_location_measured": "どの保存場所も測定できなかった",
     "no_resource_measured": "どの資源の値も読めなかった",
     "unparsable": "読めたが、決まった形式ではなかった",
@@ -632,6 +637,15 @@
     "free_bytes": "空き（root を含む）",
     "freshness": "鮮度",
     "generation": "世代",
+    "granted": "この起動で許可された unit（付与の印）",
+    "granted_not_started": "許可されたが起動していない unit",
+    "activation_pass": "この起動の活性化パス（台帳の写し）",
+    "summary": "要約",
+    "occurred_at": "実行時刻",
+    "ledger_sequence": "活性化台帳の記録番号",
+    "withheld_units": "保留した unit",
+    "missing_producers": "欠けた入力",
+    "failed_health_checks": "ok でなかった健康検査",
     "health": "健全性",
     "identity": "識別の扱い",
     "ifindex": "ifindex（interface 番号）",
@@ -749,7 +763,8 @@
     "promoted": "導入済み",
     "rollback_target": "戻し先の世代",
     "possibility": "メモリ区分ごとの profile（参考）",
-    "leaf": "読んだ写し（operator＝運用者用 leaf、ui＝UI 用コピー）"
+    "leaf": "読んだ写し（operator＝運用者用 leaf、ui＝UI 用コピー）",
+    "protected_ethernet": "保護側 Ethernet"
   },
   "texts": {
     "The recorded ceiling is not a grant or admission; provider admission remains closed.": "記録された上限は許可でも承認でもありません。provider admission は閉じたままです。",
@@ -810,6 +825,7 @@
       "check_uplink": "通信の経路を確認する（NOC 画面。必要ならネットワーク担当へ連絡）",
       "review_incidents_and_hand_off": "SOC 画面でインシデントを確認し、専門家へ引き継ぐ",
       "check_failed_units": "失敗している unit を確認する（RECOVERY 画面）",
+      "check_granted_not_started": "許可されたのに起動していない unit がある。端末で azazel-nexus status を確認し、運用文書の手順に沿って対処する（Nexus は unit を起動しない）",
       "enable_observers": "観測器（NOC・unit 状態）が有効化されていない。端末で次のコマンドを実行して有効化する",
       "check_unreadable_sources": "この画面で読めない情報源がある。端末で azazel-nexus status を確認し、必要なら install.sh を再実行する",
       "check_stale_sources": "古くなった情報源がある。書き手の daemon が止まっていないか確認する（その情報源の画面の詳細ビュー）",

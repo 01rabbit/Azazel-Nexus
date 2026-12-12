@@ -46,8 +46,64 @@ def read(topology, mode=lambda index: "ap" if index == 3 else "station"):
 def test_exact_bridge_members_with_ethernet_or_wireless_wan(topology):
     ports, _, _, devices = topology
     assert read(topology) == 4
-    (ports["upstream"] / "phy80211").symlink_to(devices)
+    (devices / "phy-upstream").mkdir()
+    (ports["upstream"] / "phy80211").symlink_to(devices / "phy-upstream")
     assert read(topology) == 4
+
+
+def test_refuses_one_radio_as_both_wan_station_and_protected_ap(topology):
+    """ADR-0026: the upstream station and the protected AP are different radios."""
+    ports, _, _, devices = topology
+    (ports["upstream"] / "phy80211").symlink_to(devices)
+    with pytest.raises(ValueError, match="commissioned gateway topology unavailable"):
+        read(topology)
+
+
+def _without_wired(topology):
+    ports, links, net, devices = topology
+    bridge = ports["br0"]
+    (bridge / "brif" / "wired").unlink()
+    (ports["wired"] / "master").unlink()
+    (ports["wired"] / "carrier").write_text("0")
+    return ports, links, net, devices
+
+
+def read_without_wired(topology, mode=lambda index: "ap" if index == 3 else "station"):
+    _, links, net, devices = topology
+    return read_gateway_topology("upstream", None, "radio", links,
+                                 net=net, devices=devices, interface_mode=mode)
+
+
+def test_a_signed_absent_wired_path_needs_br0_to_hold_the_ap_alone(topology):
+    """ADR-0026: with no protected Ethernet signed, br0 is the AP and nothing else."""
+    topology = _without_wired(topology)
+    assert read_without_wired(topology) == 4
+    ports, _, _, devices = topology
+    (devices / "phy-upstream").mkdir()
+    (ports["upstream"] / "phy80211").symlink_to(devices / "phy-upstream")
+    assert read_without_wired(topology) == 4
+
+
+def test_an_unsigned_wired_port_in_br0_is_a_changed_bridge(topology):
+    # The fixture's wired port is still a member: not signed, so refused.
+    with pytest.raises(ValueError, match="commissioned gateway topology unavailable"):
+        read_without_wired(topology)
+
+
+def test_a_signed_absent_wired_path_still_needs_wan_carrier_and_the_ap_mode(topology):
+    ports, _, _, _ = _without_wired(topology)
+    with pytest.raises(ValueError, match="commissioned gateway topology unavailable"):
+        read_without_wired(topology, mode=lambda _: "station")
+    (ports["upstream"] / "carrier").write_text("0")
+    with pytest.raises(ValueError, match="commissioned gateway topology unavailable"):
+        read_without_wired(topology)
+
+
+def test_a_signed_wired_path_still_needs_its_carrier(topology):
+    ports, _, _, _ = topology
+    (ports["wired"] / "carrier").write_text("0")
+    with pytest.raises(ValueError, match="commissioned gateway topology unavailable"):
+        read(topology)
 
 
 @pytest.mark.parametrize("condition", ["extra", "detached", "wan_enslaved", "bad_idx", "wrong_type", "ap_down"])

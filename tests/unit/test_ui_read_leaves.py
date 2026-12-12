@@ -758,3 +758,15 @@ def test_slow_ui_renders_binding_withhold_reason_and_recovery_in_native_card():
     assert 'unknown.id' in card and 'unknown.origin' in card and 'unknown.status' in card
     assert 'add(node, slowNode)' in card
     assert 'innerHTML' not in card
+
+
+def test_a_granted_unit_that_is_not_started_is_a_next_step_to_check_not_to_start():
+    """ADR-0025: the page points at the setup screen; it starts nothing."""
+    services = {"status": "degraded", "reason_code": "granted_not_started",
+                "granted_not_started": ["azazel-mio-entryd.service"]}
+    model = _model({"edge_loop": _loop([]), "noc": _noc(("usable", "none")),
+                    "services": services},
+                   observers={"noc": "enabled", "units": "enabled"})
+    items = model["summary"]["next"]["items"]
+    assert items[0] == {"code": "check_granted_not_started", "screen": "setup"}
+    assert "command" not in items[0]

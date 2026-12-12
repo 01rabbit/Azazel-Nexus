@@ -820,6 +820,7 @@ jobs:
             tests/unit/test_status_claims.py \
             tests/unit/test_platform_profile.py \
             tests/unit/test_runtime_proposal_export.py::test_gateway_wizard_and_proposal_export_produce_verified_evidence \
+            tests/unit/test_runtime_proposal_export.py::test_a_gateway_signed_without_protected_ethernet_exports_and_verifies \
             tests/unit/test_commissioning_fabric.py \
             tests/unit/test_inventory_fabric.py \
             tests/unit/test_fabric_tested_tuple.py \

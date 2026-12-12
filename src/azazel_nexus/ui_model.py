@@ -105,7 +105,7 @@ BASIS_KINDS = ("observed", "ai_inference", "edge_decision", "execution_result")
 #: The next steps, in the order they are listed.
 NEXT_CODES = (
     "read_model_unavailable", "check_uplink", "review_incidents_and_hand_off",
-    "check_failed_units", "enable_observers", "check_unreadable_sources",
+    "check_failed_units", "check_granted_not_started", "enable_observers", "check_unreadable_sources",
     "check_stale_sources", "continue_setup", "keep_monitoring",
 )
 
@@ -190,7 +190,9 @@ def project(view, *, origin: dict, served_at: str, setup=None,
             else:
                 model["sections"][name] = copied
         elif name in {"observation", "gateway_observation"}:
-            from .observation_status import MAX_READY_AGE_MS, read_public_section
+            from .observation_status import (
+                MAX_READY_AGE_MS, read_protected_ethernet, read_public_section,
+            )
 
             copied = read_public_section(sections[name])
             if copied is None:
@@ -199,6 +201,9 @@ def project(view, *, origin: dict, served_at: str, setup=None,
                 valid_for = sections[name].get("valid_for_ms")
                 if copied["available"] and type(valid_for) is int and 0 <= valid_for <= MAX_READY_AGE_MS:
                     copied["valid_for_ms"] = valid_for
+                protected_ethernet = read_protected_ethernet(sections[name])
+                if name == "gateway_observation" and protected_ethernet is not None:
+                    copied["protected_ethernet"] = protected_ethernet
                 model["sections"][name] = copied
         else:
             model["sections"][name] = _copy(sections[name])
@@ -500,6 +505,8 @@ def _next(model, answers) -> dict:
     services = _dict(model["sections"].get("services"))
     if services.get("reason_code") == "unit_failed":
         items.append({"code": "check_failed_units", "screen": "setup"})
+    elif services.get("reason_code") == "granted_not_started":
+        items.append({"code": "check_granted_not_started", "screen": "setup"})
     disabled = sorted(OBSERVER_TIMERS[name] for name, word in model["observers"].items()
                       if word == "not_enabled")
     if disabled:

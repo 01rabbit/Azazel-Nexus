@@ -449,3 +449,13 @@ def test_permission_denied_as_root_does_not_advise_running_as_root(monkeypatch, 
     assert "as root" not in observation.command
     monkeypatch.setattr(flow.os, "geteuid", lambda: 1000)
     assert "as root" in flow._permission_denied().command
+
+
+def test_a_runtime_unit_mask_is_observed_and_labelled(tmp_path, fixture_host):
+    """ADR-0025: a grantable unit's mask is a runtime link in /run."""
+    mask = tmp_path / "run/systemd/system/azazel-mio-entryd.service"
+    mask.parent.mkdir(parents=True)
+    mask.symlink_to("/dev/null")
+    fact = flow.collect(args(), now=NOW, root=tmp_path)["activation-units"]
+    assert fact.state is State.UNKNOWN
+    assert "observed masks: azazel-mio-entryd.service (runtime)" in fact.reason

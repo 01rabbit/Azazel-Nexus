@@ -106,7 +106,7 @@ so that an account that is not root reads what root would:
 | --- | --- | --- | --- |
 | `knowledge_status` | `az-knowledge-lited` writes `knowledge.status` as codes (`knowledge-status/v1`) after READY and every 30 s; its `freshness` is as of the write (`content_freshness_evaluated_at`) | `run/knowledge-status`, `2750 azknowledge:azazel-operator` | 150 s |
 | `mio_status` | `az-mio-entryd` writes the last **recorded** capability reading (`mio-status/v2`; an older build's `v1` is read until the first rewrite) at start, on each recorded change and every 60 s; the route ledger stays `0700` | `run/mio-status`, `2750 azmioentry:azazel-operator` | 300 s |
-| `services` | `azazel-units-observe.timer` runs `az-units-observe` (as `azprobe`, `AF_UNIX` only) every 30 s; it reads `LoadState`/`ActiveState`/`SubState` of the packaged services through a read-only reader (`units-status/v1`) | `run/units-status`, `2750 azprobe:azazel-operator` | 120 s |
+| `services` | `azazel-units-observe.timer` runs `az-units-observe` (as `azprobe`, `AF_UNIX` only) every 30 s; it reads `LoadState`/`ActiveState`/`SubState` of the packaged services through a read-only reader, which grant markers this boot's pass wrote, and the pass's summary (`units-status/v3`) | `run/units-status`, `2750 azprobe:azazel-operator` | 120 s |
 | `noc` | `azazel-noc-observe.timer` runs `az-noc-observe` (as `aznoc`, `AF_NETLINK AF_UNIX`, `IPAddressDeny=any`) every 60 s: the passive collection of `az-nexus-noc`, projected to counts and codes by ifindex (`noc-status/v1`, [NOC observation](noc-observation.md) §7a) | `run/noc-status`, `2750 aznoc:azazel-operator` | 300 s |
 | `storage` | `statvfs` at read time under fixed labels (`state_root`, `audit`, `edge_incidents`, `models`, `mission_data`); no path is reported | none | measured now |
 | `resources` | read at read time from world-readable host files: PSI (`/proc/pressure/{cpu,memory,io}`), `/proc/meminfo`, `/proc/loadavg`, AC and battery attributes, the `x86_pkg_temp` zone and the CPU throttle counters ([ADR-0020](adr/0020-resource-telemetry-at-read.md)); supplies by kind and index, no identity file, no ACPI zone, no RAPL; each group `measured` or `unknown` with `absent`, `permission_denied`, `unparsable` or `not_reported` | none | measured now |
@@ -285,9 +285,14 @@ then, and the checks below do not apply.
 
 1. **Unit state before the first reboot.** Two units are enabled and not
    started: `azazel-activated.service` and
-   `azazel-edge-probe-preflight.service`. Every governed unit is masked
-   (the `systemctl mask` lines of `install.sh`: the commissioning, audit,
-   watchdog, Edge, explainer, M.I.O. and Knowledge services).
+   `azazel-edge-probe-preflight.service`. The commissioning, audit and
+   watchdog services are masked persistently (the `systemctl mask` lines of
+   `install.sh`). The nine grantable units (the loop's audit writer, the
+   Edge, explainer, M.I.O. and Knowledge services) are enabled and masked
+   for this boot only (`systemctl mask --runtime`,
+   [ADR-0025](adr/0025-granted-units-start-after-withholding-boot.md)): from
+   the next boot on, each starts only when that boot's activation pass
+   writes its grant marker.
    The observer timers and `azazel-ui.socket` are neither enabled nor masked.
 
    ```sh
@@ -295,12 +300,14 @@ then, and the checks below do not apply.
    systemctl is-enabled azazel-mio-entryd.service azazel-knowledge-lited.service azazel-auditd.service
    ```
 
-   The first command prints `enabled` twice; the second prints `masked`
-   for each. `azazel-nexus setup` prints the controller, the core governed units, entryd
+   The first command prints `enabled` twice; the second prints
+   `masked-runtime` for the two grantable units and `masked` for auditd.
+   After the first reboot the grantable units read `enabled`, held by their
+   grant marker and `Requires=azazel-activated.service`. `azazel-nexus setup` prints the controller, the core governed units, entryd
    and Knowledge Lite in its `activation-units` step as a
    `systemctl status ... --no-pager` command (not the preflight); it
-   reads only unit files and `/dev/null` masks and never asks the service
-   manager.
+   reads only unit files and `/dev/null` masks (in `/etc`, and in `/run`
+   marked `(runtime)`) and never asks the service manager.
 
 2. **First boot: the controller's decision.** On the normal path the
    controller makes one pass and exits. The same `ExecStart` branches to the
@@ -340,7 +347,10 @@ then, and the checks below do not apply.
    `load_state: not-loaded` even when it is masked on disk, so `masked` is
    not guaranteed there. On a fresh snapshot the section is `degraded` /
    `unit_failed` when an observed unit is `failed` (this wins), otherwise
-   `unknown` / `unit_state_unread` when a unit could not be read. An old
+   `degraded` / `granted_not_started` when a unit this boot's pass granted
+   reads `inactive` (the one-shot probe excepted when its result is from
+   this boot), otherwise `unknown` / `unit_state_unread` when a unit
+   could not be read. An old
    snapshot is `stale` and keeps its last values; one that was never written
    is `unavailable`.
 
@@ -733,6 +743,50 @@ launchable.
   unit enabled by an earlier pass starts only if this boot's pass granted it
   again; otherwise systemd skips it (`unmet condition check`). Markers vanish
   at reboot and are recreated by every pass.
+- **Granted, not started.** `az-units-observe` also records which grant
+  markers it found (`units-status/v2` and later, `granted`). A unit that is granted
+  this boot and reads `inactive` is listed by `azazel-nexus status` under the
+  unit-states line as `granted, not started`, and the `services` section is
+  `degraded` / `granted_not_started`
+  ([ADR-0025](adr/0025-granted-units-start-after-withholding-boot.md)). The
+  boot queued no start job for it (it was not enabled, or a persistent mask
+  from an older build is still on it), or it was started and then stopped.
+  Check `systemctl is-enabled <unit>` and `ls -l /etc/systemd/system/<unit>`;
+  a granted unit starts at the next boot once it is enabled and carries no
+  persistent mask. Nexus starts nothing. Just after the pass, while the
+  boot's start job is still queued, one snapshot can show this; the next one
+  (30 s later) shows the unit running. `azazel-edge-probed.service` runs
+  once and exits, so it reads `inactive` after a good run too; it is not
+  listed when its result (`az-edge-probed`, probe contract v2) names this
+  boot, and is listed when there is no result from this boot.
+- **Why this boot's pass withheld.** After a pass has appended its
+  `activation.inputs_incomplete` record to the activation ledger, it writes
+  a copy of its decision to `/run/azazel-activation/last-pass` (root-owned
+  `0644`, fixed labels only;
+  [ADR-0027](adr/0027-status-shows-activation-decision.md)).
+  `az-units-observe` carries it into `units-status/v3`, and status shows it
+  under the unit-states line: when the pass ran, the ledger record's
+  sequence number, how many units it granted and withheld, each withheld
+  unit grouped by its reason label (for example `health_not_established`),
+  the health checks that were not `ok` (for example
+  `commissioning_mount_timeout`) and the producers that were missing. The
+  UI's unit map shows the same line. The ledger is the record and the
+  summary a copy for reading: a pass that fails to write it changes no
+  grant. When there is no summary, status says why: no pass completed in
+  this boot or a narrowing removed it, the file was refused, it is from
+  another boot, or this boot's id could not be read. To check the copy
+  against the record, find the row with that sequence number in
+  `/var/lib/azazel/state/activation.jsonl` (root only).
+- **Commissioning mount timeout.** The pass is unhealthy
+  (`commissioning_mount_timeout`) and grants nothing while the
+  `x-systemd.device-timeout=` of the `/etc/azazel/commissioning` fstab line is
+  below the measured TPM unlock time times two (300 s before three boots are
+  measured), and `install.sh` refuses for the same reason. A too-short
+  timeout fails the mount before the TPM unlocks and the pass withholds
+  everything anyway; the check names the cause instead. See
+  `sudo python3 -IS tools/commissioning_mount_timeout.py check /` and
+  [commissioning storage at boot](commissioning-storage-at-boot.md#device-timeout-and-the-measured-unlock)
+  for the measurement.
 - Read the result with `journalctl -b -u azazel-activated.service -o cat`
   (`granted=N`) and the last `activation.inputs_incomplete` entry of
   `/var/lib/azazel/state/activation.jsonl`: `missing_producers` lists only the

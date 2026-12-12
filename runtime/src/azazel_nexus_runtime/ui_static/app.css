@@ -1,27 +1,32 @@
-/* OBSIDIAN — Azazel-Nexus Operational Sustainment Console (ADR-0019, #523).
-   Tokens are specified in docs/obsidian/design.md. Brand (Wisteria) marks identity,
-   selection and focus only; state colours mark state only, and never alone: every
-   tone keeps its word and symbol, and its edge keeps its own line style.
-   No web font, no external resource, no inline style. */
+/* DOMINION — Azazel-Nexus Operational Sustainment Console (ADR-0019, #523).
+   Tokens are specified in docs/dominion/design.md. The brand (Indigo Navy ground,
+   Cyan mark) marks identity, selection and focus only; state colours mark state
+   only, and never alone: every tone keeps its word and symbol, and its edge keeps
+   its own line style. No web font, no external resource, no inline style. */
 
 :root {
   color-scheme: dark;
-  /* base palette (owner-specified) */
-  --obsidian: #0B0D12; --graphite: #1B202B; --wisteria: #A18DCD; --crimson: #D74949;
-  --amber: #E3B66F; --emerald: #4ADE80; --silver: #E5E7EB; --slate: #9CA3AF;
+  /* brand palette (owner-specified, 2026-12-12) */
+  --indigo-navy: #182E4C; --titanium: #C4C9CF; --carbon: #101820;
+  --cyan: #13C8E5; --amethyst: #7938D9; --hazard: #E9AF19;
+  /* state colours outside the brand palette (owner-specified, kept) */
+  --crimson: #D74949; --emerald: #4ADE80; --silver: #E5E7EB; --slate: #9CA3AF;
   /* surfaces */
-  --bg: var(--obsidian); --rail: #0E1117; --card: var(--graphite); --card-2: #222836; --line: #2A3140; --line-strong: #3A4356;
-  --control: #647089; /* control edges: 3.28:1 on graphite, 3.91:1 on obsidian */
-  --on-accent: var(--obsidian);
+  --bg: var(--carbon); --rail: var(--indigo-navy); --card: #18263A; --card-2: #1F3049; --line: #2A3B55; --line-strong: #3A5072;
+  --control: #6A7FA0; /* control edges: 3.74:1 on card, 4.39:1 on carbon */
+  --on-accent: var(--carbon);
   /* text */
-  --fg: var(--silver); --muted: var(--slate); --faint: var(--slate);
+  --fg: var(--titanium); --muted: var(--slate); --faint: var(--slate);
   /* brand and interaction */
-  --accent: var(--wisteria); --accent-bg: #241F33; --focus: #C9BCEB;
+  --accent: var(--cyan); --accent-bg: #10324A; --focus: #7FE3F2;
+  /* Amethyst is 2.45:1 on card: below 3:1, so it never carries meaning or text.
+     It appears only in the brand rule beside the mark. */
+  --brand-rule: linear-gradient(90deg, var(--cyan), var(--amethyst));
   /* state */
-  --ok: var(--emerald); --ok-bg: #0F241A; --warn: var(--amber); --warn-bg: #2A2316;
-  --bad: var(--crimson); --bad-ink: #E86A6A; /* crimson text on graphite is 3.83:1; ink 5.2:1 */ --bad-bg: #2E1517;
-  --unknown: #C3C8D2; --unknown-bg: #1F2430;
-  --info: #9DB4CC; --info-bg: #17202C; /* neutral steel: information is neither brand nor state */
+  --ok: var(--emerald); --ok-bg: #0F2A22; --warn: var(--hazard); --warn-bg: #2E2614;
+  --bad: var(--crimson); --bad-ink: #E86A6A; /* crimson text on card is 3.59:1; ink 4.87:1 */ --bad-bg: #2E1A20;
+  --unknown: #C3C8D2; --unknown-bg: #1F2A3A;
+  --info: #9DB4CC; --info-bg: #162436; /* neutral steel: information is neither brand nor state */
   /* data marks (measured quantities): neutral, never a state colour */
   --data: #9DB4CC; --data-2: #6F86A0; --grid: rgba(157, 180, 204, .06);
   --rail-w: 16rem;
@@ -55,10 +60,12 @@ code, .cmd { font-family: var(--mono); font-size: .88em; overflow-wrap: anywhere
 .sidebar { position: sticky; top: 0; align-self: start; height: 100vh; height: 100dvh; overflow-y: auto;
   display: flex; flex-direction: column; gap: 1.25rem; padding: 1.1rem .75rem 1rem;
   background: var(--rail); color: var(--fg); border-right: 1px solid var(--line); }
-.brand { display: flex; align-items: center; gap: .7rem; padding: 0 .5rem 1rem; border-bottom: 1px solid var(--line); }
-.brand-mark { flex: none; color: var(--wisteria); }
+.brand { position: relative; display: flex; align-items: center; gap: .7rem; padding: 0 .5rem 1rem; }
+/* The brand rule: Cyan into Amethyst, decoration under the mark only. */
+.brand::after { content: ""; position: absolute; left: .5rem; right: .5rem; bottom: 0; height: 2px; background: var(--brand-rule); }
+.brand-mark { flex: none; display: block; width: 40px; height: 40px; border-radius: 9px; }
 .brand-text { display: flex; flex-direction: column; min-width: 0; }
-.brand-name { font-family: var(--mono); font-weight: 700; font-size: .95rem; letter-spacing: .16em; color: var(--silver); }
+.brand-name { font-family: var(--mono); font-weight: 700; font-size: .95rem; letter-spacing: .16em; color: var(--titanium); }
 .brand-sub { font-size: .68rem; color: var(--slate); letter-spacing: .06em; }
 
 /* Navigation: five screens, SOC and NOC adjacent and equal. The English word is
@@ -71,8 +78,8 @@ code, .cmd { font-family: var(--mono); font-size: .88em; overflow-wrap: anywhere
 .tabs [role=tab] svg { flex: none; }
 .tabs [role=tab]:hover { background: var(--card); color: var(--silver); }
 .tabs [role=tab][aria-selected=true] { background: var(--accent-bg); color: var(--silver); font-weight: 700;
-  border-left-color: var(--wisteria); }
-.tabs [role=tab][aria-selected=true] svg { color: var(--wisteria); }
+  border-left-color: var(--accent); }
+.tabs [role=tab][aria-selected=true] svg { color: var(--accent); }
 #tab-soc { margin-top: .9rem; }
 #tab-sustainment { margin-top: .9rem; }
 
@@ -121,6 +128,7 @@ input[type=text] { min-height: 48px; padding: .5rem .75rem; border: 1px solid va
 .login { max-width: 40rem; margin: 3rem 0; }
 .login > * { max-width: 34rem; }
 .login h2 { font-size: 1.6rem; }
+.login-logo { display: block; width: 100%; max-width: 26rem; height: auto; margin: 0 0 1.5rem; border-radius: 8px; }
 .login form { display: flex; flex-wrap: wrap; gap: .6rem; align-items: center; margin-top: 1.25rem;
   padding: 1.25rem; background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); }
 .login label { width: 100%; font-weight: 700; }
@@ -176,7 +184,7 @@ input[type=text] { min-height: 48px; padding: .5rem .75rem; border: 1px solid va
 .cop-node.tone-bad { border-top-color: var(--bad); border-top-width: 5px; }
 .cop-node.tone-unknown { border-top-style: dashed; }
 .cop-node.tone-info { border-top-color: var(--info); }
-.cop > :nth-child(3) { min-height: 10rem; border-width: 1px; border-color: var(--wisteria); }
+.cop > :nth-child(3) { min-height: 10rem; border-width: 1px; border-color: var(--accent); }
 .cop-kicker { font-family: var(--mono); font-size: .68rem; font-weight: 700; letter-spacing: .14em; color: var(--faint); }
 .cop-name { font-size: 1.05rem; font-weight: 800; }
 .cop-node .badge { font-size: .8rem; }
@@ -281,7 +289,7 @@ input[type=text] { min-height: 48px; padding: .5rem .75rem; border: 1px solid va
 .track-card.wide .track { grid-template-columns: repeat(auto-fill, minmax(6.5rem, 1fr)); }
 .track-card.wide .seg-name { font-size: .74rem; }
 
-/* -- OBSIDIAN components --------------------------------------------------------- */
+/* -- DOMINION components --------------------------------------------------------- */
 [role=tabpanel] > h2 { font-size: 1.15rem; letter-spacing: .1em; padding-bottom: .6rem; border-bottom: 1px solid var(--line); }
 .kicker { font-family: var(--mono); font-size: .7rem; font-weight: 700; letter-spacing: .16em; color: var(--slate); }
 .dim { color: var(--slate); }
@@ -373,7 +381,7 @@ table.iface td.role { font-family: var(--mono); font-size: .78rem; color: var(--
 .badge .mark { margin-right: .35em; }
 .badge.tone-ok { color: var(--ok); background: var(--ok-bg); }
 .badge.tone-warn { color: var(--warn); background: var(--warn-bg); }
-.badge.tone-bad { color: var(--obsidian); background: var(--crimson); border-color: var(--crimson); } /* 4.57:1 */
+.badge.tone-bad { color: var(--carbon); background: var(--crimson); border-color: var(--crimson); } /* 4.57:1 */
 .badge.tone-unknown { color: var(--unknown); background: var(--unknown-bg); border-style: dashed; }
 .badge.tone-info { color: var(--info); background: var(--info-bg); }
 .badge .en { color: inherit; opacity: .8; font-weight: 500; font-size: .75rem; }
@@ -456,7 +464,7 @@ table.loc td.unit { font-family: var(--mono); font-size: .82rem; overflow-wrap: 
   .brand { padding: 0 .25rem .6rem; }
   .tabs { flex-direction: row; flex-wrap: wrap; gap: .35rem; }
   .tabs [role=tab] { width: auto; min-width: max-content; flex: 1 1 9rem; border-left: 0; border-bottom: 3px solid transparent; border-radius: var(--radius); justify-content: center; }
-  .tabs [role=tab][aria-selected=true] { border-bottom-color: var(--wisteria); }
+  .tabs [role=tab][aria-selected=true] { border-bottom-color: var(--accent); }
   #tab-soc, #tab-sustainment { margin-top: 0; }
   .tabs [role=tab][data-group], .tabs [role=tab][data-group]:first-child { margin-top: 0; }
   .tabs [role=tab][data-group]::before { content: none; }

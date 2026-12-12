@@ -208,7 +208,7 @@ azn-commissioning UUID=<commissioning-LUKS-UUID> none luks,tpm2-device=auto,head
 
 ```text
 # /etc/fstab
-/dev/mapper/azn-commissioning /etc/azazel/commissioning ext4 nodev,nosuid,noexec,nofail,x-systemd.device-timeout=60s,x-systemd.mount-timeout=30s 0 0
+/dev/mapper/azn-commissioning /etc/azazel/commissioning ext4 nodev,nosuid,noexec,nofail,x-systemd.device-timeout=300s,x-systemd.mount-timeout=30s 0 0
 ```
 
 For the same-volume secrets layout, create `secrets` **inside the mounted
@@ -238,6 +238,45 @@ keeps its failure from blocking activation. Use `findmnt --mountpoint`
 before commissioning writes its protected files. A later refusal of the
 dedicated mount also refuses the production evidence read, even if the
 underlying Debian root is itself encrypted.
+
+#### Device timeout and the measured unlock
+
+`x-systemd.device-timeout=` bounds how long the mount waits for the TPM
+unlock. When the unlock is slower, the mount fails, the activation pass
+finds no commissioning record and withholds every unit. A 60 s timeout did
+this on the pilot, whose unlock took 51–60 s
+([ADR-0025](adr/0025-granted-units-start-after-withholding-boot.md)).
+
+The minimum is the longest unlock measured on this machine times two,
+rounded up to a second; until three boots are measured it is 300 s.
+`install.sh` refuses to install, and the activation health check
+`commissioning_mount_timeout` fails (the pass grants nothing), while the
+configured timeout is below it. Without the option systemd waits 90 s,
+which counts as the configured value. A host with no fstab line for
+`/etc/azazel/commissioning` has nothing to check.
+
+Measure on three commissioning boots where the TPM unlocked the volume with
+no passphrase typed. After each boot, from the reviewed checkout or the
+extracted offline bundle:
+
+```sh
+sudo python3 -IS tools/commissioning_mount_timeout.py record
+sudo python3 -IS tools/commissioning_mount_timeout.py check /
+```
+
+`record` reads two monotonic timestamps from systemd (the start of the
+system manager and the moment `/dev/mapper/azn-commissioning` became
+active) and appends their difference, with the boot id, to
+`/etc/azazel/commissioning/unlock-time.json` (`azazel-commissioning-unlock/v1`,
+root `0644`, inside the volume). It refuses when the volume is not mounted,
+the device is not active this boot, or this boot was already measured. A
+typed passphrase makes the measurement longer, never shorter. `check`
+prints the configured timeout, the minimum and what it was derived from.
+
+The health check reads the record on every pass, because an unlock can slow
+later (firmware, TPM state). Re-measure after a firmware or TPM change by
+adding boots: the longest recorded unlock always counts. A locked boot
+shows the empty mount point, so the 300 s minimum applies to it.
 
 ### 6.3 Recovery and authorized updates
 

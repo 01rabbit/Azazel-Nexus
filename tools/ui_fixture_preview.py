@@ -84,7 +84,7 @@ def main(argv=None) -> int:
     if not 0 < args.port < 65536:
         parser.error("port out of range")
     sock = socket.create_server(("127.0.0.1", args.port), backlog=16)
-    with tempfile.TemporaryDirectory(prefix="obsidian-") as work:
+    with tempfile.TemporaryDirectory(prefix="dominion-") as work:
         fixture = scenario_fixture(args.scenario, Path(work))
         app = ui_serve.build_app(sock, fixture=fixture, login_file=args.login_file)
         app.static = checkout_static(ui_serve)

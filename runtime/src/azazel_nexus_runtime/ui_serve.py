@@ -136,6 +136,9 @@ STATIC_FILES = {
     "/static/app.js": ("app.js", "text/javascript; charset=utf-8"),
     "/static/app.css": ("app.css", "text/css; charset=utf-8"),
     "/static/labels.json": ("labels.json", "application/json; charset=utf-8"),
+    # The brand mark (also the favicon) and the logo on the login screen.
+    "/static/mark.png": ("mark.png", "image/png"),
+    "/static/logo.png": ("logo.png", "image/png"),
 }
 
 

@@ -60,7 +60,7 @@ def _copy_installer_tree(tmp_path: Path) -> Path:
     (root / "tools").mkdir()
     for name in ("install_profile_fields.py", "stage_runtime_entrypoints.py",
                  "provision_mission_read.py", "purge_mio_profile_copies.py",
-                 "retired_residue_live.py"):
+                 "retired_residue_live.py", "commissioning_mount_timeout.py"):
         shutil.copy2(REPO_ROOT / "tools" / name, root / "tools" / name)
     pin_reviewed_install_profile(root / "tools", tmp_path)
     shutil.copytree(REPO_ROOT / "src", root / "src")
@@ -101,7 +101,7 @@ def test_installer_respects_tmpfiles_override_precedence_without_starting_servic
     script = (PACKAGING / "install.sh").read_text()
     call = "systemd-tmpfiles --create azazel-nexus-bootstrap.conf"
     assert script.count(call) == 1
-    assert script.index("systemctl mask azazel-knowledge-lited.service") < script.index(call)
+    assert script.index('systemctl mask --runtime "$unit"') < script.index(call)
     assert script.index(call) < script.index("systemctl enable azazel-activated.service")
     assert "systemd-tmpfiles --create /" not in script
 

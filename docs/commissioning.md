@@ -82,7 +82,7 @@ and never by MAC address alone:
 | VID/PID or PCI vendor/device identity | adapter model |
 | serial number where the device exposes one | individual adapter |
 | driver and firmware version | behavior continuity |
-| wireless PHY identity where applicable | radio continuity |
+| wireless PHY identity where applicable: `radio:` and a digest of the radio's bus position, never the kernel's `phyN`, which changes with registration order ([#551](https://github.com/01rabbit/Azazel-Nexus/issues/551)) | radio continuity |
 | physical label recorded by the operator | human continuity |
 
 Matching rules are fail-closed:

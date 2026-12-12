@@ -13,7 +13,7 @@ from azazel_nexus.bootstrap_controller_once import bootstrap_controller_once
 from azazel_nexus.bootstrap_selection_store import load_bootstrap_selection
 from azazel_nexus.operator_trust import ApprovalRefused
 
-from .activation_markers import reset_grant_markers
+from .activation_markers import remove_pass_summary, reset_grant_markers
 from .bootstrap import BootstrapSupervisor, BootstrapResult
 from .bootstrap_inputs import (
     protected_bootstrap_inputs, protected_bootstrap_generation_admission,
@@ -85,6 +85,13 @@ def run_selected_bootstrap(selection, *, narrow):
                 print("az-activated could not remove grant markers before the "
                       "bootstrap claim", file=sys.stderr)
                 raise
+            try:
+                # Its pass summary goes with them (ADR-0027); a display
+                # copy, so a failure is reported and does not refuse.
+                remove_pass_summary()
+            except Exception:  # noqa: BLE001
+                print("az-activated could not remove the pass summary before the "
+                      "bootstrap claim", file=sys.stderr)
             with bootstrap_controller_once(guard) as retained_guard:
                 return _run_selected_locked(selection, narrow=narrow, guard=retained_guard)
         except BaseException as primary:
