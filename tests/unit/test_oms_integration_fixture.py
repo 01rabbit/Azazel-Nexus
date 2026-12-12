@@ -30,6 +30,14 @@ def test_offline_read_admission() -> None:
                        audit_ready=True, lookup=lambda scope, term: [])
         request = {"op": "memory.search", "term": "test"}
         assert advisory_view(reader, request, **options) == {"advisory_only": True, "results": []}
+        valid = dict(scope="mission-a", memory_id="00000000-0000-4000-8000-000000000000",
+                     revision=1, digest="a"*64, limitations=["scope-limited"], counterevidence=[])
+        def lookup(row):
+            return options | {"lookup": lambda s, t: [row]}
+        assert advisory_view(reader, request, **lookup(valid))["results"][0]["revision"] == 1
+        for invalid in ({"revision": True}, {"counterevidence": ["a"*64]*4}, {"limitations": ["injected"]}):
+            with pytest.raises(ValueError, match="untrusted"):
+                advisory_view(reader, request, **lookup(valid | invalid))
         for setting, error in [({"scopes": {}}, "UNAUTHORIZED"), ({"core_reserve_ok": False}, "RESOURCE_LIMIT"),
                                ({"admitted": False}, "OMS_DISABLED"), ({"audit_ready": False}, "AUDIT_UNAVAILABLE")]:
             assert advisory_view(reader, request, **(options | setting)) == {"error": error}

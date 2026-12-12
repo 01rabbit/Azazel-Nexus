@@ -84,7 +84,16 @@ def advisory_view(channel: socket.socket, request: dict, *, scopes: Mapping[int,
         raise ValueError("unbounded response")
     rows = []
     for row in refs:
-        if row["scope"] != scope or not re.fullmatch("[a-f0-9]{64}", row["digest"]):
+        limitations = row.get("limitations")
+        counter = row.get("counterevidence")
+        if (row.get("scope") != scope or not re.fullmatch("[a-f0-9]{64}", str(row.get("digest")))
+                or not re.fullmatch("[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}", str(row.get("memory_id")))
+                or type(row.get("revision")) is not int or not 1 <= row["revision"] < 2**60
+                or type(limitations) is not list or len(limitations) > 4
+                or any(item not in ("partial-coverage", "missing-evidence", "stale-copy", "scope-limited")
+                       for item in limitations)
+                or type(counter) is not list or len(counter) > 3
+                or any(not isinstance(item, str) or not re.fullmatch("[0-9a-f]{64}", item) for item in counter)):
             raise ValueError("untrusted result")
         rows.append({key: row[key] for key in ("memory_id", "revision", "digest", "limitations", "counterevidence")})
     return {"advisory_only": True, "results": rows}
