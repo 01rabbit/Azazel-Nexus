@@ -224,13 +224,15 @@ floor only narrows.
 replaying an older, validly signed revocation list cannot be detected until
 then: only the floor remembers which list was in force.
 
-Nexus recognizes the reviewed CPU filenames for Edge 0.1.0 and 0.2.0. An
-installed 0.2.0 archive or manifest selects that release, including when its
-companion file is missing. Gateway authorization requires 0.2.0 and a
+Nexus recognizes the reviewed CPU filenames for Edge 0.1.0 and 0.2.1. An
+installed 0.2.1 archive or manifest selects that release, including when its
+companion file is missing. Gateway authorization requires 0.2.1 and a
 configured issuer's detached signature over a manifest declaring
 `gateway_observation_v1`. Activation compares that manifest's archive and
 component measurements with the approved generation and installed files.
-After a recorded grant raises the floor to 0.2.0, the floor refuses 0.1.0.
+After a recorded grant raises the floor to 0.2.1, the floor refuses 0.1.0
+and 0.2.0. A floor already held at 0.2.0 accepts 0.2.1, because the floor
+only refuses a lower version or the same version with another digest.
 
 This is local trust: root can replace or delete any of these files. The
 protection is against a rewritten package directory and against replaying
