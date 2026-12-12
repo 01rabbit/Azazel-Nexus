@@ -38,6 +38,14 @@ GATEWAY_STATUS = Path("/run/azazel-gateway-observation/status.json")
 GATEWAY_SOURCE = GATEWAY_STATUS.parent / "source/acquisition.json"
 GATEWAY_SCHEMA = "azazel-nexus/observation-status/3"
 INTERVAL = 0.5
+#: Before the first READY the signed paths must hold the gateway topology
+#: without a break for SETTLE_NS. A topology that is not there yet (the
+#: upstream station still associating, or dropped once by a failed lease)
+#: restarts the count until SETTLE_DEADLINE_NS, inside the unit's 30-second
+#: startup budget (ADR-0017). An identity mismatch, an ambiguous match, a
+#: different link instance or a deleted link still refuses at once.
+SETTLE_NS = 5_000_000_000
+SETTLE_DEADLINE_NS = 20_000_000_000
 _RTMGRP_LINK = 1
 _RTM_DELLINK = 17
 _RTM_NEWLINK = 16
@@ -159,9 +167,13 @@ def resolve_indexes(ticket: Ticket) -> frozenset[int]:
 
 
 def resolve_gateway(ticket: Ticket) -> GatewayLinks:
+    links, snapshot = _resolved_links(ticket)
+    return _gateway_links(ticket, links, snapshot)
+
+
+def _gateway_links(ticket: Ticket, links, snapshot) -> GatewayLinks:
     from .gateway_topology import read_gateway_topology
 
-    links, snapshot = _resolved_links(ticket)
     if ticket.wired_signed:
         ((wan, wan_index), (wired, wired_index), (ap, ap_index)) = links
     else:
@@ -172,6 +184,42 @@ def resolve_gateway(ticket: Ticket) -> GatewayLinks:
     except (OSError, ValueError):
         raise WatchRefused("observation_identity_changed") from None
     return GatewayLinks(wan_index, wired_index, ap_index, bridge)
+
+
+def settle_gateway(ticket: Ticket, connection, *, clock=None) -> GatewayLinks:
+    """Wait, before any epoch opens, for the commissioned paths to settle.
+
+    Nothing has been admitted yet, so a topology that is still coming up is
+    not a loss: it is retried, never latched. The signed identities and their
+    link instances are fixed by the first resolution and checked on every
+    poll, so the wait cannot bind a different path. After the first READY the
+    ordinary rules apply unchanged: any drift withdraws for the whole boot.
+    """
+    clock = read_boottime_ns if clock is None else clock
+    started = clock()
+    instances, _ = _resolved_links(ticket)
+    selected = frozenset(index for _, index in instances)
+    candidate = None
+    stable_since = None
+    while True:
+        links, snapshot = _resolved_links(ticket)
+        if links != instances:
+            raise WatchRefused("observation_identity_changed")
+        try:
+            current = _gateway_links(ticket, links, snapshot)
+        except WatchRefused:
+            current = None
+        now = clock()
+        if current is None or current != candidate:
+            candidate = current
+            stable_since = None if current is None else now
+        elif now - stable_since >= SETTLE_NS:
+            return candidate
+        if now - started >= SETTLE_DEADLINE_NS:
+            raise WatchRefused("observation_identity_changed")
+        # A deleted signed link refuses here as after READY; flag changes are
+        # read again from the topology on the next poll.
+        check_events(connection, selected, INTERVAL)
 
 
 def check_events(connection: socket.socket, selected: frozenset[int], timeout: float,
@@ -296,7 +344,7 @@ def _observe(ticket: Ticket, boot_id: str, process_ticks: int, path: Path,
     with socket.socket(socket.AF_NETLINK, socket.SOCK_RAW, socket.NETLINK_ROUTE) as links:
         links.bind((0, _RTMGRP_LINK))
         unit = GATEWAY_UNIT if gateway else EDGE_UNIT
-        gateway_links = resolve_gateway(ticket) if gateway else None
+        gateway_links = settle_gateway(ticket, links) if gateway else None
         selected = gateway_links.selected() if gateway_links is not None else resolve_indexes(ticket)
         epoch = str(uuid.uuid4()) if gateway else None
         admitted = False
