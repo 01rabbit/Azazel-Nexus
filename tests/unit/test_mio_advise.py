@@ -4,6 +4,7 @@ import http.client
 import io
 import json
 import re
+import sys
 import urllib.error
 from pathlib import Path
 
@@ -12,6 +13,10 @@ import pytest
 pytest.importorskip("azazel_mio")
 
 from azazel_mio.playbook import compiled_model_response_schema  # noqa: E402
+
+REPO = Path(__file__).resolve().parents[2]
+if str(REPO) not in sys.path:  # `tools` is a package at the repository root, not installed
+    sys.path.insert(0, str(REPO))
 
 from tools import mio_advise  # noqa: E402
 from azazel_nexus.incident_explain import (  # noqa: E402
