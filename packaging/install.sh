@@ -233,6 +233,22 @@ if ! MOUNT_TIMEOUT=$(python_fixed -IS "$REPO_ROOT/tools/commissioning_mount_time
     exit 1
 fi
 
+# A firmware or Secure Boot database update that fwupd applies at the next
+# reboot changes PCR 7, and a commissioning volume bound to it then stays
+# locked: the activation pass grants nothing until the owner re-enrols the
+# TPM with the passphrase (the pilot, 2026-12-12). Warn only, on a live
+# install: whether and when to apply the update is the owner's decision,
+# and nothing here stops, disables or changes fwupd, crypttab or the TPM.
+if [ -z "${DESTDIR:-}" ] && [ "$WITH_SERVICE_MANAGER" = yes ]; then
+    if ! FIRMWARE=$(python_fixed -IS "$REPO_ROOT/tools/firmware_update_check.py" check /); then
+        echo "warning: $FIRMWARE" >&2
+        echo "The commissioning volume is bound to the TPM and fwupd reports an update" >&2
+        echo "waiting for a reboot (or its history could not be read). Before rebooting," >&2
+        echo "follow docs/operations.md, \"Firmware and Secure Boot updates on a TPM-bound" >&2
+        echo "node\". The install continues; nothing was changed." >&2
+    fi
+fi
+
 UNIT_DIR="${DESTDIR:-}$UNIT_DIR"
 PRESET_DIR="${DESTDIR:-}$PRESET_DIR"
 LIBEXEC="${DESTDIR:-}$LIBEXEC"

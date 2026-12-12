@@ -56,7 +56,9 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import Optional, TextIO
 
-from .commissioning_status import RECORD_REASONS, retained_inputs_status
+from .commissioning_status import (
+    LOCKED_VOLUME_HINT, RECORD_REASONS, commissioning_volume_locked, retained_inputs_status,
+)
 from .observation_status import REASON_CODES as OBSERVATION_REASONS
 from .operator import NextAction
 
@@ -1248,11 +1250,24 @@ def _guarded_section(build_section, now, reader: str = "operator") -> dict:
         return {"status": "unavailable", "reason_code": "internal_error"}
 
 
-def _next_actions(report, lab_host, terminal, commissioning_status, observation) -> list:
+def _volume_locked() -> bool:
+    try:
+        return commissioning_volume_locked()
+    except Exception:  # noqa: BLE001 - a hint, never a reason for status to fail
+        return False
+
+
+def _next_actions(report, lab_host, terminal, commissioning_status, observation,
+                  volume_locked=False) -> list:
     # Summaries that quote exception text or a path the view withholds.
     private = [text for text in (terminal.get("profile_reason"),
                                  *terminal.get("private_texts", ())) if text]
     next_actions = list(report.next_actions)
+    # First: while the volume is locked, every other commissioning line
+    # follows from it. Re-enrolment needs the owner's passphrase, so no
+    # command is offered.
+    if volume_locked:
+        next_actions.insert(0, NextAction(LOCKED_VOLUME_HINT))
     if observation.status == "commissioning_required":
         next_actions.append(NextAction("Review the commissioned observation role on the protected console."))
     elif commissioning_status == "absent":
@@ -1365,7 +1380,8 @@ def build(
         "resources": _guarded_section(_resources, now),
         "operator_view": _operator_view(report, mio_status, storage),
     }
-    sections["next_actions"] = _next_actions(report, lab_host, terminal, commissioning_status, observation)
+    sections["next_actions"] = _next_actions(report, lab_host, terminal, commissioning_status, observation,
+                                             volume_locked=_volume_locked())
     view = {
         "schema": SCHEMA,
         "as_of": (datetime.fromtimestamp(now, timezone.utc).isoformat().replace("+00:00", "Z")
