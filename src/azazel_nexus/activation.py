@@ -283,6 +283,35 @@ CORE_UNITS = (
         "azknowledge",
         "read-only Knowledge Lite service; import and repin use existing paths",
     ),
+    # The Edge-directed decoy (ADR-0029). Off by default (D8): granted only
+    # when the signed lease names each unit, and only on a node with a
+    # signed gateway path, like the gateway producer. EDGE_BASELINE, so a
+    # verified, launchable Edge is required too. None of them decides or
+    # enforces anything: Edge alone redirects (D2).
+    UnitDefinition(
+        "azazel-decoy-shape.service", UnitTier.EDGE_BASELINE, "azdecoyshape",
+        "decoy table and reply delay; marks only redirected flows' replies",
+    ),
+    UnitDefinition(
+        "azazel-decoy.service", UnitTier.EDGE_BASELINE, "azlure",
+        "decoy answering flows Edge redirected; records only, no network",
+    ),
+    UnitDefinition(
+        "azazel-wan-suricata.service", UnitTier.EDGE_BASELINE, "azwanids",
+        "WAN Suricata alerts that Edge reads; redirects nothing",
+    ),
+    UnitDefinition(
+        "azazel-decoy-evidence.service", UnitTier.EDGE_BASELINE, "azdecoyproof",
+        "decoy separation evidence for Edge; reads procfs only",
+    ),
+)
+
+#: The decoy's governed units (ADR-0029), which need a signed gateway path.
+DECOY_UNITS = (
+    "azazel-decoy-shape.service",
+    "azazel-decoy.service",
+    "azazel-wan-suricata.service",
+    "azazel-decoy-evidence.service",
 )
 
 
@@ -974,7 +1003,7 @@ class ActivationController:
             return None
 
         if definition.tier is UnitTier.EDGE_BASELINE:
-            if definition.name == "azazel-edge-gateway.service":
+            if definition.name == "azazel-edge-gateway.service" or definition.name in DECOY_UNITS:
                 evidence = self._commissioning_evidence
                 if (type(evidence) is not CommissioningEvidence
                         or evidence.gateway_topology is None

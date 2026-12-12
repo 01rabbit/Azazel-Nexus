@@ -30,7 +30,9 @@ from tools.offline_bundle import BundleRefused
 ROOT = Path(__file__).resolve().parents[2]
 LAB = "debian-13-aarch64-cp313"
 BASELINE = offline_bundle.BASELINE_TARGET
-NATIVE = ("pydantic-core", "pyyaml")
+NATIVE = ("pydantic-core", "pyyaml", "cffi")
+#: Native, stable ABI (`cp3X-abi3`): the decoy's SSH closure (ADR-0029).
+NATIVE_ABI3 = ("bcrypt", "cryptography", "pynacl")
 
 
 # -- the declared targets agree with the reviewed platform profiles ----------
@@ -113,7 +115,7 @@ def test_only_the_native_wheels_differ_between_the_locks():
     baseline, lab = _locks()
     for requirement in lab:
         name = requirement.partition("==")[0]
-        if name in NATIVE:
+        if name in NATIVE + NATIVE_ABI3:
             assert set(lab[requirement]).isdisjoint(baseline[requirement]), requirement
         else:
             assert lab[requirement] == baseline[requirement], requirement
@@ -130,6 +132,9 @@ def test_each_aarch64_lock_entry_names_one_file_that_fits_the_lab_target_only():
         assert offline_bundle.wheel_fits_target(filename, lab), filename
         if offline_bundle.canonical_name(parts["name"]) in NATIVE:
             assert "aarch64" in parts["plat"] and parts["abi"] == "cp313", filename
+            assert not offline_bundle.wheel_fits_target(filename, baseline), filename
+        elif offline_bundle.canonical_name(parts["name"]) in NATIVE_ABI3:
+            assert "aarch64" in parts["plat"] and parts["abi"] == "abi3", filename
             assert not offline_bundle.wheel_fits_target(filename, baseline), filename
         else:
             assert parts["plat"] == "any", filename
@@ -365,8 +370,11 @@ def test_the_container_record_is_a_lab_container_record_with_the_locked_hashes()
     # This historical container record predates the current MIO source build.
     # Preserve it as evidence for the earlier wheelhouse; it does not claim an
     # offline install rehearsal for the separately verified MIO candidate.
+    # The decoy's SSH closure (ADR-0029, 2026-12-12) came after it too.
     assert set(lock) - recorded == {
-        "azazel-fabric==0.10.0", "azazel-mio==0.1.0.dev20261108+gitguidance8"}
+        "azazel-fabric==0.10.0", "azazel-mio==0.1.0.dev20261108+gitguidance8",
+        "paramiko==5.1.0", "bcrypt==5.1.0", "cryptography==51.0.1", "cffi==2.1.1",
+        "pycparser==3.0", "pynacl==1.6.2", "invoke==3.0.3"}
     assert record["offline_container"]["install"]["observed_platform"] == {
         "platform_profile_id": "debian-13-arm64-cp313-lab", "purpose": "lab-software-verification"}
     refused = record["offline_container"]["production_uses_on_this_host"]["require_deployment_baseline"]

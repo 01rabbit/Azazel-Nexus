@@ -1,0 +1,239 @@
+"""`az-decoy-evidence`: Edge's decoy separation evidence, only while it holds.
+
+Edge refuses to redirect without a fresh separation record from this boot
+(the redirect policy's `decoy_separation_evidence_path`, at most ten
+minutes old). Every minute this writes `decoy_contract.EVIDENCE_FILE` only
+after it has seen, at that moment:
+
+- the shaping unit's WAN file (it exists only while that unit runs, and
+  only in this boot: it is under `/run`);
+- at least one process of the decoy account, and each such process in a
+  network namespace that holds the loopback interface and nothing else,
+  while the host's namespace (that of pid 1) holds the WAN interface;
+- the host's TCP table (pid 1's) listening on every decoy port.
+
+Otherwise it removes the file, so Edge refuses (fails closed).
+
+The narrowest read the check needs (D4): world-readable procfs only --
+`/proc/<pid>/status` to find the decoy's processes by uid,
+`/proc/<pid>/net/dev` for the interfaces of that process's namespace and of
+the host's, and `/proc/1/net/tcp`, `/proc/1/net/tcp6` for the listeners. It
+runs as `azdecoyproof` with no capability, no supplementary group, `AF_UNIX`
+only and `PrivateNetwork=yes`, and contacts nothing: the decoy's ports are
+checked in the listener table, not by connecting (the prototype connected;
+this unit has no internet address family, so it cannot).
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import pwd
+import signal
+import sys
+import tempfile
+import time
+from pathlib import Path
+from typing import Callable, Iterable, Optional
+
+from . import decoy_contract as contract
+
+__all__ = [
+    "PERIOD_SECONDS", "interfaces", "listening_ports", "processes_of",
+    "Observation", "observe", "evidence_record", "refresh", "main",
+]
+
+PERIOD_SECONDS = 60
+_LISTEN = "0A"
+_PROC = Path("/proc")
+_READ_LIMIT = 4 * 1024 * 1024
+
+
+def _read(path: Path) -> str:
+    with open(path, "rb") as stream:
+        data = stream.read(_READ_LIMIT + 1)
+    if len(data) > _READ_LIMIT:
+        raise OSError("too large")
+    return data.decode("ascii", "replace")
+
+
+def interfaces(net_dev: str) -> set[str]:
+    """Interface names in a `/proc/.../net/dev` table."""
+
+    names = set()
+    for line in net_dev.splitlines()[2:]:
+        name, separator, _ = line.partition(":")
+        if separator:
+            names.add(name.strip())
+    return names
+
+
+def listening_ports(*tables: str) -> set[int]:
+    """Local ports in LISTEN state in `/proc/net/tcp`-format tables."""
+
+    ports = set()
+    for table in tables:
+        for line in table.splitlines()[1:]:
+            fields = line.split()
+            if len(fields) < 4 or fields[3] != _LISTEN:
+                continue
+            _, _, port = fields[1].rpartition(":")
+            try:
+                ports.add(int(port, 16))
+            except ValueError:
+                continue
+    return ports
+
+
+def processes_of(uid: int, proc: Path = _PROC) -> list[int]:
+    """The pids whose real uid is `uid`."""
+
+    found = []
+    for name in os.listdir(proc):
+        if not name.isdigit():
+            continue
+        try:
+            status = _read(proc / name / "status")
+        except OSError:
+            continue
+        for line in status.splitlines():
+            if line.startswith("Uid:"):
+                fields = line.split()
+                if len(fields) > 1 and fields[1] == str(uid):
+                    found.append(int(name))
+                break
+    return sorted(found)
+
+
+class Observation:
+    """What one check saw, or the fixed reason it does not hold."""
+
+    def __init__(self, holds: bool, reason: str, wan: Optional[dict] = None):
+        self.holds = holds
+        self.reason = reason
+        self.wan = wan
+
+
+def observe(*, proc: Path = _PROC, wan_file: Path = Path(contract.WAN_FILE),
+            decoy_uid: Optional[int] = None) -> Observation:
+    try:
+        wan = json.loads(_read(wan_file))
+        interface = wan["interface"]
+        if type(interface) is not str or not interface:
+            raise ValueError
+    except (OSError, ValueError, KeyError, TypeError):
+        return Observation(False, "shape_not_ready")
+    try:
+        if decoy_uid is None:
+            decoy_uid = pwd.getpwnam(contract.DECOY_ACCOUNT).pw_uid
+        host = interfaces(_read(proc / "1" / "net" / "dev"))
+        pids = processes_of(decoy_uid, proc)
+        if not pids:
+            return Observation(False, "decoy_not_running")
+        for pid in pids:
+            if interfaces(_read(proc / str(pid) / "net" / "dev")) != {"lo"}:
+                return Observation(False, "decoy_not_separated")
+        tables = []
+        for name in ("tcp", "tcp6"):
+            try:
+                tables.append(_read(proc / "1" / "net" / name))
+            except FileNotFoundError:
+                continue
+        listening = listening_ports(*tables)
+    except (OSError, KeyError):
+        return Observation(False, "unreadable")
+    if interface not in host:
+        return Observation(False, "wan_not_in_host_namespace")
+    if not set(contract.DECOY_PORTS) <= listening:
+        return Observation(False, "decoy_ports_not_listening")
+    return Observation(True, "holds", wan)
+
+
+def evidence_record(wan: dict, boot_id: str, now: float) -> dict:
+    """Edge's `azazel-edge/decoy-separation/v1` record, as the prototype wrote it.
+
+    `ingress_path_check` reports the host listener table on the WAN side,
+    not a connection (see the module docstring).
+    """
+
+    ports = list(contract.DECOY_PORTS)
+    return {
+        "schema": contract.EVIDENCE_SCHEMA, "boot_id": boot_id, "observed_epoch": now,
+        "separation": "network_namespace", "decoy_ports": ports,
+        "ingress_interface": wan["interface"],
+        "ingress_path_check": {"result": "reachable", "checked_epoch": now,
+                               "via_interface": wan["interface"], "decoy_ports": ports},
+    }
+
+
+def _write(path: Path, record: dict) -> None:
+    fd, temporary = tempfile.mkstemp(dir=str(path.parent), prefix=".separation.")
+    try:
+        with os.fdopen(fd, "w", encoding="ascii") as stream:
+            json.dump(record, stream, sort_keys=True, separators=(",", ":"))
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.chmod(temporary, 0o644)
+        os.replace(temporary, path)
+    except BaseException:
+        try:
+            os.unlink(temporary)
+        except FileNotFoundError:
+            pass
+        raise
+
+
+def _withdraw(path: Path) -> None:
+    try:
+        os.unlink(path)
+    except FileNotFoundError:
+        pass
+
+
+def refresh(*, out: Path = Path(contract.EVIDENCE_FILE), clock: Callable[[], float] = time.time,
+            boot_id: Optional[Callable[[], str]] = None, **observe_args) -> str:
+    """One check; the evidence is written or withdrawn. The fixed reason."""
+
+    observation = observe(**observe_args)
+    if not observation.holds:
+        _withdraw(out)
+        return observation.reason
+    try:
+        current_boot = (boot_id or _boot_id)()
+        _write(out, evidence_record(observation.wan, current_boot, clock()))
+    except OSError:
+        _withdraw(out)
+        return "write_failed"
+    return "holds"
+
+
+def _boot_id() -> str:
+    return _read(Path("/proc/sys/kernel/random/boot_id")).strip()
+
+
+def main(argv: Optional[list[str]] = None, *, rounds: Optional[Iterable[int]] = None,
+         sleep: Callable[[float], None] = time.sleep) -> int:
+    if argv is None:
+        argv = sys.argv[1:]
+    if argv:
+        print("usage: az-decoy-evidence", file=sys.stderr)
+        return 2
+    stopping = []
+    signal.signal(signal.SIGTERM, lambda *_: stopping.append(1))
+    last = None
+    for _ in (rounds if rounds is not None else iter(int, 1)):
+        if stopping:
+            break
+        reason = refresh()
+        if reason != last:
+            print(f"az-decoy-evidence: {reason}", file=sys.stderr)
+            last = reason
+        if stopping:
+            break
+        sleep(PERIOD_SECONDS)
+    _withdraw(Path(contract.EVIDENCE_FILE))
+    return 0
+
+
+if __name__ == "__main__":  # pragma: no cover
+    raise SystemExit(main())

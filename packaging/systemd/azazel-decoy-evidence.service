@@ -1,0 +1,48 @@
+# Generated from azazel_nexus_runtime.hardening. Do not edit by hand:
+# tests/unit/test_runtime_hardening.py compares this file against what
+# the declaration renders, and a hand edit is a difference.
+#
+# Every minute, writes the separation evidence Edge requires before it redirects, only after it has seen the decoy's processes in a network namespace with loopback alone and the decoy ports listening on the host, and withdraws it otherwise.
+# It reads world-readable procfs only: no capability, no group, AF_UNIX only and PrivateNetwork=yes.
+
+[Unit]
+Description=Azazel-Nexus decoy separation evidence for Edge
+Documentation=https://github.com/01rabbit/Azazel-Nexus/blob/main/docs/deception.md
+After=azazel-activated.service
+After=azazel-decoy-shape.service
+ConditionPathExists=/run/azazel-activation/granted/azazel-decoy-evidence.service
+Requires=azazel-activated.service
+Requires=azazel-decoy-shape.service
+
+[Service]
+Type=simple
+User=azdecoyproof
+ExecStart=/usr/libexec/azazel/az-decoy-evidence
+RuntimeDirectory=azazel-decoy-evidence
+RuntimeDirectoryMode=0755
+PrivateNetwork=yes
+MemoryMax=48M
+TasksMax=4
+LimitNOFILE=64
+RestrictAddressFamilies=AF_UNIX
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictNamespaces=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+CapabilityBoundingSet=
+AmbientCapabilities=
+IPAddressDeny=any
+UMask=0027
+
+[Install]
+WantedBy=multi-user.target
