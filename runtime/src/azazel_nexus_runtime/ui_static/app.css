@@ -69,7 +69,8 @@ code, .cmd { font-family: var(--mono); font-size: .88em; overflow-wrap: anywhere
 .brand-mark { flex: none; display: block; width: 40px; height: 40px; border-radius: 9px; }
 /* The full logo sits above the name in the rail; the square mark stays the favicon. */
 .sidebar .brand { flex-direction: column; align-items: center; gap: .35rem; text-align: center; }
-.brand-logo { flex: none; display: block; width: 100%; max-width: 13rem; height: auto; }
+.brand-logo { flex: none; display: block; width: 100%; max-width: 10.5rem; height: auto; }
+.sidebar .brand-sub { font-weight: 700; font-size: .74rem; color: var(--titanium); }
 .brand-text { display: flex; flex-direction: column; min-width: 0; }
 .brand-name { font-family: var(--mono); font-weight: 700; font-size: .95rem; letter-spacing: .16em; color: var(--titanium); }
 .brand-sub { font-size: .68rem; color: var(--slate); letter-spacing: .06em; }
