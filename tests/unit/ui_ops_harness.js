@@ -1,4 +1,4 @@
-// Drives the real app.js through the console's operations (ADR-0028 D6 a, D6 b, D7) against a
+// Drives the real app.js through the console's operations (ADR-0028 D6 a, D6 b, D6 c, D7) against a
 // stub DOM and a scripted fetch. Prints one JSON object of named checks (true = held).
 // Usage: node ui_ops_harness.js app.js labels.json model.json
 const fs = require("fs"), vm = require("vm");
@@ -46,7 +46,7 @@ const findAll = (n, f, out = []) => { if (f(n)) out.push(n); n.children.forEach(
 const buttons = (n, caption) => findAll(panel(n), x => x.tag === "button" && x.textContent === caption);
 const press = b => b.ls.click();
 const opsCalls = () => calls.filter(c => c.path.indexOf("/api/ops/") === 0);
-const allText = () => ["integrated", "soc", "noc", "loop", "sustainment", "recovery"].map(n => panel(n).textContent).join("\n");
+const allText = () => ["integrated", "soc", "noc", "loop", "sustainment", "recovery", "mio"].map(n => panel(n).textContent).join("\n");
 const ok = b => ({ status: 200, body: b });
 const SENT = LABELS.ops.results;
 
@@ -81,7 +81,7 @@ async function boot(kind) {
 const res = {};
 (async () => {
   const mode = process.env.MODE || "live";
-  ["integrated", "soc", "noc", "loop", "sustainment", "recovery"].forEach(n => { doc.getElementById("tab-" + n); doc.getElementById("panel-" + n); });
+  ["integrated", "soc", "noc", "loop", "sustainment", "recovery", "mio"].forEach(n => { doc.getElementById("tab-" + n); doc.getElementById("panel-" + n); });
   if (mode === "live") {
     await boot("live");
     res.screens_render = !/この画面を表示できません/.test(allText());
@@ -308,7 +308,7 @@ const res = {};
     await advance(30000);
     timers = [];
     Object.keys(nodes).forEach(k => { delete nodes[k]; });
-    ["integrated", "soc", "noc", "loop", "sustainment", "recovery"].forEach(n => { doc.getElementById("tab-" + n); doc.getElementById("panel-" + n); });
+    ["integrated", "soc", "noc", "loop", "sustainment", "recovery", "mio"].forEach(n => { doc.getElementById("tab-" + n); doc.getElementById("panel-" + n); });
     vm.runInContext(fs.readFileSync(jsPath, "utf8"), sandbox);
     listeners.DOMContentLoaded(); await flush();
     res.reload_restores_bar = !panel("loop").hidden && bar().hidden === false && /残り 2分(2[5-9]|30)秒/.test(bar().textContent) &&
@@ -506,11 +506,104 @@ const res = {};
     doc.getElementById("tab-noc").ls.click(); await flush();
     res.no_card_when_nothing_needed = !card();
     res.never_logged = said.length === 0 && !/[0-9a-f]{128}/.test(allText());
+  } else if (mode === "mio") {
+    // M.I.O. settings (D6 c, D7) against a scripted az-opsd: one press and one confirmation.
+    await boot("live");
+    const A = "a".repeat(64), B = "b".repeat(64);
+    const srv = { settings: null, granted: false, pins: [{ name: "qwen3.5:2b", digest: A }, { name: "qwen3:1.7b", digest: B }] };
+    let fresh = true;
+    const effective = () => !srv.settings ? { route: "local", models: srv.pins.map(p => p.name), reason: null }
+      : srv.settings.route === "none" ? { route: "none", models: [], reason: "model_off_by_operator" }
+      : { route: "local", models: srv.settings.models, reason: null };
+    routes["/api/ops/mio-settings"] = () => ok({ code: "mio_settings_read", message: SENT.mio_settings_read, data: {
+      pins: { state: "loaded", models: srv.pins },
+      settings: srv.settings ? Object.assign({ state: "loaded" }, srv.settings) : { state: "absent", route: null, models: [] },
+      effective: effective(), allowed_models: ["qwen3.5:2b", "qwen3:1.7b"], advice_unit: srv.granted ? "granted" : "not_granted",
+      model_host: "not_in_this_build", external: "not_available" } });
+    routes["/api/ops/mio-settings-set"] = o => {
+      if (!fresh) { return { status: 403, body: { code: "login_again", message: SENT.login_again } }; }
+      const b = JSON.parse(o.body); srv.settings = { route: b.route, models: b.models };
+      return ok({ code: "mio_settings_saved", message: SENT.mio_settings_saved, request_id: "r40", data: { settings: srv.settings } }); };
+    routes["/api/ops/records"] = () => ok(RECORDS);
+    doc.getElementById("tab-mio").ls.click(); await flush();
+    const P = () => panel("mio");
+    const btn = caption => findAll(P(), x => x.tag === "button" && x.textContent === caption);
+    const radio = v => findAll(P(), x => x.tag === "input" && x.type === "radio" && x.value === v)[0];
+    const box = name => findAll(P(), x => x.tag === "input" && x.type === "checkbox" && x.dataset.focusKey === "mio-model-" + name)[0];
+    const earlier = name => findAll(findAll(P(), x => x.tag === "li" && /\bmio-model\b/.test(x.className) &&
+      findAll(x, y => y.className === "mio-name" && y.textContent === name).length)[0], x => x.tag === "button" && x.textContent === "先に試す")[0];
+    const posts = () => calls.filter(c => c.path === "/api/ops/mio-settings-set" && c.method === "POST");
+    res.own_screen_with_hash = !P().hidden && loc.hash === "#mio" && /M\.I\.O\. 設定/.test(P().textContent);
+    res.state_read_on_entering = calls.some(c => c.path === "/api/ops/mio-settings" && c.method === "GET");
+    res.state_card_says_unit_and_host_not_granted = /動かす許可が出ていません/.test(P().textContent) &&
+      /この版にはまだありません/.test(P().textContent) && /HG-05/.test(P().textContent) && /M\.I\.O\. 助言のユニットは動いていません/.test(P().textContent);
+    res.state_card_says_what_is_used_next = /qwen3\.5:2b → qwen3:1\.7b の順に試す/.test(P().textContent) && /sha256:aaaaaaaaaaaa/.test(P().textContent);
+    res.edge_alone_decides_said = /判断と遮断は Edge だけが行います/.test(P().textContent);
+    res.external_shown_and_disabled = !!radio("external") && radio("external").disabled === true &&
+      /外部の AI（使う許可の仕組みができるまで選べません）/.test(P().textContent);
+    res.form_preset_to_what_is_used = radio("local").checked === true && radio("none").checked === false &&
+      box("qwen3.5:2b").checked === true && box("qwen3:1.7b").checked === true;
+    res.apply_disabled_until_a_change = btn("反映").length === 1 && btn("反映")[0].disabled === true && btn("今の設定に戻す")[0].disabled === true;
+    radio("external").ls.change(); await flush();
+    res.external_cannot_be_picked = radio("local").checked === true && radio("external").checked === false;
+    // A change, then 今の設定に戻す: back to what is used, nothing sent.
+    radio("none").ls.change(); await flush();
+    res.change_said_not_applied = /変更はまだ反映していません/.test(P().textContent) && btn("反映")[0].disabled === false &&
+      box("qwen3.5:2b").disabled === true;
+    press(btn("今の設定に戻す")[0]); await flush();
+    res.reset_returns_to_current = radio("local").checked === true && btn("反映")[0].disabled === true && posts().length === 0;
+    // Order: qwen3:1.7b first.
+    press(earlier("qwen3:1.7b")); await flush();
+    const orders = findAll(P(), x => x.className === "mio-order").map(x => x.textContent).join(",");
+    res.reorder_moves_the_model = orders === "1.,2." && findAll(P(), x => x.className === "mio-name")[0].textContent === "qwen3:1.7b";
+    // No model ticked: apply stays off and says why.
+    box("qwen3:1.7b").ls.change(); await flush(); box("qwen3.5:2b").ls.change(); await flush();
+    res.local_needs_one_model = btn("反映")[0].disabled === true && /モデルを 1 つ以上選んでください/.test(P().textContent);
+    box("qwen3:1.7b").ls.change(); await flush(); box("qwen3.5:2b").ls.change(); await flush();
+    // 反映: one press opens one confirmation and sends nothing.
+    press(btn("反映")[0]); await flush();
+    const ask = findAll(P(), x => x.className === "op-ask")[0];
+    res.first_press_sends_nothing = posts().length === 0;
+    res.confirmation_says_change_and_undo = !!ask && /「端末内モデル（qwen3\.5:2b → qwen3:1\.7b の順に試す）」から「端末内モデル（qwen3:1\.7b → qwen3\.5:2b の順に試す）」に変えます/.test(ask.textContent) &&
+      /元に戻すときは/.test(ask.textContent) && /Edge だけ/.test(ask.textContent);
+    res.no_typed_word = findAll(P(), x => x.tag === "input" && x.type !== "radio" && x.type !== "checkbox").length === 0;
+    await advance(5000);
+    res.confirmation_survives_repaint = btn("反映する").length === 1;
+    // An old login: the one sentence, nothing saved, the same button again.
+    fresh = false;
+    press(btn("反映する")[0]); await flush();
+    res.login_again_sentence = P().textContent.indexOf(SENT.login_again) >= 0 && srv.settings === null && btn("反映").length === 1 &&
+      btn("反映")[0].disabled === false;
+    fresh = true;
+    press(btn("反映")[0]); await flush();
+    press(btn("反映する")[0]); await flush();
+    const sent = posts();
+    res.one_post_with_csrf_route_and_order = sent.length === 2 && sent[1].csrf === "c" &&
+      sent[1].body === JSON.stringify({ route: "local", models: ["qwen3:1.7b", "qwen3.5:2b"] }) && !/digest/.test(sent[1].body);
+    res.saved_sentence_and_state_reread = P().textContent.indexOf(SENT.mio_settings_saved) >= 0 &&
+      /この画面で反映した設定（端末内モデル（qwen3:1\.7b → qwen3\.5:2b の順に試す））/.test(P().textContent) &&
+      btn("反映")[0].disabled === true && calls.some(c => c.path === "/api/ops/records");
+    // モデルなし: one press, one confirmation, one POST with no model.
+    radio("none").ls.change(); await flush();
+    press(btn("反映")[0]); await flush();
+    res.none_confirmation = /「モデルなし」に変えます/.test(findAll(P(), x => x.className === "op-ask")[0].textContent);
+    press(btn("反映する")[0]); await flush();
+    res.none_one_post = posts().length === 3 && posts()[2].body === JSON.stringify({ route: "none", models: [] }) &&
+      /運用者が「モデルなし」を選んでいる/.test(P().textContent);
+    // やめる sends nothing.
+    radio("local").ls.change(); await flush();
+    press(btn("反映")[0]); await flush(); press(btn("やめる")[0]); await flush();
+    res.cancel_sends_nothing = posts().length === 3 && btn("反映する").length === 0;
+    // Granted: the warning goes.
+    srv.granted = true;
+    doc.getElementById("tab-soc").ls.click(); await flush(); doc.getElementById("tab-mio").ls.click(); await flush();
+    res.granted_said = /今回の起動で動かす許可が出ています/.test(P().textContent) && !/M\.I\.O\. 助言のユニットは動いていません/.test(P().textContent);
+    res.never_logged = said.length === 0;
   } else if (mode === "demo") {
     await boot("fixture");
     const demo = () => ({ status: 409, body: { code: "demo_no_operations", message: SENT.demo_no_operations } });
     routes["/api/ops/service-restart"] = demo; routes["/api/ops/ap-details"] = demo; routes["/api/ops/records"] = demo;
-    routes["/api/ops/net-state"] = demo; routes["/api/ops/bw-state"] = demo;
+    routes["/api/ops/net-state"] = demo; routes["/api/ops/bw-state"] = demo; routes["/api/ops/mio-settings"] = demo;
     press(buttons("sustainment", "再起動")[0]); await flush();
     press(buttons("sustainment", "再起動する")[0]); await flush();
     const viewsBefore = calls.filter(c => c.path === "/api/view").length;
@@ -533,6 +626,10 @@ const res = {};
     res.demo_never_shows_the_bar = doc.getElementById("net-bar").hidden !== false && doc.getElementById("net-bar").textContent === "";
     doc.getElementById("tab-recovery").ls.click(); await flush();
     res.demo_records_sentence = panel("recovery").textContent.indexOf(SENT.demo_no_operations) >= 0;
+    doc.getElementById("tab-mio").ls.click(); await flush();
+    res.demo_mio_sentence_only = panel("mio").textContent.indexOf(SENT.demo_no_operations) >= 0 &&
+      findAll(panel("mio"), x => x.tag === "input" || x.tag === "button").length === 0 &&
+      calls.filter(c => c.path === "/api/ops/mio-settings-set").length === 0;
   }
   process.stdout.write(JSON.stringify(res) + "\n");
 })().catch(e => { process.stdout.write(JSON.stringify({ harness_error: String(e && e.stack || e) }) + "\n"); });

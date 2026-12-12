@@ -725,7 +725,7 @@ is decided (below).
   supplementary group, `CAP_NET_ADMIN` only (bounding and ambient, for the
   network roles), `AF_UNIX AF_NETLINK` only, the host's network namespace
   (no `PrivateNetwork=`, which would hide the interfaces), `IPAddressDeny=any`,
-  writing only `/var/lib/azazel/state/ops` (pinned by
+  writing only `/var/lib/azazel/state/ops` and, optionally, the M.I.O. settings leaf `/var/lib/azazel/state/mio-settings` (pinned by
   `hardening._check_ops_unit`; no other unit may hold `CAP_NET_ADMIN`). It is not governed and not enabled by the
   installer; `systemctl enable --now azazel-opsd.socket` makes it available,
   and systemd starts it at boot (the socket wants it, for the bandwidth
@@ -734,7 +734,8 @@ is decided (below).
 - **Verbs.** A fixed table: `service.restart`, `ap.details`, the read-only
   `records.recent`, `net.state`, `net.plan`, `net.apply`, `net.confirm`,
   `net.rollback`, `recommission.state`, `.start`, `.next`, `.payload`,
-  `.cancel`, and `bw.state`, `bw.set`. Each validates its arguments; there is no shell and no
+  `.cancel`, `bw.state`, `bw.set`, and `mio.settings.state`,
+  `mio.settings.set`. Each validates its arguments; there is no shell and no
   free-form command or path.
 - **Service restart.** One unit from `ops_contract.RESTARTABLE_UNITS`: the
   intake, the explainer, Knowledge Lite, the M.I.O. entry and reference
@@ -852,6 +853,19 @@ is decided (below).
   signature (not the signature) and the helper's answer; `verify` records the
   granted count and the withheld units with their reasons from the pass
   summary.
+- **M.I.O. settings** (D6 c, `ops_mio`, unblocked by ADR-0030).
+  `mio.settings.set` (fresh login) writes
+  `/var/lib/azazel/state/mio-settings/settings.json` (`azops`, 0640, in a
+  setgid `azops:azmioadvice 2750` directory the installer creates; `az-opsd`
+  has it as an optional write path): route `local` with one or two models the
+  root-owned pin file names, in the order to try them, or route `none`. It
+  carries no digest. The external route, a model the pins do not name, and
+  `local` without a loadable pin file are refused before anything is
+  written; the result record keeps the setting before and after. `az-opsd`
+  stays `azops` and cannot write the pin file. `mio.settings.state` (read-only,
+  not recorded) also reports whether this boot granted
+  `azazel-mio-advised.service` (its grant marker). See
+  [M.I.O. advice](mio-advice.md#the-operators-settings-adr-0028-d6-c).
 - **Nexus decides nothing.** The roles are exactly what the operator chose;
   nothing is proposed from an alert or another record, and the ruleset is a
   fixed template (CONTRIBUTING.md).

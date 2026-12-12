@@ -750,7 +750,7 @@ def test_the_page_script_writes_text_only():
         "/api/ops/net-state", "/api/ops/net-plan", "/api/ops/net-apply", "/api/ops/net-confirm",
         "/api/ops/net-rollback", "/api/ops/bw-state", "/api/ops/bw-set", "/api/ops/recommission-state", "/api/ops/recommission-start",
         "/api/ops/recommission-next", "/api/ops/recommission-payload",
-        "/api/ops/recommission-cancel"}
+        "/api/ops/recommission-cancel", "/api/ops/mio-settings", "/api/ops/mio-settings-set"}
 
 
 def test_the_page_has_no_inline_code_style_or_outside_resource():

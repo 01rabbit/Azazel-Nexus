@@ -57,6 +57,38 @@ This build ships no model host: that is ADR-0030's third slice (Ollama
 `v0.40.22`, pinned by digest, from the offline bundle), granted on the pilot
 only after HG-05 is measured.
 
+### The operator's settings (ADR-0028 D6 c)
+
+The console's M.I.O. 設定 screen lets an operator narrow the pins, never widen
+them. The operations service (`az-opsd`, account `azops`, not root) writes
+`/var/lib/azazel/state/mio-settings/settings.json`:
+
+```json
+{"schema": "azazel-nexus/mio-advice-settings/v1",
+ "route": "local", "models": ["qwen3:1.7b", "qwen3.5:2b"]}
+```
+
+`route` is `local` (one or two allowlisted models, each once, in the order to
+try them) or `none` (`models` empty). There is no digest field and no
+external route. Before each incident the unit reads the pins first and then
+the settings (`mio_model_settings.narrow`):
+
+| Pins | Settings | The unit uses |
+| --- | --- | --- |
+| absent or refused | anything | no model (`no_model_pins`, `model_pins_refused`); the settings are not read |
+| loaded | absent | the pins as they are |
+| loaded | `local`, models the pins name | those models in the operator's order, each with the pin file's digest |
+| loaded | `none` | no model (`model_off_by_operator`); the host is not asked |
+| loaded | refused, or naming a model the pins do not | no model (`model_settings_refused`); the host is not asked |
+
+A settings file is refused when it is not a regular file owned by `azops`
+(never root), when its group may write it or others may read, write or run
+it (`0640` and narrower are accepted), when it is a link, larger than 1 KiB,
+malformed, of another schema, or naming a model outside the allowlist or the
+pins. Settings that no longer fit changed pins are refused whole rather than
+partly used. The status snapshot's `model_pins` word is unchanged; the reason
+is in each advice record's fallback reason.
+
 ## The loop protocol
 
 `azazel_nexus.loop_protocol` names every record class that may cross between
@@ -86,6 +118,7 @@ the record's canonical digest (Fabric's `canonical_mio_json`).
 | `/var/lib/azazel/run/ui-read/mio-advice/status.json` | `azmioadvice:azui`, 2750 | the console's byte-identical copy ([ADR-0007](adr/0007-ui-read-leaves.md)) |
 | `/var/lib/azazel/run/incident-recent-advice/recent.json` | `azexplain:azincident-recent`, 2750 | the explainer's copy of its recent snapshot, written beside the operator's (0640) |
 | `/etc/azazel/mio-advice/` | root, 0755 | the pin file, when an operator places one |
+| `/var/lib/azazel/state/mio-settings/` | `azops:azmioadvice`, 2750 | the operator's settings (`settings.json`, 0640), written only by `az-opsd`; read by this unit through its own group |
 
 A `mio.advice` event (`azazel-nexus/mio-advice/v1`) carries `label:
 advice-only`, `authority: none`, the display label 「AI 助言（M.I.O. 経由・端末内モデル・未検証）」

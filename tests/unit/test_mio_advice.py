@@ -177,7 +177,7 @@ ALLOWED_PRODUCT_IMPORTS = {
     "azazel_nexus.audit", "azazel_nexus.incident_explain", "azazel_nexus.lite_import",
     "azazel_nexus.loop_protocol", "azazel_nexus.mio_advice", "azazel_nexus.mio_advice_ledger",
     ".mio_model_transport", ".runtime_paths", ".knowledge_client", ".mio_advice_store",
-    ".status_snapshot",
+    ".status_snapshot", ".mio_model_settings",
 }
 
 
@@ -192,7 +192,7 @@ def _imports(path: Path) -> set:
 
 
 @pytest.mark.parametrize("name", ["mio_advised.py", "mio_model_transport.py",
-                                  "mio_advice_store.py"])
+                                  "mio_advice_store.py", "mio_model_settings.py"])
 def test_the_advice_unit_reaches_no_edge_intake_ops_or_enforcement_module(name):
     imports = _imports(RUNTIME / name)
     product = {i for i in imports if i.startswith(("azazel_nexus", "."))}

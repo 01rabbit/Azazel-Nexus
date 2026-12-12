@@ -446,6 +446,10 @@ make_owned_dir 0700 azmioadvice root /var/lib/azazel/state/mio-advice
 make_owned_dir 2750 azmioadvice azazel-operator /var/lib/azazel/run/mio-advice-status
 make_owned_dir 2750 azexplain azincident-recent /var/lib/azazel/run/incident-recent-advice
 make_dir 0755 root /etc/azazel/mio-advice
+# The operator's M.I.O. settings (ADR-0028 D6 c): az-opsd writes, the advice
+# unit reads through its own group. No file is installed: without one the
+# pins apply as they are. The settings only narrow the pins.
+make_owned_dir 2750 azops azmioadvice /var/lib/azazel/state/mio-settings
 make_owned_dir 2710 azmioentry azazel-operator /var/lib/azazel/run/mio-entry
 make_owned_dir 2710 azmioentry azmio-advise /var/lib/azazel/run/mio-advise
 make_owned_dir 2710 azmioref azazel-operator /var/lib/azazel/run/mio-reference
