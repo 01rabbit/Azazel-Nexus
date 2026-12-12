@@ -1,10 +1,10 @@
-/* OBSIDIAN field console (prototype): rules of its own, loaded after cop.css.
+/* DOMINION field console (prototype): rules of its own, loaded after cop.css.
    cop.css is the Field COP's stylesheet (#535) unchanged: tokens, DAY and NIGHT,
    the shell, cards, badges, the dashboard and the touch sizes all come from it.
    This file adds the linked loop and the network role views in the same tokens,
    and corrects one rule of the copy. No external resource, no inline style. */
 
-/* Correction: cop.css colours a fault badge with --obsidian and --crimson, which it
+/* Correction: cop.css colours a fault badge with --dominion and --crimson, which it
    never defines, so the badge lost its colour. Same look as the fault tone chip. */
 .badge.tone-bad { color: var(--bg); background: var(--bad); border-color: var(--bad); }
 

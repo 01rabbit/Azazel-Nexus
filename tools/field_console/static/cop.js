@@ -1,5 +1,5 @@
 /*
- * OBSIDIAN Field COP screens for the field console (prototype).
+ * DOMINION Field COP screens for the field console (prototype).
  *
  * Ported from the Field COP page (#535, branch design/523-field-cop at
  * 9b763f63, runtime/src/azazel_nexus_runtime/ui_static/app.js): the five
@@ -533,7 +533,7 @@
   }
 
   function layoutToggle(panel) {
-    // OBSIDIAN opens SOC on the table (#415's layout); the card list stays one press away.
+    // DOMINION opens SOC on the table (#415's layout); the card list stays one press away.
     var toggle = el("button", null, state.socLayout ? "全件をカードで表示" : "一覧表に戻す");
     toggle.type = "button";
     toggle.dataset.focusKey = "layout";
@@ -2420,7 +2420,7 @@
   }
 
   /* The cards of the former "専門情報" screen, unchanged in content. Each is
-     placed in the detail view of the screen it belongs to (docs/obsidian/
+     placed in the detail view of the screen it belongs to (docs/dominion/
      migration.md); none is dropped. */
   function detailCards() {
     var c = {};

@@ -16,7 +16,7 @@ install -d -m 0755 -o root -g root "$dest" "$dest/static"
 for f in server.py console_state.py netroles.py mioroute.py dashboard.py host_resources.py nexus_view.py recommission.py mio_ja.json qr.py usershape.py; do
     install -m 0644 -o root -g root "$src/$f" "$dest/$f"
 done
-for f in index.html app.css app.js cop.css cop.js labels.json LICENSE-lucide.txt; do
+for f in index.html app.css app.js cop.css cop.js labels.json LICENSE-lucide.txt mark.png; do
     install -m 0644 -o root -g root "$src/static/$f" "$dest/static/$f"
 done
 install -d -m 0755 -o root -g root /etc/azazel/field-console

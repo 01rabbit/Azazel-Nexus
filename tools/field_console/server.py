@@ -6,7 +6,7 @@ Views: the Field COP screens and the linked loop (read only), network role
 assignment (changes host networking as root) and the M.I.O. route (writes the
 route file the advice prototype reads). There is no operator login: anyone who can reach
 loopback on the tablet can use it. That is below the Zero Trust baseline and
-acceptable only for this prototype (see docs/obsidian/field-console.md).
+acceptable only for this prototype (see docs/dominion/field-console.md).
 
 Defences that are in place: loopback bind; the Host header must name
 127.0.0.1:8450 or localhost:8450 (DNS rebinding); state changes are POST with
@@ -46,7 +46,7 @@ MAX_BODY = 16 * 1024
 STATIC = HERE / "static"
 STATIC_FILES = {"app.css": "text/css; charset=utf-8", "app.js": "text/javascript; charset=utf-8",
                 "cop.css": "text/css; charset=utf-8", "cop.js": "text/javascript; charset=utf-8",
-                "labels.json": "application/json; charset=utf-8"}
+                "labels.json": "application/json; charset=utf-8", "mark.png": "image/png"}
 CSP = ("default-src 'self'; img-src 'self' data:; frame-ancestors 'none'; "
        "base-uri 'none'; form-action 'none'")
 TOKEN = secrets.token_urlsafe(32)

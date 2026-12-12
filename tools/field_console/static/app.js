@@ -1,4 +1,4 @@
-// OBSIDIAN field console (prototype). Builds the page from /api/dashboard,
+// DOMINION field console (prototype). Builds the page from /api/dashboard,
 // /api/state and /api/net. The five Field COP screens (#535) are drawn by
 // cop.js. Text from the host is always set as text, never
 // parsed as HTML.
