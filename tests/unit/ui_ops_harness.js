@@ -315,6 +315,95 @@ const res = {};
       barButtons("確定").length === 1;
     res.no_hardware_address_in_dom = !/HW-SENTINEL/.test(allText()) && !/([0-9a-f]{2}[:-]){5}[0-9a-f]{2}/i.test(allText());
     res.never_logged = said.length === 0;
+  } else if (mode === "recommission") {
+    // Re-commissioning (D6 b, D7) against a scripted az-opsd: one press and one confirmation per stage.
+    await boot("live");
+    N.prototype.click = function () { this.clicked = (this.clicked || 0) + 1; };
+    doc.body = new N("body");
+    const saved = [];
+    sandbox.Blob = class { constructor(parts, o) { this.parts = parts; this.type = o.type; } };
+    sandbox.URL = { createObjectURL: b => { saved.push(b); return "blob:x"; }, revokeObjectURL() {} };
+    sandbox.atob = s => Buffer.from(s, "base64").toString("binary");
+    const STAGES = ["draft", "proposal", "activation", "install", "reboot_1", "reboot_2", "knowledge", "verify"];
+    const SHA = "c".repeat(64), SIGN = "ab".repeat(64);
+    const srv = { helper: "absent", needed: true, run: null };
+    const runOf = (current, awaiting, extra) => Object.assign({ mode: "full", status: "running", current: current,
+      stages: STAGES.map(n => ({ name: n, status: STAGES.indexOf(n) < STAGES.indexOf(current) ? "done" : "todo", at: null })),
+      awaiting: awaiting, waiting_for_boot: false, cancellable: true, last: null, result: null }, extra || {});
+    routes["/api/ops/recommission-state"] = () => ok({ code: "recommission_state_read", message: SENT.recommission_state_read, data: {
+      run: srv.run, needed: srv.needed, roles_confirmed_at: "2026-12-12T01:00:00Z", confirmed_roles: { eth0: "external" },
+      last_completed_at: null, helper: srv.helper, reboot: "by_hand", net_pending: false } });
+    routes["/api/ops/records"] = () => ok(RECORDS);
+    routes["/api/ops/recommission-start"] = () => { srv.run = runOf("proposal", { purpose: "commissioning", sha256: SHA, size: 9 });
+      return ok({ code: "recommission_sign_needed", message: SENT.recommission_sign_needed, request_id: "r30" }); };
+    routes["/api/ops/recommission-payload"] = () => ok({ code: "recommission_payload_ready", message: SENT.recommission_payload_ready,
+      request_id: "r31", data: { purpose: "commissioning", payload_sha256: SHA, size: 9, file_name: "commissioning-cccc.json",
+        payload_base64: Buffer.from("{\"a\":1}\n").toString("base64") } });
+    routes["/api/ops/recommission-next"] = o => { const b = JSON.parse(o.body);
+      srv.run = runOf("activation", { purpose: "commissioning-proposal", sha256: SHA, size: 9 });
+      return ok({ code: "recommission_sign_needed", message: SENT.recommission_sign_needed, request_id: "r32", data: b }); };
+    routes["/api/ops/recommission-cancel"] = () => { srv.run = Object.assign({}, srv.run, { status: "cancelled", current: null });
+      return ok({ code: "recommission_cancelled", message: SENT.recommission_cancelled, request_id: "r33" }); };
+    doc.getElementById("tab-noc").ls.click(); await flush();
+    const card = () => findAll(panel("noc"), x => x.tag === "article" && /\brc-card\b/.test(x.className))[0];
+    const rcButtons = caption => card() ? findAll(card(), x => x.tag === "button" && x.textContent === caption) : [];
+    const posts = path => calls.filter(c => c.path === path && c.method === "POST");
+    res.state_read_on_entering_noc = calls.some(c => c.path === "/api/ops/recommission-state" && c.method === "GET");
+    res.needed_said_with_time = !!card() && /署名済みのコミッショニングと合わなくなっています/.test(card().textContent);
+    res.helper_absent_said_no_button = /ADR-0031 の承認待ち/.test(card().textContent) && findAll(card(), x => x.tag === "button").length === 0;
+    srv.helper = "available";
+    await advance(30001);
+    res.one_press_opens_one_confirmation = (press(rcButtons("組み直す")[0]), await flush(),
+      posts("/api/ops/recommission-start").length === 0 && /署名が 3 回/.test(card().textContent) && /再起動が 2 回/.test(card().textContent) &&
+      /取りやめる/.test(card().textContent));
+    res.no_typed_word_before_start = findAll(card(), x => x.tag === "input").length === 0;
+    press(rcButtons("始める")[0]); await flush();
+    const starts = posts("/api/ops/recommission-start");
+    res.start_one_post_with_csrf = starts.length === 1 && starts[0].csrf === "c" && starts[0].body === JSON.stringify({ mode: "full" });
+    res.stages_listed_with_current = /済　新しい構成の下書きを作る/.test(card().textContent) && /次　下書きの署名を確かめ/.test(card().textContent) &&
+      card().textContent.indexOf(SENT.recommission_sign_needed) >= 0;
+    res.digest_and_purpose_shown = card().textContent.indexOf(SHA) >= 0 && /--purpose commissioning/.test(card().textContent);
+    press(rcButtons("署名用データを保存")[0]); await flush();
+    const pays = posts("/api/ops/recommission-payload");
+    res.payload_one_press_saved = pays.length === 1 && pays[0].csrf === "c" && saved.length === 1 &&
+      saved[0].parts[0].length === 8 && /commissioning-cccc\.json/.test(card().textContent);
+    // A malformed signature is said in one sentence and not sent.
+    const input = () => findAll(card(), x => x.tag === "input")[0];
+    input().value = "not hex"; input().ls.input();
+    press(rcButtons("進める：下書きの署名を確かめ、構成の提案を作る（署名が要ります）")[0]); await flush();
+    press(rcButtons("進める")[0]); await flush();
+    res.bad_signature_not_sent = posts("/api/ops/recommission-next").length === 0 && /128 桁の 16 進数/.test(card().textContent);
+    input().value = SIGN.toUpperCase().replace(/(.{32})/g, "$1 "); input().ls.input();
+    await advance(5000);
+    res.pasted_signature_survives_repaint = input().value === SIGN.toUpperCase().replace(/(.{32})/g, "$1 ");
+    press(rcButtons("進める：下書きの署名を確かめ、構成の提案を作る（署名が要ります）")[0]); await flush();
+    const ask = findAll(card(), x => x.className === "op-ask")[0];
+    res.stage_confirmation_says_what_changes = !!ask && /署名が合わなければ何も変えません/.test(ask.textContent) && posts("/api/ops/recommission-next").length === 0;
+    press(rcButtons("進める")[0]); await flush();
+    const nexts = posts("/api/ops/recommission-next");
+    res.next_one_post_with_signature_and_digest = nexts.length === 1 && nexts[0].csrf === "c" &&
+      nexts[0].body === JSON.stringify({ stage: "proposal", signature: SIGN, payload_sha256: SHA });
+    res.signature_field_cleared_after = input().value === "";
+    // Waiting for a boot: the card says so, and offers no press.
+    srv.run = runOf("reboot_1", null, { waiting_for_boot: true, cancellable: false });
+    srv.run.stages[4].status = "rebooting";
+    await advance(30001);
+    res.waiting_for_boot_said_no_press = /起動したらログインし直すと/.test(card().textContent) && /再起動待ち　再起動 1\/2/.test(card().textContent) &&
+      findAll(card(), x => x.tag === "button").length === 0;
+    // 取りやめる: one press, one confirmation, one POST.
+    srv.run = runOf("proposal", { purpose: "commissioning", sha256: SHA, size: 9 });
+    await advance(30001);
+    press(rcButtons("取りやめる")[0]); await flush();
+    res.cancel_confirmation_says_undo = /元の構成に戻します/.test(card().textContent) && posts("/api/ops/recommission-cancel").length === 0;
+    press(rcButtons("取りやめる")[0]); await flush();
+    res.cancel_one_post = posts("/api/ops/recommission-cancel").length === 1 && posts("/api/ops/recommission-cancel")[0].csrf === "c" &&
+      card().textContent.indexOf(SENT.recommission_cancelled) >= 0;
+    // Nothing needed and no run: no card.
+    srv.needed = false; srv.run = null;
+    doc.getElementById("tab-soc").ls.click(); await flush();
+    doc.getElementById("tab-noc").ls.click(); await flush();
+    res.no_card_when_nothing_needed = !card();
+    res.never_logged = said.length === 0 && !/[0-9a-f]{128}/.test(allText());
   } else if (mode === "demo") {
     await boot("fixture");
     const demo = () => ({ status: 409, body: { code: "demo_no_operations", message: SENT.demo_no_operations } });
