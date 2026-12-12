@@ -7,15 +7,19 @@ the one-use login code and the operator's read-only command).
 
 from __future__ import annotations
 
+import inspect
 import io
 import json
+import logging
 import os
+import socket
 import sys
+from datetime import datetime, timezone
 from pathlib import Path
 
 import pytest
 
-from azazel_nexus import ui_login, ui_model
+from azazel_nexus import ui_login, ui_model, ui_wake
 from azazel_nexus.cli import main
 
 REPO = Path(__file__).resolve().parents[2]
@@ -208,11 +212,13 @@ def _publish(tmp_path, raw):
     return path
 
 
-def _run(monkeypatch, tmp_path, now):
+def _run(monkeypatch, tmp_path, now, wake=lambda port: False):
     from azazel_nexus import cli
 
     monkeypatch.setenv("AZAZEL_ROOT", str(tmp_path))
     monkeypatch.setattr(cli, "_now", lambda: now)
+    monkeypatch.setattr(ui_wake, "wake_ui", wake)
+    monkeypatch.setattr(ui_login, "_sleep", lambda seconds: None)
     out = io.StringIO()
     code = main(["ui-login"], out=out, err=io.StringIO())
     return code, out.getvalue()
@@ -231,7 +237,7 @@ def test_ui_login_prints_the_code_and_the_url_and_nothing_else(tmp_path, monkeyp
 def test_ui_login_refuses_an_expired_or_future_code(tmp_path, monkeypatch):
     _publish(tmp_path, _record(issued_at=1_800_000_000.0, expires_at=1_800_000_060.0))
     code, out = _run(monkeypatch, tmp_path, "2027-01-15T08:01:00Z")
-    assert code == 1 and "expired" in out and "ABCDE" not in out
+    assert code == 1 and "nothing listens on 127.0.0.1:8443" in out and "ABCDE" not in out
     code, out = _run(monkeypatch, tmp_path, "2027-01-15T07:59:00Z")
     assert code == 1 and "future" in out and "ABCDE" not in out
 
@@ -239,6 +245,7 @@ def test_ui_login_refuses_an_expired_or_future_code(tmp_path, monkeypatch):
 def test_ui_login_without_a_readable_code_says_why(tmp_path, monkeypatch):
     code, out = _run(monkeypatch, tmp_path, "2027-01-15T08:00:00Z")
     assert code == 1 and "no login code is readable" in out
+    assert "sudo systemctl enable --now azazel-ui.socket" in out
     path = _publish(tmp_path, b"not json")
     assert _run(monkeypatch, tmp_path, "2027-01-15T08:00:00Z")[0] == 1
     path.unlink()
@@ -247,6 +254,143 @@ def test_ui_login_without_a_readable_code_says_why(tmp_path, monkeypatch):
     os.symlink(target, path)
     code, out = _run(monkeypatch, tmp_path, "2027-01-15T08:00:20Z")
     assert code == 1 and "ABCDE" not in out
+
+
+class _IdleUi:
+    """A socket-activated UI that has not started: the first connection starts
+    it, and it publishes a fresh code a few polls later (as `az-ui` does on
+    start). Time moves only when `ui-login` sleeps."""
+
+    def __init__(self, tmp_path, monkeypatch, *, start_s=1800000100.0, publish_after=3,
+                 listening=True, publishes=True):
+        from azazel_nexus import cli
+
+        self.root, self.now = tmp_path, start_s
+        self.wakes, self.polls = [], 0
+        self.publish_after, self.listening, self.publishes = publish_after, listening, publishes
+        monkeypatch.setenv("AZAZEL_ROOT", str(tmp_path))
+        monkeypatch.delenv("AZAZEL_UI_PORT", raising=False)
+        monkeypatch.setattr(cli, "_now", lambda: datetime.fromtimestamp(
+            self.now, timezone.utc).isoformat().replace("+00:00", "Z"))
+        monkeypatch.setattr(ui_wake, "wake_ui", self.wake)
+        monkeypatch.setattr(ui_login, "_sleep", self.sleep)
+
+    def wake(self, port):
+        self.wakes.append(port)
+        return self.listening
+
+    def sleep(self, seconds):
+        self.now += seconds
+        self.polls += 1
+        if self.publishes and self.wakes and self.polls == self.publish_after:
+            path = ui_login.login_code_path(self.root)
+            path.write_bytes(_record(code="MNPQRSTVWX", issued_at=self.now,
+                                     expires_at=self.now + 60))
+
+    def run(self, *argv):
+        out, err = io.StringIO(), io.StringIO()
+        return main(["ui-login", *argv], out=out, err=err), out.getvalue(), err.getvalue()
+
+
+def test_an_expired_code_and_an_idle_ui_start_the_ui_and_print_its_new_code(
+        tmp_path, monkeypatch, caplog):
+    """After a reboot the file holds the previous boot's code and the UI is idle."""
+    caplog.set_level(logging.DEBUG)
+    _publish(tmp_path, _record(issued_at=1_800_000_000.0, expires_at=1_800_000_060.0))
+    ui = _IdleUi(tmp_path, monkeypatch)
+    code, out, err = ui.run()
+    assert code == 0, out + err
+    assert ui.wakes == [8443] and ui.polls == 3
+    assert "MNPQR-STVWX" in out and "valid for 60 more seconds" in out
+    assert "starting now" in err and "35 seconds" in err
+    # The code is on stdout only: not on stderr, not in any log record.
+    assert "MNPQR" not in err and "MNPQRSTVWX" not in err
+    assert all("MNPQR" not in record.getMessage() for record in caplog.records)
+
+
+def test_raw_wakes_too_and_keeps_stdout_for_the_code_alone(tmp_path, monkeypatch, caplog):
+    caplog.set_level(logging.DEBUG)
+    ui = _IdleUi(tmp_path, monkeypatch)
+    ui_login.login_code_path(tmp_path).parent.mkdir(parents=True)
+    code, out, err = ui.run("--raw")
+    assert (code, out) == (0, "MNPQRSTVWX\n")
+    assert ui.wakes == [8443] and "starting now" in err and "MNPQR" not in err
+    assert all("MNPQR" not in record.getMessage() for record in caplog.records)
+
+
+def test_a_current_code_is_printed_without_waking(tmp_path, monkeypatch):
+    ui = _IdleUi(tmp_path, monkeypatch, start_s=1_800_000_020.0)
+    _publish(tmp_path, _record(issued_at=1_800_000_000.0, expires_at=1_800_000_060.0))
+    code, out, _ = ui.run()
+    assert code == 0 and "ABCDE-FGHJK" in out and ui.wakes == [] and ui.polls == 0
+
+
+def test_a_ui_that_starts_but_publishes_nothing_is_reported_once_not_retried(
+        tmp_path, monkeypatch):
+    _publish(tmp_path, _record(issued_at=1_800_000_000.0, expires_at=1_800_000_060.0))
+    ui = _IdleUi(tmp_path, monkeypatch, publishes=False)
+    code, out, err = ui.run("--raw")
+    assert code == 1 and out == "" and ui.wakes == [8443]
+    assert ui.polls == ui_login.WAKE_WAIT_S / ui_login.POLL_S
+    assert "published no login code within 35 seconds" in err
+    assert "journalctl -u azazel-ui.service" in err
+
+
+def test_nothing_listening_is_refused_at_once_with_the_command_that_fixes_it(
+        tmp_path, monkeypatch):
+    _publish(tmp_path, _record(issued_at=1_800_000_000.0, expires_at=1_800_000_060.0))
+    ui = _IdleUi(tmp_path, monkeypatch, listening=False)
+    code, out, _ = ui.run()
+    assert code == 1 and ui.polls == 0 and "ABCDE" not in out
+    assert "sudo systemctl enable --now azazel-ui.socket" in out
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root reads any directory")
+def test_an_account_outside_the_operator_group_is_refused_without_waking(
+        tmp_path, monkeypatch):
+    path = _publish(tmp_path, _record(issued_at=1_800_000_000.0, expires_at=1_800_000_060.0))
+    path.parent.chmod(0o000)
+    try:
+        ui = _IdleUi(tmp_path, monkeypatch)
+        code, out, _ = ui.run()
+    finally:
+        path.parent.chmod(0o750)
+    assert code == 1 and ui.wakes == [] and "not in the azazel-operator group" in out
+
+
+def test_a_bad_port_variable_is_refused_without_connecting(tmp_path, monkeypatch):
+    ui = _IdleUi(tmp_path, monkeypatch)
+    monkeypatch.setenv("AZAZEL_UI_PORT", "127.0.0.2:80")
+    code, out, _ = ui.run()
+    assert code == 1 and ui.wakes == [] and "AZAZEL_UI_PORT" in out
+
+
+def test_no_refusal_asks_for_a_retry_that_would_change_nothing():
+    source = inspect.getsource(ui_login)
+    assert "run this again" not in source and "within 30 seconds" not in source
+
+
+def test_wake_opens_one_loopback_connection_and_sends_nothing():
+    listener = socket.create_server(("127.0.0.1", 0))
+    port = listener.getsockname()[1]
+    try:
+        assert ui_wake.wake_ui(port) is True
+        conn, peer = listener.accept()
+        conn.settimeout(2)
+        assert peer[0] == "127.0.0.1" and conn.recv(64) == b""
+        conn.close()
+    finally:
+        listener.close()
+    assert ui_wake.wake_ui(port) is False
+
+
+@pytest.mark.parametrize("value, expected", [
+    (None, 8443), ("", 8443), ("9000", 9000), ("0", None), ("65536", None),
+    ("80 ", None), ("127.0.0.2", None), ("８０", None),
+])
+def test_the_port_variable_names_only_a_port(value, expected):
+    environ = {} if value is None else {"AZAZEL_UI_PORT": value}
+    assert ui_wake.ui_port(environ) == expected
 
 
 def test_the_epoch_used_above_is_the_one_the_dates_name():

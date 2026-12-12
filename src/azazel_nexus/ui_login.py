@@ -15,7 +15,10 @@ operator reads it with `azazel-nexus ui-login` and types it into the page.
   body. The UI refuses a query string. The session that follows is an
   `HttpOnly; SameSite=Strict` cookie.
 * **Read-only here.** This module and the command only read the file; the
-  UI is its only writer. Nothing here grants anything: a code is a login to
+  UI is its only writer. When no code is current the UI is not running
+  (socket activation, e.g. after a reboot), and `ui-login` starts it the
+  way any local account can, with one loopback connection that sends
+  nothing (`ui_wake`), then waits for the code. Nothing here grants anything: a code is a login to
   a page that shows what `status --json` shows, and the page has no action.
 * **`--raw`** prints the code alone, for the console launcher
   (`packaging/console/azazel-nexus-console`) and for an operator's own pipe
@@ -30,11 +33,12 @@ import json
 import math
 import os
 import re
+import time
 from pathlib import Path
-from typing import Optional, TextIO
+from typing import Callable, Optional, TextIO
 
 __all__ = [
-    "CODE_ALPHABET", "CODE_LENGTH", "CODE_TTL_S", "LOGIN_CODE_BYTES", "SCHEMA",
+    "CODE_ALPHABET", "CODE_LENGTH", "CODE_TTL_S", "LOGIN_CODE_BYTES", "SCHEMA", "WAKE_WAIT_S",
     "current_code", "format_code", "login_code_path", "normalize_code", "read_login_code", "run",
 ]
 
@@ -102,43 +106,118 @@ def read_login_code(raw: bytes) -> dict:
     return value
 
 
+#: How long `ui-login` waits for the UI it started to publish a code. The UI
+#: publishes as it starts; this covers a slow first start after a reboot.
+WAKE_WAIT_S = 35
+POLL_S = 0.5
+
+#: `time.sleep`, looked up at call time so that tests can replace it.
+_sleep = time.sleep
+
+
+def _denied(path: Path) -> bool:
+    """True when this account may not even look into the code's directory."""
+
+    try:
+        os.stat(path)
+    except PermissionError:
+        return True
+    except OSError:
+        return False
+    return False
+
+
 def current_code(*, now: float, path: Optional[Path] = None) -> tuple[Optional[dict], str]:
     """The current code's record and `""`, or `None` and why there is none.
 
-    The one reading of the code file that `ui-login` and `ui-login --raw`
-    share: the strict reader, then the clock checks. Reads one file; writes
-    nothing, starts nothing, contacts nothing.
+    The reason is one word: `denied` (not in the operator group), `missing`
+    (no readable code), `future` (clock not trusted) or `expired`. The one
+    reading of the code file that `ui-login` and `ui-login --raw` share: the
+    strict reader, then the clock checks. Reads one file; writes nothing.
     """
 
     from .edge_loop_status import read_snapshot
 
-    value = read_snapshot(path or login_code_path(), read_login_code, LOGIN_CODE_BYTES)
+    path = path or login_code_path()
+    value = read_snapshot(path, read_login_code, LOGIN_CODE_BYTES)
     if value is None:
-        return None, ("ui-login: no login code is readable. Either the UI is not running "
-                      "(systemctl start azazel-ui.socket, then open the page once), or this "
-                      "account is not in the azazel-operator group.")
+        return None, ("denied" if _denied(path) else "missing")
     if value["issued_at"] > now + 5:
-        return None, ("ui-login: the login code is dated in the future; the clock is not "
-                      "trusted. No code is shown.")
+        return None, "future"
     if int(value["expires_at"] - now) <= 0:
-        return None, ("ui-login: the current code has expired. The UI publishes a new one "
-                      "within 30 seconds; run this again.")
+        return None, "expired"
     return value, ""
 
 
+def _refusal(reason: str, port: Optional[int]) -> str:
+    where = f"127.0.0.1:{port}" if port else "the UI's port"
+    return {
+        "denied": ("ui-login: no login code is readable: this account is not in the "
+                   "azazel-operator group (after being added, log in again)."),
+        "future": ("ui-login: the login code is dated in the future; the clock is not "
+                   "trusted. No code is shown."),
+        "bad_port": ("ui-login: AZAZEL_UI_PORT is not a port number; unset it to use "
+                     "8443."),
+        "not_listening": (f"ui-login: no login code is readable and nothing listens on "
+                          f"{where}, so the UI cannot be started. An administrator "
+                          "enables it with: sudo systemctl enable --now azazel-ui.socket"),
+        "no_code": (f"ui-login: the UI was started but published no login code within "
+                    f"{WAKE_WAIT_S} seconds, so it is failing to start or to write its "
+                    "code. An administrator can see why with: "
+                    "sudo journalctl -u azazel-ui.service -n 50"),
+    }[reason]
+
+
+def _wake_and_wait(*, path, clock, note) -> tuple[Optional[dict], str, Optional[int]]:
+    """Start the socket-activated UI, then read until a fresh code appears."""
+
+    from . import ui_wake
+
+    port = ui_wake.ui_port()
+    if port is None:
+        return None, "bad_port", None
+    if not ui_wake.wake_ui(port):
+        return None, "not_listening", port
+    note(f"ui-login: no current code; the UI was not running and is starting now. "
+         f"Waiting up to {WAKE_WAIT_S} seconds for its first code...")
+    reason = "no_code"
+    for _ in range(int(WAKE_WAIT_S / POLL_S)):
+        _sleep(POLL_S)
+        value, reason = current_code(now=clock(), path=path)
+        if value is not None:
+            return value, "", port
+        if reason in ("denied", "future"):
+            return None, reason, port
+    return None, "no_code", port
+
+
 def run(out: TextIO, *, now: float, path: Optional[Path] = None,
-        raw: bool = False, err: Optional[TextIO] = None) -> int:
+        raw: bool = False, err: Optional[TextIO] = None,
+        clock: Optional[Callable[[], float]] = None) -> int:
     """`azazel-nexus ui-login`: print the current code, or why there is none.
 
-    Reads one file and prints; writes nothing, starts nothing, contacts
-    nothing. A code it prints is one use and expires on its own. With `raw`
-    the code is the only thing written to `out` (one line, no hyphen) and a
-    refusal goes to `err`, so a pipe receives a code or nothing.
+    A running UI always holds a current code (a new one every 30 seconds,
+    each valid for 60). So when none is current the UI is not running --
+    after a reboot, `azazel-ui.socket` has not been connected to yet -- and
+    this starts it by opening one loopback connection (`ui_wake`), then waits
+    up to `WAKE_WAIT_S` for its code. It writes nothing and contacts nothing
+    else. A code it prints is one use and expires on its own. With `raw` the
+    code is the only thing written to `out` (one line, no hyphen); progress
+    and refusals go to `err`, so a pipe receives a code or nothing. The code
+    is never written to `err`.
     """
 
-    value, refusal = current_code(now=now, path=path)
+    note_stream = err if err is not None else out
+    value, reason = current_code(now=now, path=path)
+    port = None
+    if value is None and reason in ("missing", "expired"):
+        value, reason, port = _wake_and_wait(
+            path=path, clock=clock or time.time,
+            note=lambda line: print(line, file=note_stream))
+        if value is not None:
+            now = (clock or time.time)()
     if value is None:
-        print(refusal, file=(err if raw and err is not None else out))
+        print(_refusal(reason, port), file=(err if raw and err is not None else out))
         return 1
     if raw:
         print(value["code"], file=out)
