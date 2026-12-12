@@ -82,8 +82,8 @@ from .activation_install_unmask import (
     InstallUnmaskRefused, consume_install_unmask, read_install_unmask,
 )
 from .activation_markers import (
-    GRANTABLE_UNITS, remove_pass_summary, reset_grant_markers, withdraw_grant_marker,
-    write_grant_markers, write_pass_summary,
+    GRANTABLE_UNITS, present_grant_markers, read_pass_summary, remove_pass_summary,
+    reset_grant_markers, withdraw_grant_marker, write_grant_markers, write_pass_summary,
 )
 from .activation_budget import PassBudgetExpired, bind_remaining, check_budget
 from .activation_retire import (
@@ -99,6 +99,7 @@ from .units import (
 
 __all__ = [
     "ActivationDaemon",
+    "EarlierPassInForce",
     "ManagedUnitController",
     "RollbackFailed",
     "wired_capabilities",
@@ -610,6 +611,10 @@ def _emergency_narrow(manager: UnitManager, root: Path, message: str) -> None:
         failures.append(f"manager reload: {type(exc).__name__}")
     error = RuntimeError(f"{message}; emergency remask failures: {sorted(failures)}")
     error.narrowed = True  # a narrowing was attempted: callers do not repeat it
+    # Fixed labels only ("<unit>: <class>", "grant_markers: <class>", "manager
+    # reload: <class>"): the journal line of `_locked_pass` tells a narrowing
+    # that completed from one that left units unconfirmed.
+    error.remask_failures = tuple(sorted(failures))
     raise error
 
 
@@ -670,11 +675,151 @@ def _retire_revoked_approval(daemon, producers, *, root: Path, now: str, actor: 
     return outcome
 
 
+@dataclass(frozen=True)
+class EarlierPassInForce:
+    """A later start of the controller in a boot whose pass already granted.
+
+    Returned by `_run_once` instead of an `ActivationOutcome` when the pass
+    finds this boot's completed, recorded grant in force
+    (`_earlier_pass_in_force`). Nothing was decided, masked, unmasked,
+    reloaded or removed; one ledger record says so. `granted` names the
+    earlier pass's markers, `active` those of its units that are running.
+    """
+
+    granted: tuple[str, ...]
+    active: tuple[str, ...]
+    generation: Optional[int]
+    pass_sequence: int
+
+
+def _recorded_pass(ledger: AuditLedger, sequence: int):
+    """The ledger entry at `sequence` of a whole, verified chain, else None. Read-only.
+
+    The whole chain is walked (`verify`, ending at a line boundary), as a
+    writer's start verification does: a chain that is torn or broken anywhere
+    is not one this start may append its record to, and the full pass then
+    refuses it and narrows as it always has.
+    """
+    ledger.verify(require_terminated=True)
+    for entry in ledger:
+        if entry.sequence == sequence:
+            return entry if entry.recomputed() == entry.event_hash else None
+        if entry.sequence > sequence:
+            return None
+    return None
+
+
+def _earlier_pass_in_force(manager: UnitManager, root: Path,
+                           ledger: AuditLedger) -> Optional[EarlierPassInForce]:
+    """This boot's completed grant, when it is in force; otherwise None. Read-only.
+
+    Every governed unit carries `Requires=` and `After=` on the controller,
+    and the controller exits after READY. So a later start of any governed
+    unit in the same boot (an operator's `systemctl start`, a `service.restart`
+    through az-opsd, a unit's own `Restart=`) queues a start of the controller
+    again, and a second full pass meets the first pass's units running: it
+    cannot remask them (no stop authority), ends in `RollbackFailed`, removes
+    every marker and leaves the node narrowed (M-5; pilot 2026-12-12). The
+    boot's decision is the first pass's (one pass per boot), so a later start
+    must not re-decide while that decision is in use.
+
+    It is in force only when all of these hold; any doubt (an unreadable
+    file, a bus error, a ledger that does not verify) returns None and the
+    full pass runs exactly as before:
+
+    - the pass summary is the controller's own file, of this boot id, and
+      names at least one granted unit;
+    - the grant markers present are exactly those units, each as a pass
+      writes it, and nothing else is in `granted/`;
+    - the activation ledger verifies whole, and the record the summary
+      names is that pass's `activation.inputs_incomplete` record with the
+      same markers, time and generation;
+    - every governed unit without a marker is positively inactive;
+    - at least one marked unit is active. A soft-reboot keeps `/run` and the
+      boot id but stops every unit, and the governed units wait for this
+      controller, so on that path none is active yet and the full pass runs
+      (#251 L-7 holds).
+    """
+    status, summary = read_pass_summary(root)
+    if status != "read":
+        return None
+    boot_id = read_boot_id()
+    if boot_id is None or summary["boot_id"] != boot_id:
+        return None
+    granted = tuple(sorted(summary["granted"]))
+    sequence = summary["ledger_sequence"]
+    if not granted or type(sequence) is not int:
+        return None
+    if present_grant_markers(root) != granted:
+        return None
+    entry = _recorded_pass(ledger, sequence)
+    if entry is None:
+        return None
+    event = entry.event
+    if (event.get("event_type") != "activation.inputs_incomplete"
+            or event.get("grant_markers") != list(granted)
+            or event.get("occurred_at") != summary["occurred_at"]
+            or event.get("generation") != summary["generation"]):
+        return None
+    active = []
+    for definition in CORE_UNITS:
+        unit = definition.name
+        if unit in granted:
+            try:
+                running = manager.is_active(unit) is True
+            except Exception:  # noqa: BLE001 - unproven is not running
+                running = False
+            if running:
+                active.append(unit)
+        elif manager.is_inactive(unit) is not True:
+            return None
+    if not active:
+        return None
+    return EarlierPassInForce(granted=granted, active=tuple(active),
+                              generation=summary["generation"], pass_sequence=sequence)
+
+
+def _keep_earlier_pass(daemon: "ActivationDaemon", root: Path, *, now: str,
+                       actor: str) -> Optional[EarlierPassInForce]:
+    """Record and return this boot's grant in force, or None to run the full pass.
+
+    The check reads only. When it holds, one record
+    (`activation.earlier_pass_in_force`) is appended and nothing else is
+    touched; when that record cannot be appended, the start fails without
+    READY and without changing anything (the dependents' `Requires=` fails
+    them), as a pass that could not take the lock does. Never narrows: the
+    narrowing is what would end in `RollbackFailed` against running units.
+    """
+    try:
+        held = _earlier_pass_in_force(daemon.manager, root, daemon.ledger)
+    except Exception:  # noqa: BLE001 - doubt runs the full pass, as before
+        held = None
+    if held is None:
+        return None
+    try:
+        daemon.ledger.append({
+            "event_type": "activation.earlier_pass_in_force",
+            "grant_markers": list(held.granted),
+            "active_units": list(held.active),
+            "pass_sequence": held.pass_sequence,
+            "occurred_at": now,
+            "actor": actor,
+        })
+    except Exception:  # noqa: BLE001 - unrecorded: no READY, nothing changed
+        print("az-activated this boot's grant is in force, but its record could not "
+              "be appended; nothing was changed; failing", file=sys.stderr)
+        error = RuntimeError("the earlier pass's record could not be appended; "
+                             "nothing was changed")
+        error.narrowed = True  # nothing was changed, so nothing to narrow
+        raise error from None
+    return held
+
+
 def _run_once(
     *, manager: UnitManager, root: Path, now: str, actor: str, producers=None,
     deadline: Optional[float] = None, clock=time.monotonic, sleep=time.sleep,
     invocation_id: str = "", fresh_manager=None,
-) -> ActivationOutcome:
+) -> "ActivationOutcome | EarlierPassInForce":
     """One observe-baseline pass (#206 §3.6): SUPPORTING (P4) and edge-core (P5).
 
     Order: remove this boot's grant markers; preflight remask; commissioning
@@ -722,6 +867,12 @@ def _run_once(
         manager=manager,
         definitions=CORE_UNITS,
     )
+    # A later start in a boot whose pass granted, while that grant is in
+    # use, keeps it and changes nothing (one pass per boot). Read-only until
+    # its one record; any doubt falls through to the full pass below.
+    held = _keep_earlier_pass(daemon, root, now=now, actor=actor)
+    if held is not None:
+        return held
     # Stale markers go first, before any decision: a marker left from an
     # earlier pass in this boot must never admit a queued start.
     marker_failure = None
@@ -1654,6 +1805,12 @@ def _locked_pass(
                     manager=manager, root=root, now=now, actor=actor, producers=producers,
                     deadline=work, clock=clock, sleep=sleep, invocation_id=invocation_id,
                     fresh_manager=fresh_manager)
+                if isinstance(outcome, EarlierPassInForce):
+                    # Nothing to withdraw: this start changed nothing. READY
+                    # releases the start that pulled the controller in; that
+                    # unit is still gated by the earlier pass's marker.
+                    _notify_ready_unchanged()
+                    return outcome
                 check_budget(work, clock)
                 # Type=notify: without READY the controller's start fails and
                 # every unit with Requires=/After= on it fails as a dependency.
@@ -1691,8 +1848,20 @@ def _locked_pass(
                         # object is the one that comes out, with the narrowing chained
                         # to it, marked narrowed so no outer layer contains it again.
                         error.narrowed = True
-                        print("az-activated the narrowing after an unexpected error failed "
-                              f"({type(narrowing).__name__})", file=sys.stderr)
+                        # `narrow` always raises, also when every unit was
+                        # masked: say which, so the journal does not report a
+                        # completed narrowing as a failed one.
+                        left = getattr(narrowing, "remask_failures", None)
+                        if left == ():
+                            print("az-activated narrowed every governed unit after an "
+                                  "unexpected error", file=sys.stderr)
+                        elif left:
+                            print("az-activated the narrowing after an unexpected error "
+                                  f"left {len(left)} unconfirmed: {', '.join(left)}",
+                                  file=sys.stderr)
+                        else:
+                            print("az-activated the narrowing after an unexpected error "
+                                  f"failed ({type(narrowing).__name__})", file=sys.stderr)
                         raise error from narrowing
                 raise
             if expired:
@@ -1812,6 +1981,12 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         )
         return 1
 
+    if isinstance(outcome, EarlierPassInForce):
+        print(
+            "az-activated this boot's pass already granted and is in use; nothing was "
+            f"changed: granted={len(outcome.granted)}, active={len(outcome.active)}"
+        )
+        return 0
     # Only after READY and its barrier: "completed" names a start systemd saw.
     reasons = sorted({verdict.reason.split(":", 1)[0] for verdict in outcome.verdicts})
     print(
@@ -1819,6 +1994,27 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         f"withheld={len(outcome.withheld)}, reasons={','.join(reasons)}"
     )
     return 0
+
+
+def _notify_ready_unchanged() -> None:
+    """READY for a start that changed nothing (`EarlierPassInForce`).
+
+    No withdrawal on failure: this start granted nothing, and narrowing the
+    earlier pass's grant would meet its running units (M-5). The error is
+    marked narrowed so no outer layer narrows either; the start fails without
+    READY and its dependents fail through `Requires=`.
+    """
+    try:
+        from . import systemd_notify
+
+        systemd_notify.notify_ready()
+        systemd_notify.notify_barrier()
+    except Exception:  # noqa: BLE001 - nothing was changed; fail without READY
+        print("az-activated readiness notification unavailable; nothing was changed",
+              file=sys.stderr)
+        error = RuntimeError("readiness notification unavailable; nothing was changed")
+        error.narrowed = True
+        raise error from None
 
 
 def _notify_ready_or_withdraw(manager: UnitManager, root: Path, *, now: str,

@@ -41,7 +41,11 @@ from pathlib import Path
 import stat
 from typing import Iterable
 
-from azazel_nexus.activation_pass_summary import PASS_SUMMARY_FILE, encode_summary
+from azazel_nexus.activation_pass_summary import (
+    PASS_SUMMARY_FILE,
+    encode_summary,
+    inspect_pass_summary,
+)
 from azazel_nexus.grant_marker import (
     GRANT_MARKER_DIRECTORY,
     GRANT_MARKER_DIRECTORY_FLAGS as _DIR_FLAGS,
@@ -56,6 +60,8 @@ from azazel_nexus.grant_marker import (
 )
 
 __all__ = [
+    "present_grant_markers",
+    "read_pass_summary",
     "remove_pass_summary",
     "write_pass_summary",
     "MarkerIdentity",
@@ -140,6 +146,46 @@ def reset_grant_markers(root: Path = Path("/")) -> None:
 def inspect_grant_marker(unit: str, root: Path = Path("/")) -> MarkerIdentity | None:
     """Read the same protected marker used by the CORE status readers."""
     return _inspect_grant_marker(unit, root, owner_uid=_OWNER)
+
+
+def present_grant_markers(root: Path = Path("/")) -> tuple[str, ...] | None:
+    """The units whose marker is in place now, or `None` when that cannot be said.
+
+    Read-only. Every entry of `granted/` must be a marker exactly as a pass
+    writes it (`inspect_grant_marker`) for a grantable unit; anything else in
+    the directory, or a directory that cannot be read, is `None`. An absent
+    directory is `()`.
+    """
+    try:
+        parent = open_marker_parent(root, owner_uid=_OWNER)
+    except (OSError, GrantMarkerRefused):
+        return None
+    if parent is None:
+        return ()
+    try:
+        try:
+            leaf = os.open(_LEAF, _DIR_FLAGS, dir_fd=parent)
+        except FileNotFoundError:
+            return ()
+        try:
+            verify_marker_directory(leaf, owner_uid=_OWNER)
+            names = sorted(entry.name for entry in os.scandir(leaf))
+        finally:
+            os.close(leaf)
+    except (OSError, GrantMarkerRefused):
+        return None
+    finally:
+        os.close(parent)
+    if not set(names) <= GRANTABLE_UNITS:
+        return None
+    if any(inspect_grant_marker(name, root) is None for name in names):
+        return None
+    return tuple(names)
+
+
+def read_pass_summary(root: Path = Path("/")):
+    """`inspect_pass_summary` with the marker owner: `(status, summary)`. Read-only."""
+    return inspect_pass_summary(root, owner_uid=_OWNER)
 
 
 def write_grant_markers(units: Iterable[str], root: Path = Path("/")) -> tuple[str, ...]:
