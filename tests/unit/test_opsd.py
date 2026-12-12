@@ -607,6 +607,8 @@ def test_every_result_code_has_one_plain_sentence():
     # (test_opsd_recommission.py checks each is in the table).
     recommission = Path(opsd.ops_recommission.__file__).read_text(encoding="utf-8")
     produced |= set(re.findall(r'"(recommission_[a-z_]+)"', recommission))
+    # M.I.O. settings' codes: every one `ops_mio` answers (test_opsd_mio.py).
+    produced |= _codes_in(Path(opsd.ops_mio.__file__))
     assert produced == set(RESULT_SENTENCES_JA)
     # Every code the service, the UI's client and the UI produce is in the table.
     runtime = REPO / "runtime" / "src" / "azazel_nexus_runtime"
@@ -614,7 +616,7 @@ def test_every_result_code_has_one_plain_sentence():
     restarter = restarter[restarter.index("class UnitRestarter"):]
     produced_here = (_codes_in(runtime / "opsd.py") | _codes_in(runtime / "ops_client.py")
                      | _codes_in(runtime / "ops_netroles.py")
-                     | _codes_in(runtime / "ops_bandwidth.py")
+                     | _codes_in(runtime / "ops_bandwidth.py") | _codes_in(runtime / "ops_mio.py")
                      | set(re.findall(r'return "([a-z_]+)"', restarter)))
     ui = (runtime / "ui_serve.py").read_text(encoding="utf-8")
     produced_here |= set(re.findall(r'_ops_body\(\{"code": "([a-z_]+)"\}\)', ui))

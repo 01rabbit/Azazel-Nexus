@@ -32,7 +32,7 @@
      repaint keeps an open confirmation or a result; dropped with the view. */
   function freshOps() {
     return { confirm: null, busy: {}, results: {}, ap: null, apBusy: false, apResult: null, apSeq: 0, apTimer: null,
-      records: null, recSeq: 0, net: freshNet(), rc: freshRc(), bw: freshBw() };
+      records: null, recSeq: 0, net: freshNet(), rc: freshRc(), bw: freshBw(), mio: freshMio() };
   }
 
   var LOGIN_ERRORS = {
@@ -3251,7 +3251,8 @@
   }
 
   // The order of the rail (owner, 2026-12-12: as on the field console).
-  var SCREENS = { integrated: integrated, soc: soc, noc: noc, loop: loopScreen, sustainment: sustainment, recovery: recovery };
+  var SCREENS = { integrated: integrated, soc: soc, noc: noc, loop: loopScreen, sustainment: sustainment, recovery: recovery,
+    mio: mioScreen };
 
   function originBanner() {
     var box = $("origin");
@@ -4004,15 +4005,19 @@
     return box;
   }
 
-  /* Re-commissioning (ADR-0028 D6 b, D7; ADR-0031 proposed), a card on NOC
-     below the network roles. It is drawn when the roles confirmed here no
-     longer match the signed commissioning (az-opsd's "needed") or a run is in
-     progress. Each stage is one press and one confirmation that says what
+  /* Re-commissioning (ADR-0028 D6 b, D7; ADR-0031 accepted), a card on NOC
+     below the network roles. It is drawn whenever its state was read. When
+     the roles confirmed here no longer match the signed commissioning
+     (az-opsd's "needed") it offers the full run; otherwise it says so and
+     offers renewing the activation approval alone (mode "renew"). Each stage is one press and one confirmation that says what
      changes and how it is undone. A signature stage offers the payload as a
      download with its SHA-256, and one field for the signature the operator
      made on the workstation (tools/operator_sign.py); the node holds no key.
-     After a reboot the server continues by itself; the card says so. */
+     A stage the root helper runs answers later: the card says it is working
+     and reads again every few seconds. The server asks for each reboot
+     itself (login1) and continues after it; the card says so. */
   var RC_REFRESH_MS = 30000;
+  var RC_WORKING_REFRESH_MS = 3000;
   var RC_SIGNED_BY = { proposal: "commissioning", activation: "commissioning-proposal", install: "activation" };
   var RC_PURPOSE_JA = { "commissioning": "構成の下書き", "commissioning-proposal": "構成の提案", "activation": "守りの承認" };
   var RC_ASK = {
@@ -4025,8 +4030,16 @@
     knowledge: "知識（Knowledge Lite）の信頼を新しい構成に合わせて登録し直します。前の登録は消さずに残します。",
     verify: "今回の起動で動かす許可が出たサービスを確かめて、組み直しを終えます。何も変えません。"
   };
+  function rcRenewAsk(reboot) {
+    return "守りの承認を作り直し、今の承認と入れ替えます。ネットワークの役割と署名済みのコミッショニングは変えません。" +
+      "管理用の端末での署名が 1 回と、装置の再起動が 2 回あります（" +
+      (reboot === "automatic" ? "再起動は装置が自動で行います" : "再起動はこの画面の案内に従って手で行います") +
+      "）。承認を入れ替える前なら「取りやめる」で今の承認のまま元に戻せます。";
+  }
   var RC_CANCEL_ASK = "組み直しを取りやめ、作りかけの構成を捨てて元の構成に戻します。今の承認はそのままです。";
-  var RC_HELPER_ABSENT = "この版には組み直しの処理を実行する仕組みがまだありません（ADR-0031 の承認待ち）。組み直しが必要なことを管理者に伝えてください。";
+  var RC_HELPER_ABSENT = "この装置には組み直しの処理を実行する仕組みが入っていません。組み直しが必要なことを管理者に伝えてください。";
+  var RC_WORKING = "この段を処理しています。終わるまでこの画面のまま待ってください（数分かかることがあります）。";
+  var RC_REBOOTING = "装置を再起動します。起動したらログインし直すと、この画面が続きから進めます。数分たっても再起動しないときは、装置を再起動してください。";
   var RC_BAD_SIGNATURE = "署名は 128 桁の 16 進数です。管理用の端末に表示された署名をそのまま貼ってください。";
   var RC_WAIT_BOOT = "装置を再起動してください。起動したらログインし直すと、この画面が続きから進めます。";
 
@@ -4034,7 +4047,10 @@
     return { data: null, at: 0, loadResult: null, loadSeq: 0, busy: null, asking: null, result: null, sig: "", payload: null };
   }
 
-  function rcStale() { var r = state.ops.rc; return !r.busy && Date.now() - r.at > RC_REFRESH_MS; }
+  function rcStale() {
+    var r = state.ops.rc, run = rcRun();
+    return !r.busy && Date.now() - r.at > (run && run.working ? RC_WORKING_REFRESH_MS : RC_REFRESH_MS);
+  }
 
   function rcStageWord(name) {
     var t = state.labels && state.labels.ops && state.labels.ops.recommission_stages;
@@ -4077,7 +4093,7 @@
     if (rc.busy) { return; }
     var body = {};
     if (kind === "start") {
-      body = { mode: "full" };
+      body = { mode: stage === "renew" ? "renew" : "full" };
     } else if (kind === "next") {
       body = { stage: stage };
       if (RC_SIGNED_BY[stage] && run && run.awaiting && run.awaiting.purpose === RC_SIGNED_BY[stage]) {
@@ -4150,7 +4166,7 @@
     var ol = el("ol", "rc-stages");
     (Array.isArray(run.stages) ? run.stages : []).forEach(function (st) {
       if (!st || typeof st.name !== "string") { return; }
-      var mark = st.status === "done" ? "済" : st.status === "rebooting" ? "再起動待ち" : st.name === run.current ? "次" : "未";
+      var mark = st.status === "done" ? "済" : st.status === "rebooting" ? "再起動待ち" : st.status === "working" ? "処理中" : st.name === run.current ? "次" : "未";
       ol.appendChild(el("li", "rc-stage is-" + (st.status === "done" ? "done" : st.name === run.current ? "current" : "todo"),
         mark + "　" + rcStageWord(st.name)));
     });
@@ -4182,7 +4198,6 @@
     var rc = state.ops.rc, d = rc.data, run = rcRun();
     if (!d) { return null; }  // a load failure is said once, on the network roles card
     var running = rcRunning();
-    if (!d.needed && !running && !(run && run.unreadable) && !rc.result) { return null; }
     var box = el("article", "card wide rc-card tone-" + (running || d.needed ? "warn" : "info"));
     box.appendChild(el("h3", null, "守りの組み直し（再コミッショニング）"));
     if (d.needed && typeof d.roles_confirmed_at === "string") {
@@ -4196,7 +4211,9 @@
       var stage = run.current;
       var actions = el("div", "op rc-actions");
       if (run.waiting_for_boot) {
-        box.appendChild(el("p", "banner", RC_WAIT_BOOT));
+        box.appendChild(el("p", "banner", d.reboot === "automatic" ? RC_REBOOTING : RC_WAIT_BOOT));
+      } else if (run.working) {
+        box.appendChild(el("p", "op-busy", RC_WORKING));
       } else if (stage) {
         if (RC_SIGNED_BY[stage] && run.awaiting && run.awaiting.purpose === RC_SIGNED_BY[stage]) { box.appendChild(rcSignBox(run)); }
         if (rc.busy && rc.busy !== "payload") {
@@ -4220,7 +4237,30 @@
         }
       }
       box.appendChild(actions);
-    } else if (d.needed) {
+    } else if (!d.needed) {
+      box.appendChild(el("p", null, d.needed === false
+        ? (typeof d.roles_confirmed_at === "string"
+          ? "ネットワークの役割は " + recordTime(d.roles_confirmed_at) + " に確定したものが、署名済みのコミッショニングに反映済みです。"
+          : "この画面ではネットワークの役割を変えていないので、署名済みのコミッショニングを組み直す必要はありません。")
+        : "役割の変更の記録を読めなかったので、組み直しが必要かどうかはわかりません。"));
+      if (typeof d.last_completed_at === "string") { box.appendChild(el("p", "small", "前回の組み直しの完了：" + recordTime(d.last_completed_at))); }
+      if (d.helper !== "available") {
+        box.appendChild(el("p", "banner", rcResultText("recommission_helper_absent")));
+      } else if (d.net_pending) {
+        box.appendChild(el("p", null, rcResultText("net_pending")));
+      } else if (rc.busy) {
+        box.appendChild(el("p", "op-busy", "始めています…"));
+      } else if (rc.asking === "renew") {
+        var renew = el("div", "op-confirm");
+        add(renew, el("p", "op-ask", rcRenewAsk(d.reboot)),
+          opButton("更新を始める", "primary", "rc-renew-yes", function () { rcAct("start", "renew"); }),
+          opButton("やめる", null, "rc-renew-no", function () { state.ops.rc.asking = null; repaint(); }));
+        box.appendChild(renew);
+      } else {
+        box.appendChild(el("p", "small", "守りの承認だけを作り直すときは「承認を更新」を押します。"));
+        box.appendChild(opButton("承認を更新", "op-press", "rc-renew", function () { state.ops.rc.asking = "renew"; state.ops.rc.result = null; repaint(); }));
+      }
+    } else {
       if (d.helper !== "available") {
         box.appendChild(el("p", "banner", RC_HELPER_ABSENT));
       } else if (d.net_pending) {
@@ -4600,6 +4640,286 @@
     return box;
   }
 
+  /* M.I.O. settings (ADR-0028 D6 c, ADR-0030), its own screen as on the field
+     console. The operator picks how M.I.O. advice may use a model: the
+     on-device model with the pinned models in the order to try them, or no
+     model. The external route is shown and cannot be chosen. 反映 is one
+     press and one confirmation that says what changes and how to undo it;
+     az-opsd writes the operator's settings, which only narrow the root-owned
+     pins (the allowlist and the digests stay with the administrator). The
+     state card says plainly when the advice unit is not granted and that the
+     model host is not in this build: the screen still works and says so. */
+  var MIO_REFRESH_MS = 30000;
+  var MIO_ROUTE_JA = { local: "端末内モデル", none: "モデルなし" };
+  var MIO_AUTHORITY = "どの設定でも、判断と遮断は Edge だけが行います。M.I.O. は助言だけを出し、モデルへは必ず M.I.O. を通ります。";
+  var MIO_HOST_ABSENT = "この版にはまだありません。HG-05（Core の余裕の測定）が済むまで動かす許可を出しません。それまでは端末内モデルを選んでも、モデルなしの案内になります。";
+
+  function freshMio() {
+    return { data: null, at: 0, loadResult: null, loadSeq: 0, route: null, models: [], touched: false,
+      asking: false, busy: false, result: null };
+  }
+
+  function mioStale() { var m = state.ops.mio; return !m.busy && Date.now() - m.at > MIO_REFRESH_MS; }
+
+  function mioPinned() {
+    var d = state.ops.mio.data;
+    return d && d.pins && d.pins.state === "loaded" && Array.isArray(d.pins.models)
+      ? d.pins.models.filter(function (m) { return m && typeof m.name === "string"; }) : [];
+  }
+
+  function mioAllowed() {
+    var d = state.ops.mio.data;
+    return d && Array.isArray(d.allowed_models) ? d.allowed_models.filter(function (n) { return typeof n === "string"; }) : [];
+  }
+
+  /* What the advice unit uses now: the baseline the form starts from and
+     returns to with 今の設定に戻す. */
+  function mioBaseline() {
+    var e = state.ops.mio.data && state.ops.mio.data.effective;
+    if (e && e.route === "local" && Array.isArray(e.models) && e.models.length) { return { route: "local", models: e.models.slice() }; }
+    return { route: "none", models: [] };
+  }
+
+  function mioKey(route, models) { return JSON.stringify(route === "local" ? [route, models] : [route]); }
+
+  function mioDirty() {
+    var m = state.ops.mio, b = mioBaseline();
+    return m.route !== null && mioKey(m.route, m.models) !== mioKey(b.route, b.models);
+  }
+
+  function mioValid() { var m = state.ops.mio; return m.route === "none" || (m.route === "local" && m.models.length > 0); }
+
+  function mioWords(route, models) {
+    return route === "local" ? MIO_ROUTE_JA.local + "（" + models.join(" → ") + " の順に試す）" : MIO_ROUTE_JA.none;
+  }
+
+  function mioFallbackWord(code) {
+    var fb = state.labels && state.labels.mio_advice ? state.labels.mio_advice.fallback || {} : {};
+    return (has(fb, code) ? fb[code] : "説明未登録の理由") + "（" + text(code) + "）";
+  }
+
+  function mioReset() {
+    var m = state.ops.mio, b = mioBaseline();
+    m.route = b.route; m.models = b.models; m.touched = false; m.asking = false;
+  }
+
+  function loadMio() {
+    var epoch = state.epoch, seq = ++state.ops.mio.loadSeq;
+    state.ops.mio.at = Date.now();
+    request("GET", "/api/ops/mio-settings", null, null, OPS_TIMEOUT_MS).then(function (r) {
+      if (epoch !== state.epoch || seq !== state.ops.mio.loadSeq) { return; }
+      if (r.status === 401) { showLogin(SESSION_ENDED); return; }
+      var m = state.ops.mio, res = opsResult(r), d = r.data && r.data.data;
+      m.at = Date.now();
+      if (res.code !== "mio_settings_read" || !d || typeof d !== "object" || !d.effective || !d.pins || !d.settings) {
+        m.data = null; m.loadResult = res; repaint();
+        return;
+      }
+      m.data = d; m.loadResult = null;
+      if (!m.touched) { mioReset(); }
+      repaint();
+    }, function () {
+      if (epoch !== state.epoch || seq !== state.ops.mio.loadSeq) { return; }
+      state.ops.mio.loadResult = opsNoServer();
+      repaint();
+    });
+  }
+
+  function mioPick(route) {
+    var m = state.ops.mio;
+    if (m.busy || (route === "local" && !mioPinned().length) || (route !== "local" && route !== "none")) { return; }
+    m.route = route; m.touched = true; m.asking = false; m.result = null;
+    if (route === "local" && !m.models.length) { m.models = mioPinned().map(function (x) { return x.name; }); }
+    repaint();
+  }
+
+  function mioToggle(name) {
+    var m = state.ops.mio;
+    if (m.busy || m.route !== "local") { return; }
+    var pinned = mioPinned().some(function (x) { return x.name === name; });
+    var on = m.models.indexOf(name) >= 0;
+    if (!on && !pinned) { return; }
+    m.models = on ? m.models.filter(function (n) { return n !== name; }) : m.models.concat([name]);
+    m.touched = true; m.asking = false; m.result = null;
+    repaint();
+  }
+
+  function mioEarlier(name) {
+    var m = state.ops.mio, pos = m.models.indexOf(name);
+    if (m.busy || pos <= 0) { return; }
+    var next = m.models.slice();
+    next[pos] = next[pos - 1]; next[pos - 1] = name;
+    m.models = next; m.touched = true; m.asking = false; m.result = null;
+    repaint();
+  }
+
+  function mioApply() {
+    var m = state.ops.mio;
+    if (m.busy || !mioDirty() || !mioValid()) { return; }
+    var epoch = state.epoch, body = { route: m.route, models: m.route === "local" ? m.models.slice() : [] };
+    m.busy = true; m.asking = false; m.result = null;
+    repaint();
+    request("POST", "/api/ops/mio-settings-set", body, state.csrf, OPS_TIMEOUT_MS).then(function (r) {
+      if (epoch !== state.epoch) { return; }
+      var n = state.ops.mio;
+      n.busy = false;
+      if (r.status === 401) { showLogin(SESSION_ENDED); return; }
+      n.result = opsResult(r);
+      if (n.result.code === "demo_no_operations") { repaint(); return; }
+      if (n.result.code === "mio_settings_saved") { n.touched = false; }
+      repaint();
+      loadMio();
+      loadRecords();
+    }, function () {
+      if (epoch !== state.epoch) { return; }
+      state.ops.mio.busy = false;
+      state.ops.mio.result = opsNoServer();
+      repaint();
+    });
+  }
+
+  function mioLatestAdvice() {
+    var sec = section("mio_advice") || {};
+    var snap = sec.snapshot;
+    if (!snap || !Array.isArray(snap.advice)) {
+      return sec.status === undefined ? "助言の状態は読み取りモデルにありません"
+        : "助言の記録を読めません（" + text(reasonText(sec.reason_code)) + "）";
+    }
+    var a = snap.advice[0];
+    if (!a) { return "まだありません"; }
+    var used = a.route_used === "local" ? MIO_ROUTE_JA.local + " " + text(a.model) : MIO_ROUTE_JA.none + "：" + mioFallbackWord(a.fallback_reason);
+    var t = typeof a.generated_at === "string" ? Date.parse(a.generated_at) : NaN;
+    return used + "（" + (isNaN(t) ? "時刻不明" : new Date(t).toLocaleString("ja-JP")) + "・インシデント " + text(a.incident_id) + "）";
+  }
+
+  function mioStateCard() {
+    var d = state.ops.mio.data;
+    var box = el("article", "card wide mio-now tone-info");
+    box.appendChild(el("h3", null, "いまの状態"));
+    if (!d) {
+      box.appendChild(state.ops.mio.loadResult ? opResultLine(state.ops.mio.loadResult) : el("p", "op-busy", "設定を読み込んでいます…"));
+      return box;
+    }
+    var e = d.effective, pins = mioPinned();
+    var next = e.route === "local" && Array.isArray(e.models) ? mioWords("local", e.models) : MIO_ROUTE_JA.none + "：" + mioFallbackWord(e.reason);
+    var source = d.settings.state === "loaded" ? "この画面で反映した設定（" + mioWords(d.settings.route, d.settings.models || []) + "）"
+      : d.settings.state === "refused" ? "設定のファイルを受け付けませんでした（モデルを使いません）。この画面で反映し直すと直ります。"
+      : "この画面での設定はまだありません（使ってよいモデルの一覧の順にそのまま使います）";
+    var pinWord = d.pins.state === "loaded"
+      ? pins.map(function (x) { return x.name + "（sha256:" + String(x.digest).slice(0, 12) + "…）"; }).join("、")
+      : d.pins.state === "refused" ? "一覧のファイルを受け付けませんでした（モデルを使いません）。直すのは管理者です。"
+      : "一覧のファイルが置かれていません（モデルを使いません）。置くのは管理者です。";
+    var unit = d.advice_unit === "granted" ? "今回の起動で動かす許可が出ています。"
+      : "動かす許可が出ていません（既定で止まっていて、署名済みの承認が指定したときだけ動きます）。設定は保存でき、許可が出たあとの助言から使います。";
+    add(box, kv([["次の助言で使うもの", next], ["設定", source], ["使ってよいモデル（ピン）", pinWord],
+      ["M.I.O. 助言のユニット", unit], ["モデルの提供元（Ollama）", MIO_HOST_ABSENT],
+      ["外部の AI", "使えません（使う許可の仕組みがまだありません）。"], ["最新の助言", mioLatestAdvice()]]));
+    if (d.advice_unit !== "granted") { box.appendChild(el("p", "banner", "▲ M.I.O. 助言のユニットは動いていません。この画面の設定は保存されますが、許可が出るまで助言は作られません。")); }
+    return box;
+  }
+
+  function mioRadio(value, caption, enabled) {
+    var m = state.ops.mio;
+    var label = el("label", "choice mio-route" + (enabled ? "" : " is-disabled"));
+    var input = el("input");
+    input.type = "radio";
+    input.name = "mio-route";
+    input.value = value;
+    input.checked = m.route === value;
+    input.disabled = !enabled || m.busy;
+    input.dataset.focusKey = "mio-route-" + value;
+    input.addEventListener("change", function () { mioPick(value); });
+    add(label, input, el("span", null, caption));
+    return label;
+  }
+
+  function mioModelList() {
+    var m = state.ops.mio, pins = mioPinned(), names = pins.map(function (x) { return x.name; });
+    var order = m.models.concat(mioAllowed().filter(function (n) { return m.models.indexOf(n) < 0; }));
+    var ol = el("ol", "mio-models");
+    order.forEach(function (name) {
+      var on = m.route === "local" && m.models.indexOf(name) >= 0, pos = m.models.indexOf(name), pinned = names.indexOf(name) >= 0;
+      var li = el("li", "mio-model" + (on ? " is-on" : ""));
+      var box = el("input");
+      box.type = "checkbox";
+      box.checked = on;
+      box.disabled = m.route !== "local" || !pinned || m.busy;
+      box.dataset.focusKey = "mio-model-" + name;
+      box.addEventListener("change", function () { mioToggle(name); });
+      var label = el("label", "choice");
+      add(label, box, el("code", "mio-name", name));
+      var up = opButton("先に試す", null, "mio-up-" + name, function () { mioEarlier(name); });
+      up.disabled = !on || pos === 0 || m.busy;
+      add(li, el("span", "mio-order", on ? (pos + 1) + "." : "－"), label,
+        el("span", "small", pinned ? "使ってよい一覧にあります" : "使ってよい一覧にないので選べません"), up);
+      ol.appendChild(li);
+    });
+    return ol;
+  }
+
+  function mioFormCard() {
+    var m = state.ops.mio, d = m.data;
+    if (!d) { return null; }
+    var box = el("article", "card wide mio-form tone-" + (mioDirty() ? "warn" : "info"));
+    box.appendChild(el("h3", null, "使い方を選ぶ"));
+    var routes = el("fieldset", "mio-routes");
+    add(routes, el("legend", null, "使い方"),
+      mioRadio("local", "端末内モデル（この端末の Ollama）", mioPinned().length > 0),
+      mioRadio("none", "モデルなし（決まった手順の案内だけ）", true),
+      mioRadio("external", "外部の AI（使う許可の仕組みができるまで選べません）", false));
+    if (!mioPinned().length) { routes.appendChild(el("p", "small", "使ってよいモデルの一覧がないので、端末内モデルは選べません。")); }
+    var models = el("fieldset", "mio-model-set");
+    add(models, el("legend", null, "使うモデルと試す順番（端末内モデルのとき）"), mioModelList());
+    add(box, routes, models);
+    var actions = el("div", "op mio-actions");
+    if (m.busy) {
+      actions.appendChild(el("p", "op-busy", "反映しています…"));
+    } else if (m.asking && mioDirty() && mioValid()) {
+      var b = mioBaseline();
+      var ask = el("div", "op-confirm");
+      add(ask, el("p", "op-ask", "M.I.O. の助言に使うモデルを「" + mioWords(b.route, b.models) + "」から「" + mioWords(m.route, m.models) +
+          "」に変えます。次のインシデントの助言から使い、もう出た助言は変わりません。元に戻すときは「" + mioWords(b.route, b.models) +
+          "」を選んで、もう一度反映してください。判断と遮断は、どの設定でも Edge だけが行います。"),
+        opButton("反映する", "primary", "mio-apply-yes", mioApply),
+        opButton("やめる", null, "mio-apply-no", function () { state.ops.mio.asking = false; repaint(); }));
+      actions.appendChild(ask);
+    } else {
+      var row = el("div", "actions");
+      var reset = opButton("今の設定に戻す", null, "mio-reset", function () { mioReset(); state.ops.mio.result = null; repaint(); });
+      reset.disabled = !mioDirty();
+      var apply = opButton("反映", "primary op-press", "mio-apply", function () {
+        if (!mioDirty() || !mioValid()) { return; }
+        state.ops.mio.asking = true; state.ops.mio.result = null; repaint();
+      });
+      apply.disabled = !mioDirty() || !mioValid();
+      add(row, reset, apply);
+      actions.appendChild(row);
+      if (mioDirty()) {
+        actions.appendChild(el("p", "small mio-dirty", mioValid() ? "▲ 変更はまだ反映していません。「反映」を押すと、次の助言からこの設定を使います。"
+          : "▲ 端末内モデルを使うときは、モデルを 1 つ以上選んでください。"));
+      }
+    }
+    box.appendChild(actions);
+    return box;
+  }
+
+  function mioScreen(panel) {
+    panel.appendChild(el("p", "small", "M.I.O. が助言を作るときに、モデルを使うかどうかと、使うモデルの順番を選びます。" +
+      "使ってよいモデルとその指紋（ダイジェスト）は管理者が置く一覧で決まり、この画面はそこから選ぶだけです。選んだモデルが使えないときは、" +
+      "モデルを使わない決まった手順の案内になります。"));
+    panel.appendChild(el("p", "mio-authority", MIO_AUTHORITY));
+    var grid = el("div", "grid");
+    add(grid, mioStateCard(), mioFormCard());
+    var m = state.ops.mio;
+    if (m.result || (m.data && m.loadResult)) {
+      var out = el("article", "card wide mio-result tone-info");
+      if (m.result) { out.appendChild(opResultLine(m.result)); }
+      if (m.data && m.loadResult) { out.appendChild(opResultLine(m.loadResult)); }
+      grid.appendChild(out);
+    }
+    panel.appendChild(grid);
+  }
+
   // -- connection, login, polling ---------------------------------------------
 
   // Fixed wording only: neither the response body nor an exception text is ever shown.
@@ -4795,6 +5115,7 @@
           if (netStale()) { loadNet(); }
           if (state.screen === "noc" && rcStale()) { loadRc(); }
           if (state.screen === "noc" && bwStale()) { loadBw(); }
+          if (state.screen === "mio" && mioStale()) { loadMio(); }
           state.timer = setTimeout(poll, POLL_MS);
           return;
         }
@@ -4821,6 +5142,7 @@
         state.ops.net.asking = false; state.ops.rc.asking = null; state.ops.rc.result = null; state.ops.bw.asking = null;
         loadNet(); loadRc(); loadBw();
       }
+      if (name === "mio" && state.model) { state.ops.mio.asking = false; state.ops.mio.result = null; loadMio(); }
       repaint();
     }
     // The address follows the screen, so a reload stays where the operator is.

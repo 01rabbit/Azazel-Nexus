@@ -1,4 +1,4 @@
-"""The console's buttons for the ADR-0028 operations (D6 a, D6 b, D7).
+"""The console's buttons for the ADR-0028 operations (D6 a, D6 b, D6 c, D7).
 
 Runs the real `app.js` in a stub DOM (`ui_ops_harness.js`): one press plus at
 most one confirmation, the refusal sentence, the saved-fixture demonstration,
@@ -11,9 +11,15 @@ demonstration), the re-commissioning card below it (shown only when the
 roles confirmed there need it or a run is in progress; the helper's absence
 said with no button; one press and one confirmation per stage; the payload
 saved as a file; the pasted signature checked for shape and sent with the
-digest the card showed; no press while the node waits for a reboot), and the bandwidth card on NOC (a
+digest the card showed; no press while the node waits for a reboot), the bandwidth card on NOC (a
 device's role and name, the roles' ceilings, pause and resume, each one press
-and one confirmation, no hardware address). The static checks pin the labels to the contract the server uses.
+and one confirmation, no hardware address), and the M.I.O. settings screen
+(its own tab; the state card says when the advice unit is not granted and
+that the model host is not in this build; the external route shown and never
+selectable; the pinned models' order; 今の設定に戻す; 反映 with one
+confirmation that says what changes and how to undo it; the session alone
+is enough, with no login step; a demonstration shows the sentence only). The static checks pin the
+labels to the contract the server uses.
 """
 
 from __future__ import annotations
@@ -87,8 +93,8 @@ def _model(tmp_path: Path) -> Path:
 
 
 @pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
-@pytest.mark.parametrize("mode,expected", [("live", 24), ("demo", 7), ("net", 32), ("recommission", 19),
-                                           ("bw", 25)])
+@pytest.mark.parametrize("mode,expected", [("live", 24), ("demo", 8), ("net", 32), ("recommission", 24),
+                                           ("bw", 25), ("mio", 25)])
 def test_operation_buttons_against_a_stub_dom(tmp_path, mode, expected):
     out = subprocess.run(
         ["node", str(Path(__file__).with_name("ui_ops_harness.js")), str(STATIC / "app.js"),

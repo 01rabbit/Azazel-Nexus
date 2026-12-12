@@ -103,6 +103,14 @@ def test_every_shipped_unit_is_one_the_runtime_provides():
     preflight = (REPO / "packaging" / "systemd" / "azazel-edge-probe-preflight.service")
     assert "ExecStart=/usr/libexec/azazel/az-edge-probed\n" in preflight.read_text(
         encoding="utf-8")
+    # The re-commissioning helper template runs its own entry point with the
+    # instance name (ADR-0031).
+    assert "azazel-recommission@" in shipped
+    shipped.remove("azazel-recommission@")
+    helper = REPO / "packaging" / "systemd" / "azazel-recommission@.service"
+    assert "ExecStart=/usr/libexec/azazel/az-recommission-step %i\n" in helper.read_text(
+        encoding="utf-8")
+    assert "az-recommission-step =" in entry_points
     for unit in sorted(shipped):
         script = unit.replace("azazel-", "az-")
         assert f"{script} =" in entry_points, f"{unit} has no entry point"

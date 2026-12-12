@@ -241,7 +241,9 @@ def test_the_observed_units_are_exactly_the_packaged_services():
             "azazel-opsd.service", *DECOY_UNITS,
             # Nor M.I.O. advice (ADR-0030), for the same reason; its display
             # is the second slice.
-            "azazel-mio-advised.service"}))
+            "azazel-mio-advised.service",
+            # Nor the re-commissioning helper (ADR-0031), a oneshot az-opsd starts.
+            "azazel-recommission@.service"}))
 
 
 def test_the_core_vocabulary_matches_the_bus_reader():

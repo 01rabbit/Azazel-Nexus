@@ -1037,3 +1037,19 @@ table.kv th { color: var(--muted); font-size: .8rem; font-weight: 700; }
 .rc-sig { display: flex; flex-direction: column; gap: .2rem; margin-top: .5rem; }
 .rc-sig-input { min-height: 44px; padding: 0 .6rem; font-family: var(--mono); font-size: .8rem; color: var(--fg);
   background: var(--card); border: 1px solid var(--control); border-radius: var(--radius); }
+
+/* M.I.O. settings (ADR-0028 D6 c): route, model order, one press and one confirmation. */
+.mio-authority { margin: .25rem 0 1rem; padding: .4rem .6rem; border-left: 4px solid var(--info); font-weight: 700; }
+.mio-routes, .mio-model-set { margin: .5rem 0; padding: .5rem .6rem; border: 1px solid var(--line); border-radius: var(--radius); }
+.mio-routes legend, .mio-model-set legend { padding: 0 .3rem; font-weight: 700; }
+.mio-routes .choice { display: flex; align-items: center; gap: .5rem; min-height: 44px; }
+.mio-routes .choice.is-disabled { color: var(--muted); }
+.mio-model .choice input[disabled] + .mio-name { color: var(--muted); }
+.mio-models { list-style: none; margin: .25rem 0; padding: 0; display: grid; gap: .35rem; }
+.mio-model { display: grid; grid-template-columns: 2rem minmax(0, auto) minmax(0, 1fr) auto; align-items: center; gap: .3rem .6rem;
+  min-height: 44px; padding: .25rem .5rem; border: 1px solid var(--line); border-radius: var(--radius); }
+.mio-model.is-on { border-color: var(--accent); }
+.mio-model .choice { display: flex; align-items: center; gap: .4rem; }
+.mio-order { font-family: var(--mono); font-weight: 700; }
+.mio-dirty { margin: 0; color: var(--fg); }
+@media (max-width: 40rem) { .mio-model { grid-template-columns: 2rem minmax(0, 1fr); } }

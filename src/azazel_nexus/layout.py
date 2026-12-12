@@ -165,6 +165,10 @@ LAYOUT = (
     PathSpec("/run/azazel-gateway-observation", 0o755, "gateway route lifetime", owner="azgatewaywatch", group="azgatewaywatch"),
     PathSpec("/run/azazel-gateway-observation/source", 0o2750, "protected acquisition descriptor", owner="azgatewaywatch", group="azedgegateway"),
     PathSpec("/run/azazel-gateway-source-proof", 0o2755, "live gateway capture witness", owner="azgatewaycapture", group="azgatewaycapture"),
+    # Console re-commissioning (ADR-0031): the root helper's results and the
+    # payload copies az-opsd offers for download. Tmpfs: gone at the next boot.
+    PathSpec("/run/azazel-recommission", 0o2750,
+             "re-commissioning helper results for az-opsd", group="azops"),
     PathSpec("/run/azazel-observation", 0o755,
              "boot-local veto state and sanitized observation readiness", owner="azobserve", group="azobserve"),
     PathSpec("/var/lib/azazel/edge-incidents", 0o2750,
@@ -354,6 +358,11 @@ LAYOUT = (
              owner="azexplain", group="azincident-recent"),
     PathSpec("/etc/azazel/mio-advice", 0o755,
              "root-owned M.I.O. model pins: allowed model names and exact digests"),
+    # The operator's M.I.O. settings (ADR-0028 D6 c): az-opsd writes them, the
+    # advice unit reads them through its own group. They only narrow the pins.
+    PathSpec("/var/lib/azazel/state/mio-settings", 0o2750,
+             "operator's M.I.O. settings: route and model order, never a digest",
+             owner="azops", group="azmioadvice"),
     PathSpec(
         "/var/lib/azazel/state/knowledge", 0o700,
         "Knowledge Lite daemon refusal records", owner="azknowledge",

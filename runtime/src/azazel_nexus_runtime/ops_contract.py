@@ -25,14 +25,21 @@ The verbs (ADR-0028 D6, this PR's part):
 | `recommission.next` | yes | the current stage; a signature stage takes the pasted signature and the payload SHA-256 the operator saw |
 | `recommission.payload` | no | the payload waiting for a signature, for the operator to sign off the node |
 | `recommission.cancel` | no | call the run off before the activation approval is replaced |
+| `mio.settings.state` | no | the model pins, the operator's M.I.O. settings and what the advice unit will use (read-only, not recorded) |
+| `mio.settings.set` | no | write the operator's M.I.O. settings: route `local` or `none`, and the pinned models to try in order |
 
 Undoing is never behind a fresh login: it is the safe direction, and the
 automatic revert does it anyway. Re-commissioning (D6 b, `ops_recommission`)
-waits for ADR-0031: every root step goes to a helper that is absent in this
-build, so a start is refused and nothing changes. Bandwidth (D6 d, D8)
+sends every root step to the helper of ADR-0031 (accepted 2026-12-12), a
+fixed root oneshot `az-opsd` starts through systemd; a node without it
+refuses a start and nothing changes. Bandwidth (D6 d, D8)
 needs the session only (D4): it is standing configuration an operator sets,
 applied by `ops_bandwidth` on the protected LAN's bridge only, and undone by
 setting the earlier value again or pausing.
+
+M.I.O. settings (D6 c, unblocked by ADR-0030, `ops_mio`) only narrow the
+root-owned model pins: the settings file holds a route and model names, never
+a digest, and no route outside `local` and `none`.
 
 Every result code maps to one plain Japanese sentence that says what to do
 next (D7, `RESULT_SENTENCES_JA`). The UI's labels take their wording from
@@ -132,6 +139,8 @@ VERBS = {
     "recommission.next": True,
     "recommission.payload": False,
     "recommission.cancel": False,
+    "mio.settings.state": False,
+    "mio.settings.set": False,
 }
 
 #: The console's routes, each one verb (POST).
@@ -147,6 +156,7 @@ UI_ROUTES = {
     "/api/ops/recommission-next": "recommission.next",
     "/api/ops/recommission-payload": "recommission.payload",
     "/api/ops/recommission-cancel": "recommission.cancel",
+    "/api/ops/mio-settings-set": "mio.settings.set",
 }
 
 #: The console's read-only routes (GET), each one verb with no arguments.
@@ -155,6 +165,7 @@ UI_GET_ROUTES = {
     "/api/ops/net-state": "net.state",
     "/api/ops/bw-state": "bw.state",
     "/api/ops/recommission-state": "recommission.state",
+    "/api/ops/mio-settings": "mio.settings.state",
 }
 
 #: How many records `records.recent` returns, newest first.
@@ -213,9 +224,9 @@ RESULT_SENTENCES_JA = {
     "bw_unavailable": "帯域の設定を読み書きできなかったので、管理者に連絡してください。",
     "bw_reapplied": "端末のアドレスの変化に合わせて、帯域の上限をかけ直しました。",
     "bw_reapply_failed": "帯域の上限をかけ直せなかったので、管理者に連絡してください。",
-    # Re-commissioning (D6 b, ADR-0031 proposed).
+    # Re-commissioning (D6 b, ADR-0031 accepted 2026-12-12).
     "recommission_state_read": "組み直しの状態を表示しています。",
-    "recommission_helper_absent": "この版には組み直しの処理を実行する仕組みがまだなく何も変えなかったので、管理者に連絡してください。",
+    "recommission_helper_absent": "この装置には組み直しの処理を実行する仕組みが入っておらず何も変えなかったので、管理者に連絡してください。",
     "recommission_running": "組み直しはすでに進んでいるので、下に表示された段の「進める」を押してください。",
     "recommission_no_roles": "この画面で確定したネットワークの役割がないので、先に役割を反映して確定してください。",
     "recommission_sign_needed": "署名用のデータを保存して管理用の端末で署名し、できた署名をここに貼って「進める」を押してください。",
@@ -225,6 +236,10 @@ RESULT_SENTENCES_JA = {
     "recommission_payload_changed": "署名したデータが今のものと違うので、データを保存し直して署名し直してください。",
     "recommission_signature_refused": "署名を確かめられず何も変えなかったので、登録済みの鍵で今のデータに署名し直してください。",
     "recommission_step_failed": "この段の処理が失敗したので、少し待ってからもう一度押し、また失敗したら管理者に連絡してください。",
+    "recommission_step_started": "この段の処理を始めたので、終わるまでこの画面のまま待ってください（数分かかることがあります）。",
+    "recommission_step_running": "この段の処理がまだ終わっていないので、終わるまで待ってから押してください。",
+    "recommission_reboot_soon": "装置をまもなく再起動します（再起動のあとログインし直すと、この画面が続きから進みます）。",
+    "recommission_reboot_requested": "装置の再起動を始めました（再起動のあとログインし直すと、この画面が続きから進みます）。",
     "recommission_reboot_by_hand": "装置を再起動してください（再起動のあとログインし直すと、この画面が続きから進みます）。",
     "recommission_pass_running": "起動時の承認処理がまだ終わっていないので、1分ほど待ってからもう一度押してください。",
     "recommission_boot_unknown": "装置の起動の識別を読めなかったので、管理者に連絡してください。",
@@ -240,6 +255,14 @@ RESULT_SENTENCES_JA = {
     "recommission_not_running": "進めている組み直しはないので、画面を読み込み直してください。",
     "recommission_state_unreadable": "組み直しの記録を読めないので、管理者に連絡してください。",
     "recommission_not_saved": "組み直しの状態を保存できず何も変えなかったので、管理者に連絡してください。",
+    # M.I.O. settings (D6 c, ADR-0030).
+    "mio_settings_read": "助言に使うモデルの今の設定を表示しています。",
+    "mio_settings_saved": "反映したので、次のインシデントの助言からこの設定を使います（戻すときは前の設定を選んでもう一度反映してください）。",
+    "mio_external_not_available": "外部のモデルは使う許可の仕組みができるまで選べないので、端末内モデルかモデルなしを選んでください。",
+    "mio_no_pins": "使ってよいモデルの一覧（ピンのファイル）が置かれていないので、端末内モデルを使うには管理者に配置を頼んでください。",
+    "mio_pins_refused": "使ってよいモデルの一覧（ピンのファイル）を読めないので、管理者に確かめてもらってください。",
+    "mio_model_not_pinned": "選んだモデルは使ってよいモデルの一覧にないので、画面を読み込み直して一覧にあるモデルから選んでください。",
+    "mio_settings_not_saved": "設定を保存できず何も変えなかったので、管理者に連絡してください。",
 }
 
 #: Bandwidth (ADR-0028 D6 d, D8): the user roles, fixed in code, with the

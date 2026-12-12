@@ -607,7 +607,8 @@
     "noc": "NOC（ネットワーク運用）",
     "loop": "連携ループ",
     "sustainment": "持続（作戦の持続）",
-    "recovery": "復旧（証拠と引継ぎ）"
+    "recovery": "復旧（証拠と引継ぎ）",
+    "mio": "M.I.O. 設定（助言に使うモデル）"
   },
   "keys": {
     "active_checks": "能動確認",
@@ -906,7 +907,9 @@
       "model_timeout": "モデルが時間内に答えなかった",
       "model_reply_refused": "モデルの返答の形が正しくない",
       "model_answer_rejected": "M.I.O. がモデルの答えを退けた",
-      "model_call_budget": "モデル呼び出しの回数の上限を超えた"
+      "model_call_budget": "モデル呼び出しの回数の上限を超えた",
+      "model_off_by_operator": "運用者が「モデルなし」を選んでいる",
+      "model_settings_refused": "運用者の設定ファイルを拒否した（モデルを使わない）"
     }
   },
   "basis_titles": {
@@ -960,7 +963,9 @@
       "recommission.start": "組み直しの開始",
       "recommission.next": "組み直しの段の実行",
       "recommission.payload": "署名用データの保存",
-      "recommission.cancel": "組み直しの取りやめ"
+      "recommission.cancel": "組み直しの取りやめ",
+      "mio.settings.state": "M.I.O. 設定の表示",
+      "mio.settings.set": "M.I.O. 設定の反映"
     },
     "results": {
       "restart_requested": "再起動を依頼したので、1分ほど待って状態の画面で動いているか確かめてください。",
@@ -1006,7 +1011,7 @@
       "bw_reapplied": "端末のアドレスの変化に合わせて、帯域の上限をかけ直しました。",
       "bw_reapply_failed": "帯域の上限をかけ直せなかったので、管理者に連絡してください。",
       "recommission_state_read": "組み直しの状態を表示しています。",
-      "recommission_helper_absent": "この版には組み直しの処理を実行する仕組みがまだなく何も変えなかったので、管理者に連絡してください。",
+      "recommission_helper_absent": "この装置には組み直しの処理を実行する仕組みが入っておらず何も変えなかったので、管理者に連絡してください。",
       "recommission_running": "組み直しはすでに進んでいるので、下に表示された段の「進める」を押してください。",
       "recommission_no_roles": "この画面で確定したネットワークの役割がないので、先に役割を反映して確定してください。",
       "recommission_sign_needed": "署名用のデータを保存して管理用の端末で署名し、できた署名をここに貼って「進める」を押してください。",
@@ -1016,6 +1021,10 @@
       "recommission_payload_changed": "署名したデータが今のものと違うので、データを保存し直して署名し直してください。",
       "recommission_signature_refused": "署名を確かめられず何も変えなかったので、登録済みの鍵で今のデータに署名し直してください。",
       "recommission_step_failed": "この段の処理が失敗したので、少し待ってからもう一度押し、また失敗したら管理者に連絡してください。",
+      "recommission_step_started": "この段の処理を始めたので、終わるまでこの画面のまま待ってください（数分かかることがあります）。",
+      "recommission_step_running": "この段の処理がまだ終わっていないので、終わるまで待ってから押してください。",
+      "recommission_reboot_soon": "装置をまもなく再起動します（再起動のあとログインし直すと、この画面が続きから進みます）。",
+      "recommission_reboot_requested": "装置の再起動を始めました（再起動のあとログインし直すと、この画面が続きから進みます）。",
       "recommission_reboot_by_hand": "装置を再起動してください（再起動のあとログインし直すと、この画面が続きから進みます）。",
       "recommission_pass_running": "起動時の承認処理がまだ終わっていないので、1分ほど待ってからもう一度押してください。",
       "recommission_boot_unknown": "装置の起動の識別を読めなかったので、管理者に連絡してください。",
@@ -1030,7 +1039,14 @@
       "recommission_cancel_failed": "取りやめの途中で失敗したので、すぐに管理者に連絡してください。",
       "recommission_not_running": "進めている組み直しはないので、画面を読み込み直してください。",
       "recommission_state_unreadable": "組み直しの記録を読めないので、管理者に連絡してください。",
-      "recommission_not_saved": "組み直しの状態を保存できず何も変えなかったので、管理者に連絡してください。"
+      "recommission_not_saved": "組み直しの状態を保存できず何も変えなかったので、管理者に連絡してください。",
+      "mio_settings_read": "助言に使うモデルの今の設定を表示しています。",
+      "mio_settings_saved": "反映したので、次のインシデントの助言からこの設定を使います（戻すときは前の設定を選んでもう一度反映してください）。",
+      "mio_external_not_available": "外部のモデルは使う許可の仕組みができるまで選べないので、端末内モデルかモデルなしを選んでください。",
+      "mio_no_pins": "使ってよいモデルの一覧（ピンのファイル）が置かれていないので、端末内モデルを使うには管理者に配置を頼んでください。",
+      "mio_pins_refused": "使ってよいモデルの一覧（ピンのファイル）を読めないので、管理者に確かめてもらってください。",
+      "mio_model_not_pinned": "選んだモデルは使ってよいモデルの一覧にないので、画面を読み込み直して一覧にあるモデルから選んでください。",
+      "mio_settings_not_saved": "設定を保存できず何も変えなかったので、管理者に連絡してください。"
     },
     "restartable": [
       "azazel-edge-intaked.service",

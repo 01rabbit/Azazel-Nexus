@@ -13,6 +13,12 @@ mask/unmask/enable calls the controller uses.
 class whose only call shape is ``RestartUnit`` of a unit in
 ``ops_contract.RESTARTABLE_UNITS``. The controller's session still has no
 start, stop or restart.
+
+``HelperStarter`` and ``Login1Rebooter`` are the operations service's for
+console re-commissioning (ADR-0031, accepted 2026-12-12): a session whose only
+call shape is ``StartUnit`` of one instance of the re-commissioning helper
+(``recommission_contract.HELPER_INSTANCE``), and one fixed call, login1's
+``Reboot(false)``. Neither stops a unit; polkit decides whether `azops` may.
 """
 
 from __future__ import annotations
@@ -37,10 +43,11 @@ from .activation_markers import (
 from .bootstrap_systemd_profile import observe_bootstrap_systemd_profile
 from .systemd_socket import FixedSystemBusSocket, SYSTEM_BUS_ADDRESS, require_supported_dbus_next
 from .ops_contract import RESTARTABLE_UNITS
+from .recommission_contract import HELPER_INSTANCE
 from .units import UNIT_NAMES, UnitOperationFailed
 
-__all__ = ["EdgeUnitStateReader", "SystemdBusSession", "SystemdUnitCalls", "UnitRestarter",
-           "UnitStatesReader"]
+__all__ = ["EdgeUnitStateReader", "HelperStarter", "Login1Rebooter", "SystemdBusSession",
+           "SystemdUnitCalls", "UnitRestarter", "UnitStatesReader"]
 
 DESTINATION = "org.freedesktop.systemd1"
 MANAGER_PATH = "/org/freedesktop/systemd1"
@@ -817,6 +824,103 @@ class UnitStatesReader:
         return states
 
 
+class _HelperStartSession(SystemdBusSession):
+    """A bus session that can send exactly one call shape: `StartUnit` of a
+    re-commissioning helper instance, job mode `replace` (ADR-0031 P1).
+
+    Like `_RestartSession`, its `_exchange` replaces the allowlist: no
+    restart, stop, mask, enable, reload or property call.
+    """
+
+    def _exchange(self, interface, member, signature, body, *, path=MANAGER_PATH,
+                  allow_no_such_unit=False) -> _Reply:
+        if ((interface, member, signature, path)
+                != (MANAGER_INTERFACE, "StartUnit", "ss", MANAGER_PATH)
+                or allow_no_such_unit or len(body) != 2
+                or type(body[0]) is not str or not HELPER_INSTANCE.fullmatch(body[0])
+                or body[1] != "replace"):
+            raise UnitOperationFailed("the helper session refused a call shape")
+        return self._send(interface, member, signature, body, path=path,
+                          allow_no_such_unit=False)
+
+
+class HelperStarter:
+    """`StartUnit` of one re-commissioning helper instance. Never raises.
+
+    Returns `start_requested`, `unit_not_allowed`, `bus_unavailable` or
+    `start_refused` (polkit's refusal, a timeout, an unknown unit).
+    """
+
+    __slots__ = ("_connect",)
+
+    def __init__(self, connect: Optional[Callable[[], SystemdBusSession]] = None) -> None:
+        self._connect = connect if connect is not None else _HelperStartSession.connect
+
+    def __call__(self, unit: str) -> str:
+        if type(unit) is not str or not HELPER_INSTANCE.fullmatch(unit):
+            return "unit_not_allowed"
+        try:
+            session = self._connect()
+        except Exception:  # noqa: BLE001 - reported as a fixed code
+            return "bus_unavailable"
+        try:
+            reply = session._exchange(MANAGER_INTERFACE, "StartUnit", "ss", [unit, "replace"])
+            job = SystemdUnitCalls._one(reply, "o", "StartUnit")
+            if type(job) is not str or not job.startswith("/org/freedesktop/systemd1/job/"):
+                return "start_refused"
+            return "start_requested"
+        except Exception:  # noqa: BLE001 - polkit refusal, timeout
+            return "start_refused"
+        finally:
+            try:
+                session.close()
+            except Exception:  # noqa: BLE001 - the answer is already decided
+                pass
+
+
+LOGIN1_DESTINATION = "org.freedesktop.login1"
+LOGIN1_PATH = "/org/freedesktop/login1"
+LOGIN1_INTERFACE = "org.freedesktop.login1.Manager"
+
+
+class Login1Rebooter:
+    """login1's `Reboot(false)`, and no other call (ADR-0031 Q3). Never raises.
+
+    `interactive` is false: polkit answers from its rules alone, which let
+    `azops` reboot (`org.freedesktop.login1.reboot`, and
+    `reboot-multiple-sessions` when someone is logged in) and nothing else;
+    an inhibitor is honoured (`reboot-ignore-inhibit` is not allowed).
+    Returns `reboot_requested`, `bus_unavailable` or `reboot_refused`.
+    """
+
+    __slots__ = ("_connect",)
+
+    def __init__(self, connect: Optional[Callable[[], SystemdBusSession]] = None) -> None:
+        self._connect = connect if connect is not None else SystemdBusSession.connect
+
+    def __call__(self) -> str:
+        try:
+            session = self._connect()
+        except Exception:  # noqa: BLE001 - reported as a fixed code
+            return "bus_unavailable"
+        try:
+            message = session._message_factory(
+                destination=LOGIN1_DESTINATION, path=LOGIN1_PATH, interface=LOGIN1_INTERFACE,
+                member="Reboot", signature="b", body=[False])
+            reply = session._loop.run_until_complete(
+                asyncio.wait_for(session._bus.call(message), _BUS_TIMEOUT_SECONDS))
+            if reply.message_type != session._message_type.METHOD_RETURN:
+                return "reboot_refused"
+            return "reboot_requested"
+        except Exception:  # noqa: BLE001 - polkit refusal, inhibitor, timeout
+            return "reboot_refused"
+        finally:
+            try:
+                session.close()
+            except Exception:  # noqa: BLE001 - the answer is already decided
+                pass
+
+
 class _RestartSession(SystemdBusSession):
     """A bus session that can send exactly one call shape: `RestartUnit`.
 
@@ -877,3 +981,4 @@ class UnitRestarter:
                 session.close()
             except Exception:  # noqa: BLE001 - the answer is already decided
                 pass
+

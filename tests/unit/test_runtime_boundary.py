@@ -653,7 +653,9 @@ def _declared_scripts() -> dict[str, str]:
 #: Daemons with a unit that the activation controller does not govern (U5):
 #: the read-only UI. Neither an operator tool nor a governed daemon.
 UNGOVERNED_DAEMONS = ("az-ui", "az-opsd", "az-observation-watch",
-                      "az-gateway-observation-watch")
+                      "az-gateway-observation-watch",
+                      # The re-commissioning helper az-opsd starts (ADR-0031).
+                      "az-recommission-step")
 
 #: Governed units whose executable comes from the independently verified Edge package.
 NOT_STAGED_UNITS = frozenset({"azazel-edge-core.service", "azazel-edge-gateway.service"})

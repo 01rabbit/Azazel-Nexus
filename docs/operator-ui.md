@@ -36,6 +36,9 @@ this page, all from the same `ui-model/1` document and with no new request:
   first screen), SOC セキュリティ, NOC ネットワーク, 連携ループ (`loop`), 持続,
   復旧. The address follows the screen (`#loop` and so on), so a reload stays on
   it. Touch rows are 60 px so the six fit the pilot's 563 px high screen.
+  A seventh, M.I.O. 設定 (`mio`), follows 復旧 since ADR-0028 D6 c was
+  unblocked by ADR-0030: its own screen, as on the field console
+  ([below](#mio-settings-d6-c-d7)).
 - The `READ-ONLY 読取専用` badge is gone. The sidebar note now says only that
   Edge alone decides and blocks and that Nexus observes, explains and advises.
   The notes beside commands ("shown only; this page runs nothing") stay, since
@@ -69,7 +72,7 @@ with operators.
 
 The UI is a local web page that shows what `azazel-nexus status --json`
 (schema `azazel-nexus/status-view/4`) and `azazel-nexus setup --json` show,
-on six screens. Since [ADR-0028](adr/0028-operator-console-operations.md) it
+on seven screens. Since [ADR-0028](adr/0028-operator-console-operations.md) it
 has buttons for three operations only: restarting a unit from a fixed list,
 showing the access point's joining details, and the record of those
 operations. The server passes each to the operations service `az-opsd`
@@ -338,7 +341,8 @@ equal to `ops_contract.RESULT_SENTENCES_JA`), beside the button.
 | Joining details | NOC, card Wi-Fi アクセスポイント | **接続情報を表示**: SSID, passphrase and a QR code drawn with DOM cells from `qr_rows` (no image, no `data:` URL). No confirmation, since nothing on the node changes. |
 | Network roles | NOC, card ネットワークの役割 | Picking a role is checked at once (no press); **確認** checks again. **反映**, then **反映する** in the confirmation. While unconfirmed, **確定** or **元に戻す**, one press each. See below. |
 | Bandwidth limits | NOC, card 帯域の上限（端末と役割） | A device's role or name: pick or type, **変更**, then **変更する**. A registered device: **登録を外す**, then **登録を外す** in the confirmation. The roles' ceilings and the role of unregistered devices: pick, **上限を反映**, then **反映する**. **上限をすべて止める** / **上限を再開**, each with one confirmation. See below. |
-| Re-commissioning | NOC, card 守りの組み直し, below the network roles, when the roles confirmed there need it or a run is in progress | **組み直す**, then **始める**; each later stage **進める：…**, then **進める**; **取りやめる** before the approval is replaced. Waits for [ADR-0031](adr/0031-console-recommissioning-signing.md); see below. |
+| Re-commissioning | NOC, card 守りの組み直し, below the network roles, whenever its state was read | When the roles confirmed there need it: **組み直す**, then **始める**. Otherwise: **承認を更新**, then **更新を始める** (mode `renew`). Each later stage **進める：…**, then **進める**; **取りやめる** before the approval is replaced. Root steps by the helper of [ADR-0031](adr/0031-console-recommissioning-signing.md); see below. |
+| M.I.O. settings | M.I.O. 設定 (`#mio`), its own screen | Choosing a route or the model order changes nothing yet; **今の設定に戻す** returns the form to what is in use. **反映**, then **反映する** in the confirmation, which names the setting before and after and how to go back. See below. |
 | Operations record | 復旧, card 操作の記録（最近） | none: read when the screen opens and every 30 s while it is shown; the newest 10, each with time, the operation in Japanese and its result sentence. A request with no result among the rows says so. |
 
 A restart button is drawn only for a unit in `ops_contract.RESTARTABLE_UNITS`
@@ -383,6 +387,8 @@ path); `ui_serve.py` still makes no socket.
 | `POST /api/ops/recommission-next` | `recommission.next` (fresh) | `{"stage": "<the current stage>"}`, and for a signature stage also `"signature": "<128 hex>", "payload_sha256": "<the SHA-256 the card showed>"` |
 | `POST /api/ops/recommission-payload` | `recommission.payload` | `{}` |
 | `POST /api/ops/recommission-cancel` | `recommission.cancel` | `{}` |
+| `GET /api/ops/mio-settings` | `mio.settings.state` | none |
+| `POST /api/ops/mio-settings-set` | `mio.settings.set` | `{"route": "local" \| "none", "models": ["<pinned model>", ...]}` (`[]` for `none`) |
 
 A POST needs the session and its CSRF token like logout. A verb flagged
 fresh in `ops_contract.VERBS` (`net.apply`, `net.confirm`,
@@ -443,8 +449,8 @@ pending apply is gone and this page did not confirm or undo it, it says so. A
 反映 button as they were. In a saved fixture the card shows only
 `demo_no_operations`.
 
-While an apply waits for 確定, a bar above the screen content shows on all
-six screens (owner decision 2026-12-12): 「ネットワークの割り当てを確定待ち　残り
+While an apply waits for 確定, a bar above the screen content shows on every
+screen, M.I.O. 設定 included (owner decision 2026-12-12): 「ネットワークの割り当てを確定待ち　残り
 M分SS秒」, **確定** (one press, the same `net-confirm`) and, off NOC,
 **NOC で確かめる**. It is drawn from the last `net-state`, which the page
 reads with the first view and every 30 s on any screen, so it survives moving
@@ -503,21 +509,40 @@ in [operations](operations.md#bandwidth-limits-adr-0028-d6-d).
 
 ### Re-commissioning on NOC (D6 b, D7)
 
-Status: **implemented, not verified; does nothing on a node yet.** Stub DOM
-only (`ui_ops_harness.js` mode `recommission`). Every root step goes to a
-helper that this build does not have: [ADR-0031](adr/0031-console-recommissioning-signing.md)
-(proposed) asks the owner how signing and the root steps are to work. Until
-then the card says so in one sentence and offers no button.
+Status: **implemented, not verified.** Stub DOM only (`ui_ops_harness.js`
+mode `recommission`). Every root step goes to the root helper of
+[ADR-0031](adr/0031-console-recommissioning-signing.md) (accepted
+2026-12-12; [operations](operations.md#console-re-commissioning-adr-0028-d6-b-adr-0031)).
+On a node without the helper the card says so in one sentence and offers no
+button.
 
 The card reads `recommission-state` when NOC opens and every 30 s while it
-is shown, and again after **確定** of network roles. It is drawn when
-`az-opsd` says re-commissioning is `needed` (roles were confirmed in this
-console after the last re-commissioning it recorded as done; it cannot read
-the signed record itself) or a run is in progress. It then shows when the
-roles were confirmed and that the gateway observation may stop until the node
-is commissioned again.
+is shown, and again after **確定** of network roles. It is drawn whenever
+the state was read. When `az-opsd` says re-commissioning is `needed` (roles
+were confirmed in this console after the last re-commissioning it recorded as
+done; it cannot read the signed record itself) it shows when the roles were
+confirmed, that the gateway observation may stop until the node is
+commissioned again, and **組み直す** (mode `full`).
 
-A run lists its stages (済 / 次 / 再起動待ち / 未) from labels.json
+When nothing is needed and no run is in progress, the card says that the
+roles confirmed here are already in the signed commissioning (or that no
+roles were confirmed in this console; or, when `needed` could not be read,
+that it does not know), shows the last completed run time
+(`last_completed_at`) if there is one, and offers **承認を更新**: one press
+and one confirmation that starts mode `renew`, which renews the activation
+approval alone. The confirmation says that the approval is replaced while
+the roles and the signed commissioning stay, that one signature on the
+operator's workstation and two reboots are needed (made by the node itself
+when `reboot` is `automatic`, by hand otherwise), and that **取りやめる**
+before the replacement keeps the current approval. **組み直す** is not
+offered then, and **承認を更新** is not offered while re-commissioning is
+needed. Without the helper, or with network roles not yet confirmed, the
+card says so in one sentence (`recommission_helper_absent`, `net_pending`)
+and offers no button. Like the full run, the start needs a fresh login
+(`login_again`) and a saved fixture performs nothing
+(`demo_no_operations`).
+
+A run lists its stages (済 / 次 / 処理中 / 再起動待ち / 未) from labels.json
 `ops.recommission_stages` (equal to `ops_contract.RECOMMISSION_STAGES_JA`).
 The current stage is one press, **進める：<stage>**, and one confirmation that
 says what changes and how it is undone. A stage that needs a signature shows
@@ -528,9 +553,49 @@ the signature as text (`signature_hex`, 128 hex digits, which
 `operator_sign.py` prints). A malformed signature is said in one sentence and
 not sent; the field keeps its text across the 5 s repaint and after a
 refusal of the signature, and is emptied after any other answer. The node
-holds no signing key. While the node waits for a reboot, the card says to
-restart the machine and log in again, and offers no press: `az-opsd`
-continues by itself once the new boot's activation pass has run.
+holds no signing key. While the helper works on a stage the card says so,
+offers no press, and reads the state every 3 s. While the node waits for a
+reboot, the card says the machine is being restarted (with the helper,
+`az-opsd` asks login1) or, without it, to restart the machine, and to log in
+again; it offers no press: `az-opsd` continues by itself once the new boot's
+activation pass has run.
+
+### M.I.O. settings (D6 c, D7)
+
+Status: **implemented, not verified.** Unit tests and the stub DOM only
+(`tests/unit/test_opsd_mio.py`, `ui_ops_harness.js` mode `mio`). Nothing has
+run on a systemd host, no model host is in this build, and the advice unit is
+off unless the signed lease names it.
+
+The screen M.I.O. 設定 follows the field console prototype's tab. It reads
+`mio-settings` when it opens and every 30 s while it is shown.
+
+- **いまの状態** says what the next advice will use (端末内モデル with the
+  models in the order they are tried, or モデルなし with the reason in
+  Japanese and its code), whether that comes from a setting made on this
+  screen, the pinned models with shortened digests, whether this boot granted
+  the advice unit, that the model host (Ollama) is not in this build and is
+  not granted before HG-05 is measured (ADR-0030 D5, Q4), that the external
+  route is not available, and the newest advice from the read model's
+  `mio_advice` section. When the advice unit is not granted a banner says so:
+  the setting is still saved and used once the unit runs.
+- **使い方を選ぶ**: 端末内モデル（この端末の Ollama）, モデルなし, and
+  外部の AI（使う許可の仕組みができるまで選べません）, which is drawn
+  disabled and cannot be picked. 端末内モデル is disabled when no pin file
+  is loaded. Below, every allowlisted model with a tick and **先に試す**; a
+  model the pins do not name is shown and cannot be ticked.
+- **今の設定に戻す** puts the form back to what is in use; **反映** is enabled
+  only for a change, and for 端末内モデル only with at least one model. Its
+  confirmation names the setting before and after, says the next incident's
+  advice uses it and earlier advice does not change, says how to go back
+  (choose the earlier setting and apply again) and that Edge alone decides
+  and blocks under any setting. The logged-in session is enough: no fresh
+  login is asked (owner decision 2026-12-12, as ADR-0028 D4). The result is
+  the code's sentence; the state and the operations record are read again
+  afterwards.
+
+What reaches the advice unit and how it is checked is in
+[M.I.O. advice](mio-advice.md#the-operators-settings-adr-0028-d6-c).
 
 ## Enabling it on a node
 

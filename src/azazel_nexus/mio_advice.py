@@ -94,6 +94,8 @@ ROUTES = ("none", "local")
 FALLBACK_REASONS = (
     "no_model_pins",            # no pin file: deny by default (ADR-0030 D4)
     "model_pins_refused",       # not root-owned, a link, malformed, unknown model
+    "model_off_by_operator",    # the operator chose no model on the console (ADR-0028 D6 c)
+    "model_settings_refused",   # the operator's settings file is refused, or names an unpinned model
     "model_host_unavailable",   # nothing answers on the loopback port
     "model_not_installed",      # the host lists no pinned model
     "model_digest_mismatch",    # the host's digest is not the pinned one

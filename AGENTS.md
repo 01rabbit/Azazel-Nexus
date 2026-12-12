@@ -70,6 +70,17 @@ With it went loop stage I4 (redirect to a decoy) and hardware gate HG-06.
   Anything beyond ADR-0029 needs its own ADR.
 - No unit may hold `CAP_SYS_ADMIN`, run as root beyond the activation
   controller, or name an AppArmor profile; `ServiceProfile` refuses each.
+  The one other root unit is the console re-commissioning helper
+  `azazel-recommission@.service`
+  ([ADR-0031](docs/adr/0031-console-recommissioning-signing.md) D2, owner
+  2026-12-12): one fixed program (`az-recommission-step %i`) whose only
+  argument is the instance name, checked against a fixed list of steps; no
+  shell, no other program, no `Exec*` line beside `ExecStart`, no
+  `[Install]`, no `CAP_SYS_ADMIN` or `CAP_NET_ADMIN`, no internet family,
+  and it never writes the systemd tree, the bootstrap overlay, the
+  once-claim or the grant markers. Only `azops` may start it, and only
+  those instances, by polkit. It holds no signing key. `ServiceProfile`
+  pins it whole and still refuses every other root unit; add no third.
 - Some older documents (notably `docs/IMPLEMENTATION_SPEC.md`) still describe
   Deception, remote inference or local model inference as a target. Those
   passages are retired, not pending work.
@@ -105,6 +116,14 @@ controller's stop authority over the broker.
   ([ADR-0028](docs/adr/0028-operator-console-operations.md)): an operator
   presses it, for a fixed list of Azazel units, through the operations
   service; the controller still stops nothing.
+  The second exception is the reboot of console re-commissioning
+  ([ADR-0031](docs/adr/0031-console-recommissioning-signing.md) D3, owner
+  2026-12-12): `azops` may ask login1 to reboot the machine
+  (`org.freedesktop.login1.reboot` and `reboot-multiple-sessions` by polkit;
+  not `reboot-ignore-inhibit`, not power-off), only within a run the
+  operator started and confirmed, only after the stage is recorded and this
+  boot's activation pass has run. It never starts or stops the activation
+  controller; one pass per boot stays the controller's own condition.
 - Approval retirement (a revoked operator's last granted approval) is the
   main pass's job now, not a separate root unit's; keep it there.
 - The readers and displays of those records were removed too (PR2b): the
@@ -205,7 +224,10 @@ nothing wider:
   `IPAddressDeny=any`, for the model host on `127.0.0.1`; the runtime's one
   egress module is its transport (`mio_model_transport.py`). A model is used
   only when the root-owned pin file names it with its exact digest; otherwise
-  M.I.O.'s model-free path answers. It reads the explainer's recent
+  M.I.O.'s model-free path answers. The console's M.I.O. settings
+  (ADR-0028 D6 c, written by `az-opsd` as `azops`) may only narrow the pins:
+  fewer models, another order or none; never a model, a digest or a route
+  the pins do not allow. It reads the explainer's recent
   snapshot from its own copy (`/var/lib/azazel/run/incident-recent-advice`)
   through the read-only group `azincident-recent`; it is never a member of
   `azazel-operator`.

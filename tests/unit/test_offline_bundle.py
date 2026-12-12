@@ -33,6 +33,7 @@ def _repo(root: Path) -> Path:
         "packaging/azazel-nexus.preset": b"enable azazel-activated.service\n",
         "packaging/tmpfiles.d/azazel-nexus-bootstrap.conf": b"d /run/systemd/system.control :0755 :root :root - -\n",
         "packaging/polkit-1/rules.d/50-azazel-opsd.rules": b"// polkit rule\n",
+        "packaging/polkit-1/rules.d/49-azazel-recommission.rules": b"// polkit rule\n",
         "packaging/console/azazel-nexus-console": b"#!/bin/bash\nexit 0\n",
         "packaging/console/azazel-nexus-console.desktop": b"[Desktop Entry]\n",
         "packaging/console/azazel-nexus-console.png": b"\x89PNG\r\n",

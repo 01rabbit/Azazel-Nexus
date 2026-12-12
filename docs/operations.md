@@ -717,15 +717,15 @@ exactly what is written here is a host's to show.
 [ADR-0028](adr/0028-operator-console-operations.md) lets the operator console
 perform a fixed set of operations. This build has the operations service,
 service restart, the access point's joining details, network role
-assignment, the bandwidth limits an operator sets, and the unprivileged part of re-commissioning, which does
-nothing on a node until [ADR-0031](adr/0031-console-recommissioning-signing.md)
-is decided (below).
+assignment, the bandwidth limits an operator sets, and re-commissioning
+with its root helper ([ADR-0031](adr/0031-console-recommissioning-signing.md),
+accepted 2026-12-12; [below](#console-re-commissioning-adr-0028-d6-b-adr-0031)).
 
 - **Service.** `azazel-opsd.service` runs `az-opsd` as `azops`: not root, no
   supplementary group, `CAP_NET_ADMIN` only (bounding and ambient, for the
   network roles), `AF_UNIX AF_NETLINK` only, the host's network namespace
   (no `PrivateNetwork=`, which would hide the interfaces), `IPAddressDeny=any`,
-  writing only `/var/lib/azazel/state/ops` (pinned by
+  writing only `/var/lib/azazel/state/ops` and, optionally, the M.I.O. settings leaf `/var/lib/azazel/state/mio-settings` (pinned by
   `hardening._check_ops_unit`; no other unit may hold `CAP_NET_ADMIN`). It is not governed and not enabled by the
   installer; `systemctl enable --now azazel-opsd.socket` makes it available,
   and systemd starts it at boot (the socket wants it, for the bandwidth
@@ -734,7 +734,8 @@ is decided (below).
 - **Verbs.** A fixed table: `service.restart`, `ap.details`, the read-only
   `records.recent`, `net.state`, `net.plan`, `net.apply`, `net.confirm`,
   `net.rollback`, `recommission.state`, `.start`, `.next`, `.payload`,
-  `.cancel`, and `bw.state`, `bw.set`. Each validates its arguments; there is no shell and no
+  `.cancel`, `bw.state`, `bw.set`, and `mio.settings.state`,
+  `mio.settings.set`. Each validates its arguments; there is no shell and no
   free-form command or path.
 - **Service restart.** One unit from `ops_contract.RESTARTABLE_UNITS`: the
   intake, the explainer, Knowledge Lite, the M.I.O. entry and reference
@@ -820,38 +821,21 @@ is decided (below).
   an owner decision (ADR-0028 D3). Changing roles also leaves the signed
   commissioning behind: the gateway observation may stop until the node is
   commissioned again, and the plan says so.
-- **Re-commissioning** (D6 b, `ops_recommission`; waits for
-  [ADR-0031](adr/0031-console-recommissioning-signing.md), proposed). The
-  verbs `recommission.state`, `.start`, `.next`, `.payload` and `.cancel`
-  keep a run's stages in `/var/lib/azazel/state/ops/recommission.json`
-  (0600): `full` (draft, proposal, activation, install, two reboots,
-  Knowledge Lite, verify) or `renew` (activation, install, two reboots,
-  verify). `needed` means network roles were confirmed in the console after
-  the last re-commissioning `az-opsd` recorded as done; `az-opsd` cannot read
-  the signed record (encrypted, root) and does not compare against it. A
-  `full` run commissions exactly the roles confirmed there. Every root step
-  (the commissioning CLI, `az-activation`, the Knowledge Lite trust
-  enrollment) goes to a helper; **this build has none**, so a start answers
-  `recommission_helper_absent`, writes no state and changes nothing.
-  ADR-0031 asks the owner whether a fixed root oneshot may run those steps
-  (AGENTS.md allows no root unit but the activation controller). No signing
-  key is on the node: each signature stage keeps only the payload's purpose,
-  SHA-256 and size (the draft and proposal carry raw identity and stay in the
-  encrypted commissioning directory); the operator downloads the payload,
-  signs it with `tools/operator_sign.py`, which also prints the signature as
-  `signature_hex`, and pastes that back; `az-opsd` accepts it only with the
-  SHA-256 it showed and leaves the cryptographic check to the product's own
-  CLI verifiers. A reboot stage starts only after this boot's activation
-  pass wrote `/run/azazel-activation/last-pass`, records the boot id and asks
-  the operator to restart the machine (no reboot permission is granted;
-  ADR-0031 question 3); after the boot, `az-opsd` (started by the console's
-  next request) sees the new boot's pass summary, finishes the stage and
-  records that with no session. It never starts a pass and relies on one per
-  boot. A run can be called off until the activation approval is replaced.
-  The ledger keeps the stage, the payload SHA-256, the SHA-256 of the pasted
-  signature (not the signature) and the helper's answer; `verify` records the
-  granted count and the withheld units with their reasons from the pass
-  summary.
+- **Re-commissioning** (D6 b, `ops_recommission`): see
+  [Console re-commissioning](#console-re-commissioning-adr-0028-d6-b-adr-0031).
+- **M.I.O. settings** (D6 c, `ops_mio`, unblocked by ADR-0030).
+  `mio.settings.set` (the session only; owner decision 2026-12-12) writes
+  `/var/lib/azazel/state/mio-settings/settings.json` (`azops`, 0640, in a
+  setgid `azops:azmioadvice 2750` directory the installer creates; `az-opsd`
+  has it as an optional write path): route `local` with one or two models the
+  root-owned pin file names, in the order to try them, or route `none`. It
+  carries no digest. The external route, a model the pins do not name, and
+  `local` without a loadable pin file are refused before anything is
+  written; the result record keeps the setting before and after. `az-opsd`
+  stays `azops` and cannot write the pin file. `mio.settings.state` (read-only,
+  not recorded) also reports whether this boot granted
+  `azazel-mio-advised.service` (its grant marker). See
+  [M.I.O. advice](mio-advice.md#the-operators-settings-adr-0028-d6-c).
 - **Nexus decides nothing.** The roles are exactly what the operator chose;
   nothing is proposed from an alert or another record, and the ruleset is a
   fixed template (CONTRIBUTING.md).
@@ -957,6 +941,109 @@ and whether these `tc` lines load, and hold traffic to the ceilings, under
   operator's name for the device and its role, ceilings, or `enabled`), and
   in the result the status, a reason, the rendered digest and the number of
   devices limited each way; never an address.
+
+### Console re-commissioning (ADR-0028 D6 b, ADR-0031)
+
+Status: **implemented, not verified.** Code and unit tests
+(`tests/unit/test_opsd_recommission.py`, `tests/unit/test_recommission_helper.py`,
+which runs a full and a renewal run end to end with the product's
+commissioning, activation and trust calls faked). Nothing has run on a
+systemd host with polkit, on the target hardware, or with a real signature;
+whether polkit, systemd and login1 allow and refuse exactly what is written
+here is a host's to show.
+
+- **The run.** `recommission.state`, `.start`, `.next`, `.payload` and
+  `.cancel` keep a run's stages in `/var/lib/azazel/state/ops/recommission.json`
+  (0600): `full` (draft, proposal, activation, install, two reboots,
+  Knowledge Lite, verify) or `renew` (activation, install, two reboots,
+  verify). `needed` means network roles were confirmed in the console after
+  the last re-commissioning `az-opsd` recorded as done; `az-opsd` cannot read
+  the signed record (encrypted, root) and does not compare against it. A
+  `full` run commissions exactly the roles confirmed there: external as
+  `wan`, internal as `protected_ap` for a radio and `protected_wired`
+  otherwise, unused as `skip`.
+- **The root helper** (ADR-0031 D2). `azazel-recommission@<step>.service`,
+  the second and last root unit, runs `/usr/libexec/azazel/az-recommission-step
+  <step>` with `<step>` one of `draft`, `proposal`, `activation`, `install`,
+  `knowledge`, `abandon`; the program refuses any other argv. `az-opsd`
+  writes the request to `/var/lib/azazel/state/ops/recommission-request.json`
+  (`azops`, 0600; roles, a SHA-256 and a signature as hex, nothing else)
+  and calls `StartUnit` of that one instance through a session that can send
+  nothing else. The polkit rule
+  `/usr/share/polkit-1/rules.d/49-azazel-recommission.rules` allows `azops`
+  to start exactly those six instances (and to reboot, below);
+  `50-azazel-opsd.rules` still refuses it every other unit action. The
+  helper writes its result and the payload copy for download into
+  `/run/azazel-recommission` (tmpfs, `root:azops 2750`), and `az-opsd`
+  reads the answer from its loop (`tick`) because a step can take longer
+  than one console request waits (up to 15 minutes; the card says the
+  stage is working). An answer whose token is not the request's is ignored.
+  The helper runs the product's own code in process: the commissioning
+  wizard with the console's roles (`az-nexus-commission commission
+  --gateway --operator LABEL --console-roles`, which reads
+  `/etc/azazel/commissioning/console-roles.json`, root 0600), `commission-review`,
+  `proposal-export` (the M.I.O. ceiling of the previous proposal, `CORE`
+  without one), `proposal-review --check-current-hardware`, `az-activation
+  generation-publish`, `request` (`approval_id console-RUN`, the next
+  sequence above the high-water floor, the policy's lease cap) and `install
+  --replace`, and `trust-enroll`. The console's press and confirmation stand
+  for the typed words; every verifier is the terminal procedure's. The
+  operator label is the one enrolled, unrevoked operator (today `owner`);
+  with none or more than one the helper refuses.
+- **What it moves, never deletes.** `draft` moves the previous draft,
+  proposal, their signatures, `lite-enrollment.json` and the reviewed
+  signature under `/etc/azazel/mio-profile/` into
+  `/etc/azazel/commissioning/archive-RUN/previous/`. A cancel before install
+  (`abandon`) moves what the run made into `archive-RUN/abandoned-N/` and
+  puts `previous/` back. A cancel after the activation stage leaves the
+  generation it published; the installed approval is unchanged. `knowledge`
+  moves the old Knowledge Lite trust root's contents into
+  `/var/lib/azazel/lite-trust.previous-RUN/` and enrolls the previous
+  request under the new commissioning digest. An administrator removes the
+  archives by hand when they are no longer needed.
+- **Signatures** (ADR-0031 D1). No signing key is on the node. Each signature
+  stage keeps only the payload's purpose, SHA-256 and size; the operator
+  downloads the payload (D6: never displayed), signs it on the workstation
+  with `tools/operator_sign.py`, which prints the signature as
+  `signature_hex`, and pastes that back. `az-opsd` accepts it only with the
+  SHA-256 it showed; the helper places it only for a payload with that
+  SHA-256, and the product's verifiers decide. A refused signature changes
+  nothing and the stage is offered again.
+- **Reboots** (ADR-0031 D3). A reboot stage starts only after this boot's
+  activation pass wrote `/run/azazel-activation/last-pass`; it records the
+  boot id and the press, and the next `tick` asks login1 for `Reboot` (polkit:
+  `org.freedesktop.login1.reboot` and `reboot-multiple-sessions` for `azops`,
+  not `reboot-ignore-inhibit`). If login1 refuses (an inhibitor, polkit, no
+  bus), the card says to restart the machine by hand. After the boot,
+  `az-opsd` (started by the console's next request) sees the new boot's
+  pass summary, finishes the stage and records that with no session. It
+  never starts the activation controller and relies on one pass per boot.
+- **Re-entry** (ADR-0031 D4, [commissioning §10](commissioning.md#10-closing-and-re-entering-commissioning)).
+  Local console (loopback), the login code, a login made in the last 15
+  minutes and the run state are the re-entry condition for console
+  re-commissioning. A run can be called off until the activation approval is
+  replaced.
+- **Ledger.** The stage, the payload SHA-256, the SHA-256 of the pasted
+  signature (not the signature), the helper's answer, the reboot request and
+  its answer; `verify` records the granted count and the withheld units with
+  their reasons from the pass summary.
+
+#### The prototype's seed (ADR-0031 D7)
+
+The field console prototype (`proto/field-console-netroles`) signs with the
+owner's seed kept on the node (`/etc/azazel/field-console/owner.seed`). Once
+a console re-commissioning has completed on the pilot with this build, the
+seed is removed from the pilot by hand, and the prototype's unit with it:
+
+```sh
+sudo systemctl disable --now azazel-field-recommission.service 2>/dev/null || true
+sudo shred -u /etc/azazel/field-console/owner.seed
+sudo test ! -e /etc/azazel/field-console/owner.seed && echo removed
+```
+
+The owner's key stays on the workstation. If the seed was ever copied
+elsewhere, treat the owner key as exposed and rotate it (enroll a new
+operator key, revoke `owner`).
 
 ### Edge-directed decoy (ADR-0029)
 
