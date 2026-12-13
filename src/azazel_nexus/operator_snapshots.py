@@ -9,7 +9,7 @@ pattern as auditd's capacity snapshot (#211, `audit_status`):
 
 | Snapshot | Writer | Leaf (`install.sh`) |
 | --- | --- | --- |
-| `knowledge-status/v1` | `az-knowledge-lited` | `2750 azknowledge:azazel-operator` |
+| `knowledge-status/v2` | `az-knowledge-lited` | `2750 azknowledge:azazel-operator` |
 | `mio-status/v2` | `az-mio-entryd` | `2750 azmioentry:azazel-operator` |
 | `units-status/v3` | `az-units-observe` (oneshot, timer) | `2750 azprobe:azazel-operator` |
 
@@ -49,6 +49,8 @@ from typing import Callable, Optional
 __all__ = [
     "FUTURE_S",
     "KNOWLEDGE_SCHEMA",
+    "KNOWLEDGE_SCHEMAS",
+    "KNOWLEDGE_SCHEMA_V1",
     "MIO_SCHEMA",
     "MIO_SCHEMAS",
     "MIO_SCHEMA_V1",
@@ -120,7 +122,13 @@ def freshness(written_at, now, stale_after) -> tuple[str, Optional[str], Optiona
 
 # -- Knowledge Lite -----------------------------------------------------------
 
-KNOWLEDGE_SCHEMA = "azazel-nexus/knowledge-status/v1"
+KNOWLEDGE_SCHEMA_V1 = "azazel-nexus/knowledge-status/v1"
+#: v2 adds `static_count`: the trusted bundle's timeless claim count, as
+#: `knowledge.status` gives it (null when no trusted bundle was read). The UI's
+#: account cannot read the bundle itself, so this is how it shows the count.
+#: v1 is still read, and says nothing about the count.
+KNOWLEDGE_SCHEMA = "azazel-nexus/knowledge-status/v2"
+KNOWLEDGE_SCHEMAS = (KNOWLEDGE_SCHEMA_V1, KNOWLEDGE_SCHEMA)
 KNOWLEDGE_BYTES = 4096
 #: knowledge-lited rewrites the snapshot after READY and then this often.
 #: Short, because `freshness` is evaluated when written: a dated claim that
@@ -138,8 +146,10 @@ KNOWLEDGE_REASONS = frozenset({
 })
 #: `lite_bundle.TimeBound`.
 KNOWLEDGE_FRESHNESS = ("current", "stale", "absent")
-KNOWLEDGE_FIELDS = ("state", "reason_code", "generation", "freshness")
+KNOWLEDGE_FIELDS_V1 = ("state", "reason_code", "generation", "freshness")
+KNOWLEDGE_FIELDS = (*KNOWLEDGE_FIELDS_V1, "static_count")
 _KNOWLEDGE_KEYS = ("schema", "written_at", *KNOWLEDGE_FIELDS)
+_KNOWLEDGE_KEYS_V1 = ("schema", "written_at", *KNOWLEDGE_FIELDS_V1)
 
 
 def _check_knowledge(value: dict) -> None:
@@ -147,10 +157,10 @@ def _check_knowledge(value: dict) -> None:
             or value["reason_code"] not in KNOWLEDGE_REASONS
             or value["freshness"] not in KNOWLEDGE_FRESHNESS):
         raise ValueError("vocabulary")
-    generation = value["generation"]
-    if generation is not None and (type(generation) is not int
-                                   or not 0 <= generation <= _MAX):
-        raise ValueError("generation")
+    for key in ("generation", "static_count"):
+        number = value.get(key)
+        if number is not None and (type(number) is not int or not 0 <= number <= _MAX):
+            raise ValueError(key)
 
 
 def knowledge_snapshot(summary, written_at: float, *, reason: str = "status_unrecognised") -> dict:
@@ -165,11 +175,13 @@ def knowledge_snapshot(summary, written_at: float, *, reason: str = "status_unre
     try:
         if type(summary) is not dict:
             raise ValueError("summary")
-        value.update({key: summary[key] for key in KNOWLEDGE_FIELDS})
+        value.update({key: summary[key] for key in KNOWLEDGE_FIELDS_V1})
+        # A summary without the count (an older answer) says nothing about it.
+        value["static_count"] = summary.get("static_count")
         _check_knowledge(value)
     except (ValueError, TypeError, KeyError):
         value.update(state="unavailable", reason_code=reason, generation=None,
-                     freshness="absent")
+                     freshness="absent", static_count=None)
     return value
 
 
@@ -177,7 +189,10 @@ def read_knowledge_status(raw) -> Optional[dict]:
     """Decode knowledge-lited's snapshot, or `None` outside its closed shape."""
 
     def read():
-        value = _decode(raw, KNOWLEDGE_BYTES, _KNOWLEDGE_KEYS, KNOWLEDGE_SCHEMA)
+        try:
+            value = _decode(raw, KNOWLEDGE_BYTES, _KNOWLEDGE_KEYS, KNOWLEDGE_SCHEMA)
+        except ValueError:
+            value = _decode(raw, KNOWLEDGE_BYTES, _KNOWLEDGE_KEYS_V1, KNOWLEDGE_SCHEMA_V1)
         _check_knowledge(value)
         return value
     return _guard(read)

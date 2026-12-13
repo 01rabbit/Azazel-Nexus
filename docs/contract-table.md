@@ -48,7 +48,7 @@ Nexus のローカルか）を決める文書で、この表はそれと重な�
 | K1 | Knowledge Lite の bundle | Knowledge → Nexus（ファイル） | gzip の tar（`manifest.json`・`manifest.sig`・`tables/*.jsonl`）、format 1 | 本番の経路（運用者が import） |
 | K2 | Knowledge Lite の失効 | Knowledge の運用者 → Nexus（ファイル） | `revocations.signed`、domain `azazel-nexus/revocation/v1` | 本番の経路 |
 | K3 | Knowledge Lite の照会 | knowledge-lited → M.I.O.・説明器・運用者 | 動詞 `knowledge.status`・`knowledge.lookup`、`KnowledgeRef`（11 欄） | 本番の経路 |
-| K4 | Knowledge Lite の状態 snapshot | knowledge-lited → status・UI | `azazel-nexus/knowledge-status/v1` | 本番の経路 |
+| K4 | Knowledge Lite の状態 snapshot | knowledge-lited → status・UI | `azazel-nexus/knowledge-status/v2`（静的な主張の件数 `static_count` を含む。v1 も読む） | 本番の経路 |
 | K5 | 外部 Knowledge peer | Nexus → Knowledge 本体（HTTPS） | `azazel-nexus/knowledge-peer/1` | 試験用プロトコル。実 Knowledge と相互運用しない（§5） |
 | U1 | 操作 UI | Nexus の UI → ブラウザ | `azazel-nexus/ui-model/1`（`azazel-nexus/status-view/4` と `azazel-nexus/setup/1` の allowlist） | 本番の経路（loopback のみ、installer は有効化しない） |
 | U2 | 運用者向け snapshot | 各 daemon → status・UI | `azazel-nexus/mio-status/v2`（旧 `v1` も読む）、`azazel-nexus/units-status/v3`（旧 `v1`・`v2` も読む。v2 で付与の印 `granted` を追加、ADR-0025。v3 でこの起動の活性化パスの要約 `activation_pass` を追加、ADR-0027）、`azazel-nexus/noc-status/v1`、`azazel-nexus/audit-status/v1`、`azazel-nexus/edge-intake-status/v1` | 本番の経路（observer の timer は有効化しない）。UI 用の同じ内容の写しを `run/ui-read/<leaf>`（`2750 <書き手>:azui`）に書く（[ADR-0007](adr/0007-ui-read-leaves.md)） |
@@ -127,7 +127,7 @@ Nexus のローカルか）を決める文書で、この表はそれと重な�
 | 項目 | 内容 |
 | --- | --- |
 | 方向 | knowledge-lited → M.I.O.（entryd）・説明器・arbiter（照会）、運用者（状態）、status・UI（snapshot） |
-| 形式 | 運用者用 `knowledge/knowledge.sock`、サービス用 `knowledge-read/knowledge-read.sock`。`knowledge.status`（応答はちょうど 9 キー）と `knowledge.lookup`（引数 `technique_ids` 最大 8 件、応答 `refs` 最大 16 件と `reason_code`）。`KnowledgeRef` はちょうど 11 欄（`technique_id`・`name`・`summary`・`claim_id`・`bundle_digest`・`freshness`・`source_kind`・`generation`・`trust_check`・`as_of`・`citation`）。snapshot は `azazel-nexus/knowledge-status/v1` |
+| 形式 | 運用者用 `knowledge/knowledge.sock`、サービス用 `knowledge-read/knowledge-read.sock`。`knowledge.status`（応答はちょうど 9 キー）と `knowledge.lookup`（引数 `technique_ids` 最大 8 件、応答 `refs` 最大 16 件と `reason_code`）。`KnowledgeRef` はちょうど 11 欄（`technique_id`・`name`・`summary`・`claim_id`・`bundle_digest`・`freshness`・`source_kind`・`generation`・`trust_check`・`as_of`・`citation`）。snapshot は `azazel-nexus/knowledge-status/v2`（v1 も読む） |
 | 認証と署名 | `knowledge.status` は OPERATOR と SERVICE、`knowledge.lookup` は SERVICE だけ。プロセスの境界ではどこでも `read_knowledge_refs` で形を検査する |
 | 失敗時 | クライアントは期限 0.5 秒、再試行なし。失敗は `KnowledgeUnavailable` だけになり、説明は固定の不足説明で続く |
 | 実装 | `runtime/src/azazel_nexus_runtime/knowledge_lited.py`、`runtime/src/azazel_nexus_runtime/knowledge_client.py`、`src/azazel_nexus/operator_snapshots.py` |
