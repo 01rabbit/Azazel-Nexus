@@ -54,7 +54,7 @@ its own UI read leaf.** The leaves are
 | `audit-status/v1` | `az-auditd` (`azaudit`) | `ui-read/audit` |
 | `edge-intake-status/v1` | `az-edge-intaked` (`azintake`) | `ui-read/edge-intake` |
 | `incident-explain-status/v1`, recent incidents | `az-incident-explaind` (`azexplain`) | `ui-read/incident-explain` |
-| `knowledge-status/v1` | `az-knowledge-lited` (`azknowledge`) | `ui-read/knowledge` |
+| `knowledge-status/v2` (v1 still read; v2 adds `static_count`, 2026-12-13) | `az-knowledge-lited` (`azknowledge`) | `ui-read/knowledge` |
 | `mio-status/v1` | `az-mio-entryd` (`azmioentry`) | `ui-read/mio` |
 | `units-status/v1` | `az-units-observe` (`azprobe`) | `ui-read/units` |
 | `noc-status/v1` | `az-noc-observe` (`aznoc`) | `ui-read/noc` |

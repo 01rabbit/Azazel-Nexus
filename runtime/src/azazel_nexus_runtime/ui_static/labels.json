@@ -725,6 +725,7 @@
     "speed_mbps": "リンク速度（Mbps）",
     "stale_after_s": "古いとみなすまでの秒",
     "state": "状態",
+    "static_count": "静的な主張（ATT&CK 技法など）の件数",
     "state_root": "状態の保存先",
     "status": "状態",
     "sub_state": "詳細状態（SubState）",

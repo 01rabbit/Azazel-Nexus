@@ -1838,7 +1838,11 @@
     var v4 = routesOf("ipv4"), v6 = routesOf("ipv6");
     var total = basisOf(s.events, "open_incidents_total");
     var ready = ((kl.readiness || {}).word) || null;
+    // The UI's account cannot read the bundle; knowledge-lited's snapshot
+    // (v2) carries the same count for it. An older snapshot has none.
+    var ks = section("knowledge_status") || {};
     var count = (kl.bundle || {}).static_count;
+    if (typeof count !== "number") { count = ((ks.snapshot || {}).static_count); }
     var m = modelProvided();
     var p = {};
     p.upstream = { tone: v4 === null && v6 === null ? "unknown" : (v4 || 0) + (v6 || 0) > 0 ? "ok" : "warn",

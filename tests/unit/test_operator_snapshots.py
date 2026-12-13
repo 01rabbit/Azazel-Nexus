@@ -1109,3 +1109,23 @@ def test_only_the_probe_is_excused_by_its_own_result(root):
     ran = status_view._ran_this_boot(_Edge(_Probe(_BOOT)), _BOOT)
     value = status_view._services(NOW + 1, ran_this_boot=ran)
     assert value["granted_not_started"] == ["azazel-mio-entryd.service"]
+
+
+def test_the_knowledge_snapshot_carries_the_static_count_and_still_reads_v1():
+    # v2 copies the trusted bundle's timeless count, so the UI's account can show it.
+    value = snap.knowledge_snapshot({"state": "available", "reason_code": "available",
+                                     "generation": 5, "freshness": "current",
+                                     "static_count": 72}, NOW)
+    assert value["schema"] == snap.KNOWLEDGE_SCHEMA and value["static_count"] == 72
+    assert snap.read_knowledge_status(_raw(value)) == value
+    # A summary without a count, or a refused one, writes null.
+    assert _knowledge()["static_count"] is None
+    assert snap.knowledge_snapshot(None, NOW)["static_count"] is None
+    for bad in (-1, "72", True, 2**63):
+        assert snap.read_knowledge_status(_raw({**value, "static_count": bad})) is None
+    # An older build's v1 file is read in its own shape, and has no count.
+    v1 = {k: v for k, v in value.items() if k != "static_count"} | {"schema": snap.KNOWLEDGE_SCHEMA_V1}
+    assert snap.read_knowledge_status(_raw(v1)) == v1
+    # A v1 file in the v2 shape, or the reverse, is refused.
+    assert snap.read_knowledge_status(_raw({**value, "schema": snap.KNOWLEDGE_SCHEMA_V1})) is None
+    assert snap.read_knowledge_status(_raw({**v1, "schema": snap.KNOWLEDGE_SCHEMA})) is None

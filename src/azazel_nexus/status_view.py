@@ -984,7 +984,8 @@ def _audit_source(audit_seen, now) -> tuple[dict, Optional[dict]]:
 # would. `operator_snapshots` holds the strict readers; this copies fields.
 
 #: Allowlists for the three snapshots, beside `schema` and `written_at`.
-KNOWLEDGE_SNAPSHOT_FIELDS = ("state", "reason_code", "generation", "freshness")
+#: `static_count` is in v2 only; a v1 snapshot's copy has no such key.
+KNOWLEDGE_SNAPSHOT_FIELDS = ("state", "reason_code", "generation", "freshness", "static_count")
 MIO_SNAPSHOT_FIELDS = ("recorded", "state", "ceiling", "reasons", "observed_at",
                        "record_uncertain")
 UNIT_FIELDS = ("unit", "status", "load_state", "active_state", "sub_state", "reason_code")
@@ -1023,7 +1024,7 @@ def _knowledge_status(now, reader: str = "operator") -> dict:
 
     section = _snapshot_section(
         knowledge_status_path(reader=reader), snap.read_knowledge_status, snap.KNOWLEDGE_BYTES, now,
-        snap.KNOWLEDGE_STALE_S, KNOWLEDGE_SNAPSHOT_FIELDS, schema=snap.KNOWLEDGE_SCHEMA,
+        snap.KNOWLEDGE_STALE_S, KNOWLEDGE_SNAPSHOT_FIELDS, schema=snap.KNOWLEDGE_SCHEMAS,
         writer="az-knowledge-lited", leaf=reader)
     # Knowledge Lite's own word decides: only `available` is available;
     # anything else is `degraded` with Knowledge Lite's reason code.
