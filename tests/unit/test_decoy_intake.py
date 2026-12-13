@@ -191,3 +191,25 @@ def test_the_leaf_is_not_the_removed_deception_lites_path(tmp_path):
     assert decoy_intake.LEAF.lstrip("/") not in retired_residue.DECEPTION.paths
     (tmp_path / decoy_intake.LEAF.lstrip("/")).mkdir(parents=True)
     assert retired_residue.residue_of(retired_residue.DECEPTION, tmp_path) == ()
+
+
+def test_the_decoy_ledger_opens_where_a_setgid_mkdir_is_refused(tmp_path, monkeypatch):
+    """The unit has RestrictSUIDSGID=yes: a mkdir asking for S_ISGID fails with
+    EPERM. The decoy's ledger must not ask for it (pilot, 2026-12-13, where
+    intake reported decoy_ledger_failed until the directory existed)."""
+    import stat
+
+    real_mkdir = Path.mkdir
+
+    def mkdir(self, mode=0o777, *args, **kwargs):
+        if mode & stat.S_ISGID and self.name == daemon.DECOY_LEAF:
+            raise PermissionError(1, "Operation not permitted")
+        return real_mkdir(self, mode, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "mkdir", mkdir)
+    leaf = tmp_path / "decoy-handoff" / "contacts.json"
+    server = _server(tmp_path, leaf, lambda: NOW)
+    server._open_storage()
+    assert server.decoy_ledger is not None
+    assert "decoy_ledger_failed" not in json.dumps(server.snapshot())
+    assert not server.decoy_ledger.directory.stat().st_mode & stat.S_ISGID
