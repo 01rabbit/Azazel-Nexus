@@ -14,6 +14,7 @@ Requires=azazel-activated.service
 [Service]
 Type=notify
 User=azintake
+SupplementaryGroups=azlure-intake
 ExecStart=/usr/libexec/azazel/az-edge-intaked
 PrivateNetwork=yes
 TimeoutStartSec=30s

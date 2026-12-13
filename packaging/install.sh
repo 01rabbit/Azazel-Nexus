@@ -308,6 +308,12 @@ if [ "$WITH_ACCOUNTS" = yes ]; then
     if ! getent group azincident-recent >/dev/null 2>&1; then
         groupadd --system azincident-recent
     fi
+    # ADR-0029 D6 (Q12): the read-only group of the decoy's contacts file
+    # for the intake. Nobody is added; the intake unit carries it as
+    # SupplementaryGroups.
+    if ! getent group azlure-intake >/dev/null 2>&1; then
+        groupadd --system azlure-intake
+    fi
     if ! getent group azmission-read >/dev/null 2>&1; then
         groupadd --system azmission-read
     fi
@@ -427,6 +433,10 @@ make_owned_dir 2750 azmioentry azui /var/lib/azazel/run/ui-read/mio
 make_owned_dir 2750 azprobe azui /var/lib/azazel/run/ui-read/units
 make_owned_dir 2750 aznoc azui /var/lib/azazel/run/ui-read/noc
 make_owned_dir 2750 azmioadvice azui /var/lib/azazel/run/ui-read/mio-advice
+# The decoy's counts-only copy for the UI (ADR-0029 D6, owner decision 2026-12-13).
+make_owned_dir 2750 azlure azui /var/lib/azazel/run/ui-read/decoy-records
+# The decoy's contacts for the intake, without usernames (ADR-0029 D6, Q12, Q13).
+make_owned_dir 2750 azlure azlure-intake /var/lib/azazel/run/decoy-handoff
 # The read-only UI's login code (U5): azui writes it, the operator group reads
 # it with `azazel-nexus ui-login`. azui itself is in no group but its own.
 make_owned_dir 2750 azui azazel-operator /var/lib/azazel/run/ui-login

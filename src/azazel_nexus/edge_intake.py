@@ -63,6 +63,11 @@ REFUSAL_CODES = frozenset(
         "EDGE_RANGE_attack_type",
         "EDGE_TYPE_category",
         "EDGE_RANGE_category",
+        # The decoy's contacts (ADR-0029 D6, Q12): their file refused, their
+        # own ledger failed or full. Edge's intake goes on either way.
+        "decoy_contacts_refused",
+        "decoy_ledger_failed",
+        "decoy_incident_segment_full",
     }
 )
 
@@ -608,6 +613,9 @@ class IncidentTracker:
         return transitions
 
 
+_DECOY_AT = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z", re.ASCII)
+
+
 def read_intake_status(raw: bytes) -> dict | None:
     """Decode bounded liveness without turning an unavailable snapshot into health."""
     try:
@@ -630,7 +638,7 @@ def read_intake_status(raw: bytes) -> dict | None:
             ),
             # Absent from a snapshot an older intake wrote, and edge_forward
             # also until Edge has reported its forward counts.
-            ("ledger_recovered", "edge_forward", "gateway_edge_forward"),
+            ("ledger_recovered", "edge_forward", "gateway_edge_forward", "decoy_contacts"),
         )
         _require(value["schema"] == STATUS_SCHEMA)
         _require(type(value["storage_failed"]) is bool, "EDGE_TYPE")
@@ -649,6 +657,13 @@ def read_intake_status(raw: bytes) -> dict | None:
         )
         for count in value["refused"].values():
             _int(count, 2**64 - 1)
+        if "decoy_contacts" in value:
+            # Counts and a time only (ADR-0029 D6, Q13): never a username.
+            decoy = value["decoy_contacts"]
+            _shape(decoy, ("recorded", "last_contact_at"))
+            _int(decoy["recorded"], 2**64 - 1)
+            last = decoy["last_contact_at"]
+            _require(last is None or (type(last) is str and _DECOY_AT.fullmatch(last) is not None))
         for field in ("edge_forward", "gateway_edge_forward"):
             if field not in value:
                 continue

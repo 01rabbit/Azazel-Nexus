@@ -22,6 +22,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 
+from azazel_nexus import decoy_intake
 from azazel_nexus.audit import GENESIS_HASH, AuditChainBroken, AuditLedger
 from azazel_nexus.edge_intake import (
     MAX_LINE,
@@ -96,6 +97,13 @@ SEGMENT_NAME = re.compile(r"\d{4}-\d{2}-\d{2}\.jsonl", re.ASCII)
 # <segment>.<offset of the cut>.<sha256 of the bytes>.(pending|torn)
 QUARANTINED = re.compile(r"\d{4}-\d{2}-\d{2}\.jsonl\.\d{1,12}\.[0-9a-f]{64}\.(pending|torn)", re.ASCII)
 WORKER_JOIN_S = 20
+# How often the writer reads the decoy's contacts file (ADR-0029 D6, Q12):
+# a quarter of the decoy's write interval, so no write is missed.
+DECOY_POLL_S = decoy_intake.INTERVAL_S / 4
+# The decoy's contacts are their own record class, in their own ledger leaf
+# of the intake's private state, never in the incident ledger the explainer
+# reads: Nexus opens no incident from them (ADR-0029 D6).
+DECOY_LEAF = "decoy-contacts"
 # How far a segment's day may run ahead of the clock. During a run the clock
 # is also held to monotonic elapsed time from the first write, so a forward
 # jump cannot create a future segment; one found anyway (written while the
@@ -624,6 +632,7 @@ class IntakeServer:
         gateway_uid: int | None = None,
         gateway_reader=None,
         gateway_source_reader=_gateway_source_is_live,
+        decoy_contacts_path: Path | None = None,
     ):
         self.path, self.state, self.status_path = path, state, status_path
         # The read-only UI's byte-identical copy (ADR-0007); optional.
@@ -662,6 +671,12 @@ class IntakeServer:
         self.edge_forward = None
         self.gateway_edge_forward = None
         self._gateway_forward_epoch = None
+        # The decoy's contacts (ADR-0029 D6, Q12, Q13); None reads nothing.
+        self.decoy_contacts_path = decoy_contacts_path
+        self.decoy_ledger = None
+        self.decoy_last = None
+        self.decoy_contacts = 0
+        self.decoy_last_at = None
 
     def _ready_state(self, route, expected=None, acquisition_epoch=None) -> ObservationState | None:
         try:
@@ -744,7 +759,9 @@ class IntakeServer:
                 "queue_drops": self.refused["queue_full"],
                 "storage_failed": self.storage_failed,
                 "ledger_recovered": self.ledger_recovered,
-            } | ({} if self.edge_forward is None
+            } | ({} if self.decoy_ledger is None
+                 else {"decoy_contacts": {"recorded": self.decoy_contacts,
+                                          "last_contact_at": self.decoy_last_at}}) | ({} if self.edge_forward is None
                  else {"edge_forward": dict(self.edge_forward)}) | (
                      {} if self.gateway_edge_forward is None
                      else {"gateway_edge_forward": dict(self.gateway_edge_forward)})
@@ -785,6 +802,54 @@ class IntakeServer:
             self.refuse(exc.code)
         self.store, self.ledger = store, ledger
         self._future()
+        self._open_decoy()
+
+    def _open_decoy(self):
+        """The decoy contacts' own ledger, and the newest contact it holds."""
+        if self.decoy_contacts_path is None:
+            return
+        try:
+            ledger = IncidentLedger(self.state, self.clock(), leaf=DECOY_LEAF,
+                                    quarantine=self.state / "decoy-quarantine")
+        except Exception:  # noqa: BLE001 - the decoy's ledger never stops Edge's intake
+            self.refuse("decoy_ledger_failed")
+            return
+        self.decoy_last = _newest_contact(ledger.directory)
+        self.decoy_ledger = ledger
+
+    def _decoy_poll(self):
+        """Append each contact not yet recorded, in the decoy's order. Never raises."""
+        if self.decoy_ledger is None:
+            return
+        from azazel_nexus.edge_loop_status import read_snapshot_or_reason
+
+        value, why = read_snapshot_or_reason(self.decoy_contacts_path, decoy_intake.read_contacts,
+                                             decoy_intake.MAX_BYTES)
+        if value is None:
+            if why != "snapshot_absent_or_refused" or self.decoy_contacts_path.exists():
+                self.refuse("decoy_contacts_refused")
+            return
+        fresh = [c for c in value["contacts"]
+                 if self.decoy_last is None or decoy_intake.contact_key(c["id"]) > self.decoy_last]
+        try:
+            if fresh and value["omitted"] and self.decoy_last is not None and not _follows(
+                    self.decoy_last, decoy_intake.contact_key(fresh[0]["id"])):
+                # More contacts came between two reads than the file holds.
+                self.decoy_ledger.append({"event_type": decoy_intake.GAP_EVENT_TYPE, "at": self.clock(),
+                                          "after": "%s:%d" % self.decoy_last,
+                                          "before": fresh[0]["id"]}, self.clock())
+            for contact in fresh:
+                self.decoy_ledger.append({"event_type": decoy_intake.EVENT_TYPE, "at": self.clock(),
+                                          "contact": dict(contact)}, self.clock())
+                self.decoy_last = decoy_intake.contact_key(contact["id"])
+                with self.lock:
+                    self.decoy_contacts += 1
+                    self.decoy_last_at = contact["at"]
+        except SegmentFull as exc:
+            self.refuse("decoy_" + exc.code)
+        except Exception:  # noqa: BLE001 - the decoy's ledger never stops Edge's intake
+            self.refuse("decoy_ledger_failed")
+            self.decoy_ledger = None
 
     def _future(self):
         if self.store.future_segment or self.ledger.future_segment:
@@ -806,6 +871,7 @@ class IntakeServer:
 
     def _writer(self):
         next_status = 0
+        next_decoy = 0
         if not hasattr(self, "store"):
             self._open_storage()
         while not self.finished.is_set() or not self.pending.empty():
@@ -863,6 +929,9 @@ class IntakeServer:
                 self.refuse("storage_failed")
             if queued is not None:
                 self.pending.task_done()
+            if self.decoy_ledger is not None and time.monotonic() >= next_decoy:
+                self._decoy_poll()
+                next_decoy = time.monotonic() + DECOY_POLL_S
             if time.monotonic() >= next_status:
                 try:
                     self._status()
@@ -1107,6 +1176,23 @@ class IntakeServer:
         return 0
 
 
+def _newest_contact(directory):
+    """The newest decoy contact a ledger holds, or None."""
+    for path in sorted(directory.glob("????-??-??.jsonl"), reverse=True):
+        newest = None
+        for entry in AuditLedger(path, private=True, file_mode=0o640):
+            if entry.event.get("event_type") == decoy_intake.EVENT_TYPE:
+                newest = decoy_intake.contact_key(entry.event["contact"]["id"])
+        if newest is not None:
+            return newest
+    return None
+
+
+def _follows(previous, key):
+    """Whether `key` is the line right after `previous`, or a new day's first."""
+    return key == (previous[0], previous[1] + 1) or (key[0] > previous[0] and key[1] == 0)
+
+
 def _serve(observation_reader):
     """Resolve installation-owned identity before opening the receive socket."""
     from .runtime_paths import (
@@ -1140,6 +1226,9 @@ def _serve(observation_reader):
         expected_gid=gid,
         observation_reader=observation_reader,
         gateway_uid=gateway_uid,
+        # The decoy's contacts (ADR-0029 D6, Q12), readable through the
+        # unit's supplementary group; absent where the decoy is not installed.
+        decoy_contacts_path=Path(decoy_intake.LEAF) / decoy_intake.NAME,
     )
     return server.serve(stop=stopped.is_set, ready=runtime_ready_callback())
 

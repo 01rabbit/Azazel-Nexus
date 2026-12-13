@@ -70,6 +70,8 @@ UI_SECTIONS = (
     "mio_advice",
     # Host resources read when the view is built (ADR-0020).
     "resources",
+    # Counts of the decoy's records (ADR-0029 D6): read only, no incident.
+    "decoy_records",
     # The M.I.O. profile, provider and confirmation (S-04), as the versioned
     # section `operator_view_source` builds.
     "operator_view",

@@ -3,8 +3,10 @@
 Status: **accepted (2026-12-12), owner decision** (all questions answered as
 recommended). Implementation: [deception](../deception.md), **implemented,
 not verified** (units, governance, decoy, table and delay, WAN Suricata,
-separation evidence, residue check); intake and display of the records are
-still to come. It answers the owner's choice of 2026-12-12 to make the decoy that
+separation evidence, residue check); status and the console show counts of
+the decoy's records, the decoy writes a counts-only copy for the UI, and
+the intake records its contacts, without usernames, as their own class
+(2026-12-13); Edge's redirect decisions wait for First Defense (#513). It answers the owner's choice of 2026-12-12 to make the decoy that
 runs on the pilot machine part of the product, instead of a prototype that
 the installer refuses.
 
@@ -118,6 +120,27 @@ enforcing.
 - Q4. The decoy's records (usernames and password lengths, never
   passwords) are kept **30 days**, then removed by the product.
 - Q5. ADR-0023's contact port is **closed**; this ADR replaces it.
+
+### On the display of the records (2026-12-13, PR #607)
+
+- Q10. Usernames are shown on no screen; status and the console show
+  counts only: **yes**.
+- Q11. The UI's copy of the counts is written by the decoy itself (the
+  `azlure` side, like the M.I.O. advice unit's own copy), counts only, in a
+  UI read leaf, so `azui` needs no read access to the records: **yes**.
+- Q12. The decoy's contacts reach the intake as a file the decoy writes
+  (like its UI copy; it opens no socket, so D3 holds), readable through a
+  dedicated group only the intake carries. `az-edge-intaked` records them in
+  its own `decoy-contact` record class; Nexus opens no incident from them:
+  **yes**.
+- Q13. That file and the intake ledger carry no username at all: time,
+  service and port, outcome, the length of each password tried, and whether
+  Edge redirected the flow. Usernames stay only in the decoy's own 30-day
+  records: **yes**.
+- Q14. Edge's redirect decisions and their outcomes wait for the shape
+  First Defense (#513) defines; no Edge change and no amendment of ADR-0024
+  now. The console says that Edge's own redirect counts are not shown yet:
+  **yes**.
 
 ### On the implementation (2026-12-12, PR #567)
 

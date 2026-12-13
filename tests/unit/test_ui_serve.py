@@ -1466,7 +1466,7 @@ def test_azui_is_created_without_shell_home_or_any_group_but_its_own():
     assert [path for path, _, _ in ui_read] == [
         f"/var/lib/azazel/run/ui-read/{leaf}" for leaf in (
             "audit", "edge-intake", "incident-explain", "knowledge", "mio", "units", "noc",
-            "mio-advice")]
+            "decoy-records", "mio-advice")]
     assert all(owner != "azui" and mode == 0o2750 for _, owner, mode in ui_read)
     for path, owner, _ in ui_read:
         assert f"make_owned_dir 2750 {owner} azui {path}" in installer

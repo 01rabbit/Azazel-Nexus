@@ -1922,6 +1922,49 @@
     return p;
   }
 
+  /* The decoy's records, counted (ADR-0029 D6). Information, not health:
+     Edge decides every redirect and Nexus opens no incident from them.
+     Usernames and password lengths are never in the section. */
+  function decoyFacts() {
+    var d = section("decoy_records");
+    if (!d) { return { tone: "unknown", facts: ["記録を読めていません"] }; }
+    if (d.status === "observed") {
+      var n = typeof d.contacts === "number" ? d.contacts : null;
+      return { tone: "info", facts: [
+        n === null ? "接触：不明" : n === 0 ? "24 時間：接触なし"
+          : "24 時間：おとりへの接触 " + n + "（うち Edge が誘導した " + text(d.redirected_contacts) + "）・ログイン試行 " + text(d.login_attempts),
+        d.last_contact_at ? "最新の接触：" + d.last_contact_at : null,
+        decoyIntakeFact(),
+        "誘導は Edge が決めた。Nexus は何もしていない",
+        "Edge の誘導の判断の件数は未表示（形は First Defense #513 で決まる）"] };
+    }
+    if (d.status === "absent") { return { tone: "info", facts: ["記録なし（おとりが導入されていないか、まだ動いていません）"] }; }
+    if (d.reason_code === "ui_copy_absent_or_refused") {
+      return { tone: "unknown", facts: ["件数の写しがありません（おとりが動いていない時もこう出ます）"] };
+    }
+    if (d.reason_code === "ui_copy_stale") { return { tone: "unknown", facts: ["件数の写しが古いままです"] }; }
+    return { tone: "unknown", facts: ["記録を読めていません（" + text(d.reason_code) + "）"] };
+  }
+
+  /* How many contacts the intake recorded in its own ledger class
+     (ADR-0029 D6, Q12) since it started. No username is ever there. */
+  function decoyIntakeFact() {
+    var loop = section("edge_loop") || {}, snap = (loop.intake || {}).snapshot || {};
+    var d = snap.decoy_contacts;
+    if (!d || typeof d.recorded !== "number") { return "取り込みの台帳：未記録"; }
+    return "取り込みの台帳に記録：" + d.recorded + " 件（取り込みの起動以降）";
+  }
+
+  function decoyBandItem() {
+    var f = decoyFacts();
+    var b = goButton("lp-audit lp-decoy tone-" + f.tone, "soc");
+    b.dataset.focusKey = "lp-decoy";
+    add(b, el("span", "lp-role", "おとり"), el("span", "lp-name", "Deception"),
+      el("span", "lp-state tone-" + f.tone, LOOP_MARK[f.tone] + " " + LOOP_WORD[f.tone]));
+    f.facts.forEach(function (t) { if (t) { b.appendChild(el("span", "lp-fact", t)); } });
+    return b;
+  }
+
   function loopPicture() {
     var p = loopParts();
     var n1 = loopNode("n1", "1", "観測", "Edge ゲートウェイ", p.edge.tone, p.edge.facts.concat([p.upstream.facts[0]]), "noc");
@@ -1945,6 +1988,7 @@
       el("span", "lp-state tone-" + p.audit.tone, LOOP_MARK[p.audit.tone] + " " + LOOP_WORD[p.audit.tone]),
       el("span", "lp-fact", "1〜6 のすべてを記録"));
     band.appendChild(aud);
+    band.appendChild(decoyBandItem());
 
     var box = el("article", "card lp-card");
     // The headline reads these too, so the loop and the sentence above it never disagree.
