@@ -31,3 +31,9 @@ The owner fixed the evaluation for the OMS-022 trial before it ran ([#598](https
 Publish only these per-arm counts. Case-level answers and the key stay on the restricted path. The interpretation must mention the uneven answer composition across arms and the ceiling: where the full score rate is high, a quality difference is hard to detect.
 
 The arm table also gives median investigation seconds and median quality over the scored observations in that arm, including observations from incomplete blocks. With no scored observations both medians are null. Use the matched effects under `complete_case_summary` for the primary time comparison and the paired quality check against A.
+
+第3版の採点鍵を `--key` に指定すると、補助集計 `correction_table` を出力する。
+全条件をまとめ、鍵の「訂正取消件数」が 0 の群（absent）と 1 以上の群（present）について、
+登録件数、採点済み件数、調査時間（秒）の中央値、判断品質（点）の中央値を示す。
+中央値には未完了ブロックの完了観測も含め、完了観測がない群は null とする。
+主指標は従来どおり完了ブロック内の対 A 比較とする。
