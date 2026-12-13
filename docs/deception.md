@@ -123,8 +123,8 @@ at start and at each new day.
 policy (22 to 12222, 80 and 8080 to 18080) with the separation evidence path
 `/run/azazel-decoy-evidence/decoy-separation.json`. It is a file for Edge to
 read. The WAN Suricata writes EVE to `/var/lib/azazel/wan-suricata/eve.json`
-(group `azedge`). Edge's enforcing unit, its protected flows and its own nft
-table are Edge's (First Defense, #513) and are not in this build.
+(group `azedge`). Edge's enforcing unit and its protected flows are Edge's
+(First Defense, #513) and are not in this build.
 
 Three settings of Edge's enforcing unit follow from this build's files. All
 were found on the pilot on 2026-12-13, when Edge read no alert and then
@@ -155,6 +155,30 @@ refused every redirect.
   with `decoy_unreachable`. That check reads the listener table, not a
   connection (`decoy_evidence.py`), so this is all Edge then knows about
   whether the decoy answers.
+
+Edge also needs its own nft table, and no installer creates it: Edge's
+design leaves it to the deployment ("the deployment declares the owned
+chain", Azazel-Edge `docs/architecture/scoped-temporary-actions.md` §1.4),
+Edge's installer does not write it, and this build does not either. The
+operator declares exactly Edge's three lines, and nothing else, in
+`/etc/nftables.d/azazel-edge.nft`:
+
+```
+add table inet azazel_edge
+add chain inet azazel_edge throttle { type filter hook prerouting priority -150; policy accept; }
+add chain inet azazel_edge prerouting { type nat hook prerouting priority -100; policy accept; }
+```
+
+and includes it from `/etc/nftables.conf` after the gateway file, because
+that file starts with `flush ruleset`: a reload of `nftables.service`
+removes every table it does not declare again. Apply it at once with
+`sudo nft -f /etc/nftables.d/azazel-edge.nft`. The chains are empty with
+`policy accept`; only Edge inserts rules into them, each a lease that Edge
+removes when it expires. Without the table Edge decides the redirect and its
+`nft insert` fails. On the pilot on 2026-12-13 the release of that failed
+lease then stayed `retry_pending` (`nft readback failed`), and the next
+redirect of the same flow was refused (`resource has an unconfirmed lease`)
+until the table existed and Edge's retry released it.
 
 ## Residue (D7)
 
