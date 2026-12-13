@@ -219,7 +219,13 @@ persists it.
 - Intake of the decoy's records and of Edge's redirect decisions as their own
   record classes (D6). Status and the console read the decoy's records
   directly as counts; nothing is copied into the intake ledger yet, and the
-  intake still refuses Edge events that are not observe-only.
+  intake still refuses Edge events that are not observe-only. Both wait for
+  owner decisions (2026-12-13, PR #607). The decoy can open nothing (D3), so
+  it cannot send to the intake socket. The records directory is `azlure`'s,
+  and copying usernames into the intake ledger would outlive their 30 days
+  (Q4). Edge's release ledger and enforcement evidence are root's files with
+  mode `0600`, and ADR-0024 D3 admits enforcement outcomes only through the
+  shape that First Defense (#513) defines.
 - Binding the WAN interface to the commissioned upstream role. The shaping
   unit takes the interface of the IPv4 default route, as the prototype did.
   At boot it waits up to 15 seconds for that route and the WAN's address

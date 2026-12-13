@@ -155,7 +155,8 @@ def test_the_console_shows_counts_and_the_missing_ui_copy():
 
     seen = facts({"status": "observed", "contacts": 3, "redirected_contacts": 2, "login_attempts": 4,
                   "last_contact_at": "2026-12-13T10:00:00Z"})
-    assert seen["tone"] == "info" and "接触 3（誘導経由 2）・ログイン試行 4" in seen["facts"][0]
+    assert seen["tone"] == "info" and "おとりへの接触 3（うち Edge が誘導した 2）・ログイン試行 4" in seen["facts"][0]
+    assert "Nexus は何もしていない" in "".join(seen["facts"])
     assert facts({"status": "unavailable", "reason_code": "ui_copy_absent_or_refused"})["tone"] == "unknown"
     assert facts({"status": "unknown", "reason_code": "ui_copy_stale"})["tone"] == "unknown"
     assert facts({"status": "absent"})["tone"] == "info"

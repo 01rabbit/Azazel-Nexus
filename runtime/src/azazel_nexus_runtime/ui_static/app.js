@@ -1932,9 +1932,10 @@
       var n = typeof d.contacts === "number" ? d.contacts : null;
       return { tone: "info", facts: [
         n === null ? "接触：不明" : n === 0 ? "24 時間：接触なし"
-          : "24 時間：接触 " + n + "（誘導経由 " + text(d.redirected_contacts) + "）・ログイン試行 " + text(d.login_attempts),
+          : "24 時間：おとりへの接触 " + n + "（うち Edge が誘導した " + text(d.redirected_contacts) + "）・ログイン試行 " + text(d.login_attempts),
         d.last_contact_at ? "最新の接触：" + d.last_contact_at : null,
-        "誘導を決めるのは Edge だけ"] };
+        "誘導は Edge が決めた。Nexus は何もしていない",
+        "Edge の誘導の判断の件数は未表示（取り込みの経路をオーナー判断待ち）"] };
     }
     if (d.status === "absent") { return { tone: "info", facts: ["記録なし（おとりが導入されていないか、まだ動いていません）"] }; }
     if (d.reason_code === "ui_copy_absent_or_refused") {
