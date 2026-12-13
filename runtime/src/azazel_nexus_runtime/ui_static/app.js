@@ -1822,6 +1822,25 @@
     return a;
   }
 
+  /* Whether the M.I.O. advice unit runs, in one line (pilot, 2026-12-13):
+     its own snapshot when fresh, otherwise this boot's activation pass,
+     which lists the unit as withheld outside the lease. The build-level
+     provider alone said 「モデルなし」 even when advice was simply not granted. */
+  function mioAdviceFact() {
+    var adv = section("mio_advice") || {};
+    if (adv.status === "running") { return "助言の機能：動いています"; }
+    if (adv.status === "degraded") { return "助言の機能：制限つき（" + text(adv.reason_code) + "）"; }
+    var services = section("services") || {};
+    var pass = services.snapshot && services.snapshot.activation_pass;
+    var summary = pass && pass.status === "read" ? pass.summary || {} : null;
+    if (!summary) { return "助言の機能：不明"; }
+    var withheld = (summary.withheld_units || []).filter(function (w) { return w && w.unit === "azazel-mio-advised.service"; })[0];
+    if (withheld) {
+      return withheld.reason === "outside_lease_scope" ? "助言の機能：停止中（承認の範囲外）" : "助言の機能：停止中（保留）";
+    }
+    return "助言の機能：停止中";
+  }
+
   /* The facts each part of the loop shows, shared by the dashboard's ring and
      the 連携ループ screen's chain, so the two never disagree. */
   function loopParts() {
@@ -1839,7 +1858,6 @@
     var total = basisOf(s.events, "open_incidents_total");
     var ready = ((kl.readiness || {}).word) || null;
     var count = (kl.bundle || {}).static_count;
-    var m = modelProvided();
     var p = {};
     p.upstream = { tone: v4 === null && v6 === null ? "unknown" : (v4 || 0) + (v6 || 0) > 0 ? "ok" : "warn",
       facts: ["既定経路 IPv4：" + (v4 === null ? "不明" : v4 + " 本") + "・IPv6：" + (v6 === null ? "不明" : v6 + " 本"),
@@ -1856,7 +1874,7 @@
       facts: [ready === "functional" ? "使える状態" : "状態：" + (ready || "不明"),
         typeof count === "number" ? "ATT&CK 技法 " + count + " 件" : null] };
     p.mio = { tone: loopUnitsTone(["azazel-mio-entryd", "azazel-mio-referenced"]),
-      facts: [m.provided ? "AI 提供元あり" : "モデルなし（決まった手順の案内）", "助言だけを出し、何も決めない"] };
+      facts: [mioAdviceFact(), "助言だけを出し、何も決めない"] };
     p.edgeDecides = { tone: "info",
       facts: [auth.edge_decisions === "would_not_executed" ? "観測のみ（遮断しない）" : "判断の記録：" + text(auth.edge_decisions),
         "Edge Core：" + word(edge.status).ja, "判断と遮断は Edge だけ"] };
