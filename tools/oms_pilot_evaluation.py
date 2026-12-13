@@ -81,7 +81,53 @@ def allocate_cases(cases: list[dict[str, str]], roster: list[dict[str, str]], se
     return allocated
 
 
-def summarize_registered(rows: list[dict[str, str]], roster: list[dict[str, str]]) -> dict:
+KEY_VERDICTS = {"可": "yes", "不可": "no"}
+
+
+def _key_verdicts(key: list[dict[str, str]], expected: dict) -> dict[str, str]:
+    """The private answer key, read only for counts: case_id -> yes/no."""
+    if not expected:
+        raise ValueError("an answer key needs a case-assigned roster")
+    verdicts = {}
+    for row in key:
+        case, verdict = (row.get("case_id") or "").strip(), (row.get("判断") or "").strip()
+        if not case or case in verdicts or verdict not in KEY_VERDICTS:
+            raise ValueError("invalid or duplicate answer key row")
+        verdicts[case] = KEY_VERDICTS[verdict]
+    if any(case not in verdicts for case in expected.values()):
+        raise ValueError("answer key does not cover every registered case")
+    return verdicts
+
+
+def _arm_table(assignments: dict, observed: dict, expected: dict, verdicts: dict | None) -> dict:
+    """One row per arm over the registered denominator (#598, 2026-12-13).
+
+    Answer composition counts every registered case of the arm; the full
+    score rate is observations scoring 4 over scored (completed)
+    observations, and is null when none was scored."""
+    table = {}
+    for arm in ARMS:
+        records = [observed[block].get(arm) for block in assignments]
+        scored = [r for r in records if r is not None and r["status"] == "completed"]
+        measures = [_measure(r) for r in scored]
+        scores = [m[2] for m in measures]
+        full = scores.count(4)
+        rate = full / len(scored) if scored else None
+        row = {"registered": len(assignments), "scored": len(scored), "full_score": full,
+               "full_score_rate": rate, "full_score_pct": None if rate is None else round(100 * rate, 1),
+               "failed": sum(1 for r in records if r is not None and r["status"] == "failed"),
+               "not_started": sum(1 for r in records if r is None)}
+        row["median_investigation_s"] = median(m[0] for m in measures) if scored else None
+        row["median_quality"] = median(scores) if scored else None
+        if verdicts is not None:
+            answers = [verdicts[expected[block, arm]] for block in assignments]
+            row["key_yes"], row["key_no"] = answers.count("yes"), answers.count("no")
+        table[arm] = row
+    return table
+
+
+def summarize_registered(rows: list[dict[str, str]], roster: list[dict[str, str]],
+                         answer_key: list[dict[str, str]] | None = None) -> dict:
     """Retain the pre-registered denominator, including blocks with zero observations."""
     assignments = _orders(roster)
     expected = {}
@@ -107,6 +153,7 @@ def summarize_registered(rows: list[dict[str, str]], roster: list[dict[str, str]
         if status == "completed":
             _measure(row)
         observed[block][arm] = row
+    verdicts = _key_verdicts(answer_key, expected) if answer_key is not None else None
     complete = []
     incomplete = {}
     for block, order in assignments.items():
@@ -118,58 +165,23 @@ def summarize_registered(rows: list[dict[str, str]], roster: list[dict[str, str]
         else:
             complete.extend(records.values())
     return {"registered_blocks": len(assignments), "incomplete_blocks": incomplete,
+            "arm_table": _arm_table(assignments, observed, expected, verdicts),
             "complete_case_summary": summarize(complete) if complete else None}
-
-
-def summarize_v2(rows: list[dict[str, str]], roster: list[dict[str, str]], key: list[dict[str, str]]) -> dict:
-    """Publish arm-level aggregates only; the frozen review key stays local."""
-    registered = summarize_registered(rows, roster)
-    if len(roster) != 12 or not all(all(field in row for field in CASE_FIELDS) for row in roster):
-        raise ValueError("v2 requires the 12-block case-assigned roster")
-    answers = {}
-    for row in key:
-        identity = (row.get("block"), row.get("case_id"))
-        answer = row.get("判断")
-        if identity in answers or answer not in ("可", "不可"):
-            raise ValueError("invalid or duplicate review key entry")
-        answers[identity] = answer
-    if set(answers) != {(r["block"], r[field]) for r in roster for field in CASE_FIELDS}:
-        raise ValueError("review key differs from registered cases")
-
-    paired = registered["complete_case_summary"]
-    arms = {}
-    for arm in ARMS:
-        records = [r for r in rows if r["arm"] == arm]
-        measures = [_measure(r) for r in records if r["status"] == "completed"]
-        scores = [score for _, _, score in measures]
-        if any(not score.is_integer() for score in scores):
-            raise ValueError("v2 quality must be an integer from zero to four")
-        yes = sum(answers[r["block"], r["case_" + arm]] == "可" for r in roster)
-        full = scores.count(4)
-        effects = paired["median_paired_effects"][arm] if paired else None
-        arms[arm] = {
-            "registered": len(roster), "scored": len(scores), "failed": len(records) - len(scores),
-            "missing": len(roster) - len(records), "expected_answers": {"可": yes, "不可": len(roster) - yes},
-            "median_investigation_s": median(m[0] for m in measures) if measures else None,
-            "median_quality": median(scores) if scores else None,
-            "full_score_count": full, "full_score_pct": 100 * full / len(scores) if scores else None,
-            "median_paired_vs_A": effects,
-        }
-    return {"registered_blocks": len(roster), "complete_blocks": paired["blocks"] if paired else 0, "arms": arms}
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("observations", type=Path)
     parser.add_argument("--roster", type=Path, help="pre-registered block,order CSV")
+    parser.add_argument("--key", type=Path,
+                        help="private answer key CSV (case_id,判断 with 可/不可); adds key_yes/key_no per arm")
     parser.add_argument("--allocate-cases", type=int, metavar="SEED",
                         help="read block,case_id CSV as positional input and emit a case-assigned roster")
-    parser.add_argument("--review-key", type=Path, help="private v2 review-key.csv for the aggregate arm report")
     args = parser.parse_args()
-    if args.review_key and (not args.roster or args.allocate_cases is not None):
-        parser.error("--review-key requires a case-assigned --roster and observations")
     if args.allocate_cases is not None and not args.roster:
         parser.error("--allocate-cases requires --roster")
+    if args.key and not args.roster:
+        parser.error("--key requires --roster")
     with args.observations.open(encoding="utf-8", newline="") as stream:
         rows = list(csv.DictReader(stream))
     if args.roster:
@@ -181,11 +193,11 @@ if __name__ == "__main__":
             writer.writeheader()
             writer.writerows(allocated)
             sys.exit(0)
-        if args.review_key:
-            with args.review_key.open(encoding="utf-8-sig", newline="") as stream:
-                report = summarize_v2(rows, roster, list(csv.DictReader(stream)))
-        else:
-            report = summarize_registered(rows, roster)
+        key = None
+        if args.key:
+            with args.key.open(encoding="utf-8", newline="") as stream:
+                key = list(csv.DictReader(stream))
+        report = summarize_registered(rows, roster, key)
     else:
         report = summarize(rows)
     print(json.dumps(report, indent=2))
