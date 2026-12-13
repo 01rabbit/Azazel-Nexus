@@ -1822,6 +1822,60 @@
     return a;
   }
 
+  /* Whether the M.I.O. advice unit runs, in one line (pilot, 2026-12-13):
+     its own snapshot when fresh, otherwise this boot's activation pass,
+     which lists the unit as withheld outside the lease. The build-level
+     provider alone said 「モデルなし」 even when advice was simply not granted. */
+  function mioAdviceFact() {
+    var adv = section("mio_advice") || {};
+    if (adv.status === "running") { return "助言の機能：動いています"; }
+    if (adv.status === "degraded") { return "助言の機能：制限つき（" + text(adv.reason_code) + "）"; }
+    var services = section("services") || {};
+    var pass = services.snapshot && services.snapshot.activation_pass;
+    var summary = pass && pass.status === "read" ? pass.summary || {} : null;
+    if (!summary) { return "助言の機能：不明"; }
+    var withheld = (summary.withheld_units || []).filter(function (w) { return w && w.unit === "azazel-mio-advised.service"; })[0];
+    if (withheld) {
+      return withheld.reason === "outside_lease_scope" ? "助言の機能：停止中（承認の範囲外）" : "助言の機能：停止中（保留）";
+    }
+    return "助言の機能：停止中";
+  }
+
+  /* The M.I.O. part's tone: entryd, the advice unit (as mio_advice reports it)
+     and referenced. A unit this boot withheld as outside the lease is stopped
+     on purpose, not failing, so it does not lower the tone (owner decision
+     2026-12-13); any other stop still does. */
+  function withheldOutsideLease(unit) {
+    var services = section("services") || {};
+    var pass = services.snapshot && services.snapshot.activation_pass;
+    var summary = pass && pass.status === "read" ? pass.summary || {} : null;
+    if (!summary) { return false; }
+    return (summary.withheld_units || []).some(function (w) {
+      return w && w.unit === unit && w.reason === "outside_lease_scope";
+    });
+  }
+
+  function mioLoopTone() {
+    var tones = [loopUnitsTone(["azazel-mio-entryd"])];
+    var adv = section("mio_advice") || {};
+    if (adv.status === "running") { tones.push("ok"); }
+    else if (adv.status === "degraded") { tones.push("warn"); }
+    else if (!withheldOutsideLease("azazel-mio-advised.service")) { tones.push(adv.status ? "warn" : "unknown"); }
+    if (!withheldOutsideLease("azazel-mio-referenced.service")) { tones.push(loopUnitsTone(["azazel-mio-referenced"])); }
+    return worstTone(tones);
+  }
+
+  /* The passive route's line. On a gateway-only node edge-core (and with it
+     the passive watch) is withheld outside the lease on purpose, so the line
+     says the route is not used instead of 利用不可 (owner decision
+     2026-12-13). Any other state reads as before. */
+  function passiveObservationFact(obs) {
+    if (obs.status !== "ready" && withheldOutsideLease("azazel-edge-core.service")) {
+      return "受動観測：使っていない（ゲートウェイのみの構成）";
+    }
+    return "観測：" + word(obs.status).ja;
+  }
+
   /* The facts each part of the loop shows, shared by the dashboard's ring and
      the 連携ループ screen's chain, so the two never disagree. */
   function loopParts() {
@@ -1843,13 +1897,12 @@
     var ks = section("knowledge_status") || {};
     var count = (kl.bundle || {}).static_count;
     if (typeof count !== "number") { count = ((ks.snapshot || {}).static_count); }
-    var m = modelProvided();
     var p = {};
     p.upstream = { tone: v4 === null && v6 === null ? "unknown" : (v4 || 0) + (v6 || 0) > 0 ? "ok" : "warn",
       facts: ["既定経路 IPv4：" + (v4 === null ? "不明" : v4 + " 本") + "・IPv6：" + (v6 === null ? "不明" : v6 + " 本"),
         "相手に届くかは確かめていません"] };
     p.edge = { tone: worstTone([loopUnitsTone(["azazel-edge-gateway"]), gw.status === "ready" ? "ok" : toneOf(gw.status)]),
-      facts: ["ゲートウェイ観測：" + word(gw.status).ja, "観測：" + word(obs.status).ja] };
+      facts: ["ゲートウェイ観測：" + word(gw.status).ja, passiveObservationFact(obs)] };
     p.intake = { tone: loopUnitsTone(["azazel-edge-intaked"]),
       facts: [total && typeof total.count === "number" ? "未解決のインシデント " + total.count + " 件" : "インシデント数：不明"] };
     p.explain = { tone: loopUnitsTone(["azazel-incident-explaind"]),
@@ -1859,8 +1912,8 @@
     p.knowledge = { tone: worstTone([loopUnitsTone(["azazel-knowledge-lited"]), ready === "functional" ? "ok" : ready ? "warn" : "unknown"]),
       facts: [ready === "functional" ? "使える状態" : "状態：" + (ready || "不明"),
         typeof count === "number" ? "ATT&CK 技法 " + count + " 件" : null] };
-    p.mio = { tone: loopUnitsTone(["azazel-mio-entryd", "azazel-mio-referenced"]),
-      facts: [m.provided ? "AI 提供元あり" : "モデルなし（決まった手順の案内）", "助言だけを出し、何も決めない"] };
+    p.mio = { tone: mioLoopTone(),
+      facts: [mioAdviceFact(), "助言だけを出し、何も決めない"] };
     p.edgeDecides = { tone: "info",
       facts: [auth.edge_decisions === "would_not_executed" ? "観測のみ（遮断しない）" : "判断の記録：" + text(auth.edge_decisions),
         "Edge Core：" + word(edge.status).ja, "判断と遮断は Edge だけ"] };
@@ -4993,6 +5046,26 @@
     return used + "（" + (isNaN(t) ? "時刻不明" : new Date(t).toLocaleString("ja-JP")) + "・インシデント " + text(a.incident_id) + "）";
   }
 
+  /* The model host line. The product ships no host (ADR-0030); a host put on
+     the machine outside the product may still answer. The line says so from
+     what the records already show (the latest advice, the pins), and never
+     probes the host itself (owner decision 2026-12-13). With the advice unit
+     not granted no advice is made, so the line stays as it was. */
+  function mioHostLine(pinsState, unitGranted) {
+    var snap = (section("mio_advice") || {}).snapshot;
+    var a = snap && Array.isArray(snap.advice) ? snap.advice[0] : null;
+    var route = a && a.route && typeof a.route === "object" ? a.route : {};
+    var used = a ? (a.route_used || route.used) : null;
+    if (used === "local") {
+      return "この版には含まれていません。この端末では版の外で入れた Ollama が応答し、直近の助言は " + text(a.model || route.model) + " で作りました。";
+    }
+    var pins = pinsState || (snap ? snap.model_pins : null);
+    if (pins === "loaded" && unitGranted) {
+      return "この版には含まれていません。版の外で入れた Ollama があれば、次の助言から使います（まだ使った記録はありません）。";
+    }
+    return MIO_HOST_ABSENT;
+  }
+
   function mioStateCard() {
     var d = state.ops.mio.data;
     var box = el("article", "card wide mio-now tone-info");
@@ -5013,7 +5086,7 @@
     var unit = d.advice_unit === "granted" ? "今回の起動で動かす許可が出ています。"
       : "動かす許可が出ていません（既定で止まっていて、署名済みの承認が指定したときだけ動きます）。設定は保存でき、許可が出たあとの助言から使います。";
     add(box, kv([["次の助言で使うもの", next], ["設定", source], ["使ってよいモデル（ピン）", pinWord],
-      ["M.I.O. 助言のユニット", unit], ["モデルの提供元（Ollama）", MIO_HOST_ABSENT],
+      ["M.I.O. 助言のユニット", unit], ["モデルの提供元（Ollama）", mioHostLine(d.pins.state, d.advice_unit === "granted")],
       ["外部の AI", "使えません（使う許可の仕組みがまだありません）。"], ["最新の助言", mioLatestAdvice()]]));
     if (d.advice_unit !== "granted") { box.appendChild(el("p", "banner", "▲ M.I.O. 助言のユニットは動いていません。この画面の設定は保存されますが、許可が出るまで助言は作られません。")); }
     return box;
