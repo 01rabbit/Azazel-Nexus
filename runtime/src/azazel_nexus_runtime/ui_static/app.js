@@ -930,7 +930,7 @@
     var row = el("div", "gauges");
     levels.forEach(function (l) { row.appendChild(gaugeRing(l)); });
     var r = section("resources");
-    add(box, row, el("p", "small", "残りの余裕を 5% 刻みで描いています。3 割未満で赤、6 割未満で黄です。" +
+    add(box, row, el("p", "small", "残りの余裕を 5% 刻みで描いています。3 割未満で赤、6 割未満で黄です。メモリの色は空きの量ではなく、メモリ待ち（PSI）の余裕で決めます。" +
       (r && r.power && resourceGroup(r.power) ? "電源：" + powerText(r.power) + "。" : "")),
       when("読取時刻", r && r.source && typeof r.source.observed_at === "number" ? new Date(r.source.observed_at * 1000).toISOString() : null, null));
     return box;
@@ -1438,6 +1438,13 @@
       var room = resourceGroup(g) ? 100 - g.some.avg60 : null;
       push("psi-" + p[0], p[1], room, room === null ? "未取得" : room.toFixed(0) + "%");
     });
+    /* Memory is coloured by its pressure, not by the free share (owner,
+       2026-12-13; ADR-0020 amendment): Linux keeps memory busy as cache, so a
+       low free share alone is not a shortage. The bar still shows the share. */
+    var memLevel = out.filter(function (l) { return l.key === "memory"; })[0];
+    var memPsi = out.filter(function (l) { return l.key === "psi-memory"; })[0];
+    memLevel.tone = memLevel.pct === null ? "unknown" : memPsi.tone;
+    memLevel.byPressure = true;
     // Temperature: the CPU's own limits, and its own throttle count.
     var th = r && r.thermal, tr = r && r.throttle;
     var t = th && resourceGroup(th) && th.package_celsius.length ? Math.max.apply(null, th.package_celsius) : null;
@@ -2291,7 +2298,7 @@
   function sustainVerdict() {
     var levels = resourceLevels();
     var failed = unitsOf().filter(function (u) { return u.active_state === "failed"; });
-    var signs = levels.filter(function (l) { return l.tone === "warn" || l.tone === "bad"; })
+    var signs = levels.filter(function (l) { return !l.byPressure && (l.tone === "warn" || l.tone === "bad"); })
       .map(function (l) { return { tone: l.tone, ja: l.name + " " + l.text }; });
     failed.forEach(function (u) { signs.push({ tone: "bad", ja: "停止：" + plainUnit(u.unit) }); });
     var read = levels.filter(function (l) { return l.tone !== "unknown"; });
