@@ -109,6 +109,15 @@ values are shown as read, as before, and are coloured by these rules:
 A value that was not read stays grey (unknown); a temperature with no limit
 reported by the hardware is coloured only by the throttle count.
 
+**Amendment (owner, 2026-12-13): memory is coloured by its pressure.** The bar
+for the memory available share still shows the share. It takes the colour of
+the memory pressure headroom (100% − PSI `some` avg60) under the thresholds
+above. If the pressure was not read, the bar is grey. Linux keeps free memory
+busy as cache, so a share of 50% on the 8 GiB pilot (about 4 GiB available)
+showed yellow without any shortage, and the pressure is what shows that
+processes are waiting for memory. The sustain verdict lists the memory pressure
+as its sign and not the free share, so one shortage is not counted twice.
+
 The temperature rule uses the limits the CPU reports itself (the `coretemp`
 hwmon `temp*_max` and `temp*_crit`, which `sensors` shows as `high` and `crit`),
 not a number chosen for this tool: on the pilot both are 100 °C. To read them,
