@@ -285,9 +285,9 @@ class IncidentLedger(DailySegments):
     """One chain through retained daily segments, with a durable left boundary."""
 
     def __init__(self, root, now, *, leaf="incidents", severe_reserve=SEVERE_RESERVE,
-                 quarantine=None, **limits):
+                 quarantine=None, mode=0o2750, **limits):
         limits.setdefault("segment_bytes", INCIDENT_SEGMENT_BYTES)
-        super().__init__(root, leaf, mode=0o2750, **limits)
+        super().__init__(root, leaf, mode=mode, **limits)
         self.severe_reserve = severe_reserve
         # Private directory for torn tails; None refuses a torn tail as before.
         self.quarantine = quarantine
@@ -809,8 +809,11 @@ class IntakeServer:
         if self.decoy_contacts_path is None:
             return
         try:
+            # No setgid bit: the unit has RestrictSUIDSGID=yes, so a mkdir that
+            # asks for one is refused (pilot, 2026-12-13: decoy_ledger_failed),
+            # and nothing but intake reads this private ledger.
             ledger = IncidentLedger(self.state, self.clock(), leaf=DECOY_LEAF,
-                                    quarantine=self.state / "decoy-quarantine")
+                                    quarantine=self.state / "decoy-quarantine", mode=0o750)
         except Exception:  # noqa: BLE001 - the decoy's ledger never stops Edge's intake
             self.refuse("decoy_ledger_failed")
             return
