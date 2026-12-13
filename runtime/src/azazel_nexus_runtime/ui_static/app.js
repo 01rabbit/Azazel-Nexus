@@ -1865,6 +1865,17 @@
     return worstTone(tones);
   }
 
+  /* The passive route's line. On a gateway-only node edge-core (and with it
+     the passive watch) is withheld outside the lease on purpose, so the line
+     says the route is not used instead of 利用不可 (owner decision
+     2026-12-13). Any other state reads as before. */
+  function passiveObservationFact(obs) {
+    if (obs.status !== "ready" && withheldOutsideLease("azazel-edge-core.service")) {
+      return "受動観測：使っていない（ゲートウェイのみの構成）";
+    }
+    return "観測：" + word(obs.status).ja;
+  }
+
   /* The facts each part of the loop shows, shared by the dashboard's ring and
      the 連携ループ screen's chain, so the two never disagree. */
   function loopParts() {
@@ -1891,7 +1902,7 @@
       facts: ["既定経路 IPv4：" + (v4 === null ? "不明" : v4 + " 本") + "・IPv6：" + (v6 === null ? "不明" : v6 + " 本"),
         "相手に届くかは確かめていません"] };
     p.edge = { tone: worstTone([loopUnitsTone(["azazel-edge-gateway"]), gw.status === "ready" ? "ok" : toneOf(gw.status)]),
-      facts: ["ゲートウェイ観測：" + word(gw.status).ja, "観測：" + word(obs.status).ja] };
+      facts: ["ゲートウェイ観測：" + word(gw.status).ja, passiveObservationFact(obs)] };
     p.intake = { tone: loopUnitsTone(["azazel-edge-intaked"]),
       facts: [total && typeof total.count === "number" ? "未解決のインシデント " + total.count + " 件" : "インシデント数：不明"] };
     p.explain = { tone: loopUnitsTone(["azazel-incident-explaind"]),

@@ -22,7 +22,7 @@ def _knowledge_facts(sections):
         "var state = {model: {summary: {}, authority: {}}};\n"
         "function section(k) { return SECTIONS[k] === undefined ? null : SECTIONS[k]; }\n"
         "function routesOf() { return null; } function basisOf() { return null; }\n"
-        "function modelProvided() { return {provided: false}; } function mioAdviceFact() { return ''; } function mioLoopTone() { return 'unknown'; } function loopUnitsTone() { return 'unknown'; }\n"
+        "function modelProvided() { return {provided: false}; } function mioAdviceFact() { return ''; } function mioLoopTone() { return 'unknown'; } function passiveObservationFact() { return ''; } function loopUnitsTone() { return 'unknown'; }\n"
         "function worstTone(t) { return t[0]; } function toneOf() { return 'unknown'; }\n"
         "function word() { return {ja: ''}; } function text(v) { return String(v); }\n"
         + body
