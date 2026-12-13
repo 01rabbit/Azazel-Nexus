@@ -1933,7 +1933,7 @@
       return { tone: "info", facts: [
         n === null ? "接触：不明" : n === 0 ? "24 時間：接触なし"
           : "24 時間：おとりへの接触 " + n + "（うち Edge が誘導した " + text(d.redirected_contacts) + "）・ログイン試行 " + text(d.login_attempts),
-        d.last_contact_at ? "最新の接触：" + d.last_contact_at : null,
+        d.last_contact_at ? "最新の接触：" + recordTime(d.last_contact_at) : null,
         decoyIntakeFact(),
         "誘導は Edge が決めた。Nexus は何もしていない",
         "Edge の誘導の判断の件数は未表示（形は First Defense #513 で決まる）"] };
