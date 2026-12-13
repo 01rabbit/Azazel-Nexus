@@ -3,7 +3,7 @@
 The decoy (`az-decoy`, `azlure`) can open no socket (D3), so it hands its
 contacts to the intake as a file: `contacts_body` builds, from its own
 records, the newest contacts of the last 24 hours, and the decoy writes them
-to `/var/lib/azazel/run/decoy-intake/contacts.json` (`azlure:azlure-intake`,
+to `/var/lib/azazel/run/decoy-handoff/contacts.json` (`azlure:azlure-intake`,
 2750, file 0640). `az-edge-intaked` carries `azlure-intake` as a
 supplementary group, reads the file with `read_contacts` and appends each
 contact it has not seen to its own `decoy-contacts` ledger, as the record
@@ -31,8 +31,8 @@ from .decoy_records import OUTCOMES, RECORD_SCHEMA, SERVICES, _record_time, _seg
 __all__ = ["SCHEMA", "LEAF", "NAME", "GROUP", "MAX_CONTACTS", "MAX_BYTES", "INTERVAL_S", "EVENT_TYPE",
            "GAP_EVENT_TYPE", "leaf_path", "contacts_body", "read_contacts", "contact_key"]
 
-SCHEMA = "azazel-nexus/decoy-intake/v1"
-LEAF = "/var/lib/azazel/run/decoy-intake"
+SCHEMA = "azazel-nexus/decoy-handoff/v1"
+LEAF = "/var/lib/azazel/run/decoy-handoff"
 NAME = "contacts.json"
 #: The read-only group of the leaf; only the intake unit carries it.
 GROUP = "azlure-intake"

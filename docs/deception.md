@@ -140,8 +140,8 @@ stops the decoy. **Implemented, not verified** on the target hardware.
 
 The decoy opens no socket (D3), so it hands its contacts to the intake as a
 file. Every 60 seconds, beside the UI's copy, it writes
-`/var/lib/azazel/run/decoy-intake/contacts.json`
-(`azazel-nexus/decoy-intake/v1`, `azlure:azlure-intake`, 2750, file 0640;
+`/var/lib/azazel/run/decoy-handoff/contacts.json`
+(`azazel-nexus/decoy-handoff/v1`, `azlure:azlure-intake`, 2750, file 0640;
 `src/azazel_nexus/decoy_intake.py`). The file holds the newest 512 contacts
 of the last 24 hours. Each contact has an id (the record's day and line), its
 time, service, decoy port and outcome, whether Edge redirected it, and the

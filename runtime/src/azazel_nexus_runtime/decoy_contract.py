@@ -93,7 +93,7 @@ UI_COPY_DIRECTORY = "/var/lib/azazel/run/ui-read/decoy-records"
 #: The intake's file of the decoy's contacts, without usernames (ADR-0029
 #: D6, owner decisions Q12 and Q13, 2026-12-13): `azlure:azlure-intake`,
 #: 2750. Optional, like the UI's copy. Only the intake unit carries the group.
-INTAKE_DIRECTORY = "/var/lib/azazel/run/decoy-intake"
+INTAKE_DIRECTORY = "/var/lib/azazel/run/decoy-handoff"
 INTAKE_GROUP = "azlure-intake"
 
 #: The decoy's own state: the SSH host key it generates on first start

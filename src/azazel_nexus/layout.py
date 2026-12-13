@@ -232,7 +232,7 @@ LAYOUT = (
              "UI copy of the unit-state observer's snapshot (ADR-0007)", owner="azprobe", group="azui"),
     PathSpec("/var/lib/azazel/run/ui-read/noc", 0o2750,
              "UI copy of the passive NOC observer's snapshot (ADR-0007)", owner="aznoc", group="azui"),
-    PathSpec("/var/lib/azazel/run/decoy-intake", 0o2750,
+    PathSpec("/var/lib/azazel/run/decoy-handoff", 0o2750,
              "The decoy's contacts for the intake, no username (ADR-0029 D6, Q12, Q13)",
              owner="azlure", group="azlure-intake"),
     PathSpec("/var/lib/azazel/run/ui-read/decoy-records", 0o2750,

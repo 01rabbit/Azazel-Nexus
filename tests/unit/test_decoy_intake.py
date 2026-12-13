@@ -71,7 +71,7 @@ def test_only_the_newest_contacts_are_kept_and_the_rest_counted(tmp_path, monkey
     lambda v: v["contacts"][0].update(password_lens=[-1]),
     lambda v: v["contacts"][0].update(id="2026-12-13"),
     lambda v: v["contacts"].reverse(),
-    lambda v: v.update(schema="azazel-nexus/decoy-intake/v0"),
+    lambda v: v.update(schema="azazel-nexus/decoy-handoff/v0"),
     lambda v: v.update(omitted=-1),
 ])
 def test_the_reader_refuses_anything_outside_the_shape(tmp_path, change):
@@ -103,7 +103,7 @@ def _contacts(server):
 
 
 def test_the_intake_records_each_contact_once_in_its_own_ledger(tmp_path):
-    records, leaf = tmp_path / "records", tmp_path / "decoy-intake" / "contacts.json"
+    records, leaf = tmp_path / "records", tmp_path / "decoy-handoff" / "contacts.json"
     leaf.parent.mkdir()
     segment(records, "2026-12-13", [record("2026-12-13T10:00:00Z", redirected_from_port=22)])
     leaf.write_bytes(decoy_intake.contacts_body(NOW, records))
@@ -128,7 +128,7 @@ def test_the_intake_records_each_contact_once_in_its_own_ledger(tmp_path):
 
 
 def test_a_gap_is_recorded_when_more_came_than_the_file_holds(tmp_path, monkeypatch):
-    records, leaf = tmp_path / "records", tmp_path / "decoy-intake" / "contacts.json"
+    records, leaf = tmp_path / "records", tmp_path / "decoy-handoff" / "contacts.json"
     leaf.parent.mkdir()
     segment(records, "2026-12-13", [record("2026-12-13T10:00:00Z")])
     leaf.write_bytes(decoy_intake.contacts_body(NOW, records))
@@ -146,7 +146,7 @@ def test_a_gap_is_recorded_when_more_came_than_the_file_holds(tmp_path, monkeypa
 
 
 def test_a_refused_file_is_counted_and_records_nothing(tmp_path):
-    leaf = tmp_path / "decoy-intake" / "contacts.json"
+    leaf = tmp_path / "decoy-handoff" / "contacts.json"
     leaf.parent.mkdir()
     leaf.write_bytes(json.dumps({"schema": decoy_intake.SCHEMA, "contacts": [{"username": "root"}]}).encode())
     server = _server(tmp_path, leaf, lambda: NOW)
@@ -181,4 +181,13 @@ def test_the_paths_and_group_match_the_decoys_contract_and_the_units():
     assert readers == ["azazel-edge-intaked.service"]
     installer = (Path(__file__).resolve().parents[2] / "packaging" / "install.sh").read_text()
     assert "groupadd --system azlure-intake" in installer
-    assert "make_owned_dir 2750 azlure azlure-intake /var/lib/azazel/run/decoy-intake" in installer
+    assert "make_owned_dir 2750 azlure azlure-intake /var/lib/azazel/run/decoy-handoff" in installer
+
+
+def test_the_leaf_is_not_the_removed_deception_lites_path(tmp_path):
+    """The removed design's `run/decoy-intake` is residue the installer refuses."""
+    from azazel_nexus_runtime import retired_residue
+
+    assert decoy_intake.LEAF.lstrip("/") not in retired_residue.DECEPTION.paths
+    (tmp_path / decoy_intake.LEAF.lstrip("/")).mkdir(parents=True)
+    assert retired_residue.residue_of(retired_residue.DECEPTION, tmp_path) == ()
