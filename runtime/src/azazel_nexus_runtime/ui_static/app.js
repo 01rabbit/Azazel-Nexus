@@ -1841,6 +1841,30 @@
     return "助言の機能：停止中";
   }
 
+  /* The M.I.O. part's tone: entryd, the advice unit (as mio_advice reports it)
+     and referenced. A unit this boot withheld as outside the lease is stopped
+     on purpose, not failing, so it does not lower the tone (owner decision
+     2026-12-13); any other stop still does. */
+  function withheldOutsideLease(unit) {
+    var services = section("services") || {};
+    var pass = services.snapshot && services.snapshot.activation_pass;
+    var summary = pass && pass.status === "read" ? pass.summary || {} : null;
+    if (!summary) { return false; }
+    return (summary.withheld_units || []).some(function (w) {
+      return w && w.unit === unit && w.reason === "outside_lease_scope";
+    });
+  }
+
+  function mioLoopTone() {
+    var tones = [loopUnitsTone(["azazel-mio-entryd"])];
+    var adv = section("mio_advice") || {};
+    if (adv.status === "running") { tones.push("ok"); }
+    else if (adv.status === "degraded") { tones.push("warn"); }
+    else if (!withheldOutsideLease("azazel-mio-advised.service")) { tones.push(adv.status ? "warn" : "unknown"); }
+    if (!withheldOutsideLease("azazel-mio-referenced.service")) { tones.push(loopUnitsTone(["azazel-mio-referenced"])); }
+    return worstTone(tones);
+  }
+
   /* The facts each part of the loop shows, shared by the dashboard's ring and
      the 連携ループ screen's chain, so the two never disagree. */
   function loopParts() {
@@ -1877,7 +1901,7 @@
     p.knowledge = { tone: worstTone([loopUnitsTone(["azazel-knowledge-lited"]), ready === "functional" ? "ok" : ready ? "warn" : "unknown"]),
       facts: [ready === "functional" ? "使える状態" : "状態：" + (ready || "不明"),
         typeof count === "number" ? "ATT&CK 技法 " + count + " 件" : null] };
-    p.mio = { tone: loopUnitsTone(["azazel-mio-entryd", "azazel-mio-referenced"]),
+    p.mio = { tone: mioLoopTone(),
       facts: [mioAdviceFact(), "助言だけを出し、何も決めない"] };
     p.edgeDecides = { tone: "info",
       facts: [auth.edge_decisions === "would_not_executed" ? "観測のみ（遮断しない）" : "判断の記録：" + text(auth.edge_decisions),
