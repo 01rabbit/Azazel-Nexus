@@ -127,6 +127,9 @@ REASON_CODES = frozenset({
     "no_location_measured", "status_unrecognised",
     # The resources section (ADR-0020).
     "no_resource_measured",
+    # The decoy section (ADR-0029 D6).
+    "records_directory_absent", "records_directory_not_readable", "records_directory_not_a_directory",
+    "segment_not_readable", "ui_copy_not_provided",
     # The NOC section (U3).
     "collection_failed", "active_check_not_performed", "role_evidence_not_provided",
     # The operator_view section (S-04, `operator_view_source`).
@@ -1208,6 +1211,23 @@ def _resources(now) -> dict:
                        "not_read": list(RESOURCES_NOT_READ)}}
 
 
+def _decoy(now, reader: str = "operator") -> dict:
+    """Counts of the decoy's records (ADR-0029 D6). Read only; Nexus opens no incident from them.
+
+    The operator view reads the records directory (`azlure`, 2750) at read
+    time. The UI's copies carry no decoy snapshot yet: which account writes
+    one is an open owner question, so the UI reader says so and reads nothing.
+    """
+
+    from .decoy_records import summarize
+
+    notice = "Counts of the decoy's records only. Edge decides every redirect; Nexus opens no incident from them."
+    if reader != "operator":
+        return {"status": "unavailable", "reason_code": "ui_copy_not_provided", "authority": "none",
+                "notice": notice}
+    return {**summarize(now), "notice": notice}
+
+
 #: The NOC snapshot's top-level fields (U3). Below them the snapshot is the
 #: closed shape `noc_status.read_noc_status` checked, copied as checked.
 NOC_FIELDS = ("collection", "reason_code", "observed_at", "active_checks", "interfaces",
@@ -1391,6 +1411,8 @@ def build(
         "storage": storage,
         "noc": _guarded_section(_noc, now, reader),
         "resources": _guarded_section(_resources, now),
+        # The decoy's records, counted (ADR-0029 D6).
+        "decoy_records": _guarded_section(_decoy, now, reader),
         "operator_view": _operator_view(report, mio_status, storage),
     }
     sections["next_actions"] = _next_actions(report, lab_host, terminal, commissioning_status, observation,
@@ -1661,8 +1683,28 @@ def _text_operator_snapshots(sections, out) -> None:
     print(f"    storage: {storage.get('status', 'unavailable')}"
           + (f" ({storage['reason_code']})" if storage.get("reason_code") else ""), file=out)
     _text_resources(sections.get("resources"), out)
+    _text_decoy(sections.get("decoy_records"), out)
     print("    an observer that is not enabled writes nothing: its line says never read "
           "(azazel-nexus setup, step operator-observers)", file=out)
+
+
+def _text_decoy(section, out) -> None:
+    """The decoy's record counts (ADR-0029 D6), only once a records directory exists.
+
+    A node without the decoy (the default, D8) prints nothing, so the line
+    appears only where the decoy has been installed.
+    """
+    section = section or {}
+    status = section.get("status")
+    if status in (None, "absent"):
+        return
+    if status != "observed":
+        print(f"    decoy records: {status} ({section.get('reason_code')})", file=out)
+        return
+    print(f"    decoy records (24 h, counts only; Edge decides every redirect): "
+          f"{section['contacts']} contacts, {section['redirected_contacts']} redirected, "
+          f"{section['login_attempts']} login attempts"
+          + (f", last {section['last_contact_at']}" if section.get("last_contact_at") else ""), file=out)
 
 
 def _text_mio_advice(section, out) -> None:

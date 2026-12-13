@@ -197,7 +197,7 @@
       ]
     },
     "status.read_model": {
-      "sha256": "aa27fafcf8343f516c2d8b86f4baa2c0d9e82bde158a06ca0994ad16f2b4c081",
+      "sha256": "ee46b3db18ea6fc5d01f942c80deb7e1b03ae3c3cb2fea0731cac1c62928cbb2",
       "covers": "status --json の read model（status-view/4）（test_status_view の golden 10 場面）。float の時刻は除外し、その path を記録",
       "history": [
         {
@@ -307,6 +307,12 @@
           "sha256": "aa27fafcf8343f516c2d8b86f4baa2c0d9e82bde158a06ca0994ad16f2b4c081",
           "commit_note": "ADR-0030 slice 2: status に M.I.O. 助言の節を足す",
           "reason": "製品の意味を意図して変えた（ADR-0030 D9、オーナー承認 2026-12-12）。read model に mio_advice 節（助言ユニットの状態 snapshot azazel-nexus/mio-advice-status/v2 を厳格な読取器で読んだもの。label advice-only、authority none、インシデントごとの表示ラベル、経路、モデル名とダイジェスト、フォールバック理由、仮説、不足している根拠、推奨する確認、Knowledge の技法、入力に無いポートとアドレス）を足した。版は status-view/4 のまま（ADR-0007 D6 の追加）。loop の場面に 2 件の助言（決定論の案内 1 件、モデル 1 件）の snapshot を置き、ほかの 9 場面は snapshot が無いので unavailable になる。変更前（main c4488d0f）との --show 比較で、差は sections.mio_advice の追加と、loop の excluded_floats に増えた 2 つの path（sections.mio_advice.snapshot.written_at と source.written_at）だけであることを確認した。値は Linux コンテナ（python:3.12-slim 系、aarch64、非 root）で計算した"
+        },
+        {
+          "date": "2026-12-13",
+          "sha256": "ee46b3db18ea6fc5d01f942c80deb7e1b03ae3c3cb2fea0731cac1c62928cbb2",
+          "commit_note": "ADR-0029 D6: status におとりの記録の件数の節を足す",
+          "reason": "製品の意味を意図して変えた（ADR-0029 D6、オーナー決定 2026-12-12）。read model に decoy_records 節（おとりの記録 azazel-nexus/decoy-record/v1 の直近 24 時間の件数だけ。利用者名・パスワード長・試行の中身は載せない。authority none）を足した。版は status-view/4 のまま（ADR-0007 D6 の追加）。ベクトルの 10 場面にはおとりの記録の置き場所が無いので、どの場面も status absent・理由 records_directory_absent になる。変更前（main 40991fdb）との --show 比較で、decoy_records 節を除いた文書は同一（aarch64 の Python 3.12 で確認。amd64 は CI で確認する）"
         }
       ]
     }

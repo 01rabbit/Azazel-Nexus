@@ -1865,6 +1865,37 @@
     return p;
   }
 
+  /* The decoy's records, counted (ADR-0029 D6). Information, not health:
+     Edge decides every redirect and Nexus opens no incident from them.
+     Usernames and password lengths are never in the section. */
+  function decoyFacts() {
+    var d = section("decoy_records");
+    if (!d) { return { tone: "unknown", facts: ["記録を読めていません"] }; }
+    if (d.status === "observed") {
+      var n = typeof d.contacts === "number" ? d.contacts : null;
+      return { tone: "info", facts: [
+        n === null ? "接触：不明" : n === 0 ? "24 時間：接触なし"
+          : "24 時間：接触 " + n + "（誘導経由 " + text(d.redirected_contacts) + "）・ログイン試行 " + text(d.login_attempts),
+        d.last_contact_at ? "最新の接触：" + d.last_contact_at : null,
+        "誘導を決めるのは Edge だけ"] };
+    }
+    if (d.status === "absent") { return { tone: "info", facts: ["記録なし（おとりが導入されていないか、まだ動いていません）"] }; }
+    if (d.reason_code === "ui_copy_not_provided") {
+      return { tone: "unknown", facts: ["画面用の写しはまだありません（azazel-nexus status で確認できます）"] };
+    }
+    return { tone: "unknown", facts: ["記録を読めていません（" + text(d.reason_code) + "）"] };
+  }
+
+  function decoyBandItem() {
+    var f = decoyFacts();
+    var b = goButton("lp-audit lp-decoy tone-" + f.tone, "soc");
+    b.dataset.focusKey = "lp-decoy";
+    add(b, el("span", "lp-role", "おとり"), el("span", "lp-name", "Deception"),
+      el("span", "lp-state tone-" + f.tone, LOOP_MARK[f.tone] + " " + LOOP_WORD[f.tone]));
+    f.facts.forEach(function (t) { if (t) { b.appendChild(el("span", "lp-fact", t)); } });
+    return b;
+  }
+
   function loopPicture() {
     var p = loopParts();
     var n1 = loopNode("n1", "1", "観測", "Edge ゲートウェイ", p.edge.tone, p.edge.facts.concat([p.upstream.facts[0]]), "noc");
@@ -1888,6 +1919,7 @@
       el("span", "lp-state tone-" + p.audit.tone, LOOP_MARK[p.audit.tone] + " " + LOOP_WORD[p.audit.tone]),
       el("span", "lp-fact", "1〜6 のすべてを記録"));
     band.appendChild(aud);
+    band.appendChild(decoyBandItem());
 
     var box = el("article", "card lp-card");
     // The headline reads these too, so the loop and the sentence above it never disagree.

@@ -3,8 +3,9 @@
 Status: **accepted (2026-12-12), owner decision** (all questions answered as
 recommended). Implementation: [deception](../deception.md), **implemented,
 not verified** (units, governance, decoy, table and delay, WAN Suricata,
-separation evidence, residue check); intake and display of the records are
-still to come. It answers the owner's choice of 2026-12-12 to make the decoy that
+separation evidence, residue check); status and the console show counts of
+the decoy's records (2026-12-13); their intake as record classes, Edge's
+redirect decisions and the UI copy are still to come. It answers the owner's choice of 2026-12-12 to make the decoy that
 runs on the pilot machine part of the product, instead of a prototype that
 the installer refuses.
 

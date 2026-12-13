@@ -644,6 +644,13 @@ ALLOWED |= {_ADVICE, *(f"{_ADVICE}.{k}" for k in (
 _PRESSURE_LINE = ("avg10", "avg60", "avg300", "total_us")
 _BATTERY = ("index", "charge_state", "capacity_percent", "capacity_level", "energy_now_uwh",
             "energy_full_uwh", "power_now_uw", "voltage_now_uv", "not_reported", "not_reported[]")
+ALLOWED |= {"sections.decoy_records", *(f"sections.decoy_records.{k}" for k in (
+    "status", "reason_code", "authority", "notice", "window_s", "source", "source.kind", "source.schema",
+    "source.not_shown", "source.not_shown[]", "segments_read", "contacts", "redirected_contacts",
+    "login_attempts", "by_service", "by_service.ssh", "by_service.http", "by_outcome",
+    *(f"by_outcome.{o}" for o in ("closed", "handshake_dropped", "handshake_failed", "login_refused",
+                                  "oversize", "rate_limited", "timeout")),
+    "rejected_lines", "last_contact_at"))}
 ALLOWED |= {"sections.resources", *(f"sections.resources.{k}" for k in (
     "status", "reason_code", "source", "source.kind", "source.observed_at", "source.not_read",
     "source.not_read[]", "pressure",
