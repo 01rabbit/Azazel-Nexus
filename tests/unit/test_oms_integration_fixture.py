@@ -86,3 +86,20 @@ def test_registered_cohort_retains_failures_and_unstarted_blocks():
     for rows, allocation in (([failed, failed], roster), ([failed | {"block":"99"}], roster), ([], roster[:-1])):
         with pytest.raises(ValueError):
             summarize_registered(rows, allocation)
+
+
+def test_case_allocation_is_reproducible_and_enforced():
+    from tools.oms_pilot_evaluation import allocate_cases, summarize_registered
+    roster = [dict(block=str(i), order=o) for i, o in enumerate(("ABCD", "BCDA", "CDAB", "DABC") * 3)]
+    cases = [dict(block=r["block"], case_id=r["block"] + arm) for r in roster for arm in "ABCD"]
+    allocated = allocate_cases(cases, roster, 598)
+    assert allocated == allocate_cases(cases[::-1], roster[::-1], 598)
+    assert allocated != allocate_cases(cases, roster, 599)
+    first = allocated[0]
+    obs = dict(block=first["block"], arm="A", case_id=first["case_A"], status="failed")
+    assert summarize_registered([obs], allocated)["registered_blocks"] == 12
+    with pytest.raises(ValueError, match="registered case"):
+        summarize_registered([obs | {"case_id":first["case_B"]}], allocated)
+    for bad in (cases[:-1], cases + cases[:1]):
+        with pytest.raises(ValueError):
+            allocate_cases(bad, roster, 598)
