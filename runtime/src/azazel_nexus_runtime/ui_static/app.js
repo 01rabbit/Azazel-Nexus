@@ -5013,6 +5013,26 @@
     return used + "（" + (isNaN(t) ? "時刻不明" : new Date(t).toLocaleString("ja-JP")) + "・インシデント " + text(a.incident_id) + "）";
   }
 
+  /* The model host line. The product ships no host (ADR-0030); a host put on
+     the machine outside the product may still answer. The line says so from
+     what the records already show (the latest advice, the pins), and never
+     probes the host itself (owner decision 2026-12-13). With the advice unit
+     not granted no advice is made, so the line stays as it was. */
+  function mioHostLine(pinsState, unitGranted) {
+    var snap = (section("mio_advice") || {}).snapshot;
+    var a = snap && Array.isArray(snap.advice) ? snap.advice[0] : null;
+    var route = a && a.route && typeof a.route === "object" ? a.route : {};
+    var used = a ? (a.route_used || route.used) : null;
+    if (used === "local") {
+      return "この版には含まれていません。この端末では版の外で入れた Ollama が応答し、直近の助言は " + text(a.model || route.model) + " で作りました。";
+    }
+    var pins = pinsState || (snap ? snap.model_pins : null);
+    if (pins === "loaded" && unitGranted) {
+      return "この版には含まれていません。版の外で入れた Ollama があれば、次の助言から使います（まだ使った記録はありません）。";
+    }
+    return MIO_HOST_ABSENT;
+  }
+
   function mioStateCard() {
     var d = state.ops.mio.data;
     var box = el("article", "card wide mio-now tone-info");
@@ -5033,7 +5053,7 @@
     var unit = d.advice_unit === "granted" ? "今回の起動で動かす許可が出ています。"
       : "動かす許可が出ていません（既定で止まっていて、署名済みの承認が指定したときだけ動きます）。設定は保存でき、許可が出たあとの助言から使います。";
     add(box, kv([["次の助言で使うもの", next], ["設定", source], ["使ってよいモデル（ピン）", pinWord],
-      ["M.I.O. 助言のユニット", unit], ["モデルの提供元（Ollama）", MIO_HOST_ABSENT],
+      ["M.I.O. 助言のユニット", unit], ["モデルの提供元（Ollama）", mioHostLine(d.pins.state, d.advice_unit === "granted")],
       ["外部の AI", "使えません（使う許可の仕組みがまだありません）。"], ["最新の助言", mioLatestAdvice()]]));
     if (d.advice_unit !== "granted") { box.appendChild(el("p", "banner", "▲ M.I.O. 助言のユニットは動いていません。この画面の設定は保存されますが、許可が出るまで助言は作られません。")); }
     return box;
