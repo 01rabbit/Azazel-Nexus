@@ -32,7 +32,7 @@ __all__ = [
     "REDIRECT_PORTS", "NFT_FAMILY", "NFT_TABLE", "NFT_TABLE_COMMENT",
     "NFT_CHAINS", "REPLY_MARK", "DELAY_RATE", "DELAY_MS", "DELAY_JITTER_MS",
     "CONTACT_POLICE_BYTES_PER_SECOND", "RECORDS_DIRECTORY", "STATE_DIRECTORY", "HOST_KEY_NAME",
-    "RECORD_RETENTION_DAYS", "UI_COPY_DIRECTORY", "SHAPE_RUNTIME", "WAN_FILE", "EVIDENCE_RUNTIME",
+    "RECORD_RETENTION_DAYS", "UI_COPY_DIRECTORY", "INTAKE_DIRECTORY", "INTAKE_GROUP", "SHAPE_RUNTIME", "WAN_FILE", "EVIDENCE_RUNTIME",
     "EVIDENCE_FILE", "EVIDENCE_SCHEMA", "SURICATA_RUNTIME", "SURICATA_STATE",
     "WAN_RULE_SIDS", "table_listed", "is_own_table",
 ]
@@ -90,6 +90,11 @@ RECORD_RETENTION_DAYS = 30
 #: D6, owner decision 2026-12-13): `azlure:azui`, 2750. Optional, like every
 #: UI leaf: a node upgraded without re-running install.sh still starts.
 UI_COPY_DIRECTORY = "/var/lib/azazel/run/ui-read/decoy-records"
+#: The intake's file of the decoy's contacts, without usernames (ADR-0029
+#: D6, owner decisions Q12 and Q13, 2026-12-13): `azlure:azlure-intake`,
+#: 2750. Optional, like the UI's copy. Only the intake unit carries the group.
+INTAKE_DIRECTORY = "/var/lib/azazel/run/decoy-intake"
+INTAKE_GROUP = "azlure-intake"
 
 #: The decoy's own state: the SSH host key it generates on first start
 #: (owner decision 2026-12-12). `azlure` only, 0700; the key file is 0600.

@@ -572,7 +572,8 @@ class ServiceProfile:
                 f"{self.unit} runs as {account} with exactly {capabilities or 'no capability'}, "
                 f"{' '.join(families)} and PrivateNetwork={'yes' if private else 'unset'}")
         # The decoy also writes the UI's counts-only copy (owner decision 2026-12-13).
-        optional = (decoy.UI_COPY_DIRECTORY,) if self.unit == decoy.DECOY_UNIT else ()
+        optional = ((decoy.UI_COPY_DIRECTORY, decoy.INTAKE_DIRECTORY)
+                    if self.unit == decoy.DECOY_UNIT else ())
         if (self.read_write_paths != writes or self.optional_read_write_paths != optional
                 or self.runtime_directory != runtime):
             raise ValueError(f"{self.unit} writes only its own leaves")
@@ -1034,6 +1035,9 @@ PROFILES: tuple[ServiceProfile, ...] = (
         description="Azazel-Nexus receive-only Edge findings intake",
         documentation="https://github.com/01rabbit/Azazel-Nexus/blob/main/docs/integration-loop.md",
         address_families=("AF_UNIX",),
+        # Reads the decoy's contacts file, no username in it (ADR-0029 D6,
+        # Q12); the group is the file's only reader.
+        supplementary_groups=(decoy.INTAKE_GROUP,),
         runtime_directory="",
         read_write_paths=("/var/lib/azazel/edge-incidents", "/var/lib/azazel/edge-intake", "/var/lib/azazel/run/edge-intake",
                           "/var/lib/azazel/run/edge-intake-status"),
@@ -1291,8 +1295,9 @@ PROFILES: tuple[ServiceProfile, ...] = (
         documentation="https://github.com/01rabbit/Azazel-Nexus/blob/main/docs/deception.md",
         address_families=("AF_UNIX",),
         read_write_paths=(decoy.RECORDS_DIRECTORY, decoy.STATE_DIRECTORY),
-        # The UI's counts-only copy (ADR-0029 D6, owner decision 2026-12-13).
-        optional_read_write_paths=(decoy.UI_COPY_DIRECTORY,),
+        # The UI's counts-only copy and the intake's contacts file, neither
+        # with a username (ADR-0029 D6, owner decisions 2026-12-13).
+        optional_read_write_paths=(decoy.UI_COPY_DIRECTORY, decoy.INTAKE_DIRECTORY),
         after=(ACTIVATION_CONTROLLER_UNIT, decoy.SHAPE_UNIT, *decoy.DECOY_SOCKETS),
         requires=(ACTIVATION_CONTROLLER_UNIT, decoy.SHAPE_UNIT, *decoy.DECOY_SOCKETS),
         conditions=_grant_condition(decoy.DECOY_UNIT),
@@ -1310,7 +1315,8 @@ PROFILES: tuple[ServiceProfile, ...] = (
             "and refuses every password. It records the time, port, username "
             "and password length of each contact, never a password or a "
             "source address, and removes its records after 30 days. The "
-            "UI's copy it writes holds counts only"
+            "UI's copy it writes holds counts only, and the intake's file "
+            "holds no username"
         ),
     ),
     ServiceProfile(

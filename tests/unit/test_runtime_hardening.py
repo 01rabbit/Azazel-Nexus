@@ -419,6 +419,9 @@ def test_every_unit_but_the_controller_has_an_empty_capability_bounding_set():
             # ADR-0030 D6 and Q3: the explainer's recent copy, through a
             # read-only group of its own, and the Lite read socket.
             assert settings["SupplementaryGroups"] == ["azincident-recent azknowledge-read"]
+        elif profile.unit == "azazel-edge-intaked.service":
+            # ADR-0029 D6, owner Q12: the decoy's contacts file, no username in it.
+            assert settings["SupplementaryGroups"] == ["azlure-intake"]
         else:
             assert "SupplementaryGroups" not in settings
 
@@ -443,6 +446,8 @@ def test_capabilities_and_supplementary_groups_have_an_exact_allowlist():
         "azazel-mio-referenced.service",
         "azazel-incident-explaind.service", "azazel-knowledge-lited.service",
         "azazel-mio-advised.service",
+        # ADR-0029 D6, owner Q12: the decoy's contacts file, read-only group.
+        "azazel-edge-intaked.service",
     }
     settings = _settings("azazel-activated.service")
     assert settings["User"] == ["root"]

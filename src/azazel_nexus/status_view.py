@@ -157,7 +157,7 @@ KNOWLEDGE_BUNDLE_FIELDS = (("bundle_digest_short", "digest_short"),
 
 INTAKE_FIELDS = ("schema", "written_at", "last_accepted_at", "accepted", "processed",
                  "last_processed_at", "refused", "open_incidents", "queue_drops",
-                 "storage_failed", "ledger_recovered")
+                 "storage_failed", "ledger_recovered", "decoy_contacts")
 EDGE_FORWARD_FIELDS = ("dropped", "failed", "sent", "since", "reported_at", "restarts")
 EXPLAINER_FIELDS = ("schema", "written_at", "last_explained_at", "explained", "refused",
                     "pending", "cursor_lag", "chain_broken", "recovery_hint", "storage_failed",

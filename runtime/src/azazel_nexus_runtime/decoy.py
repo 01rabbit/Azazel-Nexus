@@ -53,7 +53,7 @@ from urllib.parse import parse_qs
 
 import paramiko
 
-from azazel_nexus import decoy_records
+from azazel_nexus import decoy_intake, decoy_records
 
 from . import decoy_contract as contract
 from .status_snapshot import UiCopy
@@ -611,10 +611,29 @@ def write_counts_copy(copy: UiCopy, directory: Path, now: float) -> bool:
     return copy.write(body)
 
 
+def write_intake_copy(copy: UiCopy, directory: Path, now: float) -> bool:
+    """The intake's file of the newest contacts, without usernames (ADR-0029 D6, Q12, Q13).
+
+    The decoy opens no socket (D3); the intake reads this file through its
+    own group. Time, service, port, outcome, redirected and password
+    lengths only. A failed write never stops the decoy.
+    """
+
+    try:
+        body = decoy_intake.contacts_body(now, directory)
+    except Exception:  # noqa: BLE001 - the intake's copy never stops the decoy
+        return False
+    return copy.write(body)
+
+
 async def _write_counts_until(stop: asyncio.Event, copy: UiCopy, directory: Path,
-                              interval: float = decoy_records.UI_COPY_INTERVAL_S) -> None:
+                              interval: float = decoy_records.UI_COPY_INTERVAL_S,
+                              intake: Optional[UiCopy] = None) -> None:
     while not stop.is_set():
-        await asyncio.to_thread(write_counts_copy, copy, directory, time.time())
+        now = time.time()
+        await asyncio.to_thread(write_counts_copy, copy, directory, now)
+        if intake is not None:
+            await asyncio.to_thread(write_intake_copy, intake, directory, now)
         try:
             await asyncio.wait_for(stop.wait(), timeout=interval)
         except asyncio.TimeoutError:
@@ -627,7 +646,9 @@ async def _serve(decoy: Decoy, listeners: list) -> int:
     for number in (signal.SIGTERM, signal.SIGINT):
         loop.add_signal_handler(number, stop.set)
     copy = UiCopy(Path(decoy_records.UI_COPY_LEAF) / decoy_records.UI_COPY_NAME, name="az-decoy")
-    counts = asyncio.ensure_future(_write_counts_until(stop, copy, decoy.recorder.directory))
+    intake = UiCopy(Path(decoy_intake.LEAF) / decoy_intake.NAME, name="az-decoy")
+    counts = asyncio.ensure_future(_write_counts_until(stop, copy, decoy.recorder.directory,
+                                                       intake=intake))
     await decoy.serve(listeners, stop)
     await counts
     return 0

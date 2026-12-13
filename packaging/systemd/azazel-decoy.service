@@ -6,7 +6,7 @@
 # It runs no command and relays nothing.
 # Its SSH completes a real handshake with its own host key and refuses every password.
 # It records the time, port, username and password length of each contact, never a password or a source address, and removes its records after 30 days.
-# The UI's copy it writes holds counts only.
+# The UI's copy it writes holds counts only, and the intake's file holds no username.
 
 [Unit]
 Description=Azazel-Nexus decoy (answers flows Edge redirected; records only)
@@ -36,6 +36,7 @@ RestrictAddressFamilies=AF_UNIX
 ReadWritePaths=/var/lib/azazel/decoy-records
 ReadWritePaths=/var/lib/azazel/decoy-state
 ReadWritePaths=-/var/lib/azazel/run/ui-read/decoy-records
+ReadWritePaths=-/var/lib/azazel/run/decoy-intake
 NoNewPrivileges=yes
 ProtectSystem=strict
 ProtectHome=yes

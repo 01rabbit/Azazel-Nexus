@@ -414,6 +414,9 @@ def test_service_socket_directories_are_setgid_for_operator_group_inheritance():
         "/var/lib/azazel/run/incident-recent-advice",
         "/var/lib/azazel/run/units-status",
         "/var/lib/azazel/run/noc-status",
+        # The decoy's contacts for the intake (ADR-0029 D6, Q12): a read
+        # leaf of its own read-only group, not the operator group.
+        "/var/lib/azazel/run/decoy-intake",
         "/var/lib/azazel/run/commission",
         "/var/lib/azazel/run/watchdog",
         "/var/lib/azazel/run/edge-probe",
@@ -440,7 +443,7 @@ def test_service_socket_directories_are_setgid_for_operator_group_inheritance():
     }
     dedicated = {"knowledge-read": "azknowledge-read", "edge-intake": "azedge",
                  "audit-submit": "azaudit-submit", "mio-advise": "azmio-advise",
-                 "incident-recent-advice": "azincident-recent"}
+                 "incident-recent-advice": "azincident-recent", "decoy-intake": "azlure-intake"}
     for spec in socket_dirs.values():
         if spec.path == "/var/lib/azazel/run/ui-read":
             assert (spec.mode, spec.owner, spec.group) == (0o711, "root", "root")

@@ -1934,8 +1934,9 @@
         n === null ? "接触：不明" : n === 0 ? "24 時間：接触なし"
           : "24 時間：おとりへの接触 " + n + "（うち Edge が誘導した " + text(d.redirected_contacts) + "）・ログイン試行 " + text(d.login_attempts),
         d.last_contact_at ? "最新の接触：" + d.last_contact_at : null,
+        decoyIntakeFact(),
         "誘導は Edge が決めた。Nexus は何もしていない",
-        "Edge の誘導の判断の件数は未表示（取り込みの経路をオーナー判断待ち）"] };
+        "Edge の誘導の判断の件数は未表示（形は First Defense #513 で決まる）"] };
     }
     if (d.status === "absent") { return { tone: "info", facts: ["記録なし（おとりが導入されていないか、まだ動いていません）"] }; }
     if (d.reason_code === "ui_copy_absent_or_refused") {
@@ -1943,6 +1944,15 @@
     }
     if (d.reason_code === "ui_copy_stale") { return { tone: "unknown", facts: ["件数の写しが古いままです"] }; }
     return { tone: "unknown", facts: ["記録を読めていません（" + text(d.reason_code) + "）"] };
+  }
+
+  /* How many contacts the intake recorded in its own ledger class
+     (ADR-0029 D6, Q12) since it started. No username is ever there. */
+  function decoyIntakeFact() {
+    var loop = section("edge_loop") || {}, snap = (loop.intake || {}).snapshot || {};
+    var d = snap.decoy_contacts;
+    if (!d || typeof d.recorded !== "number") { return "取り込みの台帳：未記録"; }
+    return "取り込みの台帳に記録：" + d.recorded + " 件（取り込みの起動以降）";
   }
 
   function decoyBandItem() {

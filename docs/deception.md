@@ -136,6 +136,32 @@ advice unit writes its own copy (owner decision 2026-12-13). The UI reads it
 strictly and calls a copy older than 180 seconds stale. A failed write never
 stops the decoy. **Implemented, not verified** on the target hardware.
 
+## The decoy's contacts in the intake (D6, owner Q12, Q13)
+
+The decoy opens no socket (D3), so it hands its contacts to the intake as a
+file. Every 60 seconds, beside the UI's copy, it writes
+`/var/lib/azazel/run/decoy-intake/contacts.json`
+(`azazel-nexus/decoy-intake/v1`, `azlure:azlure-intake`, 2750, file 0640;
+`src/azazel_nexus/decoy_intake.py`). The file holds the newest 512 contacts
+of the last 24 hours. Each contact has an id (the record's day and line), its
+time, service, decoy port and outcome, whether Edge redirected it, and the
+length of each password tried. There is no username and no password: the
+usernames stay in the decoy's own 30-day records.
+
+`az-edge-intaked` carries `azlure-intake` as its only supplementary group and
+reads the file every 15 seconds. The reader refuses anything outside the
+shape, and any key that names a user, a login or a password. Each contact
+not yet recorded goes into the intake's own ledger leaf
+`/var/lib/azazel/edge-intake/decoy-contacts` as `decoy.contact`, in its own
+chain and apart from the incident ledger the explainer reads, so Nexus opens
+no incident from it. When more contacts came between two reads than the
+file holds, a `decoy.contact.gap` row records it. The intake's status
+snapshot counts the contacts it recorded since it started
+(`decoy_contacts`), and the console shows that count on the decoy card. A
+missing file is no refusal. A refused file is counted
+(`decoy_contacts_refused`), and Edge's intake goes on either way.
+**Implemented, not verified** on the target hardware.
+
 ## Edge's configuration
 
 `packaging/decoy/edge-redirect-policy.yaml`, installed to
@@ -216,16 +242,11 @@ persists it.
 
 ## Not in this build
 
-- Intake of the decoy's records and of Edge's redirect decisions as their own
-  record classes (D6). Status and the console read the decoy's records
-  directly as counts; nothing is copied into the intake ledger yet, and the
-  intake still refuses Edge events that are not observe-only. Both wait for
-  owner decisions (2026-12-13, PR #607). The decoy can open nothing (D3), so
-  it cannot send to the intake socket. The records directory is `azlure`'s,
-  and copying usernames into the intake ledger would outlive their 30 days
-  (Q4). Edge's release ledger and enforcement evidence are root's files with
-  mode `0600`, and ADR-0024 D3 admits enforcement outcomes only through the
-  shape that First Defense (#513) defines.
+- Intake of Edge's redirect decisions (D6). It waits for the shape First
+  Defense (#513) defines (owner Q14). Edge's release ledger and enforcement
+  evidence are root's files with mode `0600`, and the intake still refuses
+  Edge events that are not observe-only. The console says that Edge's own
+  redirect counts are not shown yet.
 - Binding the WAN interface to the commissioned upstream role. The shaping
   unit takes the interface of the IPv4 default route, as the prototype did.
   At boot it waits up to 15 seconds for that route and the WAN's address
