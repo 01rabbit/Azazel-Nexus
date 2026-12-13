@@ -45,6 +45,9 @@ WRITERS = {
     "mio_advice_status": ("azazel-mio-advised.service", "azmioadvice"),
 }
 
+#: The decoy's counts-only UI leaf (ADR-0029 D6).
+DECOY_UI_LEAF = "/var/lib/azazel/run/ui-read/decoy-records"
+
 #: Items only the operator's terminal shows (M22, inventory-confidentiality).
 TERMINAL_ONLY_KEYS = {"bus_path", "physical_label", "interface_name", "ifname", "name_on_host",
                       "mac", "address", "addresses_list", "gateway", "nameserver",
@@ -86,7 +89,15 @@ def test_every_ui_copy_has_its_writers_own_azui_leaf_and_nothing_else_does():
     # else. It owns one leaf.
     assert {spec.path for spec in LAYOUT if spec.group == "azui"} == {
         str(runtime_paths.ui_copy_path(name, root="/").parent) for name in WRITERS} | {
-        "/var/lib/azazel/run/ops"}
+        "/var/lib/azazel/run/ops", DECOY_UI_LEAF}
+    # The decoy's counts-only copy (ADR-0029 D6, owner decision 2026-12-13):
+    # its own leaf, written by the decoy alone. Not in UI_COPIES, because no
+    # operator snapshot exists; the operator reads the records themselves.
+    leaf = specs[DECOY_UI_LEAF]
+    assert (leaf.mode, leaf.owner, leaf.group) == (0o2750, "azlure", "azui")
+    assert [p.unit for p in ALL_PROFILES
+            if DECOY_UI_LEAF in p.read_write_paths + p.optional_read_write_paths] == [
+        "azazel-decoy.service"]
     assert (specs["/var/lib/azazel/run/ops"].mode, specs["/var/lib/azazel/run/ops"].owner) == (
         0o710, "root")
     assert [spec.path for spec in LAYOUT if spec.owner == "azui"] == ["/var/lib/azazel/run/ui-login"]

@@ -1366,7 +1366,7 @@
     },
     "decoy_records": {
       "status": "unavailable",
-      "reason_code": "ui_copy_not_provided",
+      "reason_code": "ui_copy_absent_or_refused",
       "authority": "none",
       "notice": "Counts of the decoy's records only. Edge decides every redirect; Nexus opens no incident from them."
     },

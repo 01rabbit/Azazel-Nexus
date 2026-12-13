@@ -4,8 +4,9 @@ Status: **accepted (2026-12-12), owner decision** (all questions answered as
 recommended). Implementation: [deception](../deception.md), **implemented,
 not verified** (units, governance, decoy, table and delay, WAN Suricata,
 separation evidence, residue check); status and the console show counts of
-the decoy's records (2026-12-13); their intake as record classes, Edge's
-redirect decisions and the UI copy are still to come. It answers the owner's choice of 2026-12-12 to make the decoy that
+the decoy's records, and the decoy writes a counts-only copy for the UI
+(2026-12-13); their intake as record classes and Edge's redirect decisions
+are still to come. It answers the owner's choice of 2026-12-12 to make the decoy that
 runs on the pilot machine part of the product, instead of a prototype that
 the installer refuses.
 
@@ -119,6 +120,14 @@ enforcing.
 - Q4. The decoy's records (usernames and password lengths, never
   passwords) are kept **30 days**, then removed by the product.
 - Q5. ADR-0023's contact port is **closed**; this ADR replaces it.
+
+### On the display of the records (2026-12-13, PR #607)
+
+- Q10. Usernames are shown on no screen; status and the console show
+  counts only: **yes**.
+- Q11. The UI's copy of the counts is written by the decoy itself (the
+  `azlure` side, like the M.I.O. advice unit's own copy), counts only, in a
+  UI read leaf, so `azui` needs no read access to the records: **yes**.
 
 ### On the implementation (2026-12-12, PR #567)
 

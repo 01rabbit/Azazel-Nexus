@@ -65,13 +65,65 @@ def test_absent_unreadable_link_and_no_clock(tmp_path):
     assert decoy_records.summarize(NOW, plain)["status"] == "not_readable"
 
 
-def test_status_section_operator_reads_ui_copy_is_not_provided(tmp_path, monkeypatch):
+def test_status_section_operator_reads_records_ui_reads_the_copy(tmp_path, monkeypatch):
     monkeypatch.setenv("AZAZEL_ROOT", str(tmp_path))
     write(tmp_path / "var/lib/azazel/decoy-records", "2026-12-13", [record("2026-12-13T10:00:00Z")])
     operator = status_view._decoy(NOW)
     assert operator["status"] == "observed" and operator["contacts"] == 1 and operator["authority"] == "none"
+    absent = status_view._decoy(NOW, "ui")
+    assert absent["status"] == "unavailable" and absent["reason_code"] == "ui_copy_absent_or_refused"
+    copy = decoy_records.ui_copy_path()
+    copy.parent.mkdir(parents=True)
+    copy.write_bytes(decoy_records.ui_copy_body(NOW - 30, tmp_path / "var/lib/azazel/decoy-records"))
     ui = status_view._decoy(NOW, "ui")
-    assert ui["status"] == "unavailable" and ui["reason_code"] == "ui_copy_not_provided" and "contacts" not in ui
+    assert ui["status"] == "observed" and ui["contacts"] == 1 and ui["source"]["freshness"] == "fresh"
+    assert {k: ui[k] for k in ("contacts", "by_service", "by_outcome", "login_attempts")} == {
+        k: operator[k] for k in ("contacts", "by_service", "by_outcome", "login_attempts")}
+    assert "root" not in json.dumps(ui)
+    stale = status_view._decoy(NOW + decoy_records.UI_COPY_STALE_S, "ui")
+    assert stale["status"] == "unknown" and stale["reason_code"] == "ui_copy_stale" and "contacts" not in stale
+    future = status_view._decoy(NOW - 60, "ui")
+    assert future["reason_code"] == "ui_copy_stale" and future["source"]["freshness"] == "future"
+
+
+def test_the_ui_copy_carries_counts_only_and_its_reader_is_strict(tmp_path):
+    d = tmp_path / "records"
+    write(d, "2026-12-13", [record("2026-12-13T10:00:00Z", attempts=[{"username": "admin", "password_len": 5}])])
+    body = decoy_records.ui_copy_body(NOW, d)
+    assert b"admin" not in body and b"root" not in body and b"password_len" not in body
+    value = decoy_records.read_ui_copy(body)
+    assert value["contacts"] == 1 and value["written_at"] == int(NOW)
+    absent = decoy_records.ui_copy_body(NOW, tmp_path / "none")
+    assert decoy_records.read_ui_copy(absent)["status"] == "absent"
+
+    def refused(change):
+        doc = json.loads(body)
+        change(doc)
+        return decoy_records.read_ui_copy(json.dumps(doc).encode()) is None
+
+    assert refused(lambda d: d.update(username="root"))
+    assert refused(lambda d: d.update(schema="azazel-nexus/decoy-records-ui/v0"))
+    assert refused(lambda d: d.update(contacts=-1))
+    assert refused(lambda d: d.update(contacts=True))
+    assert refused(lambda d: d["by_service"].update(telnet=1))
+    assert refused(lambda d: d.update(status="observed", reason_code="segment_not_readable"))
+    assert refused(lambda d: d.update(last_contact_at="yesterday"))
+    assert refused(lambda d: d.update(written_at=1.5))
+    assert decoy_records.read_ui_copy(b" " * (decoy_records.UI_COPY_BYTES + 1)) is None
+
+
+def test_the_decoy_writes_the_copy_and_never_stops_for_it(tmp_path):
+    decoy = pytest.importorskip("azazel_nexus_runtime.decoy")
+    from azazel_nexus_runtime.status_snapshot import UiCopy
+
+    d = tmp_path / "records"
+    write(d, "2026-12-13", [record("2026-12-13T10:00:00Z")])
+    leaf = tmp_path / "ui"
+    leaf.mkdir()
+    assert decoy.write_counts_copy(UiCopy(leaf / "status.json", name="t", warn=lambda _: None), d, NOW)
+    assert decoy_records.read_ui_copy((leaf / "status.json").read_bytes())["contacts"] == 1
+    missing = UiCopy(tmp_path / "no" / "status.json", name="t", warn=lambda _: None)
+    assert decoy.write_counts_copy(missing, d, NOW) is False
 
 
 def test_the_path_matches_the_decoy_contract():
@@ -81,6 +133,7 @@ def test_the_path_matches_the_decoy_contract():
     assert decoy_records.RECORD_SCHEMA == decoy.RECORD_SCHEMA
     assert decoy_records.SEGMENT_LIMIT == decoy.SEGMENT_LIMIT
     assert tuple(decoy_records.SERVICES) == tuple(decoy.SERVICES)
+    assert decoy_records.UI_COPY_LEAF == contract.UI_COPY_DIRECTORY
 
 
 def _function(script: str, name: str) -> str:
@@ -103,7 +156,8 @@ def test_the_console_shows_counts_and_the_missing_ui_copy():
     seen = facts({"status": "observed", "contacts": 3, "redirected_contacts": 2, "login_attempts": 4,
                   "last_contact_at": "2026-12-13T10:00:00Z"})
     assert seen["tone"] == "info" and "接触 3（誘導経由 2）・ログイン試行 4" in seen["facts"][0]
-    assert facts({"status": "unavailable", "reason_code": "ui_copy_not_provided"})["tone"] == "unknown"
+    assert facts({"status": "unavailable", "reason_code": "ui_copy_absent_or_refused"})["tone"] == "unknown"
+    assert facts({"status": "unknown", "reason_code": "ui_copy_stale"})["tone"] == "unknown"
     assert facts({"status": "absent"})["tone"] == "info"
     assert facts(None)["tone"] == "unknown"
 

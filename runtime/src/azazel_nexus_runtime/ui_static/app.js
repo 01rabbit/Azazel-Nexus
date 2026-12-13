@@ -1884,9 +1884,10 @@
         "誘導を決めるのは Edge だけ"] };
     }
     if (d.status === "absent") { return { tone: "info", facts: ["記録なし（おとりが導入されていないか、まだ動いていません）"] }; }
-    if (d.reason_code === "ui_copy_not_provided") {
-      return { tone: "unknown", facts: ["画面用の写しはまだありません（azazel-nexus status で確認できます）"] };
+    if (d.reason_code === "ui_copy_absent_or_refused") {
+      return { tone: "unknown", facts: ["件数の写しがありません（おとりが動いていない時もこう出ます）"] };
     }
+    if (d.reason_code === "ui_copy_stale") { return { tone: "unknown", facts: ["件数の写しが古いままです"] }; }
     return { tone: "unknown", facts: ["記録を読めていません（" + text(d.reason_code) + "）"] };
   }
 

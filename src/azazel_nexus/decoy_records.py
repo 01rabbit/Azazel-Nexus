@@ -7,8 +7,13 @@ This module reads the segments that can hold the last 24 hours and returns
 counts only: how many connections, per service and per outcome, how many
 came through Edge's redirect, how many login attempts, and the newest time.
 
-It never returns a username, a password length or a single record: whether
-usernames may appear on a screen is the owner's open question (PR body).
+It never returns a username, a password length or a single record: the
+owner decided on 2026-12-13 that usernames are not shown on any screen.
+
+The UI cannot read the records directory (`azlure`, 2750). The decoy itself
+writes the same counts, and nothing else, as the UI's copy
+(`ui_copy_body`, owner decision 2026-12-13), in the UI read leaf
+`decoy-records` (`azlure:azui`, 2750); `read_ui_copy` reads it strictly.
 It never opens an incident, never writes, and never tells Edge anything
 (ADR-0029 D2, D6). A segment that is a link, too large, or not readable is
 refused whole; a line that is not a well-formed record is counted as
@@ -26,7 +31,9 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Optional
 
-__all__ = ["RECORD_SCHEMA", "RECORDS_DIRECTORY", "WINDOW_S", "NOT_SHOWN", "records_directory", "summarize"]
+__all__ = ["RECORD_SCHEMA", "RECORDS_DIRECTORY", "WINDOW_S", "NOT_SHOWN", "UI_COPY_SCHEMA", "UI_COPY_BYTES",
+           "UI_COPY_INTERVAL_S", "UI_COPY_STALE_S", "UI_COPY_LEAF", "records_directory", "ui_copy_path",
+           "summarize", "ui_copy_body", "read_ui_copy"]
 
 RECORD_SCHEMA = "azazel-nexus/decoy-record/v1"
 #: Same path as `azazel_nexus_runtime.decoy_contract.RECORDS_DIRECTORY` (a test pins it).
@@ -39,12 +46,30 @@ OUTCOMES = ("closed", "handshake_dropped", "handshake_failed", "login_refused", 
             "rate_limited", "timeout")
 #: Fields the decoy records that status never carries.
 NOT_SHOWN = ("username", "password_len", "attempts")
+#: The UI's copy of the counts, written by the decoy (owner decision 2026-12-13).
+UI_COPY_SCHEMA = "azazel-nexus/decoy-records-ui/v1"
+UI_COPY_LEAF = "/var/lib/azazel/run/ui-read/decoy-records"
+UI_COPY_NAME = "status.json"
+UI_COPY_BYTES = 4096
+UI_COPY_INTERVAL_S = 60
+#: Three missed writes: the copy is stale, never shown as current.
+UI_COPY_STALE_S = 3 * UI_COPY_INTERVAL_S
+_COPY_STATUS = {"observed": None,
+                "not_readable": ("records_directory_not_readable", "records_directory_not_a_directory",
+                                 "segment_not_readable"),
+                "absent": ("records_directory_absent",)}
+_COUNT_KEYS = ("segments_read", "contacts", "redirected_contacts", "login_attempts", "rejected_lines")
 _AT = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z")
 
 
 def records_directory() -> Path:
     """The records directory, under `AZAZEL_ROOT` when a test sets it."""
     return Path(os.environ.get("AZAZEL_ROOT", "/")) / RECORDS_DIRECTORY.lstrip("/")
+
+
+def ui_copy_path() -> Path:
+    """The UI's copy, under `AZAZEL_ROOT` when a test sets it."""
+    return Path(os.environ.get("AZAZEL_ROOT", "/")) / UI_COPY_LEAF.lstrip("/") / UI_COPY_NAME
 
 
 def _int(value, low: int = 0, high: int = 65535) -> bool:
@@ -160,3 +185,57 @@ def summarize(now: Optional[float], directory: Optional[Path] = None) -> dict:
             "login_attempts": attempts, "by_service": by_service, "by_outcome": by_outcome,
             "rejected_lines": rejected,
             "last_contact_at": newest.strftime("%Y-%m-%dT%H:%M:%SZ") if newest else None}
+
+
+def ui_copy_body(now: float, directory: Optional[Path] = None) -> bytes:
+    """The UI's copy: `summarize` with its time, counts only. For the decoy to write."""
+
+    summary = summarize(now, directory)
+    body = {"schema": UI_COPY_SCHEMA, "written_at": int(now), "status": summary["status"],
+            "reason_code": summary["reason_code"], "window_s": WINDOW_S}
+    if summary["status"] == "observed":
+        body.update({k: summary[k] for k in (*_COUNT_KEYS, "by_service", "by_outcome", "last_contact_at")})
+    return json.dumps(body, ensure_ascii=True, sort_keys=True, separators=(",", ":")).encode("ascii")
+
+
+def read_ui_copy(raw) -> Optional[dict]:
+    """Strictly read the UI's copy; `None` outside its shape.
+
+    Refuses another schema, an oversized body, any key the decoy does not
+    write, a status or reason outside the closed words, and a count, a
+    service or an outcome that is not one of the decoy's.
+    """
+    try:
+        if type(raw) is not bytes or len(raw) > UI_COPY_BYTES:
+            raise ValueError("size")
+        value = json.loads(raw.decode("ascii"))
+        if type(value) is not dict or value.get("schema") != UI_COPY_SCHEMA:
+            raise ValueError("schema")
+        status, reason = value.get("status"), value.get("reason_code")
+        if status not in _COPY_STATUS:
+            raise ValueError("status")
+        base = {"schema", "written_at", "status", "reason_code", "window_s"}
+        if status == "observed":
+            keys = base | set(_COUNT_KEYS) | {"by_service", "by_outcome", "last_contact_at"}
+            if reason is not None:
+                raise ValueError("reason")
+        else:
+            keys = base
+            if reason not in _COPY_STATUS[status]:
+                raise ValueError("reason")
+        if set(value) != keys or value["window_s"] != WINDOW_S or not _int(value["written_at"], 0, 2**53):
+            raise ValueError("keys")
+        if status == "observed":
+            if not all(_int(value[k], 0, 2**53) for k in _COUNT_KEYS):
+                raise ValueError("counts")
+            for name, words in (("by_service", SERVICES), ("by_outcome", OUTCOMES)):
+                table = value[name]
+                if type(table) is not dict or set(table) != set(words) or not all(
+                        _int(n, 0, 2**53) for n in table.values()):
+                    raise ValueError(name)
+            last = value["last_contact_at"]
+            if last is not None and (type(last) is not str or not _AT.fullmatch(last)):
+                raise ValueError("last_contact_at")
+        return value
+    except (ValueError, UnicodeDecodeError, TypeError):
+        return None

@@ -571,7 +571,9 @@ class ServiceProfile:
             raise ValueError(
                 f"{self.unit} runs as {account} with exactly {capabilities or 'no capability'}, "
                 f"{' '.join(families)} and PrivateNetwork={'yes' if private else 'unset'}")
-        if (self.read_write_paths != writes or self.optional_read_write_paths
+        # The decoy also writes the UI's counts-only copy (owner decision 2026-12-13).
+        optional = (decoy.UI_COPY_DIRECTORY,) if self.unit == decoy.DECOY_UNIT else ()
+        if (self.read_write_paths != writes or self.optional_read_write_paths != optional
                 or self.runtime_directory != runtime):
             raise ValueError(f"{self.unit} writes only its own leaves")
         required = [ACTIVATION_CONTROLLER_UNIT]
@@ -1289,6 +1291,8 @@ PROFILES: tuple[ServiceProfile, ...] = (
         documentation="https://github.com/01rabbit/Azazel-Nexus/blob/main/docs/deception.md",
         address_families=("AF_UNIX",),
         read_write_paths=(decoy.RECORDS_DIRECTORY, decoy.STATE_DIRECTORY),
+        # The UI's counts-only copy (ADR-0029 D6, owner decision 2026-12-13).
+        optional_read_write_paths=(decoy.UI_COPY_DIRECTORY,),
         after=(ACTIVATION_CONTROLLER_UNIT, decoy.SHAPE_UNIT, *decoy.DECOY_SOCKETS),
         requires=(ACTIVATION_CONTROLLER_UNIT, decoy.SHAPE_UNIT, *decoy.DECOY_SOCKETS),
         conditions=_grant_condition(decoy.DECOY_UNIT),
@@ -1305,7 +1309,8 @@ PROFILES: tuple[ServiceProfile, ...] = (
             "nothing. Its SSH completes a real handshake with its own host key "
             "and refuses every password. It records the time, port, username "
             "and password length of each contact, never a password or a "
-            "source address, and removes its records after 30 days"
+            "source address, and removes its records after 30 days. The "
+            "UI's copy it writes holds counts only"
         ),
     ),
     ServiceProfile(

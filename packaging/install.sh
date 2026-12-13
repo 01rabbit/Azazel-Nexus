@@ -427,6 +427,8 @@ make_owned_dir 2750 azmioentry azui /var/lib/azazel/run/ui-read/mio
 make_owned_dir 2750 azprobe azui /var/lib/azazel/run/ui-read/units
 make_owned_dir 2750 aznoc azui /var/lib/azazel/run/ui-read/noc
 make_owned_dir 2750 azmioadvice azui /var/lib/azazel/run/ui-read/mio-advice
+# The decoy's counts-only copy for the UI (ADR-0029 D6, owner decision 2026-12-13).
+make_owned_dir 2750 azlure azui /var/lib/azazel/run/ui-read/decoy-records
 # The read-only UI's login code (U5): azui writes it, the operator group reads
 # it with `azazel-nexus ui-login`. azui itself is in no group but its own.
 make_owned_dir 2750 azui azazel-operator /var/lib/azazel/run/ui-login

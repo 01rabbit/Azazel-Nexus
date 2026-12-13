@@ -129,7 +129,7 @@ REASON_CODES = frozenset({
     "no_resource_measured",
     # The decoy section (ADR-0029 D6).
     "records_directory_absent", "records_directory_not_readable", "records_directory_not_a_directory",
-    "segment_not_readable", "ui_copy_not_provided",
+    "segment_not_readable", "ui_copy_absent_or_refused", "ui_copy_stale",
     # The NOC section (U3).
     "collection_failed", "active_check_not_performed", "role_evidence_not_provided",
     # The operator_view section (S-04, `operator_view_source`).
@@ -1216,17 +1216,32 @@ def _decoy(now, reader: str = "operator") -> dict:
     """Counts of the decoy's records (ADR-0029 D6). Read only; Nexus opens no incident from them.
 
     The operator view reads the records directory (`azlure`, 2750) at read
-    time. The UI's copies carry no decoy snapshot yet: which account writes
-    one is an open owner question, so the UI reader says so and reads nothing.
+    time. The UI reads the counts-only copy the decoy writes in its UI leaf
+    (owner decision 2026-12-13): the UI never reads the records themselves.
     """
 
-    from .decoy_records import summarize
+    from . import decoy_records as records
 
     notice = "Counts of the decoy's records only. Edge decides every redirect; Nexus opens no incident from them."
-    if reader != "operator":
-        return {"status": "unavailable", "reason_code": "ui_copy_not_provided", "authority": "none",
-                "notice": notice}
-    return {**summarize(now), "notice": notice}
+    if reader == "operator":
+        return {**records.summarize(now), "notice": notice}
+    from .edge_loop_status import read_snapshot_or_reason
+
+    source = {"kind": "decoy_ui_copy", "schema": records.UI_COPY_SCHEMA, "leaf": "ui",
+              "not_shown": list(records.NOT_SHOWN)}
+    base = {"window_s": records.WINDOW_S, "authority": "none", "notice": notice}
+    copy, why = read_snapshot_or_reason(records.ui_copy_path(), records.read_ui_copy, records.UI_COPY_BYTES)
+    if copy is None:
+        return {**base, "status": "unavailable", "reason_code": "ui_copy_absent_or_refused",
+                "source": {**source, "freshness": "absent"}}
+    if now is None:
+        return {**base, "status": "unknown", "reason_code": "clock_unknown", "source": {**source, "freshness": "unknown"}}
+    age = now - copy["written_at"]
+    if age < 0 or age > records.UI_COPY_STALE_S:
+        return {**base, "status": "unknown", "reason_code": "ui_copy_stale",
+                "source": {**source, "freshness": "stale" if age >= 0 else "future"}}
+    counts = {k: v for k, v in copy.items() if k not in ("schema", "written_at", "window_s")}
+    return {**base, **counts, "source": {**source, "freshness": "fresh"}}
 
 
 #: The NOC snapshot's top-level fields (U3). Below them the snapshot is the

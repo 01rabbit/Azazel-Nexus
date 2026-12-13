@@ -125,10 +125,16 @@ record, and it opens no incident (D6). A segment that is a link, larger than
 the decoy's own limit or unreadable is refused whole; a malformed line is
 counted as rejected. `azazel-nexus status` prints the line only once the
 records directory exists. The console shows the counts beside the audit
-card of the loop, as information and never as health. The UI's copies of
-the snapshots do not carry the counts yet (`ui_copy_not_provided`): which
-account would write that copy is open (see below). **Implemented, not
-verified** on the target hardware.
+card of the loop, as information and never as health. Usernames are shown
+on no screen (owner decision 2026-12-13).
+
+The UI cannot read the records directory. The decoy itself writes the same
+counts, and nothing else, every 60 seconds as the UI's copy
+(`azazel-nexus/decoy-records-ui/v1`) in `/var/lib/azazel/run/ui-read/decoy-records`
+(`azlure:azui`, 2750, an optional write path of its unit), as the M.I.O.
+advice unit writes its own copy (owner decision 2026-12-13). The UI reads it
+strictly and calls a copy older than 180 seconds stale. A failed write never
+stops the decoy. **Implemented, not verified** on the target hardware.
 
 ## Edge's configuration
 
@@ -213,9 +219,7 @@ persists it.
 - Intake of the decoy's records and of Edge's redirect decisions as their own
   record classes (D6). Status and the console read the decoy's records
   directly as counts; nothing is copied into the intake ledger yet, and the
-  intake still refuses Edge events that are not observe-only. Open for the
-  owner: whether usernames may appear on a screen, and which account writes
-  the UI copy of the counts (`azui` cannot read `azlure`'s directory).
+  intake still refuses Edge events that are not observe-only.
 - Binding the WAN interface to the commissioned upstream role. The shaping
   unit takes the interface of the IPv4 default route, as the prototype did.
   At boot it waits up to 15 seconds for that route and the WAN's address
