@@ -29,3 +29,5 @@ The owner fixed the evaluation for the OMS-022 trial before it ran ([#598](https
 - `failed`, `not_started`: failed and missing arms.
 
 Publish only these per-arm counts. Case-level answers and the key stay on the restricted path. The interpretation must mention the uneven answer composition across arms and the ceiling: where the full score rate is high, a quality difference is hard to detect.
+
+The arm table also gives median investigation seconds and median quality over the scored observations in that arm, including observations from incomplete blocks. With no scored observations both medians are null. Use the matched effects under `complete_case_summary` for the primary time comparison and the paired quality check against A.

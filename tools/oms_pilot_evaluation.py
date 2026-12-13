@@ -109,12 +109,16 @@ def _arm_table(assignments: dict, observed: dict, expected: dict, verdicts: dict
     for arm in ARMS:
         records = [observed[block].get(arm) for block in assignments]
         scored = [r for r in records if r is not None and r["status"] == "completed"]
-        full = sum(1 for r in scored if _measure(r)[2] == 4)
+        measures = [_measure(r) for r in scored]
+        scores = [m[2] for m in measures]
+        full = scores.count(4)
         rate = full / len(scored) if scored else None
         row = {"registered": len(assignments), "scored": len(scored), "full_score": full,
                "full_score_rate": rate, "full_score_pct": None if rate is None else round(100 * rate, 1),
                "failed": sum(1 for r in records if r is not None and r["status"] == "failed"),
                "not_started": sum(1 for r in records if r is None)}
+        row["median_investigation_s"] = median(m[0] for m in measures) if scored else None
+        row["median_quality"] = median(scores) if scored else None
         if verdicts is not None:
             answers = [verdicts[expected[block, arm]] for block in assignments]
             row["key_yes"], row["key_no"] = answers.count("yes"), answers.count("no")
