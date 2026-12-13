@@ -4,6 +4,8 @@ import argparse
 import csv
 import json
 import math
+import random
+import sys
 from collections import defaultdict
 from pathlib import Path
 from statistics import median
@@ -41,8 +43,7 @@ def summarize(rows: list[dict[str, str]]) -> dict:
     return {"blocks": len(blocks), "median_paired_effects": result}
 
 
-def summarize_registered(rows: list[dict[str, str]], roster: list[dict[str, str]]) -> dict:
-    """Retain the pre-registered denominator, including blocks with zero observations."""
+def _orders(roster: list[dict[str, str]]) -> dict[str, str]:
     orders = ("ABCD", "BCDA", "CDAB", "DABC")
     assignments = {}
     for row in roster:
@@ -53,11 +54,53 @@ def summarize_registered(rows: list[dict[str, str]], roster: list[dict[str, str]
     counts = [list(assignments.values()).count(order) for order in orders]
     if min(counts) < 3 or len(set(counts)) != 1:
         raise ValueError("expected at least 12 equally allocated blocks")
+    return assignments
+
+
+CASE_FIELDS = tuple("case_" + arm for arm in ARMS)
+
+
+def allocate_cases(cases: list[dict[str, str]], roster: list[dict[str, str]], seed: int) -> list[dict]:
+    orders = _orders(roster)
+    pools = {block: [] for block in orders}
+    seen = set()
+    for row in cases:
+        block, case = row["block"], row["case_id"]
+        if block not in pools or not case or not case.strip() or case in seen:
+            raise ValueError("unexpected block or invalid/duplicate case")
+        pools[block].append(case)
+        seen.add(case)
+    rng = random.Random(seed)
+    allocated = []
+    for block in sorted(orders):
+        pool = sorted(pools[block])
+        if len(pool) != len(ARMS):
+            raise ValueError("expected four distinct held-out cases per block")
+        rng.shuffle(pool)
+        allocated.append({"block": block, "order": orders[block], **dict(zip(CASE_FIELDS, pool))})
+    return allocated
+
+
+def summarize_registered(rows: list[dict[str, str]], roster: list[dict[str, str]]) -> dict:
+    """Retain the pre-registered denominator, including blocks with zero observations."""
+    assignments = _orders(roster)
+    expected = {}
+    if any(key in row for row in roster for key in CASE_FIELDS):
+        seen = set()
+        for row in roster:
+            for arm, key in zip(ARMS, CASE_FIELDS):
+                case = row.get(key)
+                if not case or not case.strip() or case in seen:
+                    raise ValueError("missing or duplicate registered case")
+                seen.add(case)
+                expected[row["block"], arm] = case
     observed = {block: {} for block in assignments}
     for row in rows:
         block, arm = row["block"], row["arm"]
         if block not in assignments or arm not in ARMS or arm in observed[block]:
             raise ValueError("unexpected or duplicate observation")
+        if expected and row.get("case_id") != expected[block, arm]:
+            raise ValueError("observation differs from registered case")
         status = row["status"]
         if status not in ("completed", "failed"):
             raise ValueError("invalid observation status")
@@ -82,12 +125,23 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("observations", type=Path)
     parser.add_argument("--roster", type=Path, help="pre-registered block,order CSV")
+    parser.add_argument("--allocate-cases", type=int, metavar="SEED",
+                        help="read block,case_id CSV as positional input and emit a case-assigned roster")
     args = parser.parse_args()
+    if args.allocate_cases is not None and not args.roster:
+        parser.error("--allocate-cases requires --roster")
     with args.observations.open(encoding="utf-8", newline="") as stream:
         rows = list(csv.DictReader(stream))
     if args.roster:
         with args.roster.open(encoding="utf-8", newline="") as stream:
-            report = summarize_registered(rows, list(csv.DictReader(stream)))
+            roster = list(csv.DictReader(stream))
+        if args.allocate_cases is not None:
+            allocated = allocate_cases(rows, roster, args.allocate_cases)
+            writer = csv.DictWriter(sys.stdout, fieldnames=["block", "order", *CASE_FIELDS])
+            writer.writeheader()
+            writer.writerows(allocated)
+            sys.exit(0)
+        report = summarize_registered(rows, roster)
     else:
         report = summarize(rows)
     print(json.dumps(report, indent=2))
