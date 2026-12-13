@@ -145,7 +145,7 @@ def _function(script: str, name: str) -> str:
 @pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
 def test_the_console_shows_counts_and_the_missing_ui_copy():
     script = APP.read_text(encoding="utf-8")
-    source = "\n".join(_function(script, n) for n in ("text", "decoyIntakeFact", "decoyFacts"))
+    source = "\n".join(_function(script, n) for n in ("text", "recordTime", "decoyIntakeFact", "decoyFacts"))
 
     def facts(section):
         program = (f"var SEC = {json.dumps(section)};\n"
