@@ -103,3 +103,30 @@ def test_case_allocation_is_reproducible_and_enforced():
     for bad in (cases[:-1], cases + cases[:1]):
         with pytest.raises(ValueError):
             allocate_cases(bad, roster, 598)
+
+
+def test_arm_table_reports_answer_composition_full_scores_and_gaps():
+    from tools.oms_pilot_evaluation import allocate_cases, summarize_registered
+    roster = [dict(block=str(i), order=o) for i, o in enumerate(("ABCD", "BCDA", "CDAB", "DABC") * 3)]
+    cases = [dict(block=r["block"], case_id=r["block"] + arm) for r in roster for arm in "ABCD"]
+    allocated = allocate_cases(cases, roster, 598)
+    key = [dict(case_id=c["case_id"], 判断="可" if c["case_id"].endswith(("A", "B")) else "不可") for c in cases]
+    first, second = allocated[0], allocated[1]
+    rows = [dict(block=first["block"], arm=arm, case_id=first["case_" + arm], investigation_s="10",
+                 edge_p95_ms="2", quality="4" if arm != "D" else "3", status="completed") for arm in "ABCD"]
+    rows.append(dict(block=second["block"], arm="B", case_id=second["case_B"], status="failed"))
+    table = summarize_registered(rows, allocated, key)["arm_table"]
+    assert table["A"]["registered"] == 12
+    assert table["A"]["scored"] == 1 and table["A"]["full_score"] == 1 and table["A"]["full_score_pct"] == 100.0
+    assert table["D"]["full_score"] == 0 and table["D"]["full_score_rate"] == 0
+    assert table["B"]["failed"] == 1 and table["B"]["not_started"] == 10
+    assert table["C"]["not_started"] == 11
+    assert sum(table[arm]["key_yes"] + table[arm]["key_no"] for arm in "ABCD") == 48
+    assert all(table[arm]["key_yes"] + table[arm]["key_no"] == 12 for arm in "ABCD")
+    empty = summarize_registered([], allocated)["arm_table"]
+    assert empty["A"]["full_score_rate"] is None and empty["A"]["full_score_pct"] is None and "key_yes" not in empty["A"]
+    for bad_key in (key[:-1], key + key[:1], [key[0] | {"判断": "maybe"}, *key[1:]]):
+        with pytest.raises(ValueError, match="answer key"):
+            summarize_registered(rows, allocated, bad_key)
+    with pytest.raises(ValueError, match="case-assigned roster"):
+        summarize_registered([], roster, key)
