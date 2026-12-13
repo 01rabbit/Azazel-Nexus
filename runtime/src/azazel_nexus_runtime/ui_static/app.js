@@ -1779,12 +1779,15 @@
 
   /* The worst tone of the named units. An unread snapshot, an absent unit or
      an unread unit is unknown; inactive is a warning here because these are
-     the loop's own functions, never idle helpers. The section's own status is
-     not a gate: one failed unit makes it "degraded", and the units that were
-     read must still show their own state, most of all then (pilot, 2026-12-13). */
+     the loop's own functions, never idle helpers. A "degraded" section still
+     colours each unit: one failed unit makes it degraded, and the units that
+     were read must show their own state, most of all then (pilot, 2026-12-13).
+     Any other status (stale, unreadable) leaves every part unknown, so an old
+     snapshot never paints the loop green. */
   function loopUnitsTone(names) {
     var services = section("services");
-    if (!services || !services.snapshot || !Array.isArray(services.snapshot.units)) { return "unknown"; }
+    if (!services || (services.status !== "read" && services.status !== "degraded")) { return "unknown"; }
+    if (!services.snapshot || !Array.isArray(services.snapshot.units)) { return "unknown"; }
     return worstTone(names.map(function (n) {
       var u = unitNamed(n);
       if (!u || u.status !== "read") { return "unknown"; }

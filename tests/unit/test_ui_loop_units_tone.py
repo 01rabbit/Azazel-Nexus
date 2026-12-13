@@ -49,5 +49,7 @@ def test_degraded_section_keeps_each_read_units_tone():
 
 @pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
 def test_an_unread_section_is_unknown_for_every_part():
-    for services in (None, {"status": "unavailable"}, {"status": "degraded", "snapshot": {}}):
+    old = {"units": [unit("azazel-edge-intaked", "active")]}
+    for services in (None, {"status": "unavailable"}, {"status": "degraded", "snapshot": {}},
+                     {"status": "stale", "snapshot": old}, {"status": "permission_denied", "snapshot": old}):
         assert _tones(services, [["azazel-edge-intaked"]]) == ["unknown"]
