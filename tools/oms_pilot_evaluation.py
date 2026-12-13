@@ -164,9 +164,36 @@ def summarize_registered(rows: list[dict[str, str]], roster: list[dict[str, str]
             incomplete[block] = {"missing": missing, "failed": failed}
         else:
             complete.extend(records.values())
-    return {"registered_blocks": len(assignments), "incomplete_blocks": incomplete,
+    report = {"registered_blocks": len(assignments), "incomplete_blocks": incomplete,
             "arm_table": _arm_table(assignments, observed, expected, verdicts),
             "complete_case_summary": summarize(complete) if complete else None}
+    if answer_key and any("訂正取消件数" in row for row in answer_key):
+        report["correction_table"] = _correction_table(answer_key, expected, observed)
+    return report
+
+
+def _correction_table(key, expected, observed):
+    group_by_case = {}
+    for row in key:
+        count = (row.get("訂正取消件数") or "").strip()
+        if not count.isascii() or not count.isdecimal():
+            raise ValueError("訂正取消件数 must be a nonnegative integer for every case")
+        group_by_case[row["case_id"].strip()] = "present" if int(count) else "absent"
+
+    groups = {"absent": [], "present": []}
+    for (block, arm), case in expected.items():
+        groups[group_by_case[case]].append(observed[block].get(arm))
+
+    table = {}
+    for group, records in groups.items():
+        measures = [_measure(row) for row in records if row and row["status"] == "completed"]
+        table[group] = {
+            "registered": len(records),
+            "scored": len(measures),
+            "median_investigation_s": median(m[0] for m in measures) if measures else None,
+            "median_quality": median(m[2] for m in measures) if measures else None,
+        }
+    return table
 
 
 if __name__ == "__main__":
@@ -174,7 +201,7 @@ if __name__ == "__main__":
     parser.add_argument("observations", type=Path)
     parser.add_argument("--roster", type=Path, help="pre-registered block,order CSV")
     parser.add_argument("--key", type=Path,
-                        help="private answer key CSV (case_id,判断 with 可/不可); adds key_yes/key_no per arm")
+                        help="private answer key CSV (case_id,判断 with 可/不可); adds arm verdict counts and, with 訂正取消件数, correction groups")
     parser.add_argument("--allocate-cases", type=int, metavar="SEED",
                         help="read block,case_id CSV as positional input and emit a case-assigned roster")
     args = parser.parse_args()

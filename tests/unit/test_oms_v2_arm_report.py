@@ -50,3 +50,30 @@ def test_v2_empty_and_invalid_inputs():
     for invalid in (key[:-1], key + key[:1], [key[0] | {"判断": "?"}, *key[1:]]):
         with pytest.raises(ValueError):
             summarize_registered([], roster, invalid)
+
+
+def test_v3_correction_groups_include_partial_blocks_without_changing_paired_results():
+    roster, key = fixture()
+    v3 = [row | {"訂正取消件数": str(i % 4)} for i, row in enumerate(key)]
+    rows = [observation(0, arm, 10 * i, i) for i, arm in enumerate(ARMS, 1)]
+    rows += [observation(1, "A", 50, 3), observation(1, "B", 0, 0) | {"status": "failed"}]
+    report = summarize_registered(rows, roster, list(reversed(v3)))
+    assert report.pop("correction_table") == {
+        "absent": dict(registered=12, scored=2, median_investigation_s=30, median_quality=2),
+        "present": dict(registered=36, scored=3, median_investigation_s=30, median_quality=3),
+    }
+    assert report == summarize_registered(rows, roster, key)
+
+
+def test_v3_empty_groups_and_invalid_counts():
+    roster, key = fixture()
+    key = [row | {"訂正取消件数": "0"} for row in key]
+    table = summarize_registered([], roster, key)["correction_table"]
+    for group, registered in [("absent", 48), ("present", 0)]:
+        assert table[group] == dict(registered=registered, scored=0,
+                                    median_investigation_s=None, median_quality=None)
+    for invalid in [{}, {"訂正取消件数": ""}, {"訂正取消件数": "-1"}, {"訂正取消件数": "0.5"}]:
+        row = key[0].copy()
+        del row["訂正取消件数"]
+        with pytest.raises(ValueError, match="訂正取消件数"):
+            summarize_registered([], roster, [row | invalid, *key[1:]])
