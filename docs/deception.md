@@ -126,7 +126,7 @@ read. The WAN Suricata writes EVE to `/var/lib/azazel/wan-suricata/eve.json`
 (group `azedge`). Edge's enforcing unit, its protected flows and its own nft
 table are Edge's (First Defense, #513) and are not in this build.
 
-Two settings of Edge's enforcing unit follow from this build's files. Both
+Three settings of Edge's enforcing unit follow from this build's files. All
 were found on the pilot on 2026-12-13, when Edge read no alert and then
 refused every redirect.
 
@@ -143,6 +143,18 @@ refused every redirect.
   ignores the setting). Without it Edge decides the redirect and refuses it with
   `decoy_separation_evidence_untrusted:untrusted_owner`. Edge resolves the
   name once at start, so `azdecoyproof` must exist before Edge starts.
+- The unit needs `AZAZEL_DECOY_REACHABILITY=evidence`. Before a redirect,
+  Edge by default connects to the decoy port itself, but this build's nft
+  table `azazel_decoy` (below) drops every contact with the decoy that did
+  not arrive through the redirect, so that probe always fails. With the setting, the separation
+  evidence's ingress path check stands in for the probe
+  ([Azazel-Edge#634](https://github.com/01rabbit/Azazel-Edge/pull/634),
+  released as Edge Core 0.2.2 by
+  [Azazel-Edge#635](https://github.com/01rabbit/Azazel-Edge/pull/635); 0.2.1
+  and earlier ignore it). Without it Edge decides the redirect and refuses it
+  with `decoy_unreachable`. That check reads the listener table, not a
+  connection (`decoy_evidence.py`), so this is all Edge then knows about
+  whether the decoy answers.
 
 ## Residue (D7)
 
