@@ -137,10 +137,10 @@ def test_read_only_bus_rejects_mutating_methods_and_arbitrary_units():
 def test_read_only_unit_file_list_omits_paths_and_unrelated_units():
     manager = readiness.ReadOnlySystemd()
     manager._read = lambda *a, **kw: SimpleNamespace(signature="a(ss)", body=[[
-        ["/etc/systemd/system/azazel.slice", "enabled"],
+        ["/lib/systemd/system/azazel-edge-core.service", "enabled"],
         ["/private/host-identity.service", "enabled"],
     ]])
-    assert manager.unit_files() == {"azazel.slice": "enabled"}
+    assert manager.unit_files() == {"azazel-edge-core.service": "enabled"}
 
 
 def test_boot_and_host_identity_are_domain_separated_and_never_rendered(tmp_path, monkeypatch):

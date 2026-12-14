@@ -20,7 +20,7 @@ from azazel_nexus.resource_profile import (
     select_profile,
 )
 
-from .core_reserve_probe import SUBSYSTEM_UNITS
+from .core_reserve_probe import SAMPLED_UNITS
 from .systemd_socket import (
     SYSTEM_BUS_ADDRESS,
     FixedSystemBusSocket,
@@ -30,7 +30,7 @@ from .systemd_socket import (
 BUILD_COMMIT = Path("/usr/share/azazel/build-commit")
 BOOT_ID = Path("/proc/sys/kernel/random/boot_id")
 MACHINE_ID = Path("/etc/machine-id")
-REQUIRED_UNITS = tuple(SUBSYSTEM_UNITS.values()) + ("azazel.slice",)
+REQUIRED_UNITS = SAMPLED_UNITS
 CAPTURE_UNITS = tuple(sorted(set(REQUIRED_UNITS) | {unit.name for unit in CORE_UNITS}))
 _MANAGER = "org.freedesktop.systemd1.Manager"
 _PROPERTIES = "org.freedesktop.DBus.Properties"
@@ -227,7 +227,7 @@ def readiness(manager=None, *, key_reader=protection_key, memory_reader=read_usa
             try:
                 props = manager("GetUnitProperties", unit)
                 state["active"] = (props.get("ActiveState") == "active"
-                                   and (unit == "azazel.slice" or props.get("SubState") == "running"))
+                                   and props.get("SubState") == "running")
             except Exception:  # noqa: BLE001 - no identity-bearing diagnostics
                 state["active"] = None
         units[unit] = state
@@ -248,7 +248,7 @@ def readiness(manager=None, *, key_reader=protection_key, memory_reader=read_usa
         "target_class_present": target,
         "ready": not missing and key_ready and target,
         "edge_core_prerequisites_missing_or_unobserved": missing,
-        "prerequisite": "Install and run Edge Core subsystems in azazel.slice before HG-05.",
+        "prerequisite": "Install Edge Core and renew the approval so its lease grants every required unit before HG-05.",
     }
 
 

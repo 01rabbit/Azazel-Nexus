@@ -34,7 +34,7 @@ refuses a reserve from another class rather than scaling it.
 
 | measured | not measured |
 | --- | --- |
-| the resident set of the cgroup the Azazel units live in | this process's own resident set, which would measure the harness |
+| the summed resident set of the cgroups of the units that carry the required subsystems (each under `system.slice`) | this process's own resident set, which would measure the harness |
 | the node's usable memory, to classify it | a nominal module size, which is always above usable RAM |
 | a span of load, sampled | a moment, sampled many times |
 
@@ -88,18 +88,37 @@ the samples is a measurement of a shorter run that does not say so.
    workstation may exercise the harness; a record from one is a development
    reference and is not admissible as this class's reserve, because the
    resident set it measures is another machine's.
-2. **Edge Core must already be installed and running through the approved
-   deployment path.** `azazel-arbiter`, `azazel-evidence`,
-   `azazel-leasejournal`, `azazel-operator` and `azazel.slice` are supplied by
-   the Edge Core deployment; installing Nexus alone does not provide them.
-   The Nexus `azazel-auditd` unit is also mandatory. Use the read-only `az-hil-readiness` command
+2. **Edge Core must already be installed and its units granted by the
+   approved activation lease.** The required subsystems are carried by these
+   packaged units today:
+
+   | subsystem | unit |
+   | --- | --- |
+   | arbiter | `azazel-edge-core.service` (the Edge Core binary, the only decision authority) |
+   | lease journal | `azazel-edge-core.service` (the release ledger of Edge's temporary actions lives in the same process) |
+   | audit | `azazel-auditd.service` |
+   | evidence capture | `azazel-edge-intaked.service` (the receive-only intake ledger of Edge findings) |
+   | operator plane | `azazel-ui.service` |
+
+   A gateway-only lease withholds `azazel-edge-core.service` and
+   `azazel-auditd.service` as outside its scope, so renew the approval with a
+   lease that grants them before the campaign. Use the read-only
+   `az-hil-readiness` command
    ([tools and trust](hil-evidence-records.md#tools-and-trust)) to identify
-   missing units, slice, commissioning key or target class. A ready result
+   missing units, commissioning key or target class. A ready result
    establishes presence/readiness only, not load or a reserve. Do not remove a
    required unit, create dummy units or bypass activation to make the probe run.
-   Bring up the node's own subsystems and confirm all five are `active
-   (running)`: `azazel-arbiter`, `azazel-auditd`, `azazel-evidence`,
-   `azazel-leasejournal`, `azazel-operator`.
+   Confirm all four units are `active (running)`; the operator plane is
+   socket-activated, so keep the operator console open during the run.
+
+   **Retired names.** Earlier versions of this procedure required
+   `azazel-arbiter`, `azazel-evidence`, `azazel-leasejournal`,
+   `azazel-operator` and `azazel.slice` "from the Edge Core deployment". Those
+   came from a split-daemon design that was never shipped: no repository
+   defines them and no deployment supplies them, so the procedure could not be
+   run on any real node. They were replaced by the units above on 2026-12-14.
+   No Azazel unit names a `Slice=`, so the probe sums the units' own cgroups
+   under `system.slice` instead of reading one `azazel.slice`.
 3. Put the node **under load** — the reserve is what it needs while working,
    not while idle. Audit writing, evidence capture and the lease journal must
    be doing their work, not merely running.
@@ -156,7 +175,7 @@ of policy, and it changes no number this build has.
 
 The legacy path `/var/lib/azazel/run/core-reserve.json` is read only by
 `core_reserve.load_reserve()` for legacy diagnostics.
-The probe (v4, harness `core-reserve-probe/4`) retains a distinct file for each run rather
+The probe (v4, harness `core-reserve-probe/5`) retains a distinct file for each run rather
 than overwriting previous observations, with boot HMAC fingerprint, sequence,
 commit and protected kernel context. See [HIL evidence records](hil-evidence-records.md)
 for archive, confidentiality, attestation and campaign validation. Do not copy
@@ -233,8 +252,8 @@ Closing `HG-05` produces a number. It does not produce:
 ## 12. On-device readiness and capture commands
 
 Run `az-hil-readiness` before the campaign. This separate, read-only command
-reports installed/active status for the five required subsystem units and
-`azazel.slice`, whether the commissioning key is usable, and whether usable
+reports installed/active status for the required subsystem units (four
+units for five subsystems), whether the commissioning key is usable, and whether usable
 RAM selects the pilot's Core class. Missing Edge Core prerequisites are
 reported explicitly. Nexus installation alone does not supply those Edge
 Core units. Readiness does not replace the hardware/operator preflight.
@@ -263,8 +282,8 @@ campaign bundle. The reader retains v1 support.
 
 `az-hil-capture hg-01` emits the governed unit-file list, per-unit active/sub
 states, and systemd version over the system bus. An unloaded unit is reported
-as unobserved rather than guessed inactive. The list covers Nexus Core units,
-Edge Core prerequisites, and the slice; unrelated unit paths are omitted to
+as unobserved rather than guessed inactive. The list covers Nexus Core units and
+the required subsystem units; unrelated unit paths are omitted to
 avoid exposing local identity.
 
 `az-hil-capture hg-04` reads the existing `RTM_GETLINK` implementation. Each
