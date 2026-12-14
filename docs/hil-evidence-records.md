@@ -179,8 +179,8 @@ validation pass. The observation is what the host reported, not attestation
 Probe v2 fields are `schema`, `provenance`, `profile`, `host_digest`,
 `harness_version`, `subsystems_active`, `samples`, `boot_fingerprint`,
 `run_sequence`, `build_commit`, and `kernel_release`. The current harness
-(`core-reserve-probe/5`; `/5` changed only which units are required and
-sampled) writes v4: v3 added `virtualization_observations`
+(`core-reserve-probe/6`; `/5` and `/6` changed only which units are required
+and sampled; `/6` takes the Edge Core from the gateway unit on a gateway node) writes v4: v3 added `virtualization_observations`
 and `virtualization_not_observed` (a negative filter only), and v4 adds the
 observed `architecture` (`amd64`/`arm64`) and `platform_profile_id`. The probe
 refuses to sample on a host that is not the deployment-baseline profile. `host_digest` is the

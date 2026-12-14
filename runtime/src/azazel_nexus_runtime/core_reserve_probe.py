@@ -99,7 +99,7 @@ __all__ = [
 #: Identifies this sampler in every record it writes. A record from a harness
 #: whose sampling changed must be identifiable rather than silently comparable
 #: with one from another.
-HARNESS_VERSION = "core-reserve-probe/5"
+HARNESS_VERSION = "core-reserve-probe/6"
 
 #: The kernel's own accounting. Fixed in code; it cannot be supplied.
 MEMINFO = Path("/proc/meminfo")
@@ -109,36 +109,45 @@ MEMINFO = Path("/proc/meminfo")
 #: only way in.
 READ_ONLY_METHODS = ("GetUnit", "GetUnitProperties")
 
-#: Which unit stands for each required subsystem. A subsystem with no unit
+#: Which units may carry each required subsystem. A subsystem with no unit
 #: cannot be observed, and `measure` refuses rather than assuming it is up.
 #:
 #: These are the units that carry each function today. The Edge Core binary
 #: is the arbiter and also keeps the release ledger of its temporary actions,
-#: which is the lease journal, so two subsystems share its unit. The earlier
-#: names (`azazel-arbiter`, `azazel-evidence`, `azazel-leasejournal`,
+#: which is the lease journal, so two subsystems share it. It runs as
+#: `azazel-edge-gateway.service` (`--gateway-core`) on a gateway node and as
+#: `azazel-edge-core.service` on a passive sensor; the latter is bound to the
+#: passive observation watch and never starts on a gateway-only node. A
+#: subsystem is active when any of its units is. The earlier names
+#: (`azazel-arbiter`, `azazel-evidence`, `azazel-leasejournal`,
 #: `azazel-operator` and `azazel.slice`) belonged to a split design that was
 #: never shipped; no deployment supplies them (docs/core-reserve-measurement.md).
 #: The audit chain is written in operation by `azazel-auditd-loop`; the plain
 #: `azazel-auditd` is the bootstrap writer, which no policy can name and which
 #: is inactive once the node runs under a lease.
+EDGE_CORE_UNITS = ("azazel-edge-gateway.service", "azazel-edge-core.service")
 SUBSYSTEM_UNITS = {
-    "arbiter": "azazel-edge-core.service",
-    "audit": "azazel-auditd-loop.service",
-    "evidence_capture": "azazel-edge-intaked.service",
-    "lease_journal": "azazel-edge-core.service",
-    "operator_plane": "azazel-ui.service",
+    "arbiter": EDGE_CORE_UNITS,
+    "audit": ("azazel-auditd-loop.service",),
+    "evidence_capture": ("azazel-edge-intaked.service",),
+    "lease_journal": EDGE_CORE_UNITS,
+    "operator_plane": ("azazel-ui.service",),
 }
 
-#: The units sampled, each once even when it carries two subsystems.
-SAMPLED_UNITS = tuple(dict.fromkeys(SUBSYSTEM_UNITS.values()))
+#: Every unit that may be sampled, each once even when it carries two
+#: subsystems. A run samples the ones that were active when it began.
+SAMPLED_UNITS = tuple(dict.fromkeys(unit for units in SUBSYSTEM_UNITS.values() for unit in units))
 
 #: The cgroups of those units. Fixed in code; none can be supplied.
 CGROUP_ROOT = Path("/sys/fs/cgroup/system.slice")
 CGROUP_CURRENTS = tuple(CGROUP_ROOT / unit / "memory.current" for unit in SAMPLED_UNITS)
 
 
-def _cgroups_current() -> int:
-    return sum(int(path.read_text(encoding="utf-8").strip()) for path in CGROUP_CURRENTS)
+def _cgroups_current(units) -> int:
+    paths = [path for unit, path in zip(SAMPLED_UNITS, CGROUP_CURRENTS) if unit in units]
+    if len(paths) != len(set(units)):
+        raise ValueError("a sampled unit has no fixed cgroup")
+    return sum(int(path.read_text(encoding="utf-8").strip()) for path in paths)
 
 #: Twice the validator's floor, so that a run losing a few samples to a
 #: transient read still produces an admissible record rather than a near miss.
@@ -163,7 +172,8 @@ class Readers:
 
     #: `(method, unit) -> mapping of properties`. Read-only by allowlist.
     call: Optional[Callable[[str, str], dict]] = None
-    cgroup_current: Callable[[], int] = lambda: _cgroups_current()
+    #: The summed `memory.current` of the given units, all from SAMPLED_UNITS.
+    cgroup_current: Callable[[tuple], int] = lambda units: _cgroups_current(units)
     usable_mib: Callable[[], int] = lambda: read_usable_mib(MEMINFO)
     sleep: Callable[[float], None] = time.sleep
     identity: Callable[[], dict] = lambda: _identity()
@@ -184,23 +194,28 @@ def _active(readers: Readers, unit: str) -> bool:
     return properties.get("ActiveState") == "active" and properties.get("SubState") == "running"
 
 
-def _require_subsystems(readers: Readers, *, when: str) -> None:
+def _require_subsystems(readers: Readers, *, when: str) -> tuple:
+    """The active units carrying the required subsystems, or a refusal."""
     inactive = []
+    carriers = []
     for subsystem in REQUIRED_SUBSYSTEMS:
-        unit = SUBSYSTEM_UNITS.get(subsystem)
-        if unit is None:
+        units = SUBSYSTEM_UNITS.get(subsystem)
+        if not units:
             raise MeasurementRefused(
                 f"{subsystem!r} has no unit in SUBSYSTEM_UNITS, so it cannot be "
                 "observed; an unobservable subsystem is not an active one"
             )
-        if not _active(readers, unit):
+        active = [unit for unit in units if _active(readers, unit)]
+        if not active:
             inactive.append(subsystem)
+        carriers.extend(active)
     if inactive:
         raise MeasurementRefused(
             f"{inactive} were not active {when}; the Core reserve is what the "
             "node needs before any optional workload, so a run with the node's "
             "own work switched off measures a different node"
         )
+    return tuple(unit for unit in SAMPLED_UNITS if unit in carriers)
 
 
 def measure(readers: Optional[Readers] = None) -> object:
@@ -220,7 +235,7 @@ def measure(readers: Optional[Readers] = None) -> object:
     # baseline would produce a record its own validator refuses, ten minutes
     # later. The observed CPU and profile go into the record (core-reserve/4).
     platform_observed, platform = _baseline_platform(readers)
-    _require_subsystems(readers, when="when the run began")
+    carriers = _require_subsystems(readers, when="when the run began")
 
     try:
         usable_before = readers.usable_mib()
@@ -243,7 +258,7 @@ def measure(readers: Optional[Readers] = None) -> object:
         if index:
             readers.sleep(SAMPLE_INTERVAL_SECONDS)
         try:
-            current_bytes = readers.cgroup_current()
+            current_bytes = readers.cgroup_current(carriers)
         except Exception as exc:  # noqa: BLE001
             raise MeasurementRefused(
                 f"sample {index} could not be read; a run with a hole in "
@@ -263,7 +278,11 @@ def measure(readers: Optional[Readers] = None) -> object:
             )
         )
 
-    _require_subsystems(readers, when="when the run ended")
+    if _require_subsystems(readers, when="when the run ended") != carriers:
+        raise MeasurementRefused(
+            "the units carrying the subsystems changed during the run, so the "
+            "samples are not all of one set of units"
+        )
     usable_after = readers.usable_mib()
     if select_profile(usable_after) is not profile:
         raise MeasurementRefused(

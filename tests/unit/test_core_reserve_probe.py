@@ -58,7 +58,7 @@ ARM64_LAB_HOST = replace(BASELINE_HOST, machine="aarch64",
                          soabi="cpython-313-aarch64-linux-gnu", dpkg_architecture="arm64")
 
 
-def a_caller(inactive=(), inactive_after=()):
+def a_caller(inactive=(), inactive_after=(), passive_dead=("azazel-edge-core.service",)):
     """A D-Bus stand-in. `inactive_after` starts reporting after the samples."""
 
     state = {"calls": 0, "sampled": False}
@@ -66,7 +66,9 @@ def a_caller(inactive=(), inactive_after=()):
     def call(method, unit):
         assert method in probe.READ_ONLY_METHODS, method
         state["calls"] += 1
-        subsystems = {s for s, u in SUBSYSTEM_UNITS.items() if u == unit}
+        if unit in passive_dead:
+            return {"ActiveState": "inactive", "SubState": "dead"}
+        subsystems = {s for s, units in SUBSYSTEM_UNITS.items() if unit in units}
         if subsystems & set(inactive):
             return {"ActiveState": "inactive", "SubState": "dead"}
         if state["sampled"] and subsystems & set(inactive_after):
@@ -81,7 +83,7 @@ def readers(*, inactive=(), inactive_after=(), residents=None, usable=LITE_MIB, 
     call, state = a_caller(inactive=inactive, inactive_after=inactive_after)
     produced = {"n": 0}
 
-    def cgroup_current():
+    def cgroup_current(units):
         index = produced["n"]
         produced["n"] += 1
         if produced["n"] >= SAMPLE_COUNT:
@@ -428,7 +430,7 @@ def test_a_run_records_the_observed_cpu_and_profile() -> None:
 def test_a_host_that_is_not_the_baseline_is_refused_before_sampling(host, reason) -> None:
     sampled = []
     run = replace(readers(platform=lambda: host),
-                  cgroup_current=lambda: sampled.append(1) or 1 << 30)
+                  cgroup_current=lambda _units: sampled.append(1) or 1 << 30)
     with pytest.raises(MeasurementRefused, match=reason):
         measure(run)
     assert sampled == []
@@ -452,12 +454,12 @@ def test_required_units_are_the_ones_shipped_today() -> None:
     """Each required unit is a packaged unit; the retired split names are gone."""
 
     shipped = {path.name for path in (pathlib.Path(__file__).resolve().parents[2] / "packaging" / "systemd").iterdir()}
-    for unit in SUBSYSTEM_UNITS.values():
+    for unit in probe.SAMPLED_UNITS:
         assert unit in shipped, unit
     retired = {"azazel-arbiter.service", "azazel-evidence.service", "azazel-leasejournal.service",
                "azazel-operator.service", "azazel.slice"}
-    assert not retired & set(SUBSYSTEM_UNITS.values())
-    assert len(probe.SAMPLED_UNITS) == len(set(SUBSYSTEM_UNITS.values()))
+    assert not retired & set(probe.SAMPLED_UNITS)
+    assert len(probe.SAMPLED_UNITS) == len(set(probe.SAMPLED_UNITS))
     assert len(probe.CGROUP_CURRENTS) == len(probe.SAMPLED_UNITS)
 
 
@@ -468,7 +470,53 @@ def test_every_lease_governed_subsystem_names_a_unit_a_policy_can_grant():
     # The operator plane is socket-activated and outside any lease; every
     # other subsystem must be one a policy can name, or the probe waits for a
     # unit that never runs under a lease (the bootstrap auditd did).
-    for subsystem, unit in core_reserve_probe.SUBSYSTEM_UNITS.items():
+    for subsystem, units in core_reserve_probe.SUBSYSTEM_UNITS.items():
         if subsystem == "operator_plane":
             continue
-        assert unit in ACTIVATION_UNIT_ALLOWLIST, subsystem
+        for unit in units:
+            assert unit in ACTIVATION_UNIT_ALLOWLIST, subsystem
+
+
+def test_a_gateway_node_samples_the_gateway_edge_core_and_not_the_passive_unit():
+    from dataclasses import replace as with_field
+
+    seen = []
+    run = readers()
+    measure(with_field(run, cgroup_current=lambda units: seen.append(units) or 1 << 30))
+    assert seen and all(units == seen[0] for units in seen)
+    assert "azazel-edge-gateway.service" in seen[0]
+    assert "azazel-edge-core.service" not in seen[0]
+    assert set(seen[0]) == {"azazel-edge-gateway.service", "azazel-auditd-loop.service",
+                            "azazel-edge-intaked.service", "azazel-ui.service"}
+
+
+def test_the_edge_core_may_run_as_either_unit_but_one_must_run():
+    from azazel_nexus_runtime import core_reserve_probe
+
+    assert core_reserve_probe.SUBSYSTEM_UNITS["arbiter"] == core_reserve_probe.EDGE_CORE_UNITS
+    assert core_reserve_probe.SUBSYSTEM_UNITS["lease_journal"] == core_reserve_probe.EDGE_CORE_UNITS
+    call, _ = a_caller(passive_dead=core_reserve_probe.EDGE_CORE_UNITS)
+    with pytest.raises(MeasurementRefused, match="arbiter"):
+        core_reserve_probe._require_subsystems(probe.Readers(call=call), when="now")
+
+
+def test_a_carrier_that_changes_during_the_run_refuses_it():
+    from dataclasses import replace as with_field
+
+    phase = {"late": False}
+
+    def call(method, unit):
+        if unit == "azazel-edge-core.service" and not phase["late"]:
+            return {"ActiveState": "inactive", "SubState": "dead"}
+        if unit == "azazel-edge-gateway.service" and phase["late"]:
+            return {"ActiveState": "inactive", "SubState": "dead"}
+        return {"ActiveState": "active", "SubState": "running"}
+
+    def sample(_units, produced=[0]):
+        produced[0] += 1
+        if produced[0] >= SAMPLE_COUNT:
+            phase["late"] = True
+        return 1 << 30
+
+    with pytest.raises(MeasurementRefused, match="units carrying the subsystems changed"):
+        measure(with_field(readers(), call=call, cgroup_current=sample))

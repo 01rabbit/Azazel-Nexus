@@ -20,7 +20,7 @@ from azazel_nexus.resource_profile import (
     select_profile,
 )
 
-from .core_reserve_probe import SAMPLED_UNITS
+from .core_reserve_probe import SAMPLED_UNITS, SUBSYSTEM_UNITS
 from .systemd_socket import (
     SYSTEM_BUS_ADDRESS,
     FixedSystemBusSocket,
@@ -240,8 +240,13 @@ def readiness(manager=None, *, key_reader=protection_key, memory_reader=read_usa
         target = select_profile(memory_reader()) is TARGET_PROFILE
     except (OSError, ValueError, UsableMemoryUnavailable):
         target = False
-    missing = [unit for unit, state in units.items()
-               if state["present"] is not True or state["active"] is not True]
+    # A subsystem is ready when any unit that may carry it is installed and
+    # running (Edge Core runs as the gateway unit or as the passive one).
+    ready = {unit for unit, state in units.items()
+             if state["present"] is True and state["active"] is True}
+    unmet = {unit for carriers in SUBSYSTEM_UNITS.values()
+             if not ready & set(carriers) for unit in carriers}
+    missing = [unit for unit in REQUIRED_UNITS if unit in unmet]
     return {
         "schema": "azazel-nexus/hil-readiness/1", "units": units,
         "commissioning_key_ready": key_ready, "target_class": TARGET_PROFILE.value,
