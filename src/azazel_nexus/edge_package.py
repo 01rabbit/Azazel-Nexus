@@ -348,7 +348,7 @@ PINS = MappingProxyType({
 })
 
 GATEWAY_PINS = MappingProxyType({
-    architecture: replace(pin, version="0.2.2")
+    architecture: replace(pin, version="0.2.3")
     for architecture, pin in PINS.items()
 })
 

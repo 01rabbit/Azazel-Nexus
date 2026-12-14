@@ -1802,7 +1802,7 @@ def test_gateway_release_pin_and_partial_upgrade_do_not_fall_back(tmp_path):
 
     contract = _contract("gateway-pin.json")
     for cpu, pin in GATEWAY_PINS.items():
-        assert pin.version == contract["version"] == "0.2.2"
+        assert pin.version == contract["version"] == "0.2.3"
         assert pin.package == contract["package"]
         assert pin.manifest_contract == contract["manifest_contract"]
         assert pin.health_contract == contract["health_contract"]
