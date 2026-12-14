@@ -1,0 +1,16 @@
+{
+ "schema": "azazel-nexus/oms-evidence-adapter-fixture/v1",
+ "case": "empty",
+ "synthetic": true,
+ "rule": "D5",
+ "batches": [
+  []
+ ],
+ "expect": {
+  "cursor": 0,
+  "candidates": {},
+  "quarantined": [],
+  "refused": null,
+  "status": "empty"
+ }
+}
