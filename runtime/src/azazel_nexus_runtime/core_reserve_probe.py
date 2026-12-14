@@ -28,12 +28,13 @@ some of the samples is a measurement of a shorter run that does not say so.
 
 The reserve is what the node needs before any optional workload: the arbiter,
 audit, the lease journal, evidence capture, the operator plane, and the
-kernel's own working set under load. The sample is the **cgroup** the Azazel
-units live in, read from `memory.current`, plus the kernel's own reclaimable
-state from `/proc/meminfo` -- not this process's resident set, which would
-measure the harness.
+kernel's own working set under load. The sample is the sum of the **cgroups**
+of the units that carry those subsystems, each read from its `memory.current`
+under `system.slice` (no Azazel unit names a `Slice=`, so that is where systemd
+puts them), plus the kernel's own reclaimable state from `/proc/meminfo` --
+not this process's resident set, which would measure the harness.
 
-`CGROUP_CURRENT` and `MEMINFO` are module constants. `main` takes no path, no
+`CGROUP_CURRENTS` and `MEMINFO` are module constants. `main` takes no path, no
 unit, no interval and no sample count, exactly as `edge_probed.main` takes
 none: a harness that accepted a cgroup path would be a harness that could be
 pointed at any cgroup on the host and report the answer as the Core reserve.
@@ -82,7 +83,7 @@ from azazel_nexus.core_reserve import (
 from azazel_nexus.resource_profile import read_usable_mib, select_profile
 
 __all__ = [
-    "CGROUP_CURRENT",
+    "CGROUP_CURRENTS",
     "HARNESS_VERSION",
     "MEMINFO",
     "READ_ONLY_METHODS",
@@ -98,11 +99,9 @@ __all__ = [
 #: Identifies this sampler in every record it writes. A record from a harness
 #: whose sampling changed must be identifiable rather than silently comparable
 #: with one from another.
-HARNESS_VERSION = "core-reserve-probe/4"
+HARNESS_VERSION = "core-reserve-probe/5"
 
-#: The cgroup the Azazel units live in, and the kernel's own accounting. Both
-#: fixed in code; neither can be supplied.
-CGROUP_CURRENT = Path("/sys/fs/cgroup/azazel.slice/memory.current")
+#: The kernel's own accounting. Fixed in code; it cannot be supplied.
 MEMINFO = Path("/proc/meminfo")
 
 #: The systemd methods this may invoke. Both read, same allowlist rule as
@@ -112,13 +111,31 @@ READ_ONLY_METHODS = ("GetUnit", "GetUnitProperties")
 
 #: Which unit stands for each required subsystem. A subsystem with no unit
 #: cannot be observed, and `measure` refuses rather than assuming it is up.
+#:
+#: These are the units that carry each function today. The Edge Core binary
+#: is the arbiter and also keeps the release ledger of its temporary actions,
+#: which is the lease journal, so two subsystems share its unit. The earlier
+#: names (`azazel-arbiter`, `azazel-evidence`, `azazel-leasejournal`,
+#: `azazel-operator` and `azazel.slice`) belonged to a split design that was
+#: never shipped; no deployment supplies them (docs/core-reserve-measurement.md).
 SUBSYSTEM_UNITS = {
-    "arbiter": "azazel-arbiter.service",
+    "arbiter": "azazel-edge-core.service",
     "audit": "azazel-auditd.service",
-    "evidence_capture": "azazel-evidence.service",
-    "lease_journal": "azazel-leasejournal.service",
-    "operator_plane": "azazel-operator.service",
+    "evidence_capture": "azazel-edge-intaked.service",
+    "lease_journal": "azazel-edge-core.service",
+    "operator_plane": "azazel-ui.service",
 }
+
+#: The units sampled, each once even when it carries two subsystems.
+SAMPLED_UNITS = tuple(dict.fromkeys(SUBSYSTEM_UNITS.values()))
+
+#: The cgroups of those units. Fixed in code; none can be supplied.
+CGROUP_ROOT = Path("/sys/fs/cgroup/system.slice")
+CGROUP_CURRENTS = tuple(CGROUP_ROOT / unit / "memory.current" for unit in SAMPLED_UNITS)
+
+
+def _cgroups_current() -> int:
+    return sum(int(path.read_text(encoding="utf-8").strip()) for path in CGROUP_CURRENTS)
 
 #: Twice the validator's floor, so that a run losing a few samples to a
 #: transient read still produces an admissible record rather than a near miss.
@@ -143,9 +160,7 @@ class Readers:
 
     #: `(method, unit) -> mapping of properties`. Read-only by allowlist.
     call: Optional[Callable[[str, str], dict]] = None
-    cgroup_current: Callable[[], int] = lambda: int(
-        CGROUP_CURRENT.read_text(encoding="utf-8").strip()
-    )
+    cgroup_current: Callable[[], int] = lambda: _cgroups_current()
     usable_mib: Callable[[], int] = lambda: read_usable_mib(MEMINFO)
     sleep: Callable[[float], None] = time.sleep
     identity: Callable[[], dict] = lambda: _identity()

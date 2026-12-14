@@ -66,10 +66,10 @@ def a_caller(inactive=(), inactive_after=()):
     def call(method, unit):
         assert method in probe.READ_ONLY_METHODS, method
         state["calls"] += 1
-        subsystem = next(s for s, u in SUBSYSTEM_UNITS.items() if u == unit)
-        if subsystem in inactive:
+        subsystems = {s for s, u in SUBSYSTEM_UNITS.items() if u == unit}
+        if subsystems & set(inactive):
             return {"ActiveState": "inactive", "SubState": "dead"}
-        if state["sampled"] and subsystem in inactive_after:
+        if state["sampled"] and subsystems & set(inactive_after):
             return {"ActiveState": "failed", "SubState": "failed"}
         return {"ActiveState": "active", "SubState": "running"}
 
@@ -288,7 +288,9 @@ def test_main_refuses_on_a_host_with_no_service_manager(capsys) -> None:
 
 
 def test_the_paths_it_reads_are_constants_not_arguments() -> None:
-    assert str(probe.CGROUP_CURRENT).startswith("/sys/fs/cgroup/")
+    assert probe.CGROUP_CURRENTS
+    assert all(str(path).startswith("/sys/fs/cgroup/system.slice/") for path in probe.CGROUP_CURRENTS)
+    assert all(path.name == "memory.current" for path in probe.CGROUP_CURRENTS)
     assert str(probe.MEMINFO) == "/proc/meminfo"
 
 
@@ -444,3 +446,16 @@ def test_a_platform_that_changes_during_the_run_refuses_it() -> None:
     hosts = iter([BASELINE_HOST, replace(BASELINE_HOST, release="6.12.1-test")])
     with pytest.raises(MeasurementRefused, match="platform observation changed"):
         measure(readers(platform=lambda: next(hosts)))
+
+
+def test_required_units_are_the_ones_shipped_today() -> None:
+    """Each required unit is a packaged unit; the retired split names are gone."""
+
+    shipped = {path.name for path in (pathlib.Path(__file__).resolve().parents[2] / "packaging" / "systemd").iterdir()}
+    for unit in SUBSYSTEM_UNITS.values():
+        assert unit in shipped, unit
+    retired = {"azazel-arbiter.service", "azazel-evidence.service", "azazel-leasejournal.service",
+               "azazel-operator.service", "azazel.slice"}
+    assert not retired & set(SUBSYSTEM_UNITS.values())
+    assert len(probe.SAMPLED_UNITS) == len(set(SUBSYSTEM_UNITS.values()))
+    assert len(probe.CGROUP_CURRENTS) == len(probe.SAMPLED_UNITS)
