@@ -182,3 +182,26 @@ def test_hg04_attribute_presence_does_not_claim_usable_address():
     assert interface["ifla_perm_address_present"]
     assert not interface["permanent_address_usable"]
     assert interface["permanent_address_fingerprint"] is None
+
+
+def test_a_gateway_node_is_ready_without_the_passive_edge_core_unit():
+    class Gateway(Manager):
+        def __call__(self, method, unit):
+            if unit == "azazel-edge-core.service":
+                return {"ActiveState": "inactive", "SubState": "dead", "LoadState": "loaded"}
+            return super().__call__(method, unit)
+
+    report = readiness.readiness(Gateway(), key_reader=lambda: b"test", memory_reader=lambda: 8000)
+    assert report["ready"]
+    assert report["edge_core_prerequisites_missing_or_unobserved"] == []
+
+    class Neither(Gateway):
+        def __call__(self, method, unit):
+            if unit == "azazel-edge-gateway.service":
+                return {"ActiveState": "inactive", "SubState": "dead", "LoadState": "loaded"}
+            return super().__call__(method, unit)
+
+    report = readiness.readiness(Neither(), key_reader=lambda: b"test", memory_reader=lambda: 8000)
+    assert not report["ready"]
+    assert report["edge_core_prerequisites_missing_or_unobserved"] == [
+        "azazel-edge-gateway.service", "azazel-edge-core.service"]

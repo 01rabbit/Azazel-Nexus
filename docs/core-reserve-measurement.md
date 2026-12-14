@@ -94,21 +94,24 @@ the samples is a measurement of a shorter run that does not say so.
 
    | subsystem | unit |
    | --- | --- |
-   | arbiter | `azazel-edge-core.service` (the Edge Core binary, the only decision authority) |
-   | lease journal | `azazel-edge-core.service` (the release ledger of Edge's temporary actions lives in the same process) |
+   | arbiter | the Edge Core binary, the only decision authority: `azazel-edge-gateway.service` (`--gateway-core`) on a gateway node, `azazel-edge-core.service` on a passive sensor |
+   | lease journal | the same unit as the arbiter (the release ledger of Edge's temporary actions lives in the same process) |
    | audit | `azazel-auditd-loop.service` (the loop's audit writer; `azazel-auditd.service` is the bootstrap writer, is inactive under a lease and cannot be named by a policy) |
    | evidence capture | `azazel-edge-intaked.service` (the receive-only intake ledger of Edge findings) |
    | operator plane | `azazel-ui.service` |
 
-   A gateway-only lease withholds `azazel-edge-core.service` as outside its
-   scope, so add it to the activation policy and renew the approval with a
-   lease that grants it before the campaign. Use the read-only
+   A subsystem with two possible units is active when either is; the probe
+   samples the units that were running when the run began and refuses the run
+   if that set changes. On a gateway-only node `azazel-edge-core.service` is
+   bound to the passive observation watch and never starts, so do not add it
+   to the activation policy there; the gateway lease already grants the Edge
+   Core in `azazel-edge-gateway.service`. Use the read-only
    `az-hil-readiness` command
    ([tools and trust](hil-evidence-records.md#tools-and-trust)) to identify
    missing units, commissioning key or target class. A ready result
    establishes presence/readiness only, not load or a reserve. Do not remove a
    required unit, create dummy units or bypass activation to make the probe run.
-   Confirm all four units are `active (running)`; the operator plane is
+   Confirm the four running units are `active (running)`; the operator plane is
    socket-activated, so keep the operator console open during the run.
 
    **Retired names.** Earlier versions of this procedure required
@@ -175,7 +178,7 @@ of policy, and it changes no number this build has.
 
 The legacy path `/var/lib/azazel/run/core-reserve.json` is read only by
 `core_reserve.load_reserve()` for legacy diagnostics.
-The probe (v4, harness `core-reserve-probe/5`) retains a distinct file for each run rather
+The probe (v4, harness `core-reserve-probe/6`) retains a distinct file for each run rather
 than overwriting previous observations, with boot HMAC fingerprint, sequence,
 commit and protected kernel context. See [HIL evidence records](hil-evidence-records.md)
 for archive, confidentiality, attestation and campaign validation. Do not copy
