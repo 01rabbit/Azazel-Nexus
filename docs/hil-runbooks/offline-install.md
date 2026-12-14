@@ -106,23 +106,26 @@ derived assets remains in force. [First Light audit](https://github.com/01rabbit
 [Gateway scope](https://github.com/01rabbit/Azazel-Nexus/issues/511)
 
 The selected Edge producer is the Azazel-Edge `main` commit that merged
-[Azazel-Edge#635](https://github.com/01rabbit/Azazel-Edge/pull/635)
-(Edge Core 0.2.2, which carries
+[Azazel-Edge#663](https://github.com/01rabbit/Azazel-Edge/pull/663)
+(Edge Core 0.2.3, which carries the gateway EVE rotation of
+[Azazel-Edge#662](https://github.com/01rabbit/Azazel-Edge/pull/662) on top of
 [Azazel-Edge#632](https://github.com/01rabbit/Azazel-Edge/pull/632) and
 [Azazel-Edge#634](https://github.com/01rabbit/Azazel-Edge/pull/634)):
-`a976d49fb196456167fac7096263f9b82c940101`.
+`f30a2ee511e7775372516ee16a4140bbc53a1ca3`.
 Its amd64 Gateway payload SHA-256 is
-`f763b5ac4dd6bb2b9fa5c8a7ff4310c2bb9060f242c517193455344a3205fa54`
+`adef78e14f6dd431ba87846a63ec5cdc58b05a9059547491c67e3a0b47381b5b`
 and its release wrapper SHA-256 is
-`d90560f49584cab420953a9f892533c8584bad76c2a5b44fca4ce2691b5d99b4`.
+`e9846059ce0efa02c202e2ef17db5493299440d413c451ce35a97138f1ec6a1d`.
 When staging the Edge slot, copy the [authorized detached signature](../../packaging/offline/edge-gateway-cf20.manifest.json.sig)
 next to the original manifest under the name
-`azazel-edge-core-0.2.2-x86_64.manifest.json.sig`. The signature SHA-256 is
-`d8ad911f7b1dbed88a3a28eb3c5f503b60e6ec01a7c947171cfc289de3123e82`.
+`azazel-edge-core-0.2.3-x86_64.manifest.json.sig`. The signature SHA-256 is
+`5302f2afcc317328effef1aac08dfe74ae03adb2c76d8624ebdc870a68197b24`.
 The 0.2.0 candidate (producer `01bd24e6a64287efe76e2fe10723243efd422e65`,
-payload `79dd1eb07ec71ad1f731cad62f33209e66bc235ae50666ae1b3c8bedc4e8189c`)
-and the 0.2.1 candidate (producer `96b4d8c9bc919aed9f048b5c5d0266c6b4625e0e`,
+payload `79dd1eb07ec71ad1f731cad62f33209e66bc235ae50666ae1b3c8bedc4e8189c`),
+the 0.2.1 candidate (producer `96b4d8c9bc919aed9f048b5c5d0266c6b4625e0e`,
 payload `3533b664ddcac09c0fb25c35a871ea5ab78bbd65b38b5047f267c6087971c3b9`)
+and the 0.2.2 candidate (producer `a976d49fb196456167fac7096263f9b82c940101`,
+payload `f763b5ac4dd6bb2b9fa5c8a7ff4310c2bb9060f242c517193455344a3205fa54`)
 are superseded and no longer recognized by this checkout.
 Verify the approved `azazel-edge-release` issuer and Ed25519 public key through
 the owner's approval when provisioning the protected issuer configuration.

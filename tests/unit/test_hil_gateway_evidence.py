@@ -43,7 +43,7 @@ def gateway_protocol_fixture():
         "roles": {name: _hmac(str(index)) for index, name in enumerate(GATEWAY_ROLES)},
         "signed_identity_bound": True,
         "package": {
-            "version": "0.2.2",
+            "version": "0.2.3",
             "archive_digest": _digest("a"),
             "component_digests": dict.fromkeys(BOUND_COMPONENTS, _digest("d")),
             "real_packager": True,

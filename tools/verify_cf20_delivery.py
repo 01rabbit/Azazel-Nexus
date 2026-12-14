@@ -41,7 +41,7 @@ DEBIAN_RECEIPTS = {
     "debian-wifi-amd64": ("2f305e8a8dbe4678b891c40c43c652a4fe3199acb5e9452ea4e365429d4cb43b", 257),
 }
 EDGE_WRAPPERS = {
-    "a976d49fb196456167fac7096263f9b82c940101": "d90560f49584cab420953a9f892533c8584bad76c2a5b44fca4ce2691b5d99b4",
+    "f30a2ee511e7775372516ee16a4140bbc53a1ca3": "e9846059ce0efa02c202e2ef17db5493299440d413c451ce35a97138f1ec6a1d",
 }
 # The owner approved this key for the selected CF-20 candidate. Keep the
 # configured administrator anchor, revocations and floor as the authority.
