@@ -118,9 +118,12 @@ READ_ONLY_METHODS = ("GetUnit", "GetUnitProperties")
 #: names (`azazel-arbiter`, `azazel-evidence`, `azazel-leasejournal`,
 #: `azazel-operator` and `azazel.slice`) belonged to a split design that was
 #: never shipped; no deployment supplies them (docs/core-reserve-measurement.md).
+#: The audit chain is written in operation by `azazel-auditd-loop`; the plain
+#: `azazel-auditd` is the bootstrap writer, which no policy can name and which
+#: is inactive once the node runs under a lease.
 SUBSYSTEM_UNITS = {
     "arbiter": "azazel-edge-core.service",
-    "audit": "azazel-auditd.service",
+    "audit": "azazel-auditd-loop.service",
     "evidence_capture": "azazel-edge-intaked.service",
     "lease_journal": "azazel-edge-core.service",
     "operator_plane": "azazel-ui.service",
