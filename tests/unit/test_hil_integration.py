@@ -130,7 +130,7 @@ def test_probe_v4_is_campaign_measurement_shape_but_unattested_campaign_refused(
         readers = probe.Readers(
             identity=lambda identity=identity: identity, run_sequence=lambda index=index: index + 1,
             call=lambda *_: {"ActiveState": "active", "SubState": "running"},
-            cgroup_current=lambda: 1024 * 1024 * 1000,
+            cgroup_current=lambda _units: 1024 * 1024 * 1000,
             usable_mib=lambda: 8000, sleep=lambda _: None,
             virtualization=lambda: dict.fromkeys(SENSORS, "clear"),
             platform=lambda: BASELINE_HOST,

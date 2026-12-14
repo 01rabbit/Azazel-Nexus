@@ -43,7 +43,7 @@ def test_probe_refuses_virtualized_and_unknown_observations_before_samples():
     from test_core_reserve_probe import readers
 
     supplied = replace(readers(), virtualization=lambda: dict.fromkeys(SENSORS, "observed"),
-                       cgroup_current=lambda: pytest.fail("virtualized probe sampled"))
+                       cgroup_current=lambda _units: pytest.fail("virtualized probe sampled"))
     with pytest.raises(MeasurementRefused, match="RESERVE_VIRTUALIZATION_OBSERVED"):
         measure(supplied)
 
