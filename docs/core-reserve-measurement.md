@@ -96,13 +96,13 @@ the samples is a measurement of a shorter run that does not say so.
    | --- | --- |
    | arbiter | `azazel-edge-core.service` (the Edge Core binary, the only decision authority) |
    | lease journal | `azazel-edge-core.service` (the release ledger of Edge's temporary actions lives in the same process) |
-   | audit | `azazel-auditd.service` |
+   | audit | `azazel-auditd-loop.service` (the loop's audit writer; `azazel-auditd.service` is the bootstrap writer, is inactive under a lease and cannot be named by a policy) |
    | evidence capture | `azazel-edge-intaked.service` (the receive-only intake ledger of Edge findings) |
    | operator plane | `azazel-ui.service` |
 
-   A gateway-only lease withholds `azazel-edge-core.service` and
-   `azazel-auditd.service` as outside its scope, so renew the approval with a
-   lease that grants them before the campaign. Use the read-only
+   A gateway-only lease withholds `azazel-edge-core.service` as outside its
+   scope, so add it to the activation policy and renew the approval with a
+   lease that grants it before the campaign. Use the read-only
    `az-hil-readiness` command
    ([tools and trust](hil-evidence-records.md#tools-and-trust)) to identify
    missing units, commissioning key or target class. A ready result

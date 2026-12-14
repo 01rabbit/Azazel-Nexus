@@ -459,3 +459,16 @@ def test_required_units_are_the_ones_shipped_today() -> None:
     assert not retired & set(SUBSYSTEM_UNITS.values())
     assert len(probe.SAMPLED_UNITS) == len(set(SUBSYSTEM_UNITS.values()))
     assert len(probe.CGROUP_CURRENTS) == len(probe.SAMPLED_UNITS)
+
+
+def test_every_lease_governed_subsystem_names_a_unit_a_policy_can_grant():
+    from azazel_nexus.activation_policy import ACTIVATION_UNIT_ALLOWLIST
+    from azazel_nexus_runtime import core_reserve_probe
+
+    # The operator plane is socket-activated and outside any lease; every
+    # other subsystem must be one a policy can name, or the probe waits for a
+    # unit that never runs under a lease (the bootstrap auditd did).
+    for subsystem, unit in core_reserve_probe.SUBSYSTEM_UNITS.items():
+        if subsystem == "operator_plane":
+            continue
+        assert unit in ACTIVATION_UNIT_ALLOWLIST, subsystem
