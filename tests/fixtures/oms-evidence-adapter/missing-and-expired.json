@@ -1,0 +1,58 @@
+{
+ "schema": "azazel-nexus/oms-evidence-adapter-fixture/v1",
+ "case": "missing-and-expired",
+ "synthetic": true,
+ "rule": "D5",
+ "batches": [
+  [
+   [
+    1,
+    {
+     "evidence_id": "ev-0001",
+     "source": "edge-core",
+     "trace_id": "trace-0001",
+     "observed_at": "2026-01-01T00:00:01Z",
+     "content_digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+     "availability": "missing",
+     "execution_state": "would",
+     "coverage": "complete",
+     "payload": {
+      "src": "198.51.100.7",
+      "user": "synthetic-login"
+     }
+    }
+   ],
+   [
+    2,
+    {
+     "evidence_id": "ev-0002",
+     "source": "edge-core",
+     "trace_id": "trace-0002",
+     "observed_at": "2026-01-01T00:00:02Z",
+     "content_digest": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+     "availability": "expired",
+     "execution_state": "would",
+     "coverage": "complete",
+     "payload": {
+      "src": "198.51.100.7",
+      "user": "synthetic-login"
+     }
+    }
+   ]
+  ]
+ ],
+ "expect": {
+  "cursor": 2,
+  "candidates": {
+   "ev-0001": "would",
+   "ev-0002": "would"
+  },
+  "availability": {
+   "ev-0001": "missing",
+   "ev-0002": "expired"
+  },
+  "quarantined": [],
+  "refused": null,
+  "status": "advanced"
+ }
+}

@@ -1,0 +1,73 @@
+{
+ "schema": "azazel-nexus/oms-evidence-adapter-fixture/v1",
+ "case": "invalid-input",
+ "synthetic": true,
+ "rule": "D7",
+ "batches": [
+  [
+   [
+    1,
+    {
+     "evidence_id": "ev-0001",
+     "source": "edge-core",
+     "trace_id": "trace-0001",
+     "observed_at": "2026-01-01T00:00:01Z",
+     "content_digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+     "availability": "available",
+     "execution_state": "would",
+     "coverage": "complete",
+     "payload": {
+      "src": "198.51.100.7",
+      "user": "synthetic-login"
+     }
+    }
+   ],
+   [
+    2,
+    {
+     "evidence_id": "ev-0002",
+     "source": "edge-core",
+     "trace_id": "",
+     "observed_at": "2026-01-01T00:00:02Z",
+     "content_digest": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+     "availability": "available",
+     "execution_state": "would",
+     "coverage": "complete",
+     "payload": {
+      "src": "198.51.100.7",
+      "user": "synthetic-login"
+     }
+    }
+   ],
+   [
+    3,
+    {
+     "evidence_id": "ev-0003",
+     "source": "edge-core",
+     "trace_id": "trace-0003",
+     "observed_at": "2026-01-01T00:00:03Z",
+     "content_digest": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+     "availability": "available",
+     "execution_state": "would",
+     "coverage": "complete",
+     "payload": {
+      "src": "198.51.100.7",
+      "user": "synthetic-login"
+     }
+    }
+   ]
+  ]
+ ],
+ "expect": {
+  "cursor": 1,
+  "candidates": {
+   "ev-0001": "would"
+  },
+  "quarantined": [],
+  "refused": {
+   "offset": 2,
+   "reason": "invalid evidence field: trace_id"
+  },
+  "status": "refused"
+ }
+}
