@@ -196,11 +196,12 @@ any version.
 
 **Claimed.** Nothing, yet. That is the point of this entry.
 
-**Field runs, not attested (2026-12-15).** The probe ran on the 8 GiB pilot:
-three runs under load on distinct boots, highest resident set 87 MiB, every
-record admissible to `core_reserve.validate`. No bundle is signed and the
-campaign validator has not run, and the records carry a stale build commit, so
-the gate stays `unmeasured`. See the
+**Attested campaign, 8 GiB class (2026-12-15).** The probe ran on the 8 GiB
+pilot: three runs under load on distinct boots, bundled and signed by the
+owner. The campaign validator returns `attested`, reserve 87 MiB. The records
+carry a stale build commit, explained in the signed bundle. Field review and
+the owner's acceptance are open, 16 and 32 GiB are unmeasured, and nothing on
+the node reads the number yet. See the
 [run record](evidence/hg05-pilot-8gib-2026-12-15.md).
 
 The gate was written for local model providers (`docs/mio-runtime.md` §3:
