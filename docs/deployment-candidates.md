@@ -112,3 +112,38 @@ threshold is the copy that goes stale.
   ([inventory confidentiality](inventory-confidentiality.md)). An entry
   identifies a machine by the composite identity of
   [support matrix](support-matrix.md) §5, recorded where that document says
+
+## 5. The device under test and a deployable entry
+
+§1 names one machine because the first campaign needs a **device under test**.
+A machine a unit could be issued is a different question, and this document has
+never separated the two. This section separates them.
+
+**Target contract.** No deployable entry exists. None may be added before the
+owner ratifies it with a linked record, on the same terms §1 sets for every
+entry, and nothing here changes what the first campaign needs.
+
+A gate answers what it asked of the machine in the room. Issuing a machine asks
+three things a passing gate does not: who can still supply this configuration,
+for how long, and who repairs it. So an entry offered as deployable MUST carry,
+**in addition to** §2:
+
+| requirement | what §2 leaves open |
+| --- | --- |
+| **new-unit provenance** — the entry names a configuration that can still be ordered, not a second-hand example of one | §2 asks what the machine *is*, never where it came from or whether another can be had |
+| a **supply window stated as a date** — how long that configuration can be ordered | a gate passes on the machine in the room, which may already be out of production |
+| a **component-origin record**, kept where [inventory confidentiality](inventory-confidentiality.md) says identity is kept | §2 constrains the platform, not the provenance of its parts |
+| a named **repair and spare-parts path**, batteries and storage included | §2 requires *serviceable* storage and battery power; it does not ask who services them |
+| environmental and electromagnetic qualification **stated per test method**, each method named with its own result | a grade or an adjective is the kind of claim §4 refuses; a named method with a result is evidence |
+
+A second-hand example of a configuration MAY be the device under test. It MUST
+NOT be the basis of a deployable entry, and a gate it passes carries to no new
+unit of the same name: a machine whose firmware version differs is already a
+different entry (§1).
+
+### What this section does not establish
+
+It adds no row, promotes no state and makes no machine deployable. It names no
+duty any machine is suited to, and does not widen [first light](first-light.md),
+whose target is still the device under test of §1. Whether a deployable entry is
+ever opened is an owner decision with a record of its own.
