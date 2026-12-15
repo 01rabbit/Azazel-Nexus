@@ -199,3 +199,76 @@ def test_staged_install_stops_when_the_legacy_copy_purge_refuses(tmp_path):
     # The install stopped before units and the tmpfiles rule were written.
     assert not list(destdir.rglob("azazel-mio-entryd.service"))
     assert not (destdir / "usr/lib/tmpfiles.d/azazel-nexus-bootstrap.conf").exists()
+
+
+def _staged_install(tmp_path: Path, installer_root: Path, **extra_env: str):
+    destdir = tmp_path / "stage"
+    fake_bin = tmp_path / "bin"
+    fake_bin.mkdir(exist_ok=True)
+    fake_tmpfiles = fake_bin / "systemd-tmpfiles"
+    fake_tmpfiles.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+    fake_tmpfiles.chmod(0o755)
+    env = os.environ.copy()
+    env.pop("AZAZEL_BUILD_COMMIT", None)
+    env.update({
+        "DESTDIR": str(destdir),
+        "PATH": f"{fake_bin}:/usr/sbin:/usr/bin:/bin:/sbin",
+        "PYTHON": _installer_python(),
+        **extra_env,
+    })
+    result = subprocess.run(
+        ["sh", str(installer_root / "packaging" / "install.sh"),
+         "--without-accounts", "--without-service-manager"],
+        env=env, capture_output=True, text=True, timeout=60,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+    return destdir / "usr/share/azazel/build-commit", result
+
+
+def test_the_archive_commit_is_stamped_for_the_probe(tmp_path):
+    """`git archive` fills packaging/build-commit; the installer copies it."""
+    if not Path("/etc/os-release").is_file():
+        pytest.skip("installer requires the host's os-release install profile")
+    installer_root = _copy_installer_tree(tmp_path)
+    commit = "0123456789abcdef" * 2 + "01234567"
+    (installer_root / "packaging" / "build-commit").write_text(commit + "\n")
+
+    stamp, _ = _staged_install(tmp_path, installer_root)
+
+    assert stamp.read_text() == commit + "\n"
+    assert stamp.stat().st_mode & 0o777 == 0o644
+
+
+def test_an_unknown_commit_removes_an_older_stamp(tmp_path):
+    """A checkout (unsubstituted placeholder) never leaves a stale commit."""
+    if not Path("/etc/os-release").is_file():
+        pytest.skip("installer requires the host's os-release install profile")
+    installer_root = _copy_installer_tree(tmp_path)
+    assert (installer_root / "packaging" / "build-commit").read_text().startswith("$Format")
+    stale = tmp_path / "stage/usr/share/azazel/build-commit"
+    stale.parent.mkdir(parents=True)
+    stale.write_text("a" * 40 + "\n")
+
+    stamp, result = _staged_install(tmp_path, installer_root)
+
+    assert not stamp.exists()
+    assert "build commit unknown" in result.stderr
+
+
+def test_the_override_wins_and_a_malformed_value_is_refused(tmp_path):
+    if not Path("/etc/os-release").is_file():
+        pytest.skip("installer requires the host's os-release install profile")
+    installer_root = _copy_installer_tree(tmp_path)
+
+    stamp, _ = _staged_install(tmp_path, installer_root, AZAZEL_BUILD_COMMIT="b" * 64)
+    assert stamp.read_text() == "b" * 64 + "\n"
+
+    stamp, result = _staged_install(tmp_path, installer_root, AZAZEL_BUILD_COMMIT="B" * 40)
+    assert not stamp.exists()
+    assert "build commit unknown" in result.stderr
+
+
+def test_the_placeholder_is_substituted_by_git_archive():
+    assert (PACKAGING / "build-commit").read_text() == "$Format:%H$\n"
+    attributes = (REPO_ROOT / ".gitattributes").read_text().splitlines()
+    assert "packaging/build-commit export-subst" in attributes

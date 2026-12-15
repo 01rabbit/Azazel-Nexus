@@ -1640,6 +1640,24 @@ def _require_root() -> None:
         )
 
 
+def installer_build_commit(manifest: dict) -> dict[str, str]:
+    """The source commit install.sh stamps for the HG-05 probe, or nothing.
+
+    The bundle's source is read from a working tree, not ``git archive``, so
+    the export-subst placeholder is never filled. The signed manifest names
+    the commit; it describes the source only when that tree was clean, and
+    install.sh is given nothing (it then removes any older stamp) otherwise.
+    """
+
+    identity = manifest.get("repository_identity") or {}
+    commit = identity.get("commit", "")
+    if identity.get("worktree_state") != "clean":
+        return {}
+    if len(commit) not in (40, 64) or any(c not in "0123456789abcdef" for c in commit):
+        return {}
+    return {"AZAZEL_BUILD_COMMIT": commit}
+
+
 def install(
     bundle: Path,
     into: Path,
@@ -1689,16 +1707,19 @@ def install(
         raise
     venv_python = venv / "bin" / "python"
     installer = into / "source" / "packaging" / "install.sh"
+    stamp = installer_build_commit(extracted.manifest)
     if not run_installer:
         report["install"]["next"] = [
             f"sudo python3 -I {Path(__file__).resolve()} recheck --tree {into} "
             f"--expect-manifest-sha256 {report['manifest_sha256']}",
-            f"sudo env PYTHON={venv_python} sh {installer}",
+            f"sudo env PYTHON={venv_python} "
+            + "".join(f"{key}={value} " for key, value in stamp.items())
+            + f"sh {installer}",
         ]
         return report
     result = subprocess.run(
         ["/bin/sh", str(installer), *installer_options],
-        env={**_FIXED_ENV, "PYTHON": str(venv_python)},
+        env={**_FIXED_ENV, "PYTHON": str(venv_python), **stamp},
         cwd=str(into / "source"), capture_output=True, text=True, check=False,
     )
     report["installer"] = {

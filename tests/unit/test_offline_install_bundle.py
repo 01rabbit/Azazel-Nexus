@@ -2069,3 +2069,16 @@ def test_the_venv_children_run_at_umask_022_whatever_the_caller_has(tmp_path):
         offline_bundle._run([sys.executable, "-I", "-c", probe, str(tmp_path / "f")])
     finally:
         os.umask(previous)
+
+
+def test_only_a_clean_tree_hands_its_commit_to_the_installer():
+    from tools.offline_bundle import installer_build_commit
+
+    commit = "c" * 40
+    assert installer_build_commit({"repository_identity": {
+        "commit": commit, "worktree_state": "clean"}}) == {"AZAZEL_BUILD_COMMIT": commit}
+    assert installer_build_commit({"repository_identity": {
+        "commit": commit, "worktree_state": "dirty"}}) == {}
+    assert installer_build_commit({"repository_identity": {
+        "commit": "C" * 40, "worktree_state": "clean"}}) == {}
+    assert installer_build_commit({"repository_identity": {"commit": commit}}) == {}
