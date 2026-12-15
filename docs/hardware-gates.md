@@ -195,14 +195,13 @@ any version.
 **Owner issue:** #115 8 GiB pilot; #4 campaign parent; #100 admission consumer; #68 downstream consumer. **Procedure:** [reserve procedure](core-reserve-measurement.md#5-the-procedure) and [campaign validation](hil-evidence-records.md#tools-and-trust).
 
 **Claimed.** For the 8 GiB class only: a Core reserve of 87 MiB, accepted by
-the owner on 2026-12-15. Nothing for 16 or 32 GiB.
+the owner on 2026-12-15.
 
 **Accepted campaign, 8 GiB class (2026-12-15).** The probe ran on the 8 GiB
 pilot: three runs under load on distinct boots, bundled and signed by the
 owner. The campaign validator returns `attested`, reserve 87 MiB, and the owner
 accepted it as the HG-05 result for this class. The records carry a stale build
-commit, explained in the signed bundle. 16 and 32 GiB are unmeasured. Nothing
-on the node reads the number yet: no record is installed where the resource
+commit, explained in the signed bundle. Nothing on the node reads the number yet: no record is installed where the resource
 gate looks, so the refusals below still hold on every node. See the
 [run record](evidence/hg05-pilot-8gib-2026-12-15.md).
 
