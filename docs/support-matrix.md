@@ -141,6 +141,40 @@ verify something.
 Nothing here says any interpreter, distribution or machine has been tested.
 §1 still holds: Nexus supports nothing.
 
+### 3.4 A specification sheet screens; it does not qualify
+
+The machine fielded will not always be the machine tested. A published
+specification -- a vendor datasheet, a catalogue entry, a tender response -- is
+the cheapest way to ask whether a candidate is worth testing at all, and this
+document allows it for exactly that:
+
+| | what it can do | what it cannot do |
+| --- | --- | --- |
+| published specification | **disqualify** a candidate: wrong architecture, below the resource floor of §3.1, unable to provide LUKS2, not UEFI | establish that any row of §3 holds on the machine in hand |
+| per-machine acceptance | establish that the machine behaves as §3 requires | be skipped because the specification already said so |
+
+A specification states what its publisher intends a configuration to be. It is
+not an observation of the unit on the bench, and the gap is widest exactly
+where it matters: §8 holds that qualification is **per system and per firmware
+version**, and no specification sheet states the firmware version of the
+machine in hand. For a second-hand, refurbished or end-of-life unit the
+published configuration and the delivered one routinely differ -- memory
+replaced, an adapter substituted for another of the same family, firmware
+several releases behind.
+
+The three gates that must be run per machine ([hardware gates](hardware-gates.md),
+*What carries to another machine, and what does not*) are the three a
+specification is silent about: whether a driver holds an interface silent,
+whether a driver reports a permanent address, and what a firmware measures
+into its PCRs. A specification that named all three would still be its
+publisher's claim rather than a measurement.
+
+So a screening result may be recorded against a candidate, and it may close
+the question in the negative. It may never appear in an evidence column, and
+it is never a reason to call a machine `supported`. §1 still holds, and
+[deployment candidates](deployment-candidates.md) §4 forbids the claim
+directly.
+
 ## 4. Azazel-Fabric pin discipline
 
 Azazel-Fabric owns every record that crosses a product boundary. Nexus MUST

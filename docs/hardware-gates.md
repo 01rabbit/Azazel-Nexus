@@ -63,6 +63,51 @@ readers; VM results remain development references only.
 | `HG-07` | A real Edge Core package on a real host verifies, answers its health contract and runs | `hardware-unverified` |
 | `HG-08` | TPM2 automatically opens the commissioning volume only for the approved measured boot | `hardware-unverified` |
 
+## What carries to another machine, and what does not
+
+The machine fielded will not always be the machine tested, and two statements
+in this program have to be held at once. This file says the gates are **per
+class, not per machine**. [Support matrix](support-matrix.md) §8 says
+qualification is **per system and per firmware version**. Both are right,
+because they answer different questions:
+
+- a **gate** asks whether the software behaves as claimed on a host of a
+  resource class. What settles it is recorded against the thing it is a
+  property of -- a systemd version, a resource class, a driver, a firmware.
+- **qualification** asks whether one machine in hand may carry traffic. That
+  is answered per system, and the firmware version is part of the answer.
+
+A gate settled on one machine therefore carries to another only as far as the
+thing it was recorded against carries. That thing is named by each gate's own
+*What would settle it*, below, and this table reads it off rather than
+deciding it:
+
+| Gate | Recorded against | A second machine of the same class |
+| --- | --- | --- |
+| `HG-01` | the image and its systemd version -- the register already says the answer is version-specific | inherits it while the image is unchanged |
+| `HG-02` | the image: root-owned unit files and the package-created accounts | inherits it while the image is unchanged |
+| `HG-05` | the resource class -- a reserve is accepted for one class at a time | inherits it within its class |
+| `HG-07` | the image and the Edge Core package installed on it | inherits it while both are unchanged |
+| `HG-03` | **that NIC and that driver** | **does not inherit it** |
+| `HG-04` | **that NIC and that driver** -- *"a property of that driver and that NIC"* | **does not inherit it** |
+| `HG-08` | **that firmware** -- the comparison is against the measurements that firmware takes | **does not inherit it** |
+
+The split is not a judgement about which gates matter. It follows from what
+each gate reads: four read software that the image fixes, and three read
+hardware behaviour that the machine fixes.
+
+**This changes no gate's state.** Every row stays exactly as the register
+above records it, and a gate that carries is inherited for the class, not for
+any machine that has not been commissioned.
+
+**The three that do not carry are the three a specification sheet cannot
+answer.** Whether a driver emits a frame on resume, whether it reports
+`IFLA_PERM_ADDRESS`, and what a firmware measures into its PCRs are not
+published properties. A datasheet can disqualify a candidate and never qualify
+one ([support matrix](support-matrix.md) §3.4). A machine that has not run
+`HG-03`, `HG-04` and `HG-08` carries no traffic, whatever its specification
+says.
+
 ## `HG-01` — installation leaves nothing running
 
 **Owner issue:** #115 pilot; #4 campaign parent. **Procedure:** [installation runbook](hil-runbooks/hg-01.md).
@@ -210,8 +255,9 @@ a *"resource envelope sufficient for the declared memory need, **after the
 Core reserve**"*). Local model inference was removed
 ([ADR-0016](adr/0016-remove-local-model-path.md)), so no provider waits on it
 now; the Mission Pack's resource gate still does, and so will any provider
-the post-first-light design brings back. Deciding it needs a number. Nexus
-does not have one:
+the post-first-light design brings back. Deciding it needs a number the node
+can read. The 8 GiB class has an accepted one -- 87 MiB, above -- which no
+record on any node carries yet; no other class has been measured:
 
 > Whether that class can carry a given workload is decided separately and
 > remains subject to the measured Core reserve, which is not yet measured for
@@ -219,21 +265,27 @@ does not have one:
 > that a capability fits.
 > — `docs/IMPLEMENTATION_SPEC.md` §2.1
 
+That passage was written before the 8 GiB campaign, and what it requires is
+unchanged: a selected profile is never evidence that a capability fits, and
+the reserve the gate reads has to be a measured one that reached the node.
+
 **What CI executed.** `tests/unit/test_cognition.py` asserts that the
 cognition reading's resource reason names this gate in every envelope
 including `standard`, and `tests/unit/test_mission_pack.py` that a Pack is
-refused while the reserve is unmeasured. That is evidence the refusal is
-deliberate and reached. It is not a measurement.
+refused when the node carries no reserve record where the gate looks -- which
+is every node this build runs on. That is evidence the refusal is deliberate
+and reached. It is not a measurement.
 
 Since Nexus#68 the path a measurement would travel is built and driven:
 `core_reserve.py` holds the record schema, the validation and the derivation;
 `az-core-reserve-probe` is the harness; `tools/e2e.py` drives the three states
 (no record, a fixture record, a record shaped like a measurement) end to end.
-**None of that is a measurement either** -- it is the machinery around a
-number that does not exist, and `test_no_measurement_is_committed_anywhere`
-offers every JSON file in the distribution to the reader and fails if one is
-accepted as a measured record. [The measurement
-procedure](core-reserve-measurement.md) is the run that would close this row.
+**None of that is a measurement either** -- it is the machinery a measurement
+travels through, and `test_no_measurement_is_committed_anywhere` offers every
+JSON file in the distribution to the reader and fails if one is accepted as a
+measured record. [The measurement
+procedure](core-reserve-measurement.md) is the run this row waits on for each
+class that has not had it; the 8 GiB class had it on 2026-12-15.
 
 **Why that is not the claim.** The Core reserve is what the node itself needs
 before any optional workload: the arbiter, audit, the lease journal, evidence
@@ -248,24 +300,24 @@ the resource gate, and the cognition reading names this gate in its resource
 reason; the node is `CORE ONLY` in any case, since this build has no AI
 provider. That is
 the required behaviour rather than a defect: the deterministic path continues
-unchanged, and M.I.O. says it is unavailable rather than implying scarcity it
-has not measured.
+unchanged, and M.I.O. says it is unavailable rather than implying a reserve
+the node does not hold.
 
 **What would settle it.** The node running on a generic rugged x86_64 Linux
 PC -- see *What "the target hardware" means here* above -- under load with
 audit, evidence capture and the lease journal active, and the resident set
-that configuration needs measured across the 8, 16 and 32 GB classes -- since
-the reserve is not a single number if it scales with retention and
-concurrency, which `IMPLEMENTATION_SPEC.md` §2.1 says it does.
+that configuration needs measured on the class deployed.
 
-Three classes here, against the *four* — 8, 16, 32 and 64 GB — that
-[capability model](capability-model.md) §2 and [support matrix](support-matrix.md)
-name. That is not a restatement with different numbers, which those documents
-forbid: they are counting different measurements. Performance and retention
-targets are recorded per memory class, and 64 GB is one. The Core reserve is
-keyed by the **selected profile**, and the selector has three floors -- a
-64 GB host selects `standard` exactly as a 32 GB host does, so a fourth
-reserve would be a second record for one profile.
+The reserve is keyed by the **selected profile**, so one run settles the class
+whose profile the host selects and says nothing about another; hosts of
+different memory sizes that select the same profile share that one record. The
+pilot is 8 GiB, selects `core`, and had that run on 2026-12-15.
+
+That is how the program moves: what runs on the pilot is what a later machine
+receives, upgraded from it. A class is measured when there is a machine of it
+to measure, not before -- so no run is owed now on a class this program has no
+machine for, and a production host, when there is one, is settled on arrival
+rather than anticipated here.
 [The measurement procedure](core-reserve-measurement.md) §5 is that run, step
 by step: which subsystems must be active, under what load, how many runs per
 class, and what makes the result admissible.

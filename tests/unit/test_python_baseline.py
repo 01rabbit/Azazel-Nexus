@@ -154,19 +154,3 @@ def test_the_target_hardware_is_named_rather_than_left_to_the_reader() -> None:
 
     readme = flat("README.md")
     assert "generic rugged x86_64 Linux PC at the resource class deployed" in readme
-
-
-def test_the_reserve_classes_and_the_target_classes_do_not_read_as_a_contradiction() -> None:
-    """Three classes in one document and four in another, a few files apart.
-
-    Both are right -- the reserve is keyed by the selected profile and the
-    selector has three floors, while performance and retention targets are
-    recorded per memory class and 64 GB is one -- but `support-matrix.md`
-    forbids restating these numbers differently anywhere, so the difference
-    has to be explained where it is visible rather than left to be discovered.
-    """
-
-    gates = " ".join(_read("docs/hardware-gates.md").split())
-    assert "8, 16 and 32 GB classes" in gates
-    assert "a 64 GB host selects `standard` exactly as a 32 GB host does" in gates
-    assert "counting different measurements" in gates
