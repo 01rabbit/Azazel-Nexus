@@ -250,19 +250,107 @@ def test_no_vendor_or_product_name_appears_outside_the_table(vendor):
     assert vendor.lower() not in _outside_candidate_table().lower(), f"{vendor} was named"
 
 
-@pytest.mark.parametrize("vendor", ["Toughbook", "Panasonic", "CF-20"])
-def test_the_pilot_machine_is_named_in_no_other_document(vendor):
-    """CONTRIBUTING.md allows the name in the candidate table only. A second
-    mention elsewhere is the one a reader finds without the state word."""
+#: Words that stand in a `System` cell without naming a machine. Kept small
+#: and generic on purpose: a list of English qualifiers ages far better than a
+#: list of vendors, which is the failure this derivation exists to avoid.
+_GENERIC_WORDS = frozenset({
+    "amd64", "arm64", "class", "example", "generic", "linux", "machine",
+    "new", "pro", "rugged", "system", "unit", "used", "x86", "x86_64",
+})
 
-    others = [
+#: A token that could be a vendor or a model: a letter, then letters, digits
+#: or hyphens. Two characters or fewer is not a name a reader would find.
+_NAME_TOKEN = re.compile(r"[A-Za-z][A-Za-z0-9-]{2,}")
+
+
+def _machine_names(text: str | None = None) -> set[str]:
+    """The machine names the candidate table actually carries, lower case.
+
+    Read from the `System` cell up to the first `(` or `,`: what follows is
+    the configuration code and the qualifiers, not the name a reader would
+    search for.
+    """
+
+    names: set[str] = set()
+    for cells in _candidate_rows(text):
+        head = re.split(r"[(,]", cells[0], maxsplit=1)[0]
+        names.update(
+            word
+            for word in (m.group(0).lower() for m in _NAME_TOKEN.finditer(head))
+            if word not in _GENERIC_WORDS
+        )
+    return names
+
+
+def _documents_other_than_the_candidate_doc() -> list[Path]:
+    return [
         path
         for path in [*(REPO / "docs").rglob("*.md"), REPO / "README.md", REPO / "CONTRIBUTING.md"]
         if path != DOC
     ]
-    pattern = re.compile(r"\b" + re.escape(vendor.lower()) + r"\b")
-    named = [p.name for p in others if pattern.search(p.read_text(encoding="utf-8").lower())]
-    assert named == [], f"{vendor} appears in {named}"
+
+
+def _documents_naming(name: str) -> list[str]:
+    pattern = re.compile(r"\b" + re.escape(name.lower()) + r"\b")
+    return [
+        path.name
+        for path in _documents_other_than_the_candidate_doc()
+        if pattern.search(path.read_text(encoding="utf-8").lower())
+    ]
+
+
+#: Machines that have held a state in the table. A name stays here after its
+#: row changes: retiring a row is not a reason for the machine it named to
+#: become sayable everywhere else.
+_RATIFIED_BEFORE = ("Toughbook", "Panasonic", "CF-20")
+
+
+@pytest.mark.parametrize("vendor", _RATIFIED_BEFORE)
+def test_the_pilot_machine_is_named_in_no_other_document(vendor):
+    """CONTRIBUTING.md allows the name in the candidate table only. A second
+    mention elsewhere is the one a reader finds without the state word."""
+
+    assert _documents_naming(vendor) == [], f"{vendor} appears in {_documents_naming(vendor)}"
+
+
+def test_every_machine_the_table_names_is_named_in_no_other_document():
+    """The check above is a fixed list, so it protects the machine that was
+    ratified when the list was written and no other.
+
+    The hole that leaves: ratify a different machine and the fixed list still
+    guards the old one. The new machine may then be typed into any other
+    document and nothing fails -- which is the moment this guard is most
+    needed, because a machine is most written about when it is chosen.
+
+    So this one is derived from the table. Whatever the `System` column names
+    is protected everywhere else from the commit that names it, without
+    waiting for anyone to remember a list.
+    """
+
+    names = _machine_names()
+    assert names, "no machine name was derived: the guard below would be vacuous"
+    problems = [
+        f"{name} appears in {naming}"
+        for name, naming in ((n, _documents_naming(n)) for n in sorted(names))
+        if naming
+    ]
+    assert problems == [], "; ".join(problems)
+
+
+@pytest.mark.parametrize("system, expected", [
+    ("Panasonic TOUGHBOOK CF-20 (CF-20E0193VJ), used unit",
+     {"panasonic", "toughbook", "cf-20"}),
+    ("Getac B360 (B360-XYZ), new unit", {"getac", "b360"}),
+    ("Durabook S14I, used unit", {"durabook", "s14i"}),
+    ("Generic rugged PC", set()),
+])
+def test_a_machine_name_is_read_from_the_system_cell(system, expected):
+    """The derivation itself, against cells it has not seen. A derivation that
+    quietly returned nothing would disarm the guard above while still passing.
+    """
+
+    row = GOOD_ROW.replace("| Example machine |", f"| {system} |", 1)
+    assert _machine_names(_doc(row)) == expected
 
 
 @pytest.mark.parametrize("state", STATES)
