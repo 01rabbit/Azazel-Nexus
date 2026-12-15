@@ -25,10 +25,9 @@ its gate-to-issue map below. Its children are
 [#115](https://github.com/01rabbit/Azazel-Nexus/issues/115) (the first **8 GiB**
 pilot: preflight, HG-05, HG-01/02/04 and SO-01 on the same DUT) and
 [#100](https://github.com/01rabbit/Azazel-Nexus/issues/100) (admission after
-reserve and six provider behaviours). Separate class-specific children are
-required for later 16/32 GiB campaigns; their issue numbers are unassigned.
-64 GiB is an additional performance/retention class, not a required initial
-reserve class. An 8 GiB record says nothing about another class.
+reserve and six provider behaviours). A class other than the pilot's gets its
+own child issue when there is a machine of that class to run; none is required
+or assigned now. An 8 GiB record says nothing about another class.
 
 HG-06 and HG-07 are explicit child work of #4; dedicated child issue numbers
 remain to be assigned. HG-03 shares the SO-10 experiment owned by
