@@ -261,18 +261,18 @@ the node does not hold.
 **What would settle it.** The node running on a generic rugged x86_64 Linux
 PC -- see *What "the target hardware" means here* above -- under load with
 audit, evidence capture and the lease journal active, and the resident set
-that configuration needs measured across the 8, 16 and 32 GB classes -- since
-the reserve is not a single number if it scales with retention and
-concurrency, which `IMPLEMENTATION_SPEC.md` §2.1 says it does.
+that configuration needs measured on the class deployed.
 
-Three classes here, against the *four* — 8, 16, 32 and 64 GB — that
-[capability model](capability-model.md) §2 and [support matrix](support-matrix.md)
-name. That is not a restatement with different numbers, which those documents
-forbid: they are counting different measurements. Performance and retention
-targets are recorded per memory class, and 64 GB is one. The Core reserve is
-keyed by the **selected profile**, and the selector has three floors -- a
-64 GB host selects `standard` exactly as a 32 GB host does, so a fourth
-reserve would be a second record for one profile.
+The reserve is keyed by the **selected profile**, so one run settles the class
+whose profile the host selects and says nothing about another; hosts of
+different memory sizes that select the same profile share that one record. The
+pilot is 8 GiB, selects `core`, and had that run on 2026-12-15.
+
+That is how the program moves: what runs on the pilot is what a later machine
+receives, upgraded from it. A class is measured when there is a machine of it
+to measure, not before -- so no run is owed now on a class this program has no
+machine for, and a production host, when there is one, is settled on arrival
+rather than anticipated here.
 [The measurement procedure](core-reserve-measurement.md) §5 is that run, step
 by step: which subsystems must be active, under what load, how many runs per
 class, and what makes the result admissible.
