@@ -63,6 +63,51 @@ readers; VM results remain development references only.
 | `HG-07` | A real Edge Core package on a real host verifies, answers its health contract and runs | `hardware-unverified` |
 | `HG-08` | TPM2 automatically opens the commissioning volume only for the approved measured boot | `hardware-unverified` |
 
+## What carries to another machine, and what does not
+
+The machine fielded will not always be the machine tested, and two statements
+in this program have to be held at once. This file says the gates are **per
+class, not per machine**. [Support matrix](support-matrix.md) §8 says
+qualification is **per system and per firmware version**. Both are right,
+because they answer different questions:
+
+- a **gate** asks whether the software behaves as claimed on a host of a
+  resource class. What settles it is recorded against the thing it is a
+  property of -- a systemd version, a resource class, a driver, a firmware.
+- **qualification** asks whether one machine in hand may carry traffic. That
+  is answered per system, and the firmware version is part of the answer.
+
+A gate settled on one machine therefore carries to another only as far as the
+thing it was recorded against carries. That thing is named by each gate's own
+*What would settle it*, below, and this table reads it off rather than
+deciding it:
+
+| Gate | Recorded against | A second machine of the same class |
+| --- | --- | --- |
+| `HG-01` | the image and its systemd version -- the register already says the answer is version-specific | inherits it while the image is unchanged |
+| `HG-02` | the image: root-owned unit files and the package-created accounts | inherits it while the image is unchanged |
+| `HG-05` | the resource class -- a reserve is accepted for one class at a time | inherits it within its class |
+| `HG-07` | the image and the Edge Core package installed on it | inherits it while both are unchanged |
+| `HG-03` | **that NIC and that driver** | **does not inherit it** |
+| `HG-04` | **that NIC and that driver** -- *"a property of that driver and that NIC"* | **does not inherit it** |
+| `HG-08` | **that firmware** -- the comparison is against the measurements that firmware takes | **does not inherit it** |
+
+The split is not a judgement about which gates matter. It follows from what
+each gate reads: four read software that the image fixes, and three read
+hardware behaviour that the machine fixes.
+
+**This changes no gate's state.** Every row stays exactly as the register
+above records it, and a gate that carries is inherited for the class, not for
+any machine that has not been commissioned.
+
+**The three that do not carry are the three a specification sheet cannot
+answer.** Whether a driver emits a frame on resume, whether it reports
+`IFLA_PERM_ADDRESS`, and what a firmware measures into its PCRs are not
+published properties. A datasheet can disqualify a candidate and never qualify
+one ([support matrix](support-matrix.md) §3.4). A machine that has not run
+`HG-03`, `HG-04` and `HG-08` carries no traffic, whatever its specification
+says.
+
 ## `HG-01` — installation leaves nothing running
 
 **Owner issue:** #115 pilot; #4 campaign parent. **Procedure:** [installation runbook](hil-runbooks/hg-01.md).
@@ -195,14 +240,13 @@ any version.
 **Owner issue:** #115 8 GiB pilot; #4 campaign parent; #100 admission consumer; #68 downstream consumer. **Procedure:** [reserve procedure](core-reserve-measurement.md#5-the-procedure) and [campaign validation](hil-evidence-records.md#tools-and-trust).
 
 **Claimed.** For the 8 GiB class only: a Core reserve of 87 MiB, accepted by
-the owner on 2026-12-15. Nothing for 16 or 32 GiB.
+the owner on 2026-12-15.
 
 **Accepted campaign, 8 GiB class (2026-12-15).** The probe ran on the 8 GiB
 pilot: three runs under load on distinct boots, bundled and signed by the
 owner. The campaign validator returns `attested`, reserve 87 MiB, and the owner
 accepted it as the HG-05 result for this class. The records carry a stale build
-commit, explained in the signed bundle. 16 and 32 GiB are unmeasured. Nothing
-on the node reads the number yet: no record is installed where the resource
+commit, explained in the signed bundle. Nothing on the node reads the number yet: no record is installed where the resource
 gate looks, so the refusals below still hold on every node. See the
 [run record](evidence/hg05-pilot-8gib-2026-12-15.md).
 
