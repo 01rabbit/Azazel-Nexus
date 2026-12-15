@@ -271,9 +271,12 @@ refuses before sampling on a host whose observation is not the
 deployment-baseline profile, and the validator refuses a v1-v3 record as
 `ARCHITECTURE_UNKNOWN` and a v4 lab-profile record as
 `LAB_PROFILE_NOT_FOR_PRODUCTION`. These are host observations, not
-attestation. Provision the full source
-commit used to build the installed distributions in the root-owned file
-`/usr/share/azazel/build-commit` during installation. Missing build identity or
+attestation. `packaging/install.sh` writes the full source commit to the
+root-owned file `/usr/share/azazel/build-commit`: from `packaging/build-commit`,
+which `git archive` fills (export-subst), or from `AZAZEL_BUILD_COMMIT`, which
+the offline bundle installer sets from its signed manifest when the bundle was
+built from a clean tree. A tree that names no full commit removes an older
+stamp instead of leaving a wrong one. Missing build identity or
 commissioning key refuses the run. Raw boot ID and machine ID are never
 included. Boot/build identity is checked again after sampling.
 
