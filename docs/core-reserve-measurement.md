@@ -127,8 +127,9 @@ the samples is a measurement of a shorter run that does not say so.
    be doing their work, not merely running.
 4. Run `az-core-reserve-probe`. It samples 60 times at 10-second intervals, so
    a run spans roughly ten minutes.
-5. Repeat on each memory class the product supports (8, 16 and 32 GB). A
-   record is per class and one class's record says nothing about another's.
+5. Measure the class in hand. A record is per class and one class's record
+   says nothing about another's, so a class the program has no machine for is
+   measured when a machine of it arrives, not before.
 6. Repeat each class at least three times, on separate boots. A single run
    observes one boot's fragmentation and one set of transient allocations.
    Take the **highest** reserve across the runs of a class, by the policy in
