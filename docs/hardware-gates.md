@@ -86,7 +86,7 @@ deciding it:
 | --- | --- | --- |
 | `HG-01` | the image and its systemd version -- the register already says the answer is version-specific | inherits it while the image is unchanged |
 | `HG-02` | the image: root-owned unit files and the package-created accounts | inherits it while the image is unchanged |
-| `HG-05` | the resource class, across the 8, 16 and 32 GB classes | inherits it within its class |
+| `HG-05` | the resource class -- a reserve is accepted for one class at a time | inherits it within its class |
 | `HG-07` | the image and the Edge Core package installed on it | inherits it while both are unchanged |
 | `HG-03` | **that NIC and that driver** | **does not inherit it** |
 | `HG-04` | **that NIC and that driver** -- *"a property of that driver and that NIC"* | **does not inherit it** |
@@ -96,9 +96,9 @@ The split is not a judgement about which gates matter. It follows from what
 each gate reads: four read software that the image fixes, and three read
 hardware behaviour that the machine fixes.
 
-**This changes no gate's state.** Every row stays `hardware-unverified` or
-`unmeasured` until it is run, and a gate that carries is inherited for the
-class, not for any machine that has not been commissioned.
+**This changes no gate's state.** Every row stays exactly as the register
+above records it, and a gate that carries is inherited for the class, not for
+any machine that has not been commissioned.
 
 **The three that do not carry are the three a specification sheet cannot
 answer.** Whether a driver emits a frame on resume, whether it reports
