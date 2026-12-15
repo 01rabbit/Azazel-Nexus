@@ -1,0 +1,213 @@
+# AGENTS.md rule inventory
+
+## 概要（日本語）
+
+ルート `AGENTS.md` にある規則を一つずつ取り出し、根拠 ADR、適用範囲、**現在それを
+拒否している機構**、再構成後の移動先を記録した追跡表。[#626](https://github.com/01rabbit/Azazel-Nexus/issues/626)
+B の最初の項目にあたる。再構成そのものはこの表が揃ってから行う。検査の列は調べた
+結果であって希望ではない。`なし` と書いてある行は、文章しか規則を支えていない。
+
+## What this is
+
+Root [`AGENTS.md`](../../AGENTS.md) is 276 lines, and 191 of them — 69% — are
+the record of what was removed. The restructure in #626 B wants that weight
+moved out of the file an agent always reads. Moving a rule out of the root file
+changes it from *always in context* to *read if the agent thinks to look*, so
+before anything moves, every rule needs to be written down with what actually
+holds it in place.
+
+This file is that list. One row per rule, in the order the rules appear in
+`AGENTS.md`.
+
+**The `Enforced by` column is the point.** A rule backed by a check that refuses
+a violation can move anywhere; the check travels with the code. A rule backed by
+prose alone is held only by an agent reading the sentence, so moving it out of
+the root file weakens it. Those rows are marked `なし (prose only)` and they are
+the ones the restructure must not move without first giving them an enforcement
+or accepting the loss in writing.
+
+The column names real artifacts. `tests/unit/test_agents_rule_inventory.py`
+reads this file and fails if a named artifact does not exist, or if a section of
+`AGENTS.md` has no row here.
+
+### How a check was credited
+
+A test that merely mentions a forbidden word is not a check. `local_cognition`
+appears in no test file at all, yet it is enforced: `capability.py` declares
+`RETIRED_CAPABILITIES` and `test_retired_vocabulary.py` reads that declaration
+with `ast` and refuses any live vocabulary that gains the word. A grep over
+`tests/` reports the opposite of the truth in both directions. Each row below
+was credited only after finding the mechanism that refuses the violation.
+
+### Destinations
+
+| Key | Destination | What belongs there |
+| --- | --- | --- |
+| `ROOT` | `AGENTS.md` | the current goal, the absolute prohibitions, how to start and stop work, and links to the canon |
+| `AUTH` | `docs/architecture/authority-boundaries.md` | Edge / Nexus / M.I.O. / Fabric responsibilities, authority and its exceptions |
+| `RET` | `docs/development/retired-capabilities.md` | what was removed, what refuses its return, residue handling, re-introduction conditions |
+| `FLOW` | `docs/development/agent-workflow.md` | work selection, coordination, PR, tests and evidence, stop conditions |
+| `EXIST` | an existing canonical document | reuse; do not write a second roadmap |
+
+## The rules
+
+### `AGENTS.md` preamble and first light
+
+| ID | Rule | Basis | Scope | Enforced by | Destination |
+| --- | --- | --- | --- | --- | --- |
+| R-01 | This file wins over an older document in `docs/`; fix the document or say so in the PR | — | every document | なし (prose only) | `ROOT` |
+| R-02 | Development is narrowed to first light; work the goal does not need is out of scope | #478 | every change | なし (prose only) | `ROOT` + `EXIST` ([first-light.md](../first-light.md)) |
+| R-03 | Azazel #83 audit and the selective adoption gate close before formal hardware testing | owner | hardware testing | なし (prose only) | `EXIST` ([first-light-preparation.md](../first-light-preparation.md)) |
+| R-04 | ADR-0015 is direction only: it does not widen first light, does not lift the removal rules, and each part needs its own design ADR before code | [ADR-0015](../adr/0015-after-first-light-linked-loop.md) | every change | なし (prose only) | `ROOT` |
+| R-05 | Issues closed `deferred-after-first-light` are not reopened or reimplemented without an explicit owner request | owner | work selection | なし (prose only) | `ROOT` |
+
+### Execution handoff and work selection
+
+| ID | Rule | Basis | Scope | Enforced by | Destination |
+| --- | --- | --- | --- | --- | --- |
+| R-06 | Read the Temporal Advantage execution handoff before selecting work | — | work selection | なし (prose only) | `FLOW` |
+| R-07 | #511 commissioned gateway correction precedes first light; a passive-only run is not gateway acceptance | #511 | gateway work | なし (prose only) | `EXIST` ([temporal-advantage-handoff.md](../temporal-advantage-handoff.md)) |
+| R-08 | No new runtime, and no removal-rule exception, before the corresponding approved ADR and its prerequisites | — | every change | なし (prose only) | `ROOT` |
+| R-09 | Read the default branch, AGENTS/CONTRIBUTING, accepted ADRs, the issue and its comments, dependencies and overlapping open PRs before editing | — | every change | なし (prose only) | `FLOW` |
+| R-10 | Record base SHA, issue, owner, scoped files, intended outcome, prerequisites, tests, stop conditions and expected evidence | — | every PR | なし (prose only) | `FLOW` |
+| R-11 | Claim a distinct work slice; coordinate when another worker owns overlapping files | — | every PR | なし (prose only) | `FLOW` |
+| R-12 | An issue is not blanket permission to bypass an accepted ADR or to deploy on hardware | — | every change | なし (prose only) | `ROOT` |
+| R-13 | Where contracts disagree, record the conflict and seek the owning decision; never silently choose a weaker interpretation | — | every change | なし (prose only) | `ROOT` |
+| R-14 | One bounded purpose per branch and PR | — | every PR | なし (prose only) | `FLOW` |
+| R-15 | Run focused and regression tests, compare failures to baseline, record exact commands, results, skipped cases, evidence paths and blockers | — | every PR | なし (prose only) | `FLOW` |
+| R-16 | A draft or green CI is not proof of hardware or efficacy | [hardware-gates.md](../hardware-gates.md) | every claim | partial — [`test_core_lite_integration.py`](../../tests/unit/test_core_lite_integration.py) states it as a test and pins the register's `hardware-unverified` / `unmeasured` words | `ROOT` |
+| R-17 | Never fabricate measurements, skip gates, disclose hardware identifiers, modify protected branch settings, merge without the required approval, or perform physical or production actions without explicit authorization | owner | absolute | partial — only the hardware-identifier clause has a check, and only over one document (see R-58) | `ROOT` |
+
+### The rule that is never traded
+
+| ID | Rule | Basis | Scope | Enforced by | Destination |
+| --- | --- | --- | --- | --- | --- |
+| R-18 | Edge's deterministic arbiter is the only security decision and enforcement authority; Nexus observes, records, explains and shows, and never becomes a fallback authority when Edge is degraded or absent | [CONTRIBUTING](../../CONTRIBUTING.md) | absolute | partial — the product has no Nexus-side decision path to refuse; the boundary is held by [`fabric_boundary`](../../src/azazel_nexus/fabric_boundary.py) and by the absence of an arbiter, not by a check that names this rule | `ROOT` |
+| R-19 | `CORE`, `LITE` and `FULL` are capability states, not authority levels | — | capability model | [`capability.py`](../../src/azazel_nexus/capability.py) `CORE_CAPABILITIES` and `_CAPABILITY_SOURCE`, pinned by [`test_retired_vocabulary.py`](../../tests/unit/test_retired_vocabulary.py) | `AUTH` |
+| R-20 | The one authority exception: a bandwidth limit an operator set for a user role. Nexus never sets or changes it, never derives it from an alert, and it never stands in for Edge. Add no other | [ADR-0028](../adr/0028-operator-console-operations.md) | absolute | partial — [`test_opsd_netroles.py`](../../tests/unit/test_opsd_netroles.py) holds the operations service's shape; "add no other" is prose | `ROOT` |
+
+### Removed: Deception (2026-12-02)
+
+| ID | Rule | Basis | Scope | Enforced by | Destination |
+| --- | --- | --- | --- | --- | --- |
+| R-21 | No decoy, deception, exposure-tier or redirect code, units, accounts or documents, except the Edge-directed decoy of ADR-0029; anything beyond it needs its own ADR | [ADR-0012](../adr/0012-remove-deception.md), [ADR-0029](../adr/0029-edge-directed-decoy.md) | source and units | partial — [`test_decoy.py`](../../tests/unit/test_decoy.py) and [`retired_residue.py`](../../runtime/src/azazel_nexus_runtime/retired_residue.py) `DECEPTION` hold the unit and host shape; **the exposure tier has no check** (the identifier appears nowhere in source or tests) | `RET` |
+| R-22 | No unit holds `CAP_SYS_ADMIN`, runs as root beyond the activation controller, or names an AppArmor profile | [ADR-0012](../adr/0012-remove-deception.md) | absolute | [`hardening.py`](../../runtime/src/azazel_nexus_runtime/hardening.py) `ServiceProfile` raises on each; `AppArmorProfile` is a forbidden key; [`test_runtime_hardening.py`](../../tests/unit/test_runtime_hardening.py) | `ROOT` |
+| R-23 | `azazel-recommission@.service` is the one other root unit, under ADR-0031 D2's fixed constraints; add no third | [ADR-0031](../adr/0031-console-recommissioning-signing.md) | absolute | `ServiceProfile` pins it whole and refuses every other root unit; [`test_recommission_helper.py`](../../tests/unit/test_recommission_helper.py) | `ROOT` |
+| R-24 | Passages in older documents that still describe Deception, remote inference or local model inference as a target are retired, not pending work | [ADR-0012](../adr/0012-remove-deception.md) | documents | なし (prose only) | `RET` |
+| R-25 | Edge may report a redirect decision or a decoy port; Nexus shows them as "Edge would …" and acts on nothing | [ADR-0029](../adr/0029-edge-directed-decoy.md) | display | [`test_decoy.py`](../../tests/unit/test_decoy.py) | `AUTH` |
+| R-26 | The removed code lives on `archive/pre-first-light` at `2c4fd61`; do not restore it to `main` without a new owner decision | [ADR-0012](../adr/0012-remove-deception.md) | source | なし (prose only) | `RET` |
+| R-27 | Deception residue on an older host is refused by `install.sh` and reported `retired_deception`; the operator retires it by hand. Neither may remove residue automatically, and the decoy's evidence and refusal logs are never deleted | [ADR-0012](../adr/0012-remove-deception.md) | hosts | [`install.sh`](../../packaging/install.sh), [`retired_residue.py`](../../runtime/src/azazel_nexus_runtime/retired_residue.py) `DECEPTION`, [`test_retired_residue.py`](../../tests/unit/test_retired_residue.py) | `RET` |
+
+### Removed: Knowledge Context full node (2026-12-02)
+
+| ID | Rule | Basis | Scope | Enforced by | Destination |
+| --- | --- | --- | --- | --- | --- |
+| R-28 | No full-node Context client, broker, egress path, observation verb or clock contract, and no unit or verb that stops a unit | [ADR-0013](../adr/0013-remove-knowledge-context.md) | source and units | [`retired_residue.py`](../../runtime/src/azazel_nexus_runtime/retired_residue.py) `KNOWLEDGE_CONTEXT`, [`test_activation_policy.py`](../../tests/unit/test_activation_policy.py), [`test_stage_runtime_entrypoints.py`](../../tests/unit/test_stage_runtime_entrypoints.py) | `RET` |
+| R-29 | Exception: the operator console's service restart, for a fixed list of Azazel units, through the operations service; the controller still stops nothing | [ADR-0028](../adr/0028-operator-console-operations.md) | units | [`test_opsd.py`](../../tests/unit/test_opsd.py) | `RET` |
+| R-30 | Exception: `azops` may ask login1 to reboot under ADR-0031 D3's conditions; it never starts or stops the activation controller | [ADR-0031](../adr/0031-console-recommissioning-signing.md) | units | [`test_recommission_helper.py`](../../tests/unit/test_recommission_helper.py) | `RET` |
+| R-31 | Approval retirement is the main activation pass's job, not a separate root unit's; keep it there | [ADR-0013](../adr/0013-remove-knowledge-context.md) | units | `ServiceProfile` refuses another root unit (R-22, R-23) | `RET` |
+| R-32 | The PR2b readers and displays are gone; an older build's records are accepted and not shown; do not add a display back, and never delete or rewrite those records | [ADR-0013](../adr/0013-remove-knowledge-context.md) | readers | [`test_pre_pr2b_records.py`](../../tests/unit/test_pre_pr2b_records.py) | `RET` |
+| R-33 | Knowledge Context residue is refused by `install.sh` and `retired_knowledge_context`, retired by hand, never automatically; the broker's and observation service's ledgers are never deleted | [ADR-0013](../adr/0013-remove-knowledge-context.md) | hosts | [`install.sh`](../../packaging/install.sh), `retired_residue.py` `KNOWLEDGE_CONTEXT`, [`test_retired_residue.py`](../../tests/unit/test_retired_residue.py) | `RET` |
+
+### Removed: remote inference (2026-12-02)
+
+| ID | Rule | Basis | Scope | Enforced by | Destination |
+| --- | --- | --- | --- | --- | --- |
+| R-34 | No remote inference transport, egress path for inference, opt-in verb or consent store | [ADR-0014](../adr/0014-remove-remote-inference.md) | source and units | `retired_residue.py` `REMOTE_INFERENCE`, [`test_runtime_hardening.py`](../../tests/unit/test_runtime_hardening.py) | `RET` |
+| R-35 | No remote route, candidate, capability, trust or topology dimension, and no remote line in status or the UI | [ADR-0014](../adr/0014-remove-remote-inference.md) | source | [`test_retired_vocabulary.py`](../../tests/unit/test_retired_vocabulary.py) over `routing.RETIRED_ROUTE_WORDS`, `capability.RETIRED_CAPABILITIES`, `mio_status.RETIRED_TOPOLOGY_REASONS`; [`test_routing.py`](../../tests/unit/test_routing.py) | `RET` |
+| R-36 | An older build's capability records and operator snapshot are accepted and not shown; `mio_status.read_reasons` drops those dimensions; never delete or rewrite them | [ADR-0014](../adr/0014-remove-remote-inference.md) | readers | [`test_pre_pr3b_records.py`](../../tests/unit/test_pre_pr3b_records.py) | `RET` |
+| R-37 | The SO-06 case `remote_path_unreachable` keeps its key and faults `mio.advise`; since ADR-0016 it costs no capability; the rename is tracked in #488 | [ADR-0016](../adr/0016-remove-local-model-path.md) | service objectives | [`test_service_objectives_records.py`](../../tests/unit/test_service_objectives_records.py) | `RET` |
+| R-38 | An older build's opt-in records are accepted and not shown; entryd verifies the rows with the chain and never reads the store; never delete or rewrite them | [ADR-0014](../adr/0014-remove-remote-inference.md) | readers | [`test_pre_pr3b_records.py`](../../tests/unit/test_pre_pr3b_records.py), [`test_mio_entryd.py`](../../tests/unit/test_mio_entryd.py) | `RET` |
+| R-39 | Remote transport residue is refused by `install.sh` and `retired_remote_inference`, never automatically | [ADR-0014](../adr/0014-remove-remote-inference.md) | hosts | [`install.sh`](../../packaging/install.sh), `retired_residue.py` `REMOTE_INFERENCE`, [`test_retired_residue.py`](../../tests/unit/test_retired_residue.py) | `RET` |
+
+### Removed: the local model path (2026-12-03)
+
+| ID | Rule | Basis | Scope | Enforced by | Destination |
+| --- | --- | --- | --- | --- | --- |
+| R-40 | No model fetcher, model store, model admission, model host, AI route or slow lane; no unit is allowed an internet address family, and no unit has a privileged `ExecStartPre` | [ADR-0016](../adr/0016-remove-local-model-path.md) | source and units | `ServiceProfile` raises on an internet family outside the ADR-0030 pin; `retired_residue.py` `MODEL_PATH`; [`test_runtime_hardening.py`](../../tests/unit/test_runtime_hardening.py) | `RET` |
+| R-41 | The entry service runs the model-free fast assessment in its own process and contacts no provider; its availability record is the fixed word `local_unavailable` | [ADR-0016](../adr/0016-remove-local-model-path.md) | source | [`test_retired_vocabulary.py`](../../tests/unit/test_retired_vocabulary.py) over `local_advisory.RETIRED_FAST_ASSISTANCE_KEYS`; [`test_mio_entryd.py`](../../tests/unit/test_mio_entryd.py) | `RET` |
+| R-42 | The status read model is `status-view/4` and the operator view `operator-view/3`; readers refuse earlier versions | [ADR-0007](../adr/0007-ui-read-leaves.md) D6 | readers | [`test_pr4_versions.py`](../../tests/unit/test_pr4_versions.py), [`test_ui_read_leaves.py`](../../tests/unit/test_ui_read_leaves.py) | `RET` |
+| R-43 | An older build's local-route and AI-attempt records are accepted and not shown; locald's ledger, the fetcher's refusal records and the explainer's generation results are evidence, not residue | [ADR-0016](../adr/0016-remove-local-model-path.md) | readers | [`test_pre_pr4_records.py`](../../tests/unit/test_pre_pr4_records.py) | `RET` |
+| R-44 | Local model path residue is refused by `install.sh` and `retired_model_path`, never automatically | [ADR-0016](../adr/0016-remove-local-model-path.md) | hosts | [`install.sh`](../../packaging/install.sh), `retired_residue.py` `MODEL_PATH`, [`test_retired_residue.py`](../../tests/unit/test_retired_residue.py) | `RET` |
+| R-45 | M.I.O. advice is designed anew after first light; do not restore the removed code for it | [ADR-0015](../adr/0015-after-first-light-linked-loop.md) | source | `retired_residue.py` `MODEL_PATH` refuses the old names; the rest is prose | `RET` |
+
+### The ADR-0030 exceptions for M.I.O. advice
+
+| ID | Rule | Basis | Scope | Enforced by | Destination |
+| --- | --- | --- | --- | --- | --- |
+| R-46 | `azazel-mio-advised.service` is advice-only, `authority: none`, writes only its own ledger, and is the one unit with an internet address family: `AF_INET` only, towards `127.0.0.1`, pinned by name with `IPAddressAllow=localhost`; never a member of `azazel-operator` | [ADR-0030](../adr/0030-linked-loop-fabric-protocol-mio-advice.md) | units | `ServiceProfile` pins the unit whole and raises on any other shape; [`test_runtime_hardening.py`](../../tests/unit/test_runtime_hardening.py), [`test_mio_advice.py`](../../tests/unit/test_mio_advice.py) | `ROOT` (the `AF_INET` pin) + `RET` |
+| R-47 | `azazel-mio-modeld.service` is the only model host the ADR allows; it is not built yet and is not granted on the pilot until HG-05 is measured | [ADR-0030](../adr/0030-linked-loop-fabric-protocol-mio-advice.md) slice 3 | units | なし (prose only) — the unit does not exist, so there is nothing to refuse yet | `RET` |
+| R-48 | Still removed: the model fetcher, a model store with import and admission, `Route.LOCAL`, the explainer's slow lane, `local_cognition`, `AF_INET6` for any unit, an external model route, and every name the residue check refuses. Both units are governed and off by default; neither runs during first light or HG-05 | [ADR-0030](../adr/0030-linked-loop-fabric-protocol-mio-advice.md) | source and units | [`test_retired_vocabulary.py`](../../tests/unit/test_retired_vocabulary.py), `ServiceProfile` (`AF_INET6`, governed grant), `retired_residue.py` `MODEL_PATH` | `RET` |
+| R-49 | The linked loop's records are Fabric records admitted by `loop_protocol` through `fabric_boundary`; unknown classes and versions are refused, and no destination is an Edge path | [ADR-0030](../adr/0030-linked-loop-fabric-protocol-mio-advice.md) | records | [`fabric_boundary.py`](../../src/azazel_nexus/fabric_boundary.py), [`test_mio_advice.py`](../../tests/unit/test_mio_advice.py) | `AUTH` |
+
+### Being removed next
+
+| ID | Rule | Basis | Scope | Enforced by | Destination |
+| --- | --- | --- | --- | --- | --- |
+| R-50 | Do not add features to the external integration broker, and do not make first-light work depend on it | owner | source | なし (prose only) — no check distinguishes an added feature from an existing one | `RET` |
+| R-51 | Knowledge Lite and the model-free M.I.O. path stay: they are part of the first-light loop | #67 | source | [`test_core_lite_integration.py`](../../tests/unit/test_core_lite_integration.py) | `RET` |
+
+### Working in this repository
+
+| ID | Rule | Basis | Scope | Enforced by | Destination |
+| --- | --- | --- | --- | --- | --- |
+| R-52 | The test command is `PYTHONPATH=src:runtime/src:tests/unit:. python3 -m pytest -q -p no:cacheprovider` | — | every PR | なし (prose only) | `FLOW` |
+| R-53 | Some tests need a real Debian host, systemd, `dbus_next` or a reviewed install profile and fail in a plain container; compare against `main` before calling a failure yours | — | every PR | なし (prose only) | `FLOW` |
+| R-54 | Units are rendered, not hand-edited: change `hardening.py` and run `tools/render_units.py` | — | units | [`render_units.py`](../../tools/render_units.py) is the only writer; `ServiceProfile` validates what it renders | `FLOW` |
+| R-55 | The status read model is pinned by golden text and by `tests/vectors/digests.json`; regenerate both, add a `history` entry with the reason, and never edit an old history entry | [ADR-0007](../adr/0007-ui-read-leaves.md) | status model | [`test_status_view.py`](../../tests/unit/test_status_view.py) and the golden fixtures under `tests/fixtures/status-view/`; the "never edit an old history entry" clause is prose | `FLOW` |
+| R-56 | Run `python3 tools/check_docs_links.py` for documents | — | documents | [`check_docs_links.py`](../../tools/check_docs_links.py), run in CI as *Internal documentation links* | `FLOW` |
+| R-57 | Use the status vocabulary strictly; nothing has run on the target hardware, so do not write as if it had | [hardware-gates.md](../hardware-gates.md) | documents | partial — [`test_readme_status.py`](../../tests/unit/test_readme_status.py) and [`test_packaging.py`](../../tests/unit/test_packaging.py) pin the words in the documents they cover; **no check reads an arbitrary new document** | `ROOT` |
+| R-58 | Never put a machine's serial number, MAC address, TPM identity or asset ID in a document, a test fixture, a commit message or a pull request | owner | absolute | partial — [`test_inventory_confidentiality_doc.py`](../../tests/unit/test_inventory_confidentiality_doc.py) covers one document, and [`test_deployment_candidates_doc.py`](../../tests/unit/test_deployment_candidates_doc.py) holds the machine-name boundary; **no check reads an arbitrary document, fixture, commit message or PR body** | `ROOT` |
+| R-59 | Every rule in `AGENTS.md` has a row in this inventory, recording what refuses a violation of it | [#626](https://github.com/01rabbit/Azazel-Nexus/issues/626) | this file | [`test_agents_rule_inventory.py`](../../tests/unit/test_agents_rule_inventory.py) — the one rule here that is fully machine-held, by construction | `ROOT` |
+
+## What the inventory found
+
+**Twenty-one of the fifty-nine rules are held by prose alone, and seven more
+only partly** — twenty-eight in all. That is the number the restructure has to
+reckon with, because those are exactly the rules that moving out of the root
+file would weaken.
+
+Four of the partly-held ones are absolute prohibitions:
+
+- **R-17** — the six nevers (fabricate a measurement, skip a gate, disclose a
+  hardware identifier, modify branch protection, merge without approval, act on
+  hardware without authorization). Only the hardware-identifier clause has any
+  check at all.
+- **R-57** — the status vocabulary. A new document may say anything; no check
+  reads one it does not already know by name.
+- **R-58** — hardware identifiers. Covered for one document, not for an
+  arbitrary document, fixture, commit message or pull request body.
+- **R-21's exposure tier** — the identifier appears nowhere in source or tests,
+  so nothing refuses its return. Every other Deception name is refused by
+  `retired_residue` or `ServiceProfile`; this one is not.
+
+By contrast, the removal rules are the best-held part of the file. `R-22`,
+`R-23`, `R-28`, `R-34`, `R-35`, `R-40`, `R-46` and `R-48` are each refused by a
+mechanism, not by a sentence — which is why #626's section C was proposed before
+section B, and why the 191 lines of removal history are the easiest part to move.
+
+### The order this suggests
+
+1. Close the four gaps above, or write down that they stay open and why.
+2. Move `RET` and `FLOW` rows out. They are either machine-held or procedural;
+   neither loses force by moving.
+3. Move `AUTH` rows out, keeping the authority sentence itself in the root file.
+4. Leave every `ROOT` row where it is.
+
+The root file after that is its current lines 1–56 plus the `ROOT` rows named
+here, which is within the 100–150 line target #626 B sets, without deleting a
+single prohibition to get there.
+
+## Keeping this file honest
+
+[`tests/unit/test_agents_rule_inventory.py`](../../tests/unit/test_agents_rule_inventory.py)
+reads this file and fails when:
+
+- a rule ID is missing, duplicated or out of order;
+- a row names a file that does not exist;
+- a heading in `AGENTS.md` has no rules recorded under it here;
+- a row claims an enforcement artifact that is not on disk.
+
+It cannot check that a rule's description still matches the sentence in
+`AGENTS.md`. That stays a reviewer's job, which is why the table quotes the rule
+rather than paraphrasing it loosely.
