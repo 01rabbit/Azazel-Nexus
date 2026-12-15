@@ -196,6 +196,13 @@ any version.
 
 **Claimed.** Nothing, yet. That is the point of this entry.
 
+**Field runs, not attested (2026-12-15).** The probe ran on the 8 GiB pilot:
+three runs under load on distinct boots, highest resident set 87 MiB, every
+record admissible to `core_reserve.validate`. No bundle is signed and the
+campaign validator has not run, and the records carry a stale build commit, so
+the gate stays `unmeasured`. See the
+[run record](evidence/hg05-pilot-8gib-2026-12-15.md).
+
 The gate was written for local model providers (`docs/mio-runtime.md` §3:
 a *"resource envelope sufficient for the declared memory need, **after the
 Core reserve**"*). Local model inference was removed
