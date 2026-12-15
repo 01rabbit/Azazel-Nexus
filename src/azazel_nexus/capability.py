@@ -67,6 +67,14 @@ CORE_CAPABILITIES = frozenset(
     }
 )
 
+#: The cognition capabilities this build does not have. The remote route left
+#: with ADR-0014 (PR3b) and the local model path with ADR-0016, so neither is
+#: a capability any node could hold, and neither may enter the set above or
+#: the map below. Declared rather than only described, so that the guard over
+#: the retired vocabularies reads it rather than taking a comment on trust
+#: (`tests/unit/test_retired_vocabulary.py`).
+RETIRED_CAPABILITIES = frozenset({"remote_cognition", "local_cognition"})
+
 #: Which components each non-core capability depends on; losing any one of
 #: them removes it. A capability absent from this map is a core capability
 #: and cannot be subtracted here.
