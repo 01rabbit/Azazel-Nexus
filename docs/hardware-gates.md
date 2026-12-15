@@ -210,8 +210,9 @@ a *"resource envelope sufficient for the declared memory need, **after the
 Core reserve**"*). Local model inference was removed
 ([ADR-0016](adr/0016-remove-local-model-path.md)), so no provider waits on it
 now; the Mission Pack's resource gate still does, and so will any provider
-the post-first-light design brings back. Deciding it needs a number. Nexus
-does not have one:
+the post-first-light design brings back. Deciding it needs a number the node
+can read. The 8 GiB class has an accepted one -- 87 MiB, above -- which no
+record on any node carries yet; no other class has been measured:
 
 > Whether that class can carry a given workload is decided separately and
 > remains subject to the measured Core reserve, which is not yet measured for
@@ -219,21 +220,27 @@ does not have one:
 > that a capability fits.
 > — `docs/IMPLEMENTATION_SPEC.md` §2.1
 
+That passage was written before the 8 GiB campaign, and what it requires is
+unchanged: a selected profile is never evidence that a capability fits, and
+the reserve the gate reads has to be a measured one that reached the node.
+
 **What CI executed.** `tests/unit/test_cognition.py` asserts that the
 cognition reading's resource reason names this gate in every envelope
 including `standard`, and `tests/unit/test_mission_pack.py` that a Pack is
-refused while the reserve is unmeasured. That is evidence the refusal is
-deliberate and reached. It is not a measurement.
+refused when the node carries no reserve record where the gate looks -- which
+is every node this build runs on. That is evidence the refusal is deliberate
+and reached. It is not a measurement.
 
 Since Nexus#68 the path a measurement would travel is built and driven:
 `core_reserve.py` holds the record schema, the validation and the derivation;
 `az-core-reserve-probe` is the harness; `tools/e2e.py` drives the three states
 (no record, a fixture record, a record shaped like a measurement) end to end.
-**None of that is a measurement either** -- it is the machinery around a
-number that does not exist, and `test_no_measurement_is_committed_anywhere`
-offers every JSON file in the distribution to the reader and fails if one is
-accepted as a measured record. [The measurement
-procedure](core-reserve-measurement.md) is the run that would close this row.
+**None of that is a measurement either** -- it is the machinery a measurement
+travels through, and `test_no_measurement_is_committed_anywhere` offers every
+JSON file in the distribution to the reader and fails if one is accepted as a
+measured record. [The measurement
+procedure](core-reserve-measurement.md) is the run this row waits on for each
+class that has not had it; the 8 GiB class had it on 2026-12-15.
 
 **Why that is not the claim.** The Core reserve is what the node itself needs
 before any optional workload: the arbiter, audit, the lease journal, evidence
@@ -248,8 +255,8 @@ the resource gate, and the cognition reading names this gate in its resource
 reason; the node is `CORE ONLY` in any case, since this build has no AI
 provider. That is
 the required behaviour rather than a defect: the deterministic path continues
-unchanged, and M.I.O. says it is unavailable rather than implying scarcity it
-has not measured.
+unchanged, and M.I.O. says it is unavailable rather than implying a reserve
+the node does not hold.
 
 **What would settle it.** The node running on a generic rugged x86_64 Linux
 PC -- see *What "the target hardware" means here* above -- under load with
