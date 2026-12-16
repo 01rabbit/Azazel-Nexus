@@ -30,13 +30,20 @@ without an explicit request from the owner.
 
 ## Execution handoff and post-first-light target
 
-Read [Temporal Advantage execution handoff](docs/temporal-advantage-handoff.md) before selecting work. It maps the active issues, dependencies, parallel design-only work, evidence, and PR handoff. Slow the adversary, accelerate the defender, preserve the mission; do not add features merely for breadth. #511 is the commissioned gateway correction prerequisite to First Light; a passive-only run is not gateway acceptance. After #478, #513 is the minimal First Defense milestone, then #190/ADR-0015 targets the standalone Edge + M.I.O. + Knowledge Lite + Deception Lite loop. Approved on-premises AI is part of the target, not current availability. External full nodes are optional. Parallel design proposals are allowed only as in ADR-0015; no new runtime or removal-rule exception before the corresponding approved ADR and prerequisites. This section does not widen First Light.
+The handoff itself is read before selecting work; see
+[agent workflow](docs/development/agent-workflow.md).
+Slow the adversary, accelerate the defender, preserve the mission; do not add features merely for breadth. #511 is the commissioned gateway correction prerequisite to First Light; a passive-only run is not gateway acceptance. After #478, #513 is the minimal First Defense milestone, then #190/ADR-0015 targets the standalone Edge + M.I.O. + Knowledge Lite + Deception Lite loop. Approved on-premises AI is part of the target, not current availability. External full nodes are optional. Parallel design proposals are allowed only as in ADR-0015; no new runtime or removal-rule exception before the corresponding approved ADR and prerequisites. This section does not widen First Light.
 
 ## Work selection and handoff for humans and coding agents
 
-Before editing, read the current default branch, applicable AGENTS/CONTRIBUTING, accepted ADRs, active issue and its comments, dependencies and overlapping open PRs. Record the base SHA, issue, owner, scoped files, intended outcome, prerequisites, tests, stop conditions and expected evidence in the issue or PR. Claim a distinct work slice; coordinate if another worker already owns overlapping files. Do not treat an issue as blanket permission to bypass an accepted ADR or deploy on hardware. Where contracts disagree, record the conflict and seek the owning decision; do not silently choose a weaker interpretation.
+How work is selected, claimed, tested and handed over is in
+[agent workflow](docs/development/agent-workflow.md), which is in force exactly
+as this file is. Read it before claiming work. Four rules stay here, because
+they are prohibitions rather than procedure:
 
-Implement one bounded purpose per branch/PR. Read neighboring tests and preserve compatibility. Run applicable focused and regression tests, compare failures to baseline, and record exact commands, results, skipped/not-run cases, evidence paths and remaining blockers. Report changed files and dependency state, and give a next worker the next actionable step. A draft or green CI is not proof of hardware or efficacy. Never fabricate measurements, skip gates, disclose hardware identifiers, modify protected branch settings, merge without the required approval, or perform physical/production actions without explicit authorization.
+Do not treat an issue as blanket permission to bypass an accepted ADR or deploy on hardware. Where contracts disagree, record the conflict and seek the owning decision; do not silently choose a weaker interpretation.
+
+A draft or green CI is not proof of hardware or efficacy. Never fabricate measurements, skip gates, disclose hardware identifiers, modify protected branch settings, merge without the required approval, or perform physical/production actions without explicit authorization.
 
 ## The rule that is never traded
 
@@ -98,18 +105,10 @@ opening that record:
 
 ## Working in this repository
 
-- Tests: `PYTHONPATH=src:runtime/src:tests/unit:. python3 -m pytest -q -p no:cacheprovider`
-  (add `-n 8` with pytest-xdist). Some tests need a real Debian host, systemd,
-  `dbus_next` or a reviewed install profile and fail in a plain container;
-  compare against `main` before calling a failure yours.
-- Units are rendered, not hand-edited: change `runtime/src/azazel_nexus_runtime/hardening.py`
-  and run `tools/render_units.py`.
-- The status read model is pinned by golden text in
-  `tests/fixtures/status-view/` and by `tests/vectors/digests.json`. When a
-  change to it is intended, regenerate both and add a `history` entry to the
-  vectors with the reason; never edit an old history entry.
-- Documents: run `python3 tools/check_docs_links.py`. Use the status
-  vocabulary strictly (*target contract*, *implemented*, *verified*,
+- The test command, the rendered units, the status read model and the
+  document link check are in
+  [agent workflow](docs/development/agent-workflow.md).
+- Use the status vocabulary strictly (*target contract*, *implemented*, *verified*,
   *supported*). Nothing has run on the target hardware yet; do not write as if
   it had.
 - Never put a machine's serial number, MAC address, TPM identity or asset ID
