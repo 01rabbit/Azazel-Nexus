@@ -45,6 +45,12 @@ __all__ = [
 
 SCHEMA_V2 = "azazel-nexus/activation-approval/v2"
 
+#: Approval v3 was the removed Deception design's exposure-tier approval and
+#: left with it (ADR-0012). v2 above is the live schema; v3 is never written
+#: again and never accepted. Guarded by
+#: `tests/unit/test_retired_vocabulary.py`.
+RETIRED_APPROVAL_SCHEMAS = frozenset({"azazel-nexus/activation-approval/v3"})
+
 #: The owner's ceiling for a boot-free lease (§6.1: at most 72 hours). A
 #: policy may choose less; it cannot choose more.
 MAX_LEASE_CEILING_SECONDS = 72 * 3600
