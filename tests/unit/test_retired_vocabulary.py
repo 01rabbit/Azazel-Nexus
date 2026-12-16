@@ -9,9 +9,10 @@ declares them in a `RETIRED_*` frozenset beside the live set. An older
 build's record stays readable in exactly the vocabulary it was written in,
 and the word is never written again.
 
-`AGENTS.md` carries the same instruction as prose, under "Removed: do not
-rebuild". Prose is read by whoever thinks to read it; these declarations are
-the instruction as data, and this module is the guard over them:
+`docs/development/retired-capabilities.md` carries the same instruction as
+prose, under "Removed: do not rebuild"; it was part of `AGENTS.md` until #626 B
+moved it there. Prose is read by whoever thinks to read it; these declarations
+are the instruction as data, and this module is the guard over them:
 
 - every declaration is named in `_GUARDS`, so adding one without a guard fails
   here rather than passing unnoticed;
