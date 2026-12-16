@@ -45,19 +45,22 @@ _DESTINATIONS = frozenset({"ROOT", "AUTH", "RET", "FLOW", "EXIST"})
 #: untrusted bundles" passed it, because "protocol" occurs elsewhere in the
 #: inventory.
 #:
-#: Two documents carry rules since #626 B moved the removal record out of the
-#: root file, and both have a section called "Removed: do not rebuild": the root
-#: file keeps the unit constraints an agent needs without opening anything else,
-#: the record keeps everything those constraints are an exception to. Keying by
-#: document is what lets the two be told apart.
+#: Three documents carry rules since #626 B moved the removal record and the
+#: procedures out of the root file, and headings repeat across them: "Removed: do
+#: not rebuild" is in the root file and in the record, "Working in this
+#: repository" in the root file and in the workflow. In each pair the root file
+#: keeps what an agent needs without opening anything else -- the unit
+#: constraints, the status vocabulary, the identifier ban -- and the other
+#: document keeps the rest. Keying by document is what lets them be told apart.
 _SECTIONS: dict[str, dict[str, tuple[str, ...]]] = {
     "AGENTS.md": {
         "Instructions for coding agents": ("R-01",),
         "The one goal right now: first light": ("R-02", "R-03", "R-04", "R-05"),
-        "Execution handoff and post-first-light target": ("R-06", "R-07", "R-08"),
+        "Execution handoff and post-first-light target": ("R-07", "R-08"),
+        # What is left here after #626 B moved the procedures out: four
+        # prohibitions that the procedures sit around.
         "Work selection and handoff for humans and coding agents": (
-            "R-09", "R-10", "R-11", "R-12", "R-13", "R-14", "R-15", "R-16",
-            "R-17",
+            "R-12", "R-13", "R-16", "R-17",
         ),
         # R-25 and R-49 came here with the removal record: both are statements
         # about what Nexus may show and where a record may go, which is the
@@ -66,7 +69,17 @@ _SECTIONS: dict[str, dict[str, tuple[str, ...]]] = {
             "R-18", "R-19", "R-20", "R-25", "R-49",
         ),
         "Removed: do not rebuild": ("R-22", "R-23", "R-46"),
-        "Working in this repository": tuple(f"R-{n:02d}" for n in range(52, 60)),
+        "Working in this repository": ("R-57", "R-58", "R-59"),
+    },
+    "docs/development/agent-workflow.md": {
+        # As with the record, the title restates rather than adds a rule.
+        "Agent workflow": (),
+        "Work selection and handoff": (
+            "R-06", "R-09", "R-10", "R-11", "R-14", "R-15",
+        ),
+        "Working in this repository": (
+            "R-52", "R-53", "R-54", "R-55", "R-56",
+        ),
     },
     "docs/development/retired-capabilities.md": {
         # The title's own paragraphs restate the prohibition rather than adding

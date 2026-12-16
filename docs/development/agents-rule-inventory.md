@@ -7,10 +7,10 @@
 B の最初の項目にあたる。検査の列は調べた結果であって希望ではない。`なし` と書いて
 ある行は、文章しか規則を支えていない。
 
-再構成は `RET` の 26 行から着手した（[retired capabilities](retired-capabilities.md)
-へ移動済み）。`FLOW` 11 行と `AUTH` 3 行は未了。規則の現在地は `Destination` 列が
-示す。表の見出しは、この台帳を作った時点でどの節にあったかを示すもので、移動後の
-位置ではない。
+再構成は `RET` の 26 行（[retired capabilities](retired-capabilities.md)）と
+`FLOW` の 11 行（[agent workflow](agent-workflow.md)）を移動済み。残るは `AUTH`
+3 行。規則の現在地は `Destination` 列が示す。表の見出しは、この台帳を作った時点で
+どの節にあったかを示すもので、移動後の位置ではない。
 
 ## What this is
 
@@ -21,13 +21,16 @@ reads. Moving a rule out of the root file changes it from *always in context* to
 *read if the agent thinks to look*, so before anything moved, every rule needed
 to be written down with what actually holds it in place.
 
-That record now lives in [retired capabilities](retired-capabilities.md) and the
-root file is 121 lines, within the 100–150 target #626 B sets, with no
-prohibition deleted to get there: every one of the 185 non-blank lines that left
-the root file is in that document or restated in the root file's own section.
-The two unit constraints an agent needs without opening another file — the root
-and capability limit, and the one permitted internet address family — stayed
-behind. `FLOW` and `AUTH` have not moved yet.
+That record now lives in [retired capabilities](retired-capabilities.md), the
+procedures in [agent workflow](agent-workflow.md), and the root file is 120
+lines and 7,332 bytes, within the 100–150 target #626 B sets, with no
+prohibition deleted to get there. Each move was checked against the revision
+before it: all 185 non-blank lines of the removal record, and every sentence of
+the procedures, are in the new document or restated in the root file. What
+stayed behind is what an agent needs without opening another file — the root and
+capability limit, the one permitted internet address family, the four
+prohibitions the procedures sit around, the status vocabulary and the identifier
+ban. `AUTH` has not moved yet.
 
 This file is that list. One row per rule, in the order the rules appear in
 `AGENTS.md`.
@@ -62,10 +65,10 @@ was credited only after finding the mechanism that refuses the violation.
 | `FLOW` | `docs/development/agent-workflow.md` | work selection, coordination, PR, tests and evidence, stop conditions |
 | `EXIST` | an existing canonical document | reuse; do not write a second roadmap |
 
-`RET` exists and holds its rules. `AUTH` and `FLOW` are not written yet: a rule
-bound for one of them is still in the root file, and the two `AUTH` rules that
-left the removal record sit under the root file's authority section until that
-document exists.
+`RET` and `FLOW` exist and hold their rules. `AUTH` is not written yet: the
+three rules bound for it are still in the root file, and the two that left the
+removal record sit under the root file's authority section until that document
+exists.
 
 ## The rules
 
@@ -291,32 +294,46 @@ repository pretends to enforce it.
 
 1. **Done.** The two closable gaps are closed; the two that are not are
    recorded above.
-2. **`RET` done, `FLOW` open.** The 26 `RET` rows moved to
+2. **Done.** The 26 `RET` rows moved to
    [retired capabilities](retired-capabilities.md). Three constraints that the
    removal record carried stayed in the root file, because an agent writing a
    unit file reaches for them without opening another document: R-22 and R-23
    (root and capability limits, verbatim) and R-46's `AF_INET` pin, restated in
-   one sentence with its full terms in the record. The 11 `FLOW` rows are still
-   in the root file; `docs/development/agent-workflow.md` is not written.
+   one sentence with its full terms in the record. The 11 `FLOW` rows then moved
+   to [agent workflow](agent-workflow.md), verbatim; R-56's bullet was split,
+   because it carried the link check (procedure) and the status vocabulary
+   (R-57, a prohibition) in one sentence, and only the first moved. `FLOW` is
+   the weaker of the two moves: eight of its eleven rules are prose only, so what
+   holds them is an agent reading the document. The four prohibitions their
+   procedures sit around were kept in the root file for that reason.
 3. Move `AUTH` rows out, keeping the authority sentence itself in the root file.
    R-25 and R-49 left the removal record with it and now sit under the root
    file's authority section, which is where they belong until
    `docs/architecture/authority-boundaries.md` exists.
 4. Leave every `ROOT` row where it is.
 
-The root file is 121 lines after step 2, within the 100–150 line target #626 B
-sets, without deleting a single prohibition to get there. Moving `FLOW` out
-would take it to roughly 100.
+The root file is 120 lines after step 2, within the 100–150 line target #626 B
+sets, without deleting a single prohibition to get there. Line count is the
+poorer measure here, since the procedures were long single-line paragraphs:
+the root file lost 1,186 bytes to the `FLOW` move and only one line.
 
 #626 B also asks what this costs in context. `CLAUDE.md` is one line, `@AGENTS.md`,
-so the root file is what a Claude Code session loads on every turn. It went from
-18,657 bytes to 8,518 — 54% smaller, roughly 4,700 tokens to 2,100 at four bytes
-a token. The 12,017 bytes of the record are now read when an agent is working in
-one of those areas, which is the trade #626 B describes: *always in context* for
-*read if the agent thinks to look*. What makes it tolerable is that most of the
-record is machine-held — `retired_residue`, `ServiceProfile`, the `RETIRED_*`
-declarations and their guard refuse the violations whether or not the document
-was read — and the two constraints that are not were kept in the root file.
+so the root file is what a Claude Code session loads on every turn.
+
+| | bytes | tokens (bytes ÷ 4) |
+| --- | --- | --- |
+| before | 18,657 | ~4,700 |
+| after the `RET` move | 8,518 | ~2,100 |
+| after the `FLOW` move | 7,332 | ~1,800 |
+
+That is 61% off the file an agent always has open. The 12,017 bytes of the
+record and the 2,609 of the workflow are read when they are needed, which is the
+trade #626 B describes: *always in context* for *read if the agent thinks to
+look*. What makes the `RET` move tolerable is that most of the record is
+machine-held — `retired_residue`, `ServiceProfile`, the `RETIRED_*` declarations
+and their guard refuse the violations whether or not the document was read — and
+the two constraints that are not were kept in the root file. The `FLOW` move has
+no such backstop; it is accepted here in writing, as this file requires.
 
 ## Keeping this file honest
 
