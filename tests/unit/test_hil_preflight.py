@@ -773,6 +773,24 @@ def test_the_collection_classifies_the_eight_gib_band(tmp_path):
 
 
 PRODUCTION_TREES = ("src", "runtime/src", "docs", "packaging", "contract", "tests/fixtures")
+#: The repository's own documents sit in no tree, so the scan below missed
+#: them. `AGENTS.md` states the rule these tests enforce, and a value pasted
+#: into it would be published to everyone who clones the repository exactly as
+#: one in `docs/` would. Found uncovered by the rule inventory
+#: (`docs/development/agents-rule-inventory.md`, R-58); they carry no address
+#: today, so they are held to the same strict rule as a shipped tree.
+ROOT_DOCUMENTS = ("AGENTS.md", "CLAUDE.md", "CONTRIBUTING.md", "README.md", "SECURITY.md")
+#: Repository tooling, held to the suite's rule rather than the shipped tree's:
+#: `tools/e2e_stages.py` carries a locally administered fixture address.
+#:
+#: `bench/` is deliberately absent. Its calibration corpus carries, twice, the
+#: textbook example address whose first octet is 00 -- globally administered,
+#: so an address a real adapter can have. That is a finding in existing
+#: evaluation data, not something a test should silently permit or quietly
+#: rewrite, and it is reported rather than fixed here. The address is not
+#: spelled in this file: this very comment named it in draft and the test
+#: below, which reads its own module, refused it.
+ALSO_IN_THE_SUITE = ("tools",)
 MAC_SHAPED = re.compile(r"\b(?:[0-9a-fA-F]{2}:){5}[0-9a-fA-F]{2}\b")
 #: The all-zero address is a constant `azazel_nexus.inventory` compares
 #: against, not a device's address.
@@ -785,8 +803,11 @@ def test_no_device_identity_reaches_the_production_tree():
     ships is an identifier published to everyone who clones it."""
 
     found: dict[str, list[str]] = {}
-    for tree in PRODUCTION_TREES:
-        for path in sorted((REPO / tree).rglob("*")):
+    shipped = [path for tree in PRODUCTION_TREES
+               for path in sorted((REPO / tree).rglob("*"))]
+    shipped += [REPO / name for name in ROOT_DOCUMENTS]
+    for path in shipped:
+        if True:
             if not path.is_file() or "__pycache__" in path.parts:
                 continue
             try:
@@ -804,7 +825,12 @@ def test_every_address_in_the_suite_is_locally_administered():
     adapter: the locally-administered bit is what says so."""
 
     offenders: dict[str, list[str]] = {}
-    for path in sorted((REPO / "tests").rglob("*.py")):
+    scanned = sorted((REPO / "tests").rglob("*.py"))
+    scanned += [path for tree in ALSO_IN_THE_SUITE
+                for path in sorted((REPO / tree).rglob("*.py"))]
+    for path in scanned:
+        if "__pycache__" in path.parts:
+            continue
         text = path.read_text(encoding="utf-8")
         bad = [
             mac
