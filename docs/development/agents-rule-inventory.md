@@ -4,17 +4,30 @@
 
 ルート `AGENTS.md` にある規則を一つずつ取り出し、根拠 ADR、適用範囲、**現在それを
 拒否している機構**、再構成後の移動先を記録した追跡表。[#626](https://github.com/01rabbit/Azazel-Nexus/issues/626)
-B の最初の項目にあたる。再構成そのものはこの表が揃ってから行う。検査の列は調べた
-結果であって希望ではない。`なし` と書いてある行は、文章しか規則を支えていない。
+B の最初の項目にあたる。検査の列は調べた結果であって希望ではない。`なし` と書いて
+ある行は、文章しか規則を支えていない。
+
+再構成は `RET` の 26 行から着手した（[retired capabilities](retired-capabilities.md)
+へ移動済み）。`FLOW` 11 行と `AUTH` 3 行は未了。規則の現在地は `Destination` 列が
+示す。表の見出しは、この台帳を作った時点でどの節にあったかを示すもので、移動後の
+位置ではない。
 
 ## What this is
 
-Root [`AGENTS.md`](../../AGENTS.md) is 276 lines, and 191 of them — 69% — are
-the record of what was removed. The restructure in #626 B wants that weight
-moved out of the file an agent always reads. Moving a rule out of the root file
-changes it from *always in context* to *read if the agent thinks to look*, so
-before anything moves, every rule needs to be written down with what actually
-holds it in place.
+Root [`AGENTS.md`](../../AGENTS.md) was 276 lines when this inventory was
+written, and 191 of them — 69% — were the record of what was removed. The
+restructure in #626 B wanted that weight moved out of the file an agent always
+reads. Moving a rule out of the root file changes it from *always in context* to
+*read if the agent thinks to look*, so before anything moved, every rule needed
+to be written down with what actually holds it in place.
+
+That record now lives in [retired capabilities](retired-capabilities.md) and the
+root file is 121 lines, within the 100–150 target #626 B sets, with no
+prohibition deleted to get there: every one of the 185 non-blank lines that left
+the root file is in that document or restated in the root file's own section.
+The two unit constraints an agent needs without opening another file — the root
+and capability limit, and the one permitted internet address family — stayed
+behind. `FLOW` and `AUTH` have not moved yet.
 
 This file is that list. One row per rule, in the order the rules appear in
 `AGENTS.md`.
@@ -48,6 +61,11 @@ was credited only after finding the mechanism that refuses the violation.
 | `RET` | `docs/development/retired-capabilities.md` | what was removed, what refuses its return, residue handling, re-introduction conditions |
 | `FLOW` | `docs/development/agent-workflow.md` | work selection, coordination, PR, tests and evidence, stop conditions |
 | `EXIST` | an existing canonical document | reuse; do not write a second roadmap |
+
+`RET` exists and holds its rules. `AUTH` and `FLOW` are not written yet: a rule
+bound for one of them is still in the root file, and the two `AUTH` rules that
+left the removal record sit under the root file's authority section until that
+document exists.
 
 ## The rules
 
@@ -158,7 +176,7 @@ was credited only after finding the mechanism that refuses the violation.
 | R-56 | Run `python3 tools/check_docs_links.py` for documents | — | documents | [`check_docs_links.py`](../../tools/check_docs_links.py), run in CI as *Internal documentation links* | `FLOW` |
 | R-57 | Use the status vocabulary strictly; nothing has run on the target hardware, so do not write as if it had | [hardware-gates.md](../hardware-gates.md) | documents | partial — [`test_readme_status.py`](../../tests/unit/test_readme_status.py) and [`test_packaging.py`](../../tests/unit/test_packaging.py) pin the words in the documents they cover; **no check reads an arbitrary new document**, and none can be written honestly (see the findings) | `ROOT` |
 | R-58 | Never put a machine's serial number, MAC address, TPM identity or asset ID in a document, a test fixture, a commit message or a pull request | owner | absolute | partial — the MAC clause is held tree-wide by [`test_hil_preflight.py`](../../tests/unit/test_hil_preflight.py): `PRODUCTION_TREES` refuses any address but the null one across `src`, `runtime/src`, `docs`, `packaging`, `contract`, `tests/fixtures` and now the root documents, and the suite check holds `tests/` and `tools/` to IEEE 802's locally-administered bit. [`test_inventory_confidentiality_doc.py`](../../tests/unit/test_inventory_confidentiality_doc.py) covers one document completely and [`test_deployment_candidates_doc.py`](../../tests/unit/test_deployment_candidates_doc.py) holds the machine-name boundary; **a serial, a TPM identity, an asset ID, a commit message and a PR body are uncovered**, and `bench/` is unscanned | `ROOT` |
-| R-59 | Every rule in `AGENTS.md` has a row in this inventory, recording what refuses a violation of it | [#626](https://github.com/01rabbit/Azazel-Nexus/issues/626) | this file | [`test_agents_rule_inventory.py`](../../tests/unit/test_agents_rule_inventory.py) — the one rule here that is fully machine-held, by construction | `ROOT` |
+| R-59 | Every rule in `AGENTS.md` and in each document it moves rules to has a row in this inventory, recording what refuses a violation of it | [#626](https://github.com/01rabbit/Azazel-Nexus/issues/626) | this file | [`test_agents_rule_inventory.py`](../../tests/unit/test_agents_rule_inventory.py) — the one rule here that is fully machine-held, by construction | `ROOT` |
 
 ## What the inventory found
 
@@ -271,15 +289,34 @@ repository pretends to enforce it.
 
 ### The order this suggests
 
-1. The two closable gaps are closed; the two that are not are recorded above.
-2. Move `RET` and `FLOW` rows out. They are either machine-held or procedural;
-   neither loses force by moving.
+1. **Done.** The two closable gaps are closed; the two that are not are
+   recorded above.
+2. **`RET` done, `FLOW` open.** The 26 `RET` rows moved to
+   [retired capabilities](retired-capabilities.md). Three constraints that the
+   removal record carried stayed in the root file, because an agent writing a
+   unit file reaches for them without opening another document: R-22 and R-23
+   (root and capability limits, verbatim) and R-46's `AF_INET` pin, restated in
+   one sentence with its full terms in the record. The 11 `FLOW` rows are still
+   in the root file; `docs/development/agent-workflow.md` is not written.
 3. Move `AUTH` rows out, keeping the authority sentence itself in the root file.
+   R-25 and R-49 left the removal record with it and now sit under the root
+   file's authority section, which is where they belong until
+   `docs/architecture/authority-boundaries.md` exists.
 4. Leave every `ROOT` row where it is.
 
-The root file after that is its current lines 1–56 plus the `ROOT` rows named
-here, which is within the 100–150 line target #626 B sets, without deleting a
-single prohibition to get there.
+The root file is 121 lines after step 2, within the 100–150 line target #626 B
+sets, without deleting a single prohibition to get there. Moving `FLOW` out
+would take it to roughly 100.
+
+#626 B also asks what this costs in context. `CLAUDE.md` is one line, `@AGENTS.md`,
+so the root file is what a Claude Code session loads on every turn. It went from
+18,657 bytes to 8,518 — 54% smaller, roughly 4,700 tokens to 2,100 at four bytes
+a token. The 12,017 bytes of the record are now read when an agent is working in
+one of those areas, which is the trade #626 B describes: *always in context* for
+*read if the agent thinks to look*. What makes it tolerable is that most of the
+record is machine-held — `retired_residue`, `ServiceProfile`, the `RETIRED_*`
+declarations and their guard refuse the violations whether or not the document
+was read — and the two constraints that are not were kept in the root file.
 
 ## Keeping this file honest
 
@@ -288,7 +325,8 @@ reads this file and fails when:
 
 - a rule ID is missing, duplicated or out of order;
 - a row names a file that does not exist;
-- a heading in `AGENTS.md` has no rules recorded under it here;
+- a heading in `AGENTS.md`, or in a document the restructure moved rules to,
+  has no rules recorded under it here;
 - a row claims an enforcement artifact that is not on disk.
 
 It cannot check that a rule's description still matches the sentence in
