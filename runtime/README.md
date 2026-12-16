@@ -103,6 +103,30 @@ not complete Python/package closure or package authenticity, and supplies no
 health admission, publisher, production composition, or permission to start
 services. A missing manifest fails closed.
 
+## The native deadline backend is built from source, never committed
+
+The kernel guard above calls `_bootstrap_deadline`, a C extension. Its only
+reviewed form in this repository is the source,
+`src/azazel_nexus_runtime/_bootstrap_deadline.c`, together with the build recipe
+in `setup.py` and `MANIFEST.in`; `tests/unit/test_runtime_native_build.py`
+inspects that recipe without compiling anything.
+
+Setuptools builds the extension **in place**, into `src/azazel_nexus_runtime/`,
+against the installing interpreter's ABI and architecture. So
+`python -m pip install -e ./runtime` leaves a
+`_bootstrap_deadline.cpython-<abi>-<arch>-linux-gnu.so` beside its source, and
+re-running it rewrites that file. The result is a local build artifact, it is
+`.gitignore`d, and `git status` reporting one is expected rather than a change
+to review. Do not commit it: a compiled object a reviewer cannot diff is not a
+reviewed input, and one committed file would also pin a single interpreter ABI
+where [support matrix](../docs/support-matrix.md) §3.3 declares the baseline as
+CPython 3.11 or newer.
+
+`tests/unit/test_runtime_bootstrap_native_deadline.py` skips when the source
+package holds no extension for the running interpreter. That skip records that
+no backend was built here; it is not native success. Install the distribution
+before reading those tests as evidence about the timer.
+
 ## Operator commissioning adapter
 
 `az-nexus-commission` (or `python -m azazel_nexus_runtime.commission_cli`)
