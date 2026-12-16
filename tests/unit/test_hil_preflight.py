@@ -780,17 +780,20 @@ PRODUCTION_TREES = ("src", "runtime/src", "docs", "packaging", "contract", "test
 #: (`docs/development/agents-rule-inventory.md`, R-58); they carry no address
 #: today, so they are held to the same strict rule as a shipped tree.
 ROOT_DOCUMENTS = ("AGENTS.md", "CLAUDE.md", "CONTRIBUTING.md", "README.md", "SECURITY.md")
-#: Repository tooling, held to the suite's rule rather than the shipped tree's:
-#: `tools/e2e_stages.py` carries a locally administered fixture address.
+#: Trees that carry fixture addresses but ship nothing, held to the suite's
+#: rule rather than the shipped tree's: `tools/e2e_stages.py` and the M.I.O.
+#: evaluation corpora under `bench/` both name an address on purpose.
 #:
-#: `bench/` is deliberately absent. Its calibration corpus carries, twice, the
-#: textbook example address whose first octet is 00 -- globally administered,
-#: so an address a real adapter can have. That is a finding in existing
-#: evaluation data, not something a test should silently permit or quietly
-#: rewrite, and it is reported rather than fixed here. The address is not
-#: spelled in this file: this very comment named it in draft and the test
-#: below, which reads its own module, refused it.
-ALSO_IN_THE_SUITE = ("tools",)
+#: `bench/` was absent while its calibration corpus still carried the textbook
+#: example address whose first octet is 00 -- globally administered, so one a
+#: real adapter can have. Substituting it changes M.I.O. evaluation inputs, so
+#: it was reported rather than fixed in passing (rule inventory R-58); the
+#: corpus has since been corrected and the tree joins the rule it broke. Note
+#: that the corpora are JSON, which is why what follows globs every file and
+#: not only `*.py`. Neither address is spelled in this file: a draft of this
+#: comment named one, and the test below, which reads its own module, refused
+#: it.
+ALSO_IN_THE_SUITE = ("tools", "bench")
 MAC_SHAPED = re.compile(r"\b(?:[0-9a-fA-F]{2}:){5}[0-9a-fA-F]{2}\b")
 #: The all-zero address is a constant `azazel_nexus.inventory` compares
 #: against, not a device's address.
@@ -827,11 +830,14 @@ def test_every_address_in_the_suite_is_locally_administered():
     offenders: dict[str, list[str]] = {}
     scanned = sorted((REPO / "tests").rglob("*.py"))
     scanned += [path for tree in ALSO_IN_THE_SUITE
-                for path in sorted((REPO / tree).rglob("*.py"))]
+                for path in sorted((REPO / tree).rglob("*"))]
     for path in scanned:
-        if "__pycache__" in path.parts:
+        if not path.is_file() or "__pycache__" in path.parts:
             continue
-        text = path.read_text(encoding="utf-8")
+        try:
+            text = path.read_text(encoding="utf-8")
+        except (OSError, UnicodeDecodeError):
+            continue
         bad = [
             mac
             for mac in MAC_SHAPED.findall(text)
@@ -839,7 +845,7 @@ def test_every_address_in_the_suite_is_locally_administered():
             and not (int(mac.split(":")[0], 16) & 0b10)
         ]
         if bad:
-            offenders[path.name] = sorted(set(bad))
+            offenders[str(path.relative_to(REPO))] = sorted(set(bad))
     assert offenders == {}, (
         f"addresses that are not locally administered: {offenders}. A "
         "fixture address must be one no real adapter can have"
