@@ -185,7 +185,16 @@ commit and protected kernel context. See [HIL evidence records](hil-evidence-rec
 for archive, confidentiality, attestation and campaign validation. Do not copy
 any run to the legacy path: validate at least three attested runs on distinct
 boots of the same class/harness with workload notes; the validator selects the
-maximum of their maxima. (The local model admission that consumed an attested
+maximum of their maxima.
+
+**That maximum has nowhere to go.** `load_reserve()` parses one record and
+accepts only `azazel-nexus/core-reserve/1` to `/4`; a
+`azazel-nexus/core-reserve-campaign/v1` document is refused by the same reader,
+and no other reader exists. The 8 GiB campaign of 2026-12-15 is attested at
+87 MiB and the node still returns `None`, which is why the register row stays
+`unmeasured`. Carrying a campaign's reserve to a node would be new runtime on
+the path that gates provider admission; it needs its own ADR, and its consumer
+#68 is closed `deferred-after-first-light`. (The local model admission that consumed an attested
 `azazel-nexus/hil-mio-campaign/v1` record was removed with
 [ADR-0016](adr/0016-remove-local-model-path.md).)
 The reader continues to support v1; that alone does not establish v2 campaign
