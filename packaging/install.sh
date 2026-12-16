@@ -579,6 +579,21 @@ install -d -m 0755 "${DESTDIR:-}/usr/share/azazel" "${DESTDIR:-}/usr/share/azaze
 install -m 0755 "$HERE"/console/azazel-nexus-console "${DESTDIR:-}/usr/share/azazel/console/azazel-nexus-console"
 install -m 0644 "$HERE"/console/azazel-nexus-console.desktop "${DESTDIR:-}/usr/share/azazel/console/azazel-nexus-console.desktop"
 install -m 0644 "$HERE"/console/azazel-nexus-console.png "${DESTDIR:-}/usr/share/azazel/console/azazel-nexus-console.png"
+# The source commit the node runs, for the HG-05 probe's build identity
+# (docs/core-reserve-measurement.md). `git archive` fills packaging/build-commit
+# (export-subst in .gitattributes); AZAZEL_BUILD_COMMIT overrides it for a tree
+# built another way. A tree that names no full commit removes an older stamp
+# instead of leaving a wrong one, and the probe then refuses as documented.
+BUILD_COMMIT=${AZAZEL_BUILD_COMMIT:-$(head -n 1 "$HERE/build-commit" 2>/dev/null || true)}
+case ${#BUILD_COMMIT} in 40|64) ;; *) BUILD_COMMIT= ;; esac
+case $BUILD_COMMIT in *[!0-9a-f]*) BUILD_COMMIT= ;; esac
+if [ -n "$BUILD_COMMIT" ]; then
+    printf '%s\n' "$BUILD_COMMIT" > "${DESTDIR:-}/usr/share/azazel/build-commit"
+    chmod 0644 "${DESTDIR:-}/usr/share/azazel/build-commit"
+else
+    rm -f "${DESTDIR:-}/usr/share/azazel/build-commit"
+    echo "build commit unknown: no /usr/share/azazel/build-commit; the HG-05 probe will refuse" >&2
+fi
 install -m 0644 "$HERE"/azazel-nexus.preset "$PRESET_DIR"/99-azazel-nexus.preset
 # The access point's joining details (ADR-0028 D6 b): az-opsd reads the
 # hostapd configuration through group azops. Only an existing root-owned
