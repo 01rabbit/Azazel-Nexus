@@ -8,9 +8,10 @@ B の最初の項目にあたる。検査の列は調べた結果であって希
 ある行は、文章しか規則を支えていない。
 
 再構成は `RET` の 26 行（[retired capabilities](retired-capabilities.md)）と
-`FLOW` の 11 行（[agent workflow](agent-workflow.md)）を移動済み。残るは `AUTH`
-3 行。規則の現在地は `Destination` 列が示す。表の見出しは、この台帳を作った時点で
-どの節にあったかを示すもので、移動後の位置ではない。
+`FLOW` の 11 行（[agent workflow](agent-workflow.md)）を移動して完了。`AUTH` の
+3 行はオーナー判断で移動しない（2026-12-16、理由は下記）。規則の現在地は
+`Destination` 列が示す。表の見出しは、この台帳を作った時点でどの節にあったかを
+示すもので、移動後の位置ではない。
 
 ## What this is
 
@@ -65,10 +66,10 @@ was credited only after finding the mechanism that refuses the violation.
 | `FLOW` | `docs/development/agent-workflow.md` | work selection, coordination, PR, tests and evidence, stop conditions |
 | `EXIST` | an existing canonical document | reuse; do not write a second roadmap |
 
-`RET` and `FLOW` exist and hold their rules. `AUTH` is not written yet: the
-three rules bound for it are still in the root file, and the two that left the
-removal record sit under the root file's authority section until that document
-exists.
+`RET` and `FLOW` exist and hold their rules. **`AUTH` will not be written**
+(owner decision, 2026-12-16): its three rules stay in the root file's authority
+section, and the key row is kept so the destination the inventory considered is
+still on the record.
 
 ## The rules
 
@@ -306,11 +307,25 @@ repository pretends to enforce it.
    the weaker of the two moves: eight of its eleven rules are prose only, so what
    holds them is an agent reading the document. The four prohibitions their
    procedures sit around were kept in the root file for that reason.
-3. Move `AUTH` rows out, keeping the authority sentence itself in the root file.
-   R-25 and R-49 left the removal record with it and now sit under the root
-   file's authority section, which is where they belong until
-   `docs/architecture/authority-boundaries.md` exists.
+3. **Closed without moving** (owner decision, 2026-12-16). The three `AUTH`
+   rules stay in the root file. The measurement that led to the recommendation:
+   all three are machine-held — R-19 by `capability.py`'s `CORE_CAPABILITIES`
+   and `_CAPABILITY_SOURCE`, R-25 by `test_decoy.py`, R-49 by
+   `fabric_boundary.py` — so moving them would cost no enforcement, which was
+   the argument for the move. What it would cost is the sentence itself: R-19
+   (*`CORE`, `LITE` and `FULL` are capability states, not authority levels*) is
+   a clause of the authority paragraph, not an item beside it, and step 3's own
+   condition was to keep that paragraph in the root file. The whole section is
+   1,358 bytes, so the move would free roughly 600 from a file already inside
+   the 100–150 line target. Six hundred bytes against the coherence of the one
+   rule this repository calls never traded is not a trade worth making, and no
+   ADR asks for the document. R-25 and R-49 sit under the authority section,
+   which is where a statement about what Nexus may show and where a record may
+   go belongs.
 4. Leave every `ROOT` row where it is.
+
+The restructure in #626 B ends here. `docs/architecture/authority-boundaries.md`
+is not a pending document; reopening it takes a fresh owner decision.
 
 The root file is 120 lines after step 2, within the 100–150 line target #626 B
 sets, without deleting a single prohibition to get there. Line count is the
