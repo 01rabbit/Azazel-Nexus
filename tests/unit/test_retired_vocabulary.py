@@ -9,9 +9,10 @@ declares them in a `RETIRED_*` frozenset beside the live set. An older
 build's record stays readable in exactly the vocabulary it was written in,
 and the word is never written again.
 
-`AGENTS.md` carries the same instruction as prose, under "Removed: do not
-rebuild". Prose is read by whoever thinks to read it; these declarations are
-the instruction as data, and this module is the guard over them:
+`docs/development/retired-capabilities.md` carries the same instruction as
+prose, under "Removed: do not rebuild"; it was part of `AGENTS.md` until #626 B
+moved it there. Prose is read by whoever thinks to read it; these declarations
+are the instruction as data, and this module is the guard over them:
 
 - every declaration is named in `_GUARDS`, so adding one without a guard fails
   here rather than passing unnoticed;
@@ -39,20 +40,36 @@ import pathlib
 import pytest
 
 import azazel_nexus
+import azazel_nexus_runtime
+from azazel_nexus import activation_approval_v2 as approval_module
 from azazel_nexus import capability as capability_module
 from azazel_nexus import local_advisory as local_advisory_module
 from azazel_nexus import mio_status as mio_status_module
 from azazel_nexus import mission_pack as mission_pack_module
 from azazel_nexus import routing as routing_module
+from azazel_nexus_runtime import decoy_contract as decoy_module
 
 _PACKAGE = pathlib.Path(azazel_nexus.__file__).parent
+
+#: Both packages are scanned. `runtime` holds the decoy contract and the unit
+#: profiles, so a retirement declared only there would otherwise be unguarded.
+#: `__init__` and `runtime_paths` exist in both, so a module is keyed by the
+#: package it came from, not by its stem alone.
+_PACKAGES = (
+    ("", _PACKAGE),
+    ("runtime.", pathlib.Path(azazel_nexus_runtime.__file__).parent),
+)
 
 #: Every retired vocabulary and the test here that keeps its words out of the
 #: live one. A declaration absent from this map is a prohibition nothing
 #: enforces, which is what `test_every_retired_vocabulary_has_a_guard` is for.
 _GUARDS: dict[tuple[str, str], str] = {
+    ("activation_approval_v2", "RETIRED_APPROVAL_SCHEMAS"):
+        "test_no_live_approval_schema_is_retired",
     ("capability", "RETIRED_CAPABILITIES"):
         "test_no_live_capability_is_retired",
+    ("runtime.decoy_contract", "RETIRED_DECOY_NAMES"):
+        "test_no_live_decoy_name_is_retired",
     ("local_advisory", "RETIRED_FAST_ASSISTANCE_KEYS"):
         "test_the_live_fast_assistance_reader_consults_its_retirement",
     ("mio_status", "RETIRED_HEALTH_KEYS"):
@@ -100,8 +117,9 @@ def _declared_retirements(source: str | None = None,
     """
 
     files = ([(module, source)] if source is not None
-             else [(path.stem, path.read_text(encoding="utf-8"))
-                   for path in sorted(_PACKAGE.glob("*.py"))])
+             else [(prefix + path.stem, path.read_text(encoding="utf-8"))
+                   for prefix, package in _PACKAGES
+                   for path in sorted(package.glob("*.py"))])
     found: dict[tuple[str, str], frozenset[str]] = {}
     for stem, text in files:
         for statement in ast.parse(text).body:
@@ -130,6 +148,33 @@ def test_each_guard_named_in_the_map_exists_here() -> None:
     missing = sorted({name for name in _GUARDS.values()
                       if name not in globals()})
     assert missing == [], f"_GUARDS names tests that do not exist: {missing}"
+
+
+def test_no_live_decoy_name_is_retired() -> None:
+    """ADR-0029 rebuilt a decoy; it did not bring the removed one's names back.
+
+    Exact membership, because the live `azdecoyshape` contains the retired
+    `azdecoy`: a substring check here would refuse a current account, and a
+    reviewer who saw that fire once would be right to delete the check.
+    """
+
+    live = set(decoy_module.DECOY_ACCOUNTS) | set(decoy_module.DECOY_UNITS)
+    live |= set(decoy_module.DECOY_SOCKETS)
+    assert not live & decoy_module.RETIRED_DECOY_NAMES
+    assert "azdecoyshape" in live, "the live account this exactness is for is gone"
+    assert "azdecoy" in decoy_module.RETIRED_DECOY_NAMES
+    assert "exposure_tier" in decoy_module.RETIRED_DECOY_NAMES, (
+        "the exposure tier is the one removed term with no file and no account, "
+        "so this declaration is all that refuses it")
+
+
+def test_no_live_approval_schema_is_retired() -> None:
+    """v3 was the exposure tier's approval and left with ADR-0012."""
+
+    assert approval_module.SCHEMA_V2 not in approval_module.RETIRED_APPROVAL_SCHEMAS
+    assert approval_module.SCHEMA_V2.endswith("/v2")
+    assert all(schema.endswith("/v3")
+               for schema in approval_module.RETIRED_APPROVAL_SCHEMAS)
 
 
 def test_no_live_route_word_is_retired() -> None:

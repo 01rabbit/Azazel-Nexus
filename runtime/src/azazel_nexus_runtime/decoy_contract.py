@@ -56,6 +56,24 @@ SURICATA_ACCOUNT = "azwanids"
 EVIDENCE_ACCOUNT = "azdecoyproof"
 DECOY_ACCOUNTS = (SHAPE_ACCOUNT, DECOY_ACCOUNT, SURICATA_ACCOUNT, EVIDENCE_ACCOUNT)
 
+#: What ADR-0012 took out and ADR-0029 did not bring back. Two of these were
+#: never a file or an account -- the exposure tier and its approval were terms
+#: in the removed approval protocol -- so `retired_residue` has nothing to look
+#: for on a host and nothing refused their return to the source. Declared here,
+#: beside the live contract, so the guard over the retired vocabularies reads
+#: them as data (`tests/unit/test_retired_vocabulary.py`).
+#:
+#: Exact membership, never a substring: `azdecoyshape` is a live account of
+#: this contract and contains the retired `azdecoy`.
+RETIRED_DECOY_NAMES = frozenset({
+    "azdecoy",
+    "exposure_tier",
+    "azazel-decoy-nsd.service",
+    "azazel-decoy-netd.service",
+    "azazel-decoyd.service",
+    "azazel-decoy-verify.service",
+})
+
 #: The redirect targets Edge's policy names (owner Q2): 22 -> 12222,
 #: 80 and 8080 -> 18080.
 SSH_PORT = 12222
