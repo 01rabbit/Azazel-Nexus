@@ -246,8 +246,12 @@ the owner on 2026-12-15.
 pilot: three runs under load on distinct boots, bundled and signed by the
 owner. The campaign validator returns `attested`, reserve 87 MiB, and the owner
 accepted it as the HG-05 result for this class. The records carry a stale build
-commit, explained in the signed bundle. Nothing on the node reads the number yet: no record is installed where the resource
-gate looks, so the refusals below still hold on every node. See the
+commit, explained in the signed bundle. Nothing on the node reads the number yet, and no record could be installed where
+the resource gate looks: that reader accepts only the single-run schemas
+`azazel-nexus/core-reserve/1` to `/4` and refuses the campaign document the
+owner accepted. The refusals below therefore still hold on every node, and
+closing this needs code that does not exist rather than an operator step --
+see the [run record](evidence/hg05-pilot-8gib-2026-12-15.md) §7. See the
 [run record](evidence/hg05-pilot-8gib-2026-12-15.md).
 
 The gate was written for local model providers (`docs/mio-runtime.md` §3:
