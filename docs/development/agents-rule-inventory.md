@@ -157,7 +157,7 @@ was credited only after finding the mechanism that refuses the violation.
 | R-55 | The status read model is pinned by golden text and by `tests/vectors/digests.json`; regenerate both, add a `history` entry with the reason, and never edit an old history entry | [ADR-0007](../adr/0007-ui-read-leaves.md) | status model | [`test_status_view.py`](../../tests/unit/test_status_view.py) and the golden fixtures under `tests/fixtures/status-view/`; the "never edit an old history entry" clause is prose | `FLOW` |
 | R-56 | Run `python3 tools/check_docs_links.py` for documents | — | documents | [`check_docs_links.py`](../../tools/check_docs_links.py), run in CI as *Internal documentation links* | `FLOW` |
 | R-57 | Use the status vocabulary strictly; nothing has run on the target hardware, so do not write as if it had | [hardware-gates.md](../hardware-gates.md) | documents | partial — [`test_readme_status.py`](../../tests/unit/test_readme_status.py) and [`test_packaging.py`](../../tests/unit/test_packaging.py) pin the words in the documents they cover; **no check reads an arbitrary new document**, and none can be written honestly (see the findings) | `ROOT` |
-| R-58 | Never put a machine's serial number, MAC address, TPM identity or asset ID in a document, a test fixture, a commit message or a pull request | owner | absolute | partial — the MAC clause is held tree-wide by [`test_hil_preflight.py`](../../tests/unit/test_hil_preflight.py): `PRODUCTION_TREES` refuses any address but the null one across `src`, `runtime/src`, `docs`, `packaging`, `contract`, `tests/fixtures` and now the root documents, and the suite check holds `tests/` and `tools/` to IEEE 802's locally-administered bit. [`test_inventory_confidentiality_doc.py`](../../tests/unit/test_inventory_confidentiality_doc.py) covers one document completely and [`test_deployment_candidates_doc.py`](../../tests/unit/test_deployment_candidates_doc.py) holds the machine-name boundary; **a serial, a TPM identity, an asset ID, a commit message and a PR body are uncovered**, and `bench/` is unscanned | `ROOT` |
+| R-58 | Never put a machine's serial number, MAC address, TPM identity or asset ID in a document, a test fixture, a commit message or a pull request | owner | absolute | partial — the MAC clause is held tree-wide by [`test_hil_preflight.py`](../../tests/unit/test_hil_preflight.py): `PRODUCTION_TREES` refuses any address but the null one across `src`, `runtime/src`, `docs`, `packaging`, `contract`, `tests/fixtures` and now the root documents, and the suite check holds `tests/`, `tools/` and `bench/` to IEEE 802's locally-administered bit. [`test_inventory_confidentiality_doc.py`](../../tests/unit/test_inventory_confidentiality_doc.py) covers one document completely and [`test_deployment_candidates_doc.py`](../../tests/unit/test_deployment_candidates_doc.py) holds the machine-name boundary; **a serial, a TPM identity, an asset ID, a commit message and a PR body are uncovered** | `ROOT` |
 | R-59 | Every rule in `AGENTS.md` has a row in this inventory, recording what refuses a violation of it | [#626](https://github.com/01rabbit/Azazel-Nexus/issues/626) | this file | [`test_agents_rule_inventory.py`](../../tests/unit/test_agents_rule_inventory.py) — the one rule here that is fully machine-held, by construction | `ROOT` |
 
 ## What the inventory found
@@ -225,20 +225,41 @@ covered by the same guard: the root documents under the strict rule, since they
 carry no address today, and `tools/` under the bit rule, since
 `tools/e2e_stages.py` carries a locally administered fixture address.
 
+**Closed — `bench/`.** The finding that kept the evaluation corpora out is
+fixed and the tree now joins the bit rule.
+`bench/mio_quality/calibration/calib_frames.json` carried, twice, the textbook
+example address whose first octet is `00` — globally administered, so one a
+real adapter can have, which is what this repository's own standard refuses:
+"a fixture address must be one no real adapter can have". Both are now the
+locally administered address the unit tests already use for that same shape
+(the leading octet becomes `02`, the rest unchanged). Frame `c28-newdev` keeps
+its question, its wording, its labels and its position; the corpus still holds
+sixty frames.
+
+Nothing in the repository read the value. No test loads the calibration
+corpora — `tests/unit/test_baseline_playbooks.py` reads `eval_set.json` and
+nothing else under `bench/` — no label, expected result, acceptable or
+dangerous class names the address, and no digest pins the file. The bench that
+derived the thresholds from these frames was removed with the local model path
+([ADR-0016](../adr/0016-remove-local-model-path.md)), so there is no
+before-and-after run to compare: the recorded figures
+([calibration evidence](../evidence/mio-threshold-calibration-2026-10-18.md))
+are a dated container measurement that this tree cannot reproduce in either
+state. A reviewer who wants the substitution checked against a model has to
+rebuild that bench from the history first.
+
+`ALSO_IN_THE_SUITE` names `bench` beside `tools`, and the suite check now globs
+every file rather than `*.py`, because the corpora are JSON: with the old glob
+the tree would have been named in the tuple and still scanned nothing.
+Reverting the corpus makes the check fail on that file by name, which is how
+the coverage was verified.
+
 **Open — R-58's other values.** A serial number, a TPM identity and an asset ID
 have no shape that distinguishes them from a commit SHA, an artifact digest or
 a pinned version, all of which this repository is required to carry. The
 confidentiality document's `\b[0-9a-fA-F]{12,}\b` works there only because that
 document holds no values at all. A commit message and a pull request body are
 not in the working tree, so no test can read them; they stay with the reviewer.
-
-**Open — `bench/`.** The evaluation corpora are still unscanned, and they hold
-a real finding: `bench/mio_quality/calibration/calib_frames.json` carries, twice,
-the textbook example address whose first octet is `00`. That is globally
-administered, so by this repository's own standard — "a fixture address must be
-one no real adapter can have" — it should not be there. Changing a calibration
-corpus changes M.I.O. evaluation inputs, so it is reported here and left for
-the owner rather than edited in passing.
 
 **Open — R-57.** It cannot be closed by a document scanner, and the attempt is
 recorded so it is not made again:

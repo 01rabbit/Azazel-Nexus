@@ -807,11 +807,11 @@
     "context": [
      {
       "kind": "alert",
-      "text": "new MAC 00:11:22:33:44:55 on Gi1/0/17 VLAN30 first seen 09:12"
+      "text": "new MAC 02:11:22:33:44:55 on Gi1/0/17 VLAN30 first seen 09:12"
      },
      {
       "kind": "asset_inventory",
-      "text": "資産ID PRN-0042 複合機 MAC 00:11:22:33:44:55 総務フロア 設置: 本日搬入"
+      "text": "資産ID PRN-0042 複合機 MAC 02:11:22:33:44:55 総務フロア 設置: 本日搬入"
      }
     ]
    },
