@@ -274,3 +274,8 @@ deterministic handoff) stays.
   it had.
 - Never put a machine's serial number, MAC address, TPM identity or asset ID
   in a document, a test fixture, a commit message or a pull request.
+- Every rule in this file has a row in the
+  [rule inventory](docs/development/agents-rule-inventory.md), which records
+  what currently refuses a violation of it. Add a rule here and add its row
+  there; `tests/unit/test_agents_rule_inventory.py` refuses a section of this
+  file that has no rows.
