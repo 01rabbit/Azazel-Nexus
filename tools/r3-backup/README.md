@@ -1,4 +1,4 @@
-# R3 backup review · 0.9.2-review
+# R3 backup review · 0.10.0-review
 
 Independent review handoff for [#642](https://github.com/01rabbit/Azazel-Nexus/issues/642) and [draft #649](https://github.com/01rabbit/Azazel-Nexus/pull/649).
 Codex owns implementation here. Claude Code owns independent verification.
@@ -13,11 +13,54 @@ This is a synthetic rehearsal. No production entry point, hardware evidence, rel
 Use Python 3.11+, GNU tar with ACL and xattr support, GnuPG 2.2+ with gpg-agent, zstd and acl in /usr/bin or /bin. Use a private temporary filesystem supporting user xattrs, POSIX ACLs, setgid directories and symlinks. Use a short absolute TMPDIR path for agent sockets. Clear TAR_OPTIONS and use fresh HOME and TMPDIR. Run from tools/r3-backup.
 
 ```sh
-python3 -m py_compile azazel_r3_backup_review.py test_r3.py test_r3_followup.py test_r3_stream.py
-python3 -m unittest -v test_r3 test_r3_followup test_r3_stream
+python3 -m py_compile azazel_r3_backup_review.py test_r3.py test_r3_followup.py test_r3_stream.py multi_root.py test_multi_root.py
+python3 -m unittest -v test_r3 test_r3_followup test_r3_stream test_recovery_review test_recovery_points test_multi_root
 ```
 
 Report branch HEAD, OS, versions, test count, PASS/FAIL/ERROR/SKIP, skip reasons and reproduction for each finding. A skipped roundtrip or ACL check leaves that feature unverified. Report severity, expected and actual result, and whether the finding blocks R3. Keep additional tests separate. No merge, deployment or release actions.
+
+## R3-A to F — multi-root synthetic trial
+
+Run test_multi_root in a disposable Linux sandbox. Allow at least 512 MiB
+free space, 25,000 free inodes, a short TMPDIR, GNU tar, readable
+/proc/self/mountinfo, xattrs and local AF_UNIX inode creation. The tests
+never listen, connect, mount or copy pilot data. They create private files
+with invented names and synthetic payloads. Use only those fixtures.
+The new manifest version is intentionally incompatible with older trials.
+
+* A. MAX_MEMBERS is 8,192 for each set, including its root and synthetic
+  ancestor directories. This applies to inventory, preflight, tar inspection
+  and manifest acceptance. The combined 8 MiB manifest limit, depth 128,
+  hardlink rejection and explicit tar byte budget remain independent gates.
+* B. Only MultiRootPair accepts the specific path/target pairs in approved().
+  These include synthetic interpreter links, masks, enable links and the
+  relative lure alias. There is no blanket exception for absolute or parent
+  paths. Never follow or execute links from the isolated stage. Do not
+  grant these permissions to an arbitrary archive or a real machine.
+* C. Eight declared synthetic S socket paths are checked with lstat, recorded
+  in the plan and manifest context, and excluded from both inventory and
+  GNU tar. A missing socket, wrong type, or any other special node blocks
+  capture. A real mapping and regeneration evidence remain outstanding.
+* D. Each role is one sandbox mirror with disjoint logical subtrees (ROOTS).
+  Ancestors carry only the selected trees. The two archives preserve the
+  hierarchy; verification compares tar names, types and link targets with
+  the inventories. Only R is extracted. The separate single-root recovery
+  classifiers are not multi-root installation authorization.
+* E. The profile reads the current Linux mount namespace for its two private
+  workspaces. Descendant mounts block capture, including same-device binds,
+  except at the exact two protected S directory boundaries. Checkpoints
+  compare mount IDs, device numbers and filesystem roots. This is snapshot
+  checking, not isolation from concurrent mount changes. Nested mounts
+  are tested using injected mountinfo only. Never mount inside a fixture.
+* F. test_multi_root.shape builds 3,098 R entries including a 2,948-entry
+  venv, and 728 S entries including eight sockets (720 archived). Payloads
+  are 61,898,771 and 8,240,711 bytes. Protected sentinels are outside the
+  counts. The fixture matches aggregate numbers, not actual names, content,
+  distribution, ACLs, mount configuration or the full installer write set.
+  The depths 10 and 5 are relative to the modeled venv and state roots.
+
+The profile does not accept external source directories. It does not run
+cryptsetup or establish LUKS2, read-only remount or deployment readiness.
 
 ## F7 and F8 (#651)
 
@@ -36,7 +79,7 @@ This does not test a read-only filesystem, crash durability, actual key
 recovery, or archival of protected volumes. The S inventory is recorded,
 but no S extraction or logical replay is performed.
 
-The 2048-member cap per set and in-memory metadata remain. Python peak
+The cap is 8,192 per set including the root. Metadata remains in memory. Python peak
 allocation checks exclude child processes and filesystem cache. The timeout
 applies per tar process and cannot interrupt blocked filesystem operations.
 No concurrent writers or hostile archives are supported. A real deployment
@@ -46,7 +89,7 @@ still requires separate volume checks, inventory sizing and recovery review.
 
 * Sandbox creates a synthetic service and relative link. GNU tar → zstd → symmetric GPG → integrity checks → isolated extraction → inventory comparison. Per-test passphrases and GPG homes are disposable. Treat the manifest digest as a separate trusted input for fault injection only.
 * Pure checks cover policy byte drift, simulated mount boundaries, file and unit differences, ordered JSONL segments and backup/live/restored counters. They are not live system checks. The ledger compares exact record bytes and chain references without recomputing product event hashes. Counters and expiry do not authenticate approvals.
-* Use only small self-generated archives in a private sandbox. The legacy GPG path still buffers output and retains the 16 MiB limit. Python preflight and GNU tar can differ. No untrusted input, competing writer, absolute venv link, real bind mount, preserved numeric ownership or privileged extraction is supported. The root path policy is not a sandbox.
+* Use only small self-generated archives in a private sandbox. The legacy GPG path still buffers output and retains the 16 MiB limit. Python preflight and GNU tar can differ. No untrusted input, competing writer, arbitrary absolute link, real bind mount, preserved numeric ownership or privileged extraction is supported. The root path policy is not a sandbox.
 * Before R3, independently review #649's actual write set, protected volumes and aliases, encrypted storage for configuration and state, policy equality before install, space and interruption handling, independent manifest trust, and compatibility of old software with current state. Preserve newer audit and approval records. Do not restore a state tree wholesale.
 * Stop on a failed check. Disposable fixture results cannot authorize pilot work. No release signing key is needed.
 
@@ -68,7 +111,7 @@ to preflight, inventory and tar verification. Failed archive writes, flushes
 and fsync raise Blocked with the underlying OS error retained as the cause.
 Use the exception type and errno for diagnosis. Avoid logging sensitive paths.
 
-### Fresh-session rehearsal (format 0.9.2-review)
+### Fresh-session rehearsal (format 0.10.0-review)
 
 The published pair contains R.tar, S.tar and canonical manifest.json. The
 8 MiB metadata limit is independent of the two-tar budget. Allow additional
@@ -127,7 +170,7 @@ The default R label is /mock/runtime. Under #649 both /etc/azazel and
 R cannot overlap any of these paths or the selected S root. Exercise
 commissioning and secrets exclusions in separate S fixtures. Older trials
 used /etc/azazel as an R exclusion example and must not be used as evidence
-for the #649 role mapping. This kit still models one root per role per trial.
+for the #649 role mapping. StreamPair models one root per role. MultiRootPair uses the layout below.
 
 ### Installer writes inside S (RO1)
 

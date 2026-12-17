@@ -197,7 +197,7 @@ class Pair(unittest.TestCase):
         pump.assert_not_called()
 
     def test_state_count_before_runtime_tar(self):
-        for i in range(2045):
+        for i in range(r.MAX_MEMBERS - 3):
             (self.p.state.source / str(i)).touch()
         self.assertEqual(self.p.preflight(budget=2**26)["problems"], [])
         (self.p.state.source / "one-more").touch()

@@ -17,7 +17,7 @@ import tarfile
 import tempfile
 from pathlib import Path, PurePosixPath
 
-VERSION = "0.9.2-review"
+VERSION = "0.10.0-review"
 SECURITY_FIELDS = ("generation", "approval_seq", "security_epoch", "time_floor")
 LIMIT = 16 * 1024 * 1024
 PROTECTED = ("/etc/azazel/commissioning", "/var/lib/azazel/secrets",
@@ -44,6 +44,7 @@ def advance(state, target):
 
 
 MANIFEST_LIMIT = 8 * 1024 * 1024
+MAX_MEMBERS = 8192
 MAX_DEPTH = 128
 CHUNK = 256 * 1024
 
@@ -149,7 +150,7 @@ def inventory(root, exclusions=(), *, byte_limit=None):
         if str(p.relative_to(root)) in exclusions:
             return
         require(len(p.relative_to(root).parts) <= MAX_DEPTH, "depth")
-        require(len(result) < 2048, "members")
+        require(len(result) < MAX_MEMBERS, "members")
         s = p.lstat()
         row = dict(uid=s.st_uid, gid=s.st_gid, mode=s.st_mode,
                    attrs={k: sha(os.getxattr(p, k, follow_symlinks=False))
@@ -174,14 +175,14 @@ def inventory(root, exclusions=(), *, byte_limit=None):
     return result
 
 
-def inspect_tar(data, exclusions=(), *, budget=None):
+def inspect_tar(data, exclusions=(), *, budget=None, links=None, expected=None):
     try:
-        _inspect_tar(data, exclusions, LIMIT if budget is None else budget)
+        _inspect_tar(data, exclusions, LIMIT if budget is None else budget, links, expected)
     except (tarfile.TarError, EOFError) as exc:
         raise Blocked("invalid tar") from exc
 
 
-def _inspect_tar(data, exclusions, budget):
+def _inspect_tar(data, exclusions, budget, links, expected):
     stream = io.BytesIO(data) if isinstance(data, bytes) else data
     size = stream.seek(0, os.SEEK_END)
     require(0 < size <= budget, "size")
@@ -194,8 +195,16 @@ def _inspect_tar(data, exclusions, budget):
             require(len(name.parts) <= MAX_DEPTH, "depth")
             require(not name.is_absolute() and ".." not in name.parts and
                     "\\" not in member.name and name not in names, "path")
-            require(len(names) < 2048 and (name.parts or member.isdir()), "members")
-            require(not (name.parts and name.parts[0] in exclusions), "excluded member")
+            require(len(names) < MAX_MEMBERS and (name.parts or member.isdir()), "members")
+            require(not any(name.is_relative_to(x) for x in exclusions), "excluded member")
+            if expected is not None:
+                row = expected.get(str(name))
+                require(row is not None, "unexpected member")
+                mode = row["mode"]
+                require((member.isdir() and stat.S_ISDIR(mode)) or
+                        (member.isfile() and stat.S_ISREG(mode)) or
+                        (member.issym() and stat.S_ISLNK(mode)
+                         and row.get("target") == member.linkname), "member mismatch")
             names.add(name)
             require(not member.mode & 0o4000 and
                     (member.isdir() or not member.mode & 0o2000), "mode")
@@ -206,9 +215,14 @@ def _inspect_tar(data, exclusions, budget):
             if not member.isdir():
                 leaves.add(name)
             if member.issym():
+                if links is not None:
+                    require(links.get(str(name)) == member.linkname, "unapproved symlink")
+                    continue
                 link = PurePosixPath(member.linkname)
                 require(link.parts and not link.is_absolute() and ".." not in link.parts
                         and "\\" not in member.linkname, "symlink")
+    if expected is not None:
+        require(set(map(str, names)) == set(expected), "missing member")
     require(names and all(leaves.isdisjoint(n.parents) for n in names), "ancestor")
 
 
@@ -419,9 +433,16 @@ class StreamPair:
             exclusions[role] = list(current)
         return dict(roots=self.roots.copy(), exclusions=exclusions, target=self.target_commit)
 
+    def _guard(self):
+        """Additional layout checks in specialized synthetic profiles."""
+
+    def _links(self, role):
+        return None
+
     def preflight(self, *, budget):
         """Read metadata only. A lower bound cannot predict PAX header sizes."""
         self._context()
+        self._guard()
         require(type(budget) is int and budget > 0, "budget")
         report = {}
         for role, box in self._sets():
@@ -453,7 +474,7 @@ class StreamPair:
         free = shutil.disk_usage(self.volume).free
         problems = []
         for role, row in report.items():
-            if row["members"] > 2048:
+            if row["members"] > MAX_MEMBERS:
                 problems.append(role + " members")
             if row["hardlinks"]:
                 problems.append(role + " hardlinks")
@@ -476,10 +497,11 @@ class StreamPair:
             pending = Path(tmp) / "pending"
             pending.mkdir(mode=0o700)
             for role, box in self._sets():
+                self._guard()
                 baseline = inventory(box.source, box.exclusions, byte_limit=budget)
                 args = ["tar", "-cf", "-", "--format=pax", "--acls", "--xattrs",
                         "--numeric-owner", "--one-file-system", "--xattrs-include=*",
-                        "--anchored", *("--exclude=./" + n for n in box.exclusions),
+                        "--anchored", "--no-wildcards", *("--exclude=./" + n for n in box.exclusions),
                         "-C", str(box.source), "."]
                 try:
                     with _private_output(pending / (role + ".tar"), buffering=0) as dest:
@@ -490,6 +512,7 @@ class StreamPair:
                     raise Blocked("write failed") from exc
                 manifest["sets"][role] = dict(size=size, digest=digest, inventory=baseline)
                 budget -= size
+            self._guard()
             for role, box in self._sets():
                 require(inventory(box.source, box.exclusions) ==
                         manifest["sets"][role]["inventory"], "capture drift")
@@ -505,6 +528,7 @@ class StreamPair:
                 raise Blocked("write failed") from exc
             with self._checked(pending, manifest, trusted):
                 pass
+            self._guard()
             pending.rename(ready)
         return manifest, trusted
 
@@ -535,7 +559,7 @@ class StreamPair:
         for entry in data["sets"].values():
             require(isinstance(entry, dict) and set(entry) == {"inventory", "size", "digest"}
                     and isinstance(entry["inventory"], dict)
-                    and 0 < len(entry["inventory"]) <= 2048
+                    and 0 < len(entry["inventory"]) <= MAX_MEMBERS
                     and type(entry["size"]) is int and entry["size"] > 0
                     and isinstance(entry["digest"], str) and len(entry["digest"]) == 64,
                     "manifest entry")
@@ -570,7 +594,8 @@ class StreamPair:
                 stream, info = stack.enter_context(_private_input(parent, role + ".tar", "archive"))
                 require(info.st_size == entry["size"] and sha(stream) == entry["digest"],
                         "archive integrity")
-                inspect_tar(stream, box.exclusions, budget=entry["size"])
+                inspect_tar(stream, box.exclusions, budget=entry["size"],
+                            links=self._links(role), expected=entry["inventory"])
                 if role == "R":
                     runtime = stream
             runtime.seek(0)
