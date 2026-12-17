@@ -63,6 +63,7 @@ class Recovery(unittest.TestCase):
     def test_metadata_only(self):
         self.live["meta"]["mode"] ^= 0o010
         self.live["meta/old"] = regular(b"changed")
+        self.post["meta"] = dict(self.live["meta"])
         out = self.review(metadata_only=["meta"])
         self.assertEqual(out["metadata_only"], ["meta"])
         self.assertEqual(out["owner_review"], ["meta/old"])
@@ -71,6 +72,7 @@ class Recovery(unittest.TestCase):
 
     def test_restore_only_existing_targets(self):
         del self.live["mock-service"]
+        del self.post["mock-service"]
         out = self.review(targets=["mock-service"])
         self.assertEqual(out["restore_file"], ["mock-service"])
         self.live["mock-service"] = dict(self.live["current"])
@@ -105,3 +107,29 @@ class Recovery(unittest.TestCase):
         with patch("recovery_review._tree") as tree, self.assertRaises(r.Blocked):
             self.review()
         tree.assert_not_called()
+
+    def test_operator_edit_after_install(self):
+        self.post["mock-service"] = regular(b"installed")
+        self.live["mock-service"] = regular(b"operator edit")
+        out = self.review(targets=["mock-service"])
+        self.assertNotIn("mock-service", out["restore_file"])
+        self.assertIn("mock-service", out["owner_review"])
+
+    def test_operator_removal_after_install(self):
+        del self.live["mock-service"]
+        out = self.review(targets=["mock-service"])
+        self.assertIn("mock-service", out["owner_review"])
+        self.assertFalse(out["restore_file"])
+
+    def test_metadata_changed_after_install(self):
+        self.live["meta"]["gid"] += 1
+        out = self.review(metadata_only=["meta"])
+        self.assertFalse(out["metadata_only"])
+        self.assertIn("meta", out["owner_review"])
+
+    def test_unchanged_install_and_interrupted_cases(self):
+        self.live["mock-service"] = regular(b"installed")
+        for opts in (dict(post=self.live), dict(post=None, steps_complete=False)):
+            out = self.review(targets=["mock-service"], **opts)
+            self.assertEqual(out["restore_file"], ["mock-service"])
+            self.assertIn("added", out["owner_review"])

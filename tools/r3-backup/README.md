@@ -113,3 +113,9 @@ The result is a review list only. It flags possible duplicate dist-info,
 changed additions and metadata-only boundaries. It emits no commands and
 never deletes or writes targets. Do not use its categories for automatic
 rollback. It cannot assess live mounts, live state freshness or compatibility.
+
+If step 6 evidence exists, a changed or removed target relative to that
+snapshot goes to owner_review before considering file or directory recovery.
+If the installation was interrupted without a post snapshot, baseline files
+can be listed for manual review, but no addition can be attributed. A review
+list covers a single R root. Never mix provenance across logical roots.

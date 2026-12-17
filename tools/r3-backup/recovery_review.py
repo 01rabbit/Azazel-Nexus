@@ -75,6 +75,10 @@ def review_runtime(pair, bundle, live, *, targets, metadata_only=(), post=None,
         if any(part.endswith(".dist-info") for part in _path(key).parts) and old is None:
             result["version_conflicts"].append(key)
         category = "owner_review"
+        if post is not None and installed != now:
+            # Preserve operator changes after step 6, including removal and chmod.
+            result["owner_review"].append(key)
+            continue
         if key in dirs and now is not None and stat.S_ISDIR(now["mode"]):
             category = "metadata_only"
         elif key in files and old is not None and stat.S_ISREG(old["mode"]):
