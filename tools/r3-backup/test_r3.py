@@ -42,7 +42,17 @@ class Checks(unittest.TestCase):
 
     def test_scope(self):
         r.check_scope("/mock/data")
-        for root in (*r.PROTECTED, "/", "/etc/azazel", "relative", "/opt/../etc",
+        for root, child in (("/etc/azazel", "commissioning"), ("/var/lib/azazel", "secrets")):
+            with self.subTest(root=root):
+                protected = root + "/" + child
+                self.assertEqual(r.check_scope(root), (child,))
+                self.assertEqual(r.check_scope(root, [protected]), (child,))
+                for direct in (protected, protected + "/nested"):
+                    with self.assertRaises(r.Blocked):
+                        r.check_scope(direct)
+                with self.assertRaises(r.Blocked):
+                    r.check_scope(root, [protected, root + "/unexpected"])
+        for root in (*r.PROTECTED, "/", "/etc", "/var/lib", "relative", "/opt/../etc",
                      "/var/lib/azazel/secrets/nested"):
             with self.subTest(root=root), self.assertRaises(r.Blocked):
                 r.check_scope(root)
