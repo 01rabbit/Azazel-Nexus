@@ -95,12 +95,15 @@ class Recovery(unittest.TestCase):
         self.assertIn(name, out["owner_review"])
 
     def test_bad_target_and_exclusions(self):
-        for name in (".", "../etc", "/abs", "a//b", "commissioning/x", "a/./b"):
+        for name in (".", "../etc", "/abs", "a//b", "a/./b"):
             with self.subTest(name=name), self.assertRaises(r.Blocked):
                 self.review(targets=[name])
+        with self.assertRaisesRegex(r.Blocked, "state overlap"):
+            r.StreamPair(runtime_root="/etc/azazel")
+        from recovery_review import _tree
         self.live["commissioning"] = regular(b"protected")
         with self.assertRaisesRegex(r.Blocked, "excluded"):
-            self.review()
+            _tree(self.live, ("commissioning",))
 
     def test_fail_before_classification_on_state_corruption(self):
         (self.pair.volume / "pair" / "S.tar").write_bytes(b"bad")

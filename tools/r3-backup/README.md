@@ -1,4 +1,4 @@
-# R3 backup review · 0.9.1-review
+# R3 backup review · 0.9.2-review
 
 Independent review handoff for [#642](https://github.com/01rabbit/Azazel-Nexus/issues/642) and [draft #649](https://github.com/01rabbit/Azazel-Nexus/pull/649).
 Codex owns implementation here. Claude Code owns independent verification.
@@ -68,7 +68,7 @@ to preflight, inventory and tar verification. Failed archive writes, flushes
 and fsync raise Blocked with the underlying OS error retained as the cause.
 Use the exception type and errno for diagnosis. Avoid logging sensitive paths.
 
-### Fresh-session rehearsal (format 0.9.1-review)
+### Fresh-session rehearsal (format 0.9.2-review)
 
 The published pair contains R.tar, S.tar and canonical manifest.json. The
 8 MiB metadata limit is independent of the two-tar budget. Allow additional
@@ -119,3 +119,12 @@ snapshot goes to owner_review before considering file or directory recovery.
 If the installation was interrupted without a post snapshot, baseline files
 can be listed for manual review, but no addition can be attributed. A review
 list covers a single R root. Never mix provenance across logical roots.
+
+### Role correction
+
+The default R label is /mock/runtime. Under #649 both /etc/azazel and
+/var/lib/azazel belong to S, together with /var/lib/private/azazel/lure.
+R cannot overlap any of these paths or the selected S root. Exercise
+commissioning and secrets exclusions in separate S fixtures. Older trials
+used /etc/azazel as an R exclusion example and must not be used as evidence
+for the #649 role mapping. This kit still models one root per role per trial.

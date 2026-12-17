@@ -49,9 +49,9 @@ class Pair(unittest.TestCase):
 
     def test_large_both_sets_runtime_only(self):
         p = self.p
-        for box, excluded in ((p.runtime, "commissioning"), (p.state, "secrets")):
-            (box.source / excluded).mkdir()
-            os.mkfifo(box.source / excluded / "excluded")
+        (p.state.source / "secrets").mkdir()
+        os.mkfifo(p.state.source / "secrets" / "excluded")
+        for box in (p.runtime, p.state):
             with box.sample.open("wb") as out:
                 for _ in range(17):
                     out.write(os.urandom(1024 * 1024))
@@ -385,7 +385,7 @@ class Pair(unittest.TestCase):
         self.p.target_commit = "a" * 40
         m, trusted = self.capture()
         self.assertEqual(m["context"]["target"], "a" * 40)
-        self.assertEqual(m["context"]["exclusions"], {"R": ["commissioning"], "S": ["secrets"]})
+        self.assertEqual(m["context"]["exclusions"], {"R": [], "S": ["secrets"]})
         wrong = self.fresh_session(target_commit="b" * 40)
         with self.assertRaisesRegex(r.Blocked, "target"):
             wrong.resume(trusted)
@@ -412,3 +412,33 @@ class Pair(unittest.TestCase):
         with patch.object(os, "open", substitute), self.assertRaisesRegex(r.Blocked, "archive type"):
             self.p.restore_runtime(*bundle)
         self.assertFalse(self.p.runtime.stage.exists())
+
+    def test_state_roots_never_runtime(self):
+        for path in (*r.STATE_ROOTS, "/etc/azazel/config", "/var/lib/private/azazel",
+                     "/var/lib/azazel/ledger", "/mock/state/child", "/mock"):
+            with self.subTest(path=path), self.assertRaises(r.Blocked):
+                r.StreamPair(runtime_root=path, state_root="/mock/state")
+
+    def test_distinct_state_scopes(self):
+        for root, exclusion in (("/etc/azazel", "commissioning"),
+                                ("/var/lib/azazel", "secrets")):
+            with self.subTest(root=root):
+                p = r.StreamPair(runtime_root="/etc/azazel-edge", state_root=root)
+                self.addCleanup(p.cleanup)
+                (p.state.source / exclusion).mkdir()
+                os.mkfifo(p.state.source / exclusion / "ignored")
+                similar = exclusion + "-keep"
+                (p.state.source / similar).touch()
+                m, trusted = p.capture(budget=2**20)
+                self.assertEqual(m["context"]["exclusions"]["S"], [exclusion])
+                self.assertNotIn(exclusion, m["sets"]["S"]["inventory"])
+                self.assertIn(similar, m["sets"]["S"]["inventory"])
+                p.restore_runtime(m, trusted)
+                self.assertFalse((p.runtime.stage / similar).exists())
+                self.assertFalse(p.state.stage.exists())
+
+    def test_mutated_root_cannot_reclassify_state(self):
+        self.p.roots["R"] = "/var/lib/private/azazel/lure"
+        with self.assertRaisesRegex(r.Blocked, "state overlap"):
+            self.capture()
+        self.assertEqual(list(self.p.volume.iterdir()), [])

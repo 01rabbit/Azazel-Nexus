@@ -17,7 +17,7 @@ import tarfile
 import tempfile
 from pathlib import Path, PurePosixPath
 
-VERSION = "0.9.1-review"
+VERSION = "0.9.2-review"
 SECURITY_FIELDS = ("generation", "approval_seq", "security_epoch", "time_floor")
 LIMIT = 16 * 1024 * 1024
 PROTECTED = ("/etc/azazel/commissioning", "/var/lib/azazel/secrets",
@@ -374,16 +374,29 @@ def _private_input(parent, name, label):
         os.close(fd)
 
 
+STATE_ROOTS = ("/etc/azazel", "/var/lib/azazel", "/var/lib/private/azazel/lure")
+
+
+def _check_roles(roots):
+    runtime, state = PurePosixPath(roots["R"]), PurePosixPath(roots["S"])
+    for root in (runtime, state):
+        check_scope(str(root))
+    for protected in (state, *map(PurePosixPath, STATE_ROOTS)):
+        require(not runtime.is_relative_to(protected) and
+                not protected.is_relative_to(runtime), "state overlap")
+
+
 class StreamPair:
     """Mock the inside of an unlocked LUKS2 volume with disposable data only."""
 
-    def __init__(self, *, runtime_root="/etc/azazel", state_root="/var/lib/azazel",
+    def __init__(self, *, runtime_root="/mock/runtime", state_root="/var/lib/azazel",
                  target_commit=None):
         require(target_commit is None or (isinstance(target_commit, str)
                 and len(target_commit) == 40
                 and all(c in "0123456789abcdef" for c in target_commit)), "target commit")
         self.target_commit = target_commit
         self.roots = {"R": str(PurePosixPath(runtime_root)), "S": str(PurePosixPath(state_root))}
+        _check_roles(self.roots)
         self.runtime = Sandbox(logical_root=runtime_root)
         self.state = Sandbox(logical_root=state_root)
         self.volume = self.runtime.root / "mock-volume"
@@ -398,6 +411,7 @@ class StreamPair:
         return (("R", self.runtime), ("S", self.state))
 
     def _context(self):
+        _check_roles(self.roots)
         exclusions = {}
         for role, box in self._sets():
             current = check_scope(self.roots[role])
@@ -407,6 +421,7 @@ class StreamPair:
 
     def preflight(self, *, budget):
         """Read metadata only. A lower bound cannot predict PAX header sizes."""
+        self._context()
         require(type(budget) is int and budget > 0, "budget")
         report = {}
         for role, box in self._sets():
