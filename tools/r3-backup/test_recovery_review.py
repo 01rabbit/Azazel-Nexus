@@ -6,7 +6,7 @@ import unittest
 from unittest.mock import patch
 
 import azazel_r3_backup_review as r
-from recovery_review import review_runtime
+from recovery_review import review_runtime, state_write_review
 
 
 def regular(value):
@@ -136,3 +136,79 @@ class Recovery(unittest.TestCase):
             out = self.review(targets=["mock-service"], **opts)
             self.assertEqual(out["restore_file"], ["mock-service"])
             self.assertIn("added", out["owner_review"])
+
+
+@unittest.skipUnless(shutil.which("tar", path="/usr/bin:/bin"), "requires GNU tar")
+class StateWrites(unittest.TestCase):
+    def setUp(self):
+        self.p = r.StreamPair(state_root="/etc/azazel")
+        self.addCleanup(self.p.cleanup)
+        root = self.p.state.source
+        (root / "decoy").mkdir()
+        self.policy = "decoy/edge-redirect-policy.yaml"
+        (root / self.policy).write_bytes(b"synthetic")
+        (root / "mio-profile").mkdir()
+        self.signature = "mio-profile/commissioning-proposal.sig"
+        (root / self.signature).touch()
+        self.copies = ["mio-profile/commissioning-proposal.json",
+                       "mio-profile/commissioning-proposal.expected.json",
+                       "mio-profile/.proposal-" + "a" * 32]
+        for key in self.copies:
+            (root / key).touch()
+        self.bundle = self.p.capture(budget=2**20)
+        self.live = copy.deepcopy(self.bundle[0]["sets"]["S"]["inventory"])
+
+    def check_state(self):
+        return state_write_review(self.p, self.bundle, self.live,
+                                  packaged_policy=r.sha(b"synthetic"))
+
+    def test_no_changes(self):
+        self.assertEqual(self.check_state(), [])
+
+    def test_policy_must_match_before_and_after(self):
+        with self.assertRaisesRegex(r.Blocked, "policy evidence"):
+            state_write_review(self.p, self.bundle, self.live)
+        with self.assertRaisesRegex(r.Blocked, "policy drift"):
+            state_write_review(self.p, self.bundle, self.live, packaged_policy=r.sha(b"other"))
+        self.live[self.policy] = regular(b"other")
+        with self.assertRaisesRegex(r.Blocked, "policy drift"):
+            self.check_state()
+
+    def test_policy_metadata_drift(self):
+        self.live[self.policy]["gid"] += 1
+        self.assertEqual(self.check_state(), [("policy metadata", "changed")])
+
+    def test_legacy_copies_and_signature_separate(self):
+        for key in self.copies:
+            del self.live[key]
+        del self.live[self.signature]
+        before = copy.deepcopy(self.live)
+        out = self.check_state()
+        self.assertEqual(out.count(("legacy proposal", "missing")), 3)
+        self.assertIn(("reviewed signature", "missing"), out)
+        self.assertEqual(self.live, before)
+        self.p.verify(*self.bundle)
+
+    def test_unmask_record_never_an_action(self):
+        p = r.StreamPair()
+        self.addCleanup(p.cleanup)
+        (p.state.source / "state").mkdir()
+        path = "state/install-unmask.json"
+        (p.state.source / path).touch()
+        bundle = p.capture(budget=2**20)
+        live = copy.deepcopy(bundle[0]["sets"]["S"]["inventory"])
+        for status in ("present", "changed", "missing"):
+            if status == "changed":
+                live[path] = regular(b"updated")
+            if status == "missing":
+                del live[path]
+            self.assertEqual(state_write_review(p, bundle, live), [("unmask record", status)])
+        live[path + ".tmp"] = regular(b"incomplete")
+        self.assertIn(("unmask staging", "added"), state_write_review(p, bundle, live))
+
+    def test_wrong_scope_rejected(self):
+        p = r.StreamPair(state_root="/var/lib/private/azazel/lure")
+        self.addCleanup(p.cleanup)
+        bundle = p.capture(budget=2**20)
+        with self.assertRaisesRegex(r.Blocked, "scope"):
+            state_write_review(p, bundle, bundle[0]["sets"]["S"]["inventory"])

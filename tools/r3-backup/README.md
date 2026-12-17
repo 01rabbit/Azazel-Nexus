@@ -128,3 +128,16 @@ R cannot overlap any of these paths or the selected S root. Exercise
 commissioning and secrets exclusions in separate S fixtures. Older trials
 used /etc/azazel as an R exclusion example and must not be used as evidence
 for the #649 role mapping. This kit still models one root per role per trial.
+
+### Installer writes inside S (RO1)
+
+state_write_review reports a narrow set of observations for one S root per
+call. For /etc/azazel provide the independently established packaged policy
+SHA-256. Missing or differing policy content blocks the comparison. Compare
+the packaged and installed bytes separately before installation. Report
+policy metadata drift, the profile directory, legacy proposal removals and
+the signature separately. For /var/lib/azazel report the unmask record and
+its temporary file, including a pending unchanged record. Never infer that
+an unmask event was logged from the presence or absence of either file.
+The output is neither a complete S diff nor authorization to restore, remove
+or rewrite anything. Keep S unchanged pending owner review of #649.

@@ -91,3 +91,54 @@ def review_runtime(pair, bundle, live, *, targets, metadata_only=(), post=None,
             category = "attributed_addition"
         result[category].append(key)
     return result
+
+
+def state_write_review(pair, bundle, live, *, packaged_policy=None):
+    """Flag #649 §1.2 writes inside S without proposing any repair.
+
+    Inputs contain inventory metadata, never the identity proposal payloads.
+    Reports intentionally omit proposal names, link targets and digests.
+    """
+    import re
+
+    manifest, trusted = bundle
+    pair.verify(manifest, trusted)
+    scope = manifest["context"]["roots"]["S"]
+    before = manifest["sets"]["S"]["inventory"]
+    for rows in (before, live):
+        _tree(rows, pair.state.exclusions)
+
+    findings = []
+
+    def compare(label, path):
+        old, now = before.get(path), live.get(path)
+        if old == now:
+            return
+        change = "added" if old is None else "missing" if now is None else "changed"
+        findings.append((label, change))
+
+    if scope == "/etc/azazel":
+        path = "decoy/edge-redirect-policy.yaml"
+        require(isinstance(packaged_policy, str) and len(packaged_policy) == 64 and
+                all(c in "0123456789abcdef" for c in packaged_policy), "policy evidence")
+        for rows in (before, live):
+            row = rows.get(path)
+            require(row is not None and stat.S_ISREG(row["mode"]) and
+                    row["sha256"] == packaged_policy, "policy drift")
+        compare("policy metadata", path)
+        compare("profile directory", "mio-profile")
+        compare("reviewed signature", "mio-profile/commissioning-proposal.sig")
+        for name in sorted(before.keys() | live.keys()):
+            if re.fullmatch(r"mio-profile/(?:commissioning-proposal(?:\.expected)?\.json"
+                            r"|\.proposal-[0-9a-f]{32})", name):
+                compare("legacy proposal", name)
+    elif scope == "/var/lib/azazel":
+        for suffix in ("", ".tmp"):
+            path = "state/install-unmask.json" + suffix
+            label = "unmask staging" if suffix else "unmask record"
+            compare(label, path)
+            if path in live and before.get(path) == live[path]:
+                findings.append((label, "present"))
+    else:
+        raise Blocked("no write review for this scope")
+    return findings
