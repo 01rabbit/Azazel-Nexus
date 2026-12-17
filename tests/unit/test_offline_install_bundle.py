@@ -911,7 +911,7 @@ def test_the_reviewed_lock_is_the_real_one():
         "paramiko==5.1.0", "bcrypt==5.1.0", "cryptography==51.0.1", "cffi==2.1.1",
         "pycparser==3.0", "pynacl==1.6.2", "invoke==3.0.3",
     }
-    assert versions == {"azazel-nexus": "0.0.1.dev0", "azazel-nexus-runtime": "0.0.1.dev0"}
+    assert versions == {"azazel-nexus": "0.10.0a1", "azazel-nexus-runtime": "0.10.0a1"}
 
 
 def test_a_verifier_without_a_reviewed_lock_refuses(built, tmp_path, monkeypatch):
