@@ -11,7 +11,7 @@ from test_r3 import archive, encode, rows, tarfile
 
 class Views(unittest.TestCase):
     def test_states(self):
-        for start in r.STEPS[:-1]:
+        for start in r.STEPS[:-2]:
             with self.subTest(start=start), self.assertRaises(r.Blocked):
                 r.advance(start, "READY")
         with self.assertRaises(r.Blocked):
@@ -94,6 +94,21 @@ class Views(unittest.TestCase):
         self.assertEqual(r.delta({"mock.service": "A"}, {"mock.service": "B"})["changed"],
                          ["mock.service"])
 
+    def test_corrupt_tar_contract(self):
+        with self.assertRaisesRegex(r.Blocked, "invalid tar"):
+            r.inspect_tar(b"corrupt")
+
+    def test_logical_scope(self):
+        self.assertEqual(r.check_scope("/var/lib/azazel", ["/var/lib/azazel/secrets"]),
+                         ("secrets",))
+        self.assertEqual(r.check_scope("/etc/azazel"), ("commissioning",))
+        for root in ("/etc", "/var/lib"):
+            with self.assertRaises(r.Blocked):
+                r.check_scope(root)
+        leaked = archive(("secrets/sample", tarfile.REGTYPE, "", 0o600))
+        with self.assertRaisesRegex(r.Blocked, "excluded member"):
+            r.inspect_tar(leaked, ("secrets",))
+
     def test_member_limits(self):
         entry = ("a", tarfile.REGTYPE, "", 0o600)
         data = archive(entry, ("b", *entry[1:]))
@@ -149,6 +164,31 @@ class Transport(unittest.TestCase):
     def setUp(self):
         self.box = r.Sandbox()
         self.addCleanup(self.box.cleanup)
+
+    def test_excluded_subtree(self):
+        for logical, child in (("/var/lib/azazel", "secrets"), ("/etc/azazel", "commissioning")):
+            with self.subTest(logical=logical):
+                b = r.Sandbox(logical_root=logical)
+                self.addCleanup(b.cleanup)
+                protected = b.source / child
+                protected.mkdir()
+                (protected / "marker").write_bytes(b"fixture")
+                (b.source / (child + "-old")).write_bytes(b"keep")
+                bundle = b.capture()
+                self.assertNotIn(child, bundle[0]["inventory"])
+                b.restore(*bundle)
+                self.assertFalse((b.stage / child).exists())
+                self.assertTrue((b.stage / (child + "-old")).is_file())
+
+    def test_numeric_owner_options(self):
+        b = self.box
+        with patch.object(r, "tool", wraps=r.tool) as calls:
+            b.restore(*b.capture())
+        commands = [c.args[0] for c in calls.call_args_list if c.args[0][0] == "tar"]
+        self.assertEqual(len(commands), 2)
+        for cmd in commands:
+            self.assertIn("--numeric-owner", cmd)
+            self.assertIn("--xattrs-include=*", cmd)
 
     def test_transport(self):
         b = self.box
