@@ -2,7 +2,7 @@
 import stat
 from pathlib import PurePosixPath
 
-from azazel_r3_backup_review import require
+from azazel_r3_backup_review import Blocked, require
 
 
 def _path(key):
