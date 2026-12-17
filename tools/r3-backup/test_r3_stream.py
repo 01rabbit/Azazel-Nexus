@@ -138,8 +138,8 @@ class Pair(unittest.TestCase):
     def test_symlink_substitution(self):
         bundle = self.capture()
         path = self.ready / "S.tar"
-        path.rename(self.ready / "other")
-        path.symlink_to("other")
+        path.rename(self.p.volume / "other")
+        path.symlink_to("../other")
         with self.assertRaisesRegex(r.Blocked, "archive type"):
             self.p.verify(*bundle)
 
@@ -161,10 +161,10 @@ class Pair(unittest.TestCase):
         self.p.verify(*bundle)
 
     def test_restore_mismatch_unpublished(self):
-        m, _ = self.capture()
-        m["sets"]["R"]["inventory"] = {}
-        with self.assertRaisesRegex(r.Blocked, "restore drift"):
-            self.p.restore_runtime(m, r.fingerprint(m))
+        bundle = self.capture()
+        with patch.object(r, "inventory", return_value={}):
+            with self.assertRaisesRegex(r.Blocked, "restore drift"):
+                self.p.restore_runtime(*bundle)
         self.assertFalse(self.p.runtime.stage.exists())
 
     def test_preflight_counts_without_file_reads(self):
@@ -252,3 +252,96 @@ class Pair(unittest.TestCase):
         pump.assert_not_called()
         with self.assertRaisesRegex(r.Blocked, "depth"):
             r.inventory(self.p.state.source)
+
+    def fresh_session(self, **kwargs):
+        other = r.StreamPair(**kwargs)
+        self.addCleanup(other.cleanup)
+        shutil.copytree(self.ready, other.volume / "pair")
+        return other
+
+    def test_resume_without_original_session(self):
+        m, trusted = self.capture()
+        other = self.fresh_session()
+        self.p.cleanup()
+        self.assertNotEqual(other.identity, m["identity"])
+        recovered = other.resume(trusted)
+        self.assertEqual(recovered, (m, trusted))
+        other.restore_runtime(*recovered)
+        self.assertEqual(r.inventory(other.runtime.stage), m["sets"]["R"]["inventory"])
+        self.assertFalse(other.state.stage.exists())
+
+    def test_resume_requires_external_digest(self):
+        _, trusted = self.capture()
+        other = self.fresh_session()
+        before = other.identity
+        for bad in (None, "", "0" * 64, trusted + "0", "é" * 64):
+            with self.subTest(bad=bad), self.assertRaises(r.Blocked):
+                other.resume(bad)
+        self.assertEqual(other.identity, before)
+        self.assertFalse(other.runtime.stage.exists())
+
+    def test_authenticate_before_parsing(self):
+        _, trusted = self.capture()
+        (self.ready / "manifest.json").write_bytes(b"{}")
+        with patch.object(r.json, "loads", side_effect=AssertionError("parsed unverified input")):
+            with self.assertRaisesRegex(r.Blocked, "integrity"):
+                self.p.resume(trusted)
+
+    def test_reject_duplicate_keys_and_noncanonical(self):
+        self.capture()
+        for raw in (b'{"a":1,"a":2}', b'{ }', b'{}', b'invalid'):
+            (self.ready / "manifest.json").write_bytes(raw)
+            with self.subTest(raw=raw), self.assertRaises(r.Blocked):
+                self.p.resume(r.sha(raw))
+
+    def test_scope_binding_on_resume(self):
+        _, trusted = self.capture()
+        other = self.fresh_session(state_root="/mock/other")
+        with self.assertRaisesRegex(r.Blocked, "logical roots"):
+            other.resume(trusted)
+
+    def test_corrupt_s_does_not_rebind(self):
+        _, trusted = self.capture()
+        other = self.fresh_session()
+        before = other.identity
+        (other.volume / "pair" / "S.tar").write_bytes(b"damaged")
+        with self.assertRaisesRegex(r.Blocked, "archive integrity"):
+            other.resume(trusted)
+        self.assertEqual(other.identity, before)
+        self.assertFalse(other.runtime.stage.exists())
+
+    def test_manifest_size_before_read(self):
+        _, trusted = self.capture()
+        with patch.object(r, "MANIFEST_LIMIT", 16):
+            with self.assertRaisesRegex(r.Blocked, "manifest size"):
+                self.p.resume(trusted)
+
+    def test_missing_extra_and_linked_manifest(self):
+        _, trusted = self.capture()
+        path = self.ready / "manifest.json"
+        extra = self.ready / "extra"
+        extra.touch()
+        with self.assertRaisesRegex(r.Blocked, "pair contents"):
+            self.p.resume(trusted)
+        extra.unlink()
+        path.rename(self.p.volume / "outside")
+        with self.assertRaisesRegex(r.Blocked, "pair contents"):
+            self.p.resume(trusted)
+        path.symlink_to("../outside")
+        with self.assertRaisesRegex(r.Blocked, "manifest type"):
+            self.p.resume(trusted)
+
+    def test_manifest_write_failure(self):
+        fsync = r.os.fsync
+        count = 0
+
+        def fail_third(fd):
+            nonlocal count
+            count += 1
+            if count == 3:
+                raise OSError(errno.ENOSPC, "synthetic")
+            fsync(fd)
+
+        with patch.object(r.os, "fsync", fail_third), self.assertRaisesRegex(r.Blocked, "write failed"):
+            self.capture()
+        self.assertEqual(list(self.p.volume.iterdir()), [])

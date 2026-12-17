@@ -1,4 +1,4 @@
-# R3 backup review · 0.8.2-review
+# R3 backup review · 0.9.0-review
 
 Independent review handoff for [#642](https://github.com/01rabbit/Azazel-Nexus/issues/642) and [draft #649](https://github.com/01rabbit/Azazel-Nexus/pull/649).
 Codex owns implementation here. Claude Code owns independent verification.
@@ -67,3 +67,24 @@ The fixture depth limit is 128 components relative to each root. It applies
 to preflight, inventory and tar verification. Failed archive writes, flushes
 and fsync raise Blocked with the underlying OS error retained as the cause.
 Use the exception type and errno for diagnosis. Avoid logging sensitive paths.
+
+### Fresh-session rehearsal (format 0.9.0-review)
+
+The published pair contains R.tar, S.tar and canonical manifest.json. The
+8 MiB metadata limit is independent of the two-tar budget. Allow additional
+free space for the manifest and filesystem metadata. Older synthetic formats
+are incompatible. Generate a new fixture to test this version.
+
+Retain the expected SHA-256 returned by capture separately from the pair.
+For a fresh synthetic session copy the three fixture files together to that
+session's private mock-volume/pair as shown by test_resume_without_original_session.
+Call resume(trusted) and pass the returned tuple to restore_runtime. The digest
+must be the independent value for this exact trial. Never derive it from the
+pair being checked. It authenticates bytes relative to that input only and
+cannot on its own establish provenance or prevent replay of an older pair.
+
+Resume checks the bounded manifest bytes before JSON parsing, the canonical
+encoding, version, logical roots, role set and both tar files before adopting
+the identity. Restore checks the pair again. This exercises separation from
+the original in-memory object. It cannot certify a real reboot or unlock.
+Do not use real backup data, external paths or live mounts.

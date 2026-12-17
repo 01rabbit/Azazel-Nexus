@@ -17,7 +17,7 @@ import tarfile
 import tempfile
 from pathlib import Path, PurePosixPath
 
-VERSION = "0.8.2-review"
+VERSION = "0.9.0-review"
 SECURITY_FIELDS = ("generation", "approval_seq", "security_epoch", "time_floor")
 LIMIT = 16 * 1024 * 1024
 PROTECTED = ("/etc/azazel/commissioning", "/var/lib/azazel/secrets",
@@ -43,6 +43,7 @@ def advance(state, target):
     return target
 
 
+MANIFEST_LIMIT = 8 * 1024 * 1024
 MAX_DEPTH = 128
 CHUNK = 256 * 1024
 
@@ -56,9 +57,13 @@ def sha(data):
     return digest.hexdigest()
 
 
+def canonical(document):
+    return json.dumps(document, sort_keys=True, separators=(",", ":"),
+                      allow_nan=False).encode()
+
+
 def fingerprint(document):
-    return sha(json.dumps(document, sort_keys=True, separators=(",", ":"),
-                          allow_nan=False).encode())
+    return sha(canonical(document))
 
 
 def check_scope(root, mounts=()):
@@ -327,6 +332,7 @@ class StreamPair:
     """Mock the inside of an unlocked LUKS2 volume with disposable data only."""
 
     def __init__(self, *, runtime_root="/etc/azazel", state_root="/var/lib/azazel"):
+        self.roots = {"R": str(PurePosixPath(runtime_root)), "S": str(PurePosixPath(state_root))}
         self.runtime = Sandbox(logical_root=runtime_root)
         self.state = Sandbox(logical_root=state_root)
         self.volume = self.runtime.root / "mock-volume"
@@ -386,7 +392,7 @@ class StreamPair:
     def capture(self, *, budget, timeout=300):
         """Total budget covers both tar files including padding and metadata."""
         require(type(budget) is int and budget > 0, "budget")
-        manifest = dict(version=VERSION, identity=self.identity, sets={})
+        manifest = dict(version=VERSION, identity=self.identity, roots=self.roots.copy(), sets={})
         ready = self.volume / "pair"
         require(not os.path.lexists(ready), "existing pair")
         plan = self.preflight(budget=budget)
@@ -412,19 +418,75 @@ class StreamPair:
             for role, box in self._sets():
                 require(inventory(box.source, box.exclusions) ==
                         manifest["sets"][role]["inventory"], "capture drift")
-            trusted = fingerprint(manifest)
+            encoded = canonical(manifest)
+            require(len(encoded) <= MANIFEST_LIMIT, "manifest size")
+            trusted = sha(encoded)
+            try:
+                with (pending / "manifest.json").open("xb") as output:
+                    require(output.write(encoded) == len(encoded), "short write")
+                    output.flush()
+                    os.fsync(output.fileno())
+            except OSError as exc:
+                raise Blocked("write failed") from exc
             with self._checked(pending, manifest, trusted):
                 pass
             pending.rename(ready)
         return manifest, trusted
 
+    @staticmethod
+    def _read_manifest(directory, trusted):
+        require(isinstance(trusted, str) and len(trusted) == 64 and
+                all(c in "0123456789abcdef" for c in trusted), "manifest trust")
+        try:
+            require(stat.S_ISDIR(directory.lstat().st_mode), "pair directory")
+            require({p.name for p in directory.iterdir()} ==
+                    {"manifest.json", "R.tar", "S.tar"}, "pair contents")
+            path = directory / "manifest.json"
+            info = path.lstat()
+            require(stat.S_ISREG(info.st_mode) and info.st_nlink == 1, "manifest type")
+            require(0 < info.st_size <= MANIFEST_LIMIT, "manifest size")
+            with path.open("rb") as src:
+                raw = src.read(info.st_size + 1)
+        except OSError as exc:
+            raise Blocked("manifest unavailable") from exc
+        require(len(raw) == info.st_size and hmac.compare_digest(sha(raw), trusted),
+                "manifest integrity")
+        try:
+            data = json.loads(raw)
+            require(canonical(data) == raw, "manifest encoding")
+        except (ValueError, RecursionError) as exc:
+            raise Blocked("manifest encoding") from exc
+        require(isinstance(data, dict) and set(data) == {"identity", "version", "roots", "sets"}
+                and isinstance(data["identity"], str) and len(data["identity"]) == 32
+                and all(c in "0123456789abcdef" for c in data["identity"])
+                and isinstance(data["sets"], dict) and set(data["sets"]) == {"R", "S"},
+                "manifest schema")
+        for entry in data["sets"].values():
+            require(isinstance(entry, dict) and set(entry) == {"inventory", "size", "digest"}
+                    and isinstance(entry["inventory"], dict)
+                    and 0 < len(entry["inventory"]) <= 2048
+                    and type(entry["size"]) is int and entry["size"] > 0
+                    and isinstance(entry["digest"], str) and len(entry["digest"]) == 64,
+                    "manifest entry")
+        return data
+
+    def resume(self, trusted):
+        """Bind a fresh disposable session only after verifying both archives."""
+        directory = self.volume / "pair"
+        manifest = self._read_manifest(directory, trusted)
+        with self._checked(directory, manifest, trusted, resuming=True):
+            pass
+        self.identity = manifest["identity"]
+        return manifest, trusted
+
     @contextmanager
-    def _checked(self, directory, manifest, trusted):
+    def _checked(self, directory, manifest, trusted, *, resuming=False):
         require(hmac.compare_digest(fingerprint(manifest), trusted), "manifest")
-        require(manifest["identity"] == self.identity and manifest["version"] == VERSION,
-                "identity")
+        require((resuming or manifest["identity"] == self.identity)
+                and manifest["version"] == VERSION, "identity")
         require(set(manifest["sets"]) == {"R", "S"}, "roles")
-        require(stat.S_ISDIR(directory.lstat().st_mode), "pair directory")
+        require(manifest["roots"] == self.roots, "logical roots")
+        require(self._read_manifest(directory, trusted) == manifest, "manifest mismatch")
         with ExitStack() as stack:
             for role, box in self._sets():
                 entry = manifest["sets"][role]
