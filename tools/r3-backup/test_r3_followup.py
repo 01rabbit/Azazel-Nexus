@@ -54,7 +54,7 @@ class Views(unittest.TestCase):
                     r.approval(stamp, now)
 
     def test_live_preservation(self):
-        base = dict.fromkeys(r.SECURITY_FIELDS, 1)
+        base = dict(generation=1, approval_seq=1, security_epoch=1, time_floor=1)
         live = dict(base, approval_seq=2)
         r.security(base, base)
         r.security(base, live, live)
@@ -71,6 +71,19 @@ class Views(unittest.TestCase):
             r.recovery_review(**{**opts, "states": [base, live, base]})
         with self.assertRaisesRegex(r.Blocked, "history changed"):
             r.recovery_review(**{**opts, "history": history[:2] + [history[0]]})
+
+    def test_recovery_rejects_each_regression(self):
+        # A restored value equal to the backup still loses a live advance.
+        backup = dict(generation=1, approval_seq=1, security_epoch=1, time_floor=1)
+        history = [r.ledger([encode(rows(n))]) for n in (1, 2, 3)]
+        for field in backup:
+            live = {**backup, field: 2}
+            args = dict(history=history, expected=["u"], enabled=["u"],
+                        compatible=True, audit_ok=True, interrupted=False)
+            with self.subTest(field=field):
+                r.recovery_review(states=[backup, live, live], **args)
+                with self.assertRaisesRegex(r.Blocked, "rollback"):
+                    r.recovery_review(states=[backup, live, backup], **args)
 
     def test_inventory_delta(self):
         for field in ("uid", "gid", "attrs", "mode", "sha256", "target"):
