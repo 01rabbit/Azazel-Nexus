@@ -83,8 +83,14 @@ class Checks(unittest.TestCase):
             with self.assertRaises(r.Blocked):
                 r.retained(old, new)
 
+    def test_security_fields(self):
+        # Independent contract: dropping a field must not silently shrink the tests.
+        self.assertCountEqual(r.SECURITY_FIELDS, (
+            "generation", "approval_seq", "security_epoch", "time_floor",
+        ))
+
     def test_security(self):
-        s = dict.fromkeys(r.SECURITY_FIELDS, 3)
+        s = dict(generation=3, approval_seq=3, security_epoch=3, time_floor=3)
         for k in s:
             newer = {**s, k: 4}
             r.security(s, newer, newer)
@@ -101,7 +107,7 @@ class Checks(unittest.TestCase):
                 r.approval(value, now)
 
     def test_recovery(self):
-        args = dict(states=[dict.fromkeys(r.SECURITY_FIELDS, i) for i in (1, 2, 2)],
+        args = dict(states=[dict.fromkeys(("generation", "approval_seq", "security_epoch", "time_floor"), i) for i in (1, 2, 2)],
                     history=[r.ledger([encode(rows(n))]) for n in (1, 2, 3)],
                     expected=["a"], enabled=["a"], compatible=True, audit_ok=True,
                     interrupted=False)
