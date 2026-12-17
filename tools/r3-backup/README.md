@@ -98,3 +98,18 @@ Each pair file must be a single-link regular file with mode 0600 owned by
 the effective test user. Verification uses pinned directory descriptors
 and no-follow opens. This does not verify mount identity or prevent changes
 by a writer with an already open descriptor. A quiescent fixture is required.
+
+### Recovery classification rehearsal
+
+Run python3 -m unittest -v test_recovery_review in the same environment.
+recovery_review.review_runtime checks the published pair before comparing
+relative R inventory names. Inputs are trusted synthetic observations, exact
+target lists and simulated provenance (wheel RECORD or fixed installer paths).
+The caller must attest to completion of both install steps and supply the
+actual post-install inventory. A later listing cannot replace that evidence.
+No independent installer or RECORD authentication is claimed.
+
+The result is a review list only. It flags possible duplicate dist-info,
+changed additions and metadata-only boundaries. It emits no commands and
+never deletes or writes targets. Do not use its categories for automatic
+rollback. It cannot assess live mounts, live state freshness or compatibility.
