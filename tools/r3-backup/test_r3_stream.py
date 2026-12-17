@@ -103,7 +103,7 @@ class Pair(unittest.TestCase):
                 raise OSError(errno.ENOSPC, "synthetic")
             return original(args, dest, *rest)
 
-        with patch.object(r, "_pump", fail), self.assertRaises(OSError):
+        with patch.object(r, "_pump", fail), self.assertRaisesRegex(r.Blocked, "write failed"):
             self.capture()
         self.assertEqual(list(self.p.volume.iterdir()), [])
 
@@ -221,3 +221,34 @@ class Pair(unittest.TestCase):
         self.p.verify(*bundle)
         self.p.restore_runtime(*bundle)
         self.assertTrue(self.p.runtime.stage.exists())
+
+    def test_io_errors_keep_cause(self):
+        for method in ("write", "flush", "fileno"):
+            with self.subTest(method=method):
+                dest = io.BytesIO()
+                with patch.object(dest, method, side_effect=OSError(errno.ENOSPC, "full")):
+                    with self.assertRaisesRegex(r.Blocked, "write failed") as raised:
+                        r._pump([sys.executable, "-c", "print('data')"], dest, 100, 10)
+                    self.assertEqual(raised.exception.__cause__.errno, errno.ENOSPC)
+
+    def test_fsync_error_cleanup_and_retry(self):
+        with patch.object(r.os, "fsync", side_effect=OSError(errno.EIO, "synthetic")):
+            with self.assertRaisesRegex(r.Blocked, "write failed") as raised:
+                self.capture()
+        self.assertEqual(raised.exception.__cause__.errno, errno.EIO)
+        self.assertEqual(list(self.p.volume.iterdir()), [])
+        self.p.verify(*self.capture())
+
+    def test_depth_boundary_before_tar(self):
+        path = self.p.state.source
+        for _ in range(r.MAX_DEPTH):
+            path = path / "d"
+            path.mkdir()
+        self.assertEqual(self.p.preflight(budget=2**26)["problems"], [])
+        r.inventory(self.p.state.source)
+        (path / "extra").touch()
+        with patch.object(r, "_pump") as pump, self.assertRaisesRegex(r.Blocked, "depth"):
+            self.capture()
+        pump.assert_not_called()
+        with self.assertRaisesRegex(r.Blocked, "depth"):
+            r.inventory(self.p.state.source)

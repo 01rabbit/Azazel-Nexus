@@ -1,5 +1,6 @@
 """R3 synthetic review kit. Trusted fixtures only, in a disposable Linux sandbox."""
 import datetime as dt
+import errno
 import hashlib
 import hmac
 import io
@@ -16,7 +17,7 @@ import tarfile
 import tempfile
 from pathlib import Path, PurePosixPath
 
-VERSION = "0.8.1-review"
+VERSION = "0.8.2-review"
 SECURITY_FIELDS = ("generation", "approval_seq", "security_epoch", "time_floor")
 LIMIT = 16 * 1024 * 1024
 PROTECTED = ("/etc/azazel/commissioning", "/var/lib/azazel/secrets",
@@ -42,6 +43,7 @@ def advance(state, target):
     return target
 
 
+MAX_DEPTH = 128
 CHUNK = 256 * 1024
 
 
@@ -141,6 +143,7 @@ def inventory(root, exclusions=(), *, byte_limit=None):
         nonlocal total
         if str(p.relative_to(root)) in exclusions:
             return
+        require(len(p.relative_to(root).parts) <= MAX_DEPTH, "depth")
         require(len(result) < 2048, "members")
         s = p.lstat()
         row = dict(uid=s.st_uid, gid=s.st_gid, mode=s.st_mode,
@@ -183,6 +186,7 @@ def _inspect_tar(data, exclusions, budget):
     with tarfile.open(fileobj=stream, mode="r:") as archive:
         for member in archive:
             name = PurePosixPath(member.name)
+            require(len(name.parts) <= MAX_DEPTH, "depth")
             require(not name.is_absolute() and ".." not in name.parts and
                     "\\" not in member.name and name not in names, "path")
             require(len(names) < 2048 and (name.parts or member.isdir()), "members")
@@ -299,7 +303,10 @@ def _pump(args, dest, budget, timeout):
                         break
                     size += len(chunk)
                     require(size <= budget, "archive budget")
-                    require(dest.write(chunk) == len(chunk), "short write")
+                    try:
+                        require(dest.write(chunk) == len(chunk), "short write")
+                    except OSError as exc:
+                        raise Blocked("write failed") from exc
                     digest.update(chunk)
             require(proc.wait(timeout=max(0, end - time.monotonic())) == 0, "tar failed")
         except subprocess.TimeoutExpired as exc:
@@ -308,8 +315,11 @@ def _pump(args, dest, budget, timeout):
             if proc.poll() is None:
                 proc.kill()
                 proc.wait()
-    dest.flush()
-    os.fsync(dest.fileno())
+    try:
+        dest.flush()
+        os.fsync(dest.fileno())
+    except OSError as exc:
+        raise Blocked("write failed") from exc
     return size, digest.hexdigest()
 
 
@@ -340,6 +350,7 @@ class StreamPair:
             def count(path):
                 if str(path.relative_to(box.source)) in box.exclusions:
                     return
+                require(len(path.relative_to(box.source).parts) <= MAX_DEPTH, "depth")
                 info = path.lstat()
                 stats["members"] += 1
                 stats["blocks"] += 1
@@ -389,8 +400,13 @@ class StreamPair:
                         "--numeric-owner", "--one-file-system", "--xattrs-include=*",
                         "--anchored", *("--exclude=./" + n for n in box.exclusions),
                         "-C", str(box.source), "."]
-                with (pending / (role + ".tar")).open("xb") as dest:
-                    size, digest = _pump(args, dest, budget, timeout)
+                try:
+                    with (pending / (role + ".tar")).open("xb", buffering=0) as dest:
+                        size, digest = _pump(args, dest, budget, timeout)
+                except OSError as exc:
+                    if exc.errno not in (errno.ENOSPC, errno.EDQUOT, errno.EIO):
+                        raise
+                    raise Blocked("write failed") from exc
                 manifest["sets"][role] = dict(size=size, digest=digest, inventory=baseline)
                 budget -= size
             for role, box in self._sets():

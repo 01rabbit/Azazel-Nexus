@@ -1,4 +1,4 @@
-# R3 backup review · 0.8.1-review
+# R3 backup review · 0.8.2-review
 
 Independent review handoff for [#642](https://github.com/01rabbit/Azazel-Nexus/issues/642) and [draft #649](https://github.com/01rabbit/Azazel-Nexus/pull/649).
 Codex owns implementation here. Claude Code owns independent verification.
@@ -62,3 +62,8 @@ still cause later failures. A clear report is never proof of sufficient space.
 Capture checks both sets before starting tar and retains runtime limits.
 Capture and isolated restore tar timeouts raise Blocked. Only the direct GNU
 tar process is supported, without shell wrappers or helper subprocesses.
+
+The fixture depth limit is 128 components relative to each root. It applies
+to preflight, inventory and tar verification. Failed archive writes, flushes
+and fsync raise Blocked with the underlying OS error retained as the cause.
+Use the exception type and errno for diagnosis. Avoid logging sensitive paths.
