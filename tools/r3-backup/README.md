@@ -141,3 +141,21 @@ its temporary file, including a pending unchanged record. Never infer that
 an unmask event was logged from the presence or absence of either file.
 The output is neither a complete S diff nor authorization to restore, remove
 or rewrite anything. Keep S unchanged pending owner review of #649.
+
+### Three recovery checkpoints (#649 §4)
+
+Run python3 -m unittest -v test_recovery_points. recovery_points.review_points
+takes three synthetic observations (backup, before recovery, after recovery).
+Each supplies an ordered list of complete binary JSONL segments starting at
+the same initial record. Supply fresh streams for every call. It checks
+exact byte prefixes, continuity, declared heads, externally verified flags,
+five nondecreasing synthetic ranks, previous build and both package versions,
+and restored activation including the current-boot oneshot result. Records
+are read one at a time with a 1 MiB row bound. It returns the three counts.
+
+This does not authenticate audit events or map real product objects to
+ranks. The caller provides independent compatibility, verification, expected
+units, previous full SHA, package versions and boot observations. The fixture
+is stricter than a partial retained log and cannot certify a real recovery.
+The older recovery_review function in the original module remains a small
+synthetic predicate and does not implement these additional checks.
