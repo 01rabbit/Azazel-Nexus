@@ -48,14 +48,21 @@ def fingerprint(document):
 
 
 def check_scope(root, mounts=()):
-    """Reject nested mounts. Caller supplies the simulated mount inventory."""
+    """Return mandatory top-level exclusions for a logical fixture tree."""
     path = PurePosixPath(root)
     require(path.anchor == "/" and len(path.parts) > 1 and ".." not in path.parts, "root")
+    exclusions = set()
     for protected in map(PurePosixPath, PROTECTED):
-        require(not path.is_relative_to(protected) and not protected.is_relative_to(path),
-                "protected tree")
-    for mount in mounts:
-        require(not PurePosixPath(mount).is_relative_to(path), "mount")
+        require(not path.is_relative_to(protected), "protected tree")
+        if protected.is_relative_to(path):
+            require(str(path) in ("/var/lib/azazel", "/etc/azazel"), "broad parent")
+            exclusions.add(str(protected.relative_to(path)))
+    for raw in mounts:
+        mount = PurePosixPath(raw)
+        require(mount.anchor == "/" and ".." not in mount.parts, "mount path")
+        if mount.is_relative_to(path):
+            require(str(mount.relative_to(path)) in exclusions, "mount")
+    return tuple(sorted(exclusions))
 
 
 def check_policy(installed, packaged):
@@ -114,10 +121,12 @@ def recovery_review(*, states, history, expected, enabled, compatible, audit_ok,
     require(set(expected) == set(enabled), "unit drift")
 
 
-def inventory(root):
+def inventory(root, exclusions=()):
     result = {}
 
     def visit(p):
+        if str(p.relative_to(root)) in exclusions:
+            return
         s = p.lstat()
         row = dict(uid=s.st_uid, gid=s.st_gid, mode=s.st_mode,
                    attrs={k: sha(os.getxattr(p, k, follow_symlinks=False))
@@ -139,7 +148,14 @@ def inventory(root):
     return result
 
 
-def inspect_tar(data):
+def inspect_tar(data, exclusions=()):
+    try:
+        _inspect_tar(data, exclusions)
+    except (tarfile.TarError, EOFError) as exc:
+        raise Blocked("invalid tar") from exc
+
+
+def _inspect_tar(data, exclusions):
     require(0 < len(data) <= LIMIT, "size")
     names, leaves = set(), set()
     total = 0
@@ -149,6 +165,7 @@ def inspect_tar(data):
             require(not name.is_absolute() and ".." not in name.parts and
                     "\\" not in member.name and name not in names, "path")
             require(len(names) < 2048 and (name.parts or member.isdir()), "members")
+            require(not (name.parts and name.parts[0] in exclusions), "excluded member")
             names.add(name)
             require(not member.mode & 0o4000 and
                     (member.isdir() or not member.mode & 0o2000), "mode")
@@ -195,7 +212,8 @@ def crypt(home, data, password, decrypt=False):
 class Sandbox(tempfile.TemporaryDirectory):
     """Uses only a fresh temporary workspace and ephemeral test credentials."""
 
-    def __init__(self):
+    def __init__(self, *, logical_root="/mock/fixture"):
+        self.exclusions = check_scope(logical_root)
         super().__init__(prefix="r3-review-")
         self.root = Path(self.name)
         self.source = self.root / "fixture"
@@ -211,12 +229,14 @@ class Sandbox(tempfile.TemporaryDirectory):
         (self.source / "current").symlink_to("mock-service")
 
     def capture(self):
-        baseline = inventory(self.source)
+        baseline = inventory(self.source, self.exclusions)
         raw = tool(["tar", "-cf", "-", "--format=pax", "--acls", "--xattrs",
-                    "--numeric-owner", "--one-file-system", "-C", str(self.source), "."])
-        inspect_tar(raw)
+                    "--numeric-owner", "--one-file-system", "--xattrs-include=*",
+                    "--anchored", *("--exclude=./" + name for name in self.exclusions),
+                    "-C", str(self.source), "."])
+        inspect_tar(raw, self.exclusions)
         encrypted = crypt(self.home, tool(["zstd", "-q", "-c"], raw), self.password)
-        require(inventory(self.source) == baseline, "capture drift")
+        require(inventory(self.source, self.exclusions) == baseline, "capture drift")
         manifest = dict(version=VERSION, identity=self.ident, inventory=baseline,
                         archive=sha(raw), encrypted=sha(encrypted))
         return manifest, encrypted, fingerprint(manifest)
@@ -228,8 +248,11 @@ class Sandbox(tempfile.TemporaryDirectory):
         compressed = crypt(self.home, encrypted, self.password, decrypt=True)
         raw = tool(["zstd", "-q", "-dc"], compressed)
         require(sha(raw) == manifest["archive"], "plaintext")
-        inspect_tar(raw)
+        inspect_tar(raw, self.exclusions)
         self.stage.mkdir(mode=0o700)
+        # Root-only ownership replay is for disposable synthetic fixtures.
+        ownership = ["--same-owner"] if os.geteuid() == 0 else []
         tool(["tar", "-xf", "-", "--acls", "--xattrs", "--same-permissions",
-              "--no-same-owner", "--keep-old-files", "-C", str(self.stage)], raw)
+              "--numeric-owner", "--xattrs-include=*", *ownership,
+              "--keep-old-files", "-C", str(self.stage)], raw)
         require(inventory(self.stage) == manifest["inventory"], "restore drift")
