@@ -13,6 +13,7 @@ import tempfile
 from pathlib import Path, PurePosixPath
 
 VERSION = "0.7.1-review"
+SECURITY_FIELDS = ("generation", "approval_seq", "security_epoch", "time_floor")
 LIMIT = 16 * 1024 * 1024
 PROTECTED = ("/etc/azazel/commissioning", "/var/lib/azazel/secrets",
              "/var/lib/azn-data", "/run", "/data", "/proc", "/sys", "/dev")
@@ -93,7 +94,7 @@ def retained(*snapshots):
 
 def security(*states):
     require(len(states) >= 2, "missing security snapshot")
-    for key in ("generation", "approval_seq", "security_epoch", "time_floor"):
+    for key in SECURITY_FIELDS:
         values = [s.get(key) for s in states]
         require(all(type(n) is int and n >= 0 for n in values), "numeric field")
         require(values == sorted(values), "rollback")
