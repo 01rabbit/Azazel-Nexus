@@ -1,10 +1,10 @@
 # R3 review coverage follow-up
 
-Base [c09fe2e9](https://github.com/01rabbit/Azazel-Nexus/commit/c09fe2e9a7c9bcc91ac529a38410ae0dd585304f) remains the independent review target. This branch adds tests only and does not change the fixture implementation. Related work [#642](https://github.com/01rabbit/Azazel-Nexus/issues/642) and [#649](https://github.com/01rabbit/Azazel-Nexus/pull/649).
+Historical base [c09fe2e9](https://github.com/01rabbit/Azazel-Nexus/commit/c09fe2e9a7c9bcc91ac529a38410ae0dd585304f) predates the streaming implementation. See README for the current suites including test_r3_stream. Related work [#642](https://github.com/01rabbit/Azazel-Nexus/issues/642) and [#649](https://github.com/01rabbit/Azazel-Nexus/pull/649).
 
 ## Claude Code への引き継ぎ
 
-先に元の16メソッドを実行し、結果を分けて記録してください。続いて追加分を実行します。[README](README.md) と同じ使い捨てLinux環境で、一般ユーザーとしてこのディレクトリから実行してください。実機・本番データ・既存の鍵は使用しません。
+先に元の17メソッドを実行し、結果を分けて記録してください。続いて追加分を実行します。[README](README.md) と同じ使い捨てLinux環境で、一般ユーザーとしてこのディレクトリから実行してください。実機・本番データ・既存の鍵は使用しません。
 
 ```sh
 python3 -m unittest -v test_r3

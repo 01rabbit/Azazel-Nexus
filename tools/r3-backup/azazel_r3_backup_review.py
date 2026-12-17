@@ -6,13 +6,16 @@ import io
 import json
 import os
 import secrets
+import selectors
+import time
+from contextlib import ExitStack, contextmanager
 import stat
 import subprocess
 import tarfile
 import tempfile
 from pathlib import Path, PurePosixPath
 
-VERSION = "0.7.1-review"
+VERSION = "0.8.0-review"
 SECURITY_FIELDS = ("generation", "approval_seq", "security_epoch", "time_floor")
 LIMIT = 16 * 1024 * 1024
 PROTECTED = ("/etc/azazel/commissioning", "/var/lib/azazel/secrets",
@@ -38,8 +41,16 @@ def advance(state, target):
     return target
 
 
+CHUNK = 256 * 1024
+
+
 def sha(data):
-    return hashlib.sha256(data).hexdigest()
+    if isinstance(data, bytes):
+        return hashlib.sha256(data).hexdigest()
+    digest = hashlib.sha256()
+    while chunk := data.read(CHUNK):
+        digest.update(chunk)
+    return digest.hexdigest()
 
 
 def fingerprint(document):
@@ -121,20 +132,26 @@ def recovery_review(*, states, history, expected, enabled, compatible, audit_ok,
     require(set(expected) == set(enabled), "unit drift")
 
 
-def inventory(root, exclusions=()):
+def inventory(root, exclusions=(), *, byte_limit=None):
     result = {}
+    total = 0
 
     def visit(p):
+        nonlocal total
         if str(p.relative_to(root)) in exclusions:
             return
+        require(len(result) < 2048, "members")
         s = p.lstat()
         row = dict(uid=s.st_uid, gid=s.st_gid, mode=s.st_mode,
                    attrs={k: sha(os.getxattr(p, k, follow_symlinks=False))
                           for k in os.listxattr(p, follow_symlinks=False)})
         result[str(p.relative_to(root))] = row
         if stat.S_ISREG(s.st_mode):
-            require(s.st_size <= LIMIT and s.st_nlink == 1, "file limits")
-            row["sha256"] = sha(p.read_bytes())
+            require(s.st_nlink == 1, "file limits")
+            total += s.st_size
+            require(byte_limit is None or total <= byte_limit, "file budget")
+            with p.open("rb") as stream:
+                row["sha256"] = sha(stream)
         elif stat.S_ISDIR(s.st_mode):
             for child in p.iterdir():
                 visit(child)
@@ -148,18 +165,21 @@ def inventory(root, exclusions=()):
     return result
 
 
-def inspect_tar(data, exclusions=()):
+def inspect_tar(data, exclusions=(), *, budget=None):
     try:
-        _inspect_tar(data, exclusions)
+        _inspect_tar(data, exclusions, LIMIT if budget is None else budget)
     except (tarfile.TarError, EOFError) as exc:
         raise Blocked("invalid tar") from exc
 
 
-def _inspect_tar(data, exclusions):
-    require(0 < len(data) <= LIMIT, "size")
+def _inspect_tar(data, exclusions, budget):
+    stream = io.BytesIO(data) if isinstance(data, bytes) else data
+    size = stream.seek(0, os.SEEK_END)
+    require(0 < size <= budget, "size")
+    stream.seek(0)
     names, leaves = set(), set()
     total = 0
-    with tarfile.open(fileobj=io.BytesIO(data), mode="r:") as archive:
+    with tarfile.open(fileobj=stream, mode="r:") as archive:
         for member in archive:
             name = PurePosixPath(member.name)
             require(not name.is_absolute() and ".." not in name.parts and
@@ -170,9 +190,9 @@ def _inspect_tar(data, exclusions):
             require(not member.mode & 0o4000 and
                     (member.isdir() or not member.mode & 0o2000), "mode")
             require(member.isdir() or member.isfile() or member.issym(), "type")
-            require(0 <= member.size <= LIMIT and (member.isfile() or not member.size), "size")
+            require(0 <= member.size <= budget and (member.isfile() or not member.size), "size")
             total += member.size
-            require(total <= LIMIT, "expanded size")
+            require(total <= budget, "expanded size")
             if not member.isdir():
                 leaves.add(name)
             if member.issym():
@@ -229,7 +249,8 @@ class Sandbox(tempfile.TemporaryDirectory):
         (self.source / "current").symlink_to("mock-service")
 
     def capture(self):
-        baseline = inventory(self.source, self.exclusions)
+        # Legacy GPG tests only. Reject large fixtures before buffering tar.
+        baseline = inventory(self.source, self.exclusions, byte_limit=LIMIT)
         raw = tool(["tar", "-cf", "-", "--format=pax", "--acls", "--xattrs",
                     "--numeric-owner", "--one-file-system", "--xattrs-include=*",
                     "--anchored", *("--exclude=./" + name for name in self.exclusions),
@@ -256,3 +277,125 @@ class Sandbox(tempfile.TemporaryDirectory):
               "--numeric-owner", "--xattrs-include=*", *ownership,
               "--keep-old-files", "-C", str(self.stage)], raw)
         require(inventory(self.stage) == manifest["inventory"], "restore drift")
+
+
+def _pump(args, dest, budget, timeout):
+    """Drain GNU tar into a private file. Never accept partial process output."""
+    end = time.monotonic() + timeout
+    digest = hashlib.sha256()
+    size = 0
+    with subprocess.Popen(args, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                          stderr=subprocess.DEVNULL, bufsize=0,
+                          env={"PATH": "/usr/bin:/bin", "LC_ALL": "C"}) as proc:
+        try:
+            with selectors.DefaultSelector() as events:
+                events.register(proc.stdout, selectors.EVENT_READ)
+                while True:
+                    left = end - time.monotonic()
+                    require(left > 0 and events.select(left), "capture timeout")
+                    chunk = proc.stdout.read(CHUNK)
+                    if not chunk:
+                        break
+                    size += len(chunk)
+                    require(size <= budget, "archive budget")
+                    require(dest.write(chunk) == len(chunk), "short write")
+                    digest.update(chunk)
+            require(proc.wait(timeout=max(0, end - time.monotonic())) == 0, "tar failed")
+        finally:
+            if proc.poll() is None:
+                proc.kill()
+                proc.wait()
+    dest.flush()
+    os.fsync(dest.fileno())
+    return size, digest.hexdigest()
+
+
+class StreamPair:
+    """Mock the inside of an unlocked LUKS2 volume with disposable data only."""
+
+    def __init__(self, *, runtime_root="/etc/azazel", state_root="/var/lib/azazel"):
+        self.runtime = Sandbox(logical_root=runtime_root)
+        self.state = Sandbox(logical_root=state_root)
+        self.volume = self.runtime.root / "mock-volume"
+        self.volume.mkdir(mode=0o700)
+        self.identity = secrets.token_hex(16)
+
+    def cleanup(self):
+        self.state.cleanup()
+        self.runtime.cleanup()
+
+    def _sets(self):
+        return (("R", self.runtime), ("S", self.state))
+
+    def capture(self, *, budget, timeout=300):
+        """Total budget covers both tar files including padding and metadata."""
+        require(type(budget) is int and budget > 0, "budget")
+        manifest = dict(version=VERSION, identity=self.identity, sets={})
+        ready = self.volume / "pair"
+        require(not os.path.lexists(ready), "existing pair")
+        with tempfile.TemporaryDirectory(dir=self.volume) as tmp:
+            pending = Path(tmp) / "pending"
+            pending.mkdir(mode=0o700)
+            for role, box in self._sets():
+                baseline = inventory(box.source, box.exclusions, byte_limit=budget)
+                args = ["tar", "-cf", "-", "--format=pax", "--acls", "--xattrs",
+                        "--numeric-owner", "--one-file-system", "--xattrs-include=*",
+                        "--anchored", *("--exclude=./" + n for n in box.exclusions),
+                        "-C", str(box.source), "."]
+                with (pending / (role + ".tar")).open("xb") as dest:
+                    size, digest = _pump(args, dest, budget, timeout)
+                manifest["sets"][role] = dict(size=size, digest=digest, inventory=baseline)
+                budget -= size
+            for role, box in self._sets():
+                require(inventory(box.source, box.exclusions) ==
+                        manifest["sets"][role]["inventory"], "capture drift")
+            trusted = fingerprint(manifest)
+            with self._checked(pending, manifest, trusted):
+                pass
+            pending.rename(ready)
+        return manifest, trusted
+
+    @contextmanager
+    def _checked(self, directory, manifest, trusted):
+        require(hmac.compare_digest(fingerprint(manifest), trusted), "manifest")
+        require(manifest["identity"] == self.identity and manifest["version"] == VERSION,
+                "identity")
+        require(set(manifest["sets"]) == {"R", "S"}, "roles")
+        require(stat.S_ISDIR(directory.lstat().st_mode), "pair directory")
+        with ExitStack() as stack:
+            for role, box in self._sets():
+                entry = manifest["sets"][role]
+                path = directory / (role + ".tar")
+                info = path.lstat()
+                require(stat.S_ISREG(info.st_mode) and info.st_nlink == 1, "archive type")
+                stream = stack.enter_context(path.open("rb"))
+                require(info.st_size == entry["size"] and sha(stream) == entry["digest"],
+                        "archive integrity")
+                inspect_tar(stream, box.exclusions, budget=entry["size"])
+                if role == "R":
+                    runtime = stream
+            runtime.seek(0)
+            yield runtime
+
+    def verify(self, manifest, trusted):
+        with self._checked(self.volume / "pair", manifest, trusted):
+            pass
+
+    def restore_runtime(self, manifest, trusted, *, timeout=300):
+        """Only R is extracted. S is verified even when restoring R alone."""
+        box = self.runtime
+        with self._checked(self.volume / "pair", manifest, trusted) as src:
+            require(not os.path.lexists(box.stage), "destination exists")
+            with tempfile.TemporaryDirectory(dir=box.root) as tmp:
+                stage = Path(tmp) / "runtime"
+                stage.mkdir(mode=0o700)
+                ownership = ["--same-owner"] if os.geteuid() == 0 else []
+                result = subprocess.run(
+                    ["tar", "-xf", "-", "--acls", "--xattrs", "--same-permissions",
+                     "--numeric-owner", "--xattrs-include=*", *ownership,
+                     "--keep-old-files", "-C", str(stage)], stdin=src,
+                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                    env={"PATH": "/usr/bin:/bin", "LC_ALL": "C"}, timeout=timeout)
+                require(result.returncode == 0, "extract failed")
+                require(inventory(stage) == manifest["sets"]["R"]["inventory"], "restore drift")
+                stage.rename(box.stage)
