@@ -11,4 +11,4 @@ restoring one never grants any.
 
 __all__ = ["__version__"]
 
-__version__ = "0.0.1.dev0"
+__version__ = "0.10.0a1"

@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "azazel-nexus"
-version = "0.0.1.dev0"
+version = "0.10.0a1"
 description = "AZ-07 Nexus Gateway: integrated node runtime"
 readme = "README.md"
 # 3.11 is the floor, and it is a capability rather than a preference:

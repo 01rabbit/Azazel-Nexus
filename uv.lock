@@ -26,7 +26,7 @@ source = { git = "https://github.com/01rabbit/Azazel-MIO.git?rev=4511f1fcb4618a9
 
 [[package]]
 name = "azazel-nexus"
-version = "0.0.1.dev0"
+version = "0.10.0a1"
 source = { editable = "." }
 
 [package.optional-dependencies]

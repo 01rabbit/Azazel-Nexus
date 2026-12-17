@@ -209,7 +209,7 @@ def test_complete_synthetic_delivery_uses_all_authoritative_checks(tmp_path, mon
     original_source_check = forward.check_source
     monkeypatch.setattr(forward, "check_source", lambda document: original_source_check(document, root))
     monkeypatch.setattr(bundle, "reviewed_pins", lambda **_: ({}, {
-        name: "0.0.1.dev0" for name in bundle.OWN_DISTRIBUTIONS
+        name: "0.10.0a1" for name in bundle.OWN_DISTRIBUTIONS
     }))
 
     slot = tmp_path / "slot"
