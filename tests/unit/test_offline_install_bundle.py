@@ -79,8 +79,8 @@ def _wheelhouse(directory: Path, commit: str, third_party: tuple[tuple[str, str]
 
     directory.mkdir()
     wheels = [
-        (_wheel(directory, "azazel-nexus", "0.0.1.dev0", "fake_azazel_nexus"), "built:test"),
-        (_wheel(directory, "azazel-nexus-runtime", "0.0.1.dev0", "fake_azazel_runtime"), "built:test"),
+        (_wheel(directory, "azazel-nexus", "0.10.0a1", "fake_azazel_nexus"), "built:test"),
+        (_wheel(directory, "azazel-nexus-runtime", "0.10.0a1", "fake_azazel_runtime"), "built:test"),
     ] + [
         (_wheel(directory, name, version, "fake_" + name.replace("-", "_")), "pypi:test")
         for name, version in third_party
@@ -351,7 +351,7 @@ def _wheel_entry(document: dict) -> dict:
     "filename, fits",
     [
         ("pyyaml-6.0.3-cp313-cp313-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl", True),
-        ("azazel_nexus_runtime-0.0.1.dev0-cp313-cp313-linux_x86_64.whl", True),
+        ("azazel_nexus_runtime-0.10.0a1-cp313-cp313-linux_x86_64.whl", True),
         ("dbus_next-0.2.3-py3-none-any.whl", True),
         ("pyyaml-6.0.3-cp313-cp313-manylinux2014_aarch64.manylinux_2_17_aarch64.whl", False),
         ("pyyaml-6.0.3-cp312-cp312-manylinux_2_17_x86_64.whl", False),
@@ -911,7 +911,7 @@ def test_the_reviewed_lock_is_the_real_one():
         "paramiko==5.1.0", "bcrypt==5.1.0", "cryptography==51.0.1", "cffi==2.1.1",
         "pycparser==3.0", "pynacl==1.6.2", "invoke==3.0.3",
     }
-    assert versions == {"azazel-nexus": "0.0.1.dev0", "azazel-nexus-runtime": "0.0.1.dev0"}
+    assert versions == {"azazel-nexus": "0.10.0a1", "azazel-nexus-runtime": "0.10.0a1"}
 
 
 def test_a_verifier_without_a_reviewed_lock_refuses(built, tmp_path, monkeypatch):
