@@ -229,7 +229,7 @@
   "generator": {
     "command": "azazel-nexus handoff export",
     "network_used": false,
-    "nexus_version": "0.0.1.dev0",
+    "nexus_version": "0.10.0a1",
     "principal_class": "root",
     "uploaded": false
   },

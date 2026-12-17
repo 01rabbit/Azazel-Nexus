@@ -40,8 +40,8 @@ FULL_ONLY = ("full_node_context", "fabric_knowledge_context_response_v1",
 #: this build's deterministic handoff, not a local-route answer; and again for
 #: its review, when label_basis stopped describing a local answer as current.
 GOLDEN_FULL_ROW = {
-    "root": {"handoff.json": "4fe5234f52ced6ae4a8f606948abd0de3629c8aac46c419fadaa5551e7b1814e", "handoff.ja.md": "e195f7d40d92641b20b6115e4693cdf98b544b9449df86934324336586c5c503", "manifest.json": "26ec108ea8ddc430e95d62d9fde97d6f24f5e5db82fb24c20a49edbd25bdb695"},
-    "operator": {"handoff.json": "27e88284dd74b8393760a372def13b1185a56c66840ccb2b0fa8b019ef4937bc", "handoff.ja.md": "68c06aa55fa7ffa35d62e47bcb8751e4ba2689cb46d3016f43c8b2fb6c0cb6f7", "manifest.json": "c2613695e4a28d4555b30f9d4ab0cb3457feb9edf8768cd6949f69f7ace8be40"},
+    "root": {"handoff.json": "969738a80464e48467beac9143920015c59c0d8c2ef1962bfc8fe5e2868efd51", "handoff.ja.md": "e195f7d40d92641b20b6115e4693cdf98b544b9449df86934324336586c5c503", "manifest.json": "960531b7a21f096f2bbad5f40cd4c4813df8c55508173904a04c846d3b168379"},
+    "operator": {"handoff.json": "fda883703ff8e64b63401708357f2c472d0ab96c5776db823f178527a718b70b", "handoff.ja.md": "68c06aa55fa7ffa35d62e47bcb8751e4ba2689cb46d3016f43c8b2fb6c0cb6f7", "manifest.json": "4a60edd260a1fb3e4dfcf3b2d41a43d3dd0db30569a2c9f05ef1709868d107a2"},
 }
 
 

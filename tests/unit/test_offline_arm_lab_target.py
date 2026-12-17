@@ -246,9 +246,9 @@ def test_a_baseline_wheelhouse_is_not_a_lab_bundle(tmp_path):
 
 
 @pytest.mark.parametrize("filename, target", [
-    ("azazel_nexus_runtime-0.0.1.dev0-cp313-cp313-linux_x86_64.whl", LAB),
+    ("azazel_nexus_runtime-0.10.0a1-cp313-cp313-linux_x86_64.whl", LAB),
     ("pyyaml-6.0.3-cp313-cp313-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl", LAB),
-    ("azazel_nexus_runtime-0.0.1.dev0-cp313-cp313-linux_aarch64.whl", BASELINE),
+    ("azazel_nexus_runtime-0.10.0a1-cp313-cp313-linux_aarch64.whl", BASELINE),
     ("pydantic_core-2.46.5-cp313-cp313-manylinux_2_17_aarch64.manylinux2014_aarch64.whl", BASELINE),
 ])
 def test_relabelling_a_bundle_to_the_other_target_is_refused_by_its_native_wheels(tmp_path, filename, target):
