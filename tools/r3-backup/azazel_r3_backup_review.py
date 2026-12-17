@@ -7,6 +7,7 @@ import json
 import os
 import secrets
 import selectors
+import shutil
 import time
 from contextlib import ExitStack, contextmanager
 import stat
@@ -15,7 +16,7 @@ import tarfile
 import tempfile
 from pathlib import Path, PurePosixPath
 
-VERSION = "0.8.0-review"
+VERSION = "0.8.1-review"
 SECURITY_FIELDS = ("generation", "approval_seq", "security_epoch", "time_floor")
 LIMIT = 16 * 1024 * 1024
 PROTECTED = ("/etc/azazel/commissioning", "/var/lib/azazel/secrets",
@@ -301,6 +302,8 @@ def _pump(args, dest, budget, timeout):
                     require(dest.write(chunk) == len(chunk), "short write")
                     digest.update(chunk)
             require(proc.wait(timeout=max(0, end - time.monotonic())) == 0, "tar failed")
+        except subprocess.TimeoutExpired as exc:
+            raise Blocked("capture timeout") from exc
         finally:
             if proc.poll() is None:
                 proc.kill()
@@ -327,12 +330,56 @@ class StreamPair:
     def _sets(self):
         return (("R", self.runtime), ("S", self.state))
 
+    def preflight(self, *, budget):
+        """Read metadata only. A lower bound cannot predict PAX header sizes."""
+        require(type(budget) is int and budget > 0, "budget")
+        report = {}
+        for role, box in self._sets():
+            stats = dict(members=0, payload=0, blocks=0, hardlinks=0)
+
+            def count(path):
+                if str(path.relative_to(box.source)) in box.exclusions:
+                    return
+                info = path.lstat()
+                stats["members"] += 1
+                stats["blocks"] += 1
+                if stat.S_ISDIR(info.st_mode):
+                    with os.scandir(path) as entries:
+                        for entry in entries:
+                            count(Path(entry.path))
+                elif stat.S_ISREG(info.st_mode):
+                    stats["payload"] += info.st_size
+                    stats["hardlinks"] += int(info.st_nlink != 1)
+                    stats["blocks"] += (info.st_size + 511) // 512
+                else:
+                    require(stat.S_ISLNK(info.st_mode), "special file")
+
+            count(box.source)
+            # GNU tar default blocking factor is 20, plus two end blocks.
+            stats["minimum"] = ((stats.pop("blocks") + 2 + 19) // 20) * 10240
+            report[role] = stats
+        needed = sum(row["minimum"] for row in report.values())
+        free = shutil.disk_usage(self.volume).free
+        problems = []
+        for role, row in report.items():
+            if row["members"] > 2048:
+                problems.append(role + " members")
+            if row["hardlinks"]:
+                problems.append(role + " hardlinks")
+        if needed > budget:
+            problems.append("archive budget")
+        if needed > free:
+            problems.append("available space")
+        return dict(sets=report, minimum=needed, free=free, problems=problems)
+
     def capture(self, *, budget, timeout=300):
         """Total budget covers both tar files including padding and metadata."""
         require(type(budget) is int and budget > 0, "budget")
         manifest = dict(version=VERSION, identity=self.identity, sets={})
         ready = self.volume / "pair"
         require(not os.path.lexists(ready), "existing pair")
+        plan = self.preflight(budget=budget)
+        require(not plan["problems"], ", ".join(plan["problems"]))
         with tempfile.TemporaryDirectory(dir=self.volume) as tmp:
             pending = Path(tmp) / "pending"
             pending.mkdir(mode=0o700)
@@ -390,12 +437,15 @@ class StreamPair:
                 stage = Path(tmp) / "runtime"
                 stage.mkdir(mode=0o700)
                 ownership = ["--same-owner"] if os.geteuid() == 0 else []
-                result = subprocess.run(
-                    ["tar", "-xf", "-", "--acls", "--xattrs", "--same-permissions",
-                     "--numeric-owner", "--xattrs-include=*", *ownership,
-                     "--keep-old-files", "-C", str(stage)], stdin=src,
-                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                    env={"PATH": "/usr/bin:/bin", "LC_ALL": "C"}, timeout=timeout)
+                try:
+                    result = subprocess.run(
+                        ["tar", "-xf", "-", "--acls", "--xattrs", "--same-permissions",
+                         "--numeric-owner", "--xattrs-include=*", *ownership,
+                         "--keep-old-files", "-C", str(stage)], stdin=src,
+                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                        env={"PATH": "/usr/bin:/bin", "LC_ALL": "C"}, timeout=timeout)
+                except subprocess.TimeoutExpired as exc:
+                    raise Blocked("restore timeout") from exc
                 require(result.returncode == 0, "extract failed")
                 require(inventory(stage) == manifest["sets"]["R"]["inventory"], "restore drift")
                 stage.rename(box.stage)

@@ -166,3 +166,58 @@ class Pair(unittest.TestCase):
         with self.assertRaisesRegex(r.Blocked, "restore drift"):
             self.p.restore_runtime(m, r.fingerprint(m))
         self.assertFalse(self.p.runtime.stage.exists())
+
+    def test_preflight_counts_without_file_reads(self):
+        state = self.p.state
+        (state.source / "secrets").mkdir()
+        os.mkfifo(state.source / "secrets" / "ignored")
+        with patch.object(r.Path, "open", side_effect=AssertionError("payload read")):
+            report = self.p.preflight(budget=1024 * 1024)
+        self.assertEqual(report["problems"], [])
+        self.assertEqual(report["sets"]["S"]["members"], 3)
+        self.assertEqual(report["sets"]["S"]["payload"], state.sample.stat().st_size)
+        self.assertLessEqual(report["minimum"], sum(
+            entry["size"] for entry in self.capture()[0]["sets"].values()))
+
+    def test_space_shortage_before_tar(self):
+        with patch.object(r.shutil, "disk_usage") as disk, patch.object(r, "_pump") as pump:
+            disk.return_value.free = 0
+            with self.assertRaisesRegex(r.Blocked, "available space"):
+                self.capture()
+            pump.assert_not_called()
+        self.assertEqual(list(self.p.volume.iterdir()), [])
+
+    def test_state_hardlink_before_runtime_tar(self):
+        state = self.p.state
+        os.link(state.sample, state.source / "alias")
+        report = self.p.preflight(budget=1024 * 1024)
+        self.assertEqual(report["sets"]["S"]["hardlinks"], 2)
+        with patch.object(r, "_pump") as pump, self.assertRaisesRegex(r.Blocked, "S hardlinks"):
+            self.capture()
+        pump.assert_not_called()
+
+    def test_state_count_before_runtime_tar(self):
+        for i in range(2045):
+            (self.p.state.source / str(i)).touch()
+        self.assertEqual(self.p.preflight(budget=2**26)["problems"], [])
+        (self.p.state.source / "one-more").touch()
+        with patch.object(r, "_pump") as pump, self.assertRaisesRegex(r.Blocked, "S members"):
+            self.capture()
+        pump.assert_not_called()
+
+    def test_wait_timeout_cleanup(self):
+        with self.assertRaisesRegex(r.Blocked, "capture timeout") as raised:
+            r._pump([sys.executable, "-c", "import os,time; os.close(1); time.sleep(10)"],
+                    io.BytesIO(), 100, 2)
+        self.assertIsInstance(raised.exception.__cause__, r.subprocess.TimeoutExpired)
+
+    def test_restore_timeout_then_retry(self):
+        bundle = self.capture()
+        before = set(self.p.runtime.root.iterdir())
+        with patch.object(r.subprocess, "run", side_effect=r.subprocess.TimeoutExpired("tar", 2)):
+            with self.assertRaisesRegex(r.Blocked, "restore timeout"):
+                self.p.restore_runtime(*bundle)
+        self.assertEqual(set(self.p.runtime.root.iterdir()), before)
+        self.p.verify(*bundle)
+        self.p.restore_runtime(*bundle)
+        self.assertTrue(self.p.runtime.stage.exists())

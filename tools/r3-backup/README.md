@@ -1,4 +1,4 @@
-# R3 backup review · 0.8.0-review
+# R3 backup review · 0.8.1-review
 
 Independent review handoff for [#642](https://github.com/01rabbit/Azazel-Nexus/issues/642) and [draft #649](https://github.com/01rabbit/Azazel-Nexus/pull/649).
 Codex owns implementation here. Claude Code owns independent verification.
@@ -51,3 +51,14 @@ still requires separate volume checks, inventory sizing and recovery review.
 * Stop on a failed check. Disposable fixture results cannot authorize pilot work. No release signing key is needed.
 
 Tests were not run by the author on the pilot. Independent Linux execution pending.
+
+### Preflight and timeout handling
+
+StreamPair.preflight(budget=...) reads fixture metadata without opening regular
+files. For R and S it counts the root and included entries, logical payload
+bytes and regular paths with multiple links. minimum is a lower bound with
+GNU tar block padding. PAX, ACLs, xattrs, quotas and competing disk use can
+still cause later failures. A clear report is never proof of sufficient space.
+Capture checks both sets before starting tar and retains runtime limits.
+Capture and isolated restore tar timeouts raise Blocked. Only the direct GNU
+tar process is supported, without shell wrappers or helper subprocesses.
