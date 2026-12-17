@@ -17,7 +17,7 @@ import tarfile
 import tempfile
 from pathlib import Path, PurePosixPath
 
-VERSION = "0.9.0-review"
+VERSION = "0.9.1-review"
 SECURITY_FIELDS = ("generation", "approval_seq", "security_epoch", "time_floor")
 LIMIT = 16 * 1024 * 1024
 PROTECTED = ("/etc/azazel/commissioning", "/var/lib/azazel/secrets",
@@ -328,10 +328,61 @@ def _pump(args, dest, budget, timeout):
     return size, digest.hexdigest()
 
 
+@contextmanager
+def _private_output(path, *, buffering=-1):
+    with path.open("xb", buffering=buffering) as stream:
+        os.fchmod(stream.fileno(), 0o600)
+        yield stream
+
+
+@contextmanager
+def _pair_fd(base, directory):
+    """Pin all directory components below the private fixture root."""
+    with ExitStack() as stack:
+        parent = None
+        try:
+            flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_DIRECTORY
+            for part in (base, *directory.relative_to(base).parts):
+                require(part != "..", "pair directory")
+                parent = os.open(part, flags, dir_fd=parent)
+                stack.callback(os.close, parent)
+                info = os.fstat(parent)
+                require(info.st_uid == os.geteuid() and stat.S_IMODE(info.st_mode) == 0o700,
+                        "directory permissions")
+            require(set(os.listdir(parent)) == {"manifest.json", "R.tar", "S.tar"},
+                    "pair contents")
+        except OSError as exc:
+            raise Blocked("pair directory") from exc
+        yield parent
+
+
+@contextmanager
+def _private_input(parent, name, label):
+    """No path re-open, symlink following or blocking on substituted FIFOs."""
+    try:
+        fd = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=parent)
+    except OSError as exc:
+        raise Blocked(label + " type") from exc
+    try:
+        info = os.fstat(fd)
+        require(stat.S_ISREG(info.st_mode) and info.st_nlink == 1, label + " type")
+        require(info.st_uid == os.geteuid() and stat.S_IMODE(info.st_mode) == 0o600,
+                label + " permissions")
+        with os.fdopen(fd, "rb", closefd=False) as stream:
+            yield stream, info
+    finally:
+        os.close(fd)
+
+
 class StreamPair:
     """Mock the inside of an unlocked LUKS2 volume with disposable data only."""
 
-    def __init__(self, *, runtime_root="/etc/azazel", state_root="/var/lib/azazel"):
+    def __init__(self, *, runtime_root="/etc/azazel", state_root="/var/lib/azazel",
+                 target_commit=None):
+        require(target_commit is None or (isinstance(target_commit, str)
+                and len(target_commit) == 40
+                and all(c in "0123456789abcdef" for c in target_commit)), "target commit")
+        self.target_commit = target_commit
         self.roots = {"R": str(PurePosixPath(runtime_root)), "S": str(PurePosixPath(state_root))}
         self.runtime = Sandbox(logical_root=runtime_root)
         self.state = Sandbox(logical_root=state_root)
@@ -345,6 +396,14 @@ class StreamPair:
 
     def _sets(self):
         return (("R", self.runtime), ("S", self.state))
+
+    def _context(self):
+        exclusions = {}
+        for role, box in self._sets():
+            current = check_scope(self.roots[role])
+            require(current == box.exclusions, "scope drift")
+            exclusions[role] = list(current)
+        return dict(roots=self.roots.copy(), exclusions=exclusions, target=self.target_commit)
 
     def preflight(self, *, budget):
         """Read metadata only. A lower bound cannot predict PAX header sizes."""
@@ -392,7 +451,8 @@ class StreamPair:
     def capture(self, *, budget, timeout=300):
         """Total budget covers both tar files including padding and metadata."""
         require(type(budget) is int and budget > 0, "budget")
-        manifest = dict(version=VERSION, identity=self.identity, roots=self.roots.copy(), sets={})
+        manifest = dict(version=VERSION, identity=self.identity, context=self._context(),
+                        captured_at=dt.datetime.now(dt.timezone.utc).isoformat(), sets={})
         ready = self.volume / "pair"
         require(not os.path.lexists(ready), "existing pair")
         plan = self.preflight(budget=budget)
@@ -407,7 +467,7 @@ class StreamPair:
                         "--anchored", *("--exclude=./" + n for n in box.exclusions),
                         "-C", str(box.source), "."]
                 try:
-                    with (pending / (role + ".tar")).open("xb", buffering=0) as dest:
+                    with _private_output(pending / (role + ".tar"), buffering=0) as dest:
                         size, digest = _pump(args, dest, budget, timeout)
                 except OSError as exc:
                     if exc.errno not in (errno.ENOSPC, errno.EDQUOT, errno.EIO):
@@ -422,7 +482,7 @@ class StreamPair:
             require(len(encoded) <= MANIFEST_LIMIT, "manifest size")
             trusted = sha(encoded)
             try:
-                with (pending / "manifest.json").open("xb") as output:
+                with _private_output(pending / "manifest.json") as output:
                     require(output.write(encoded) == len(encoded), "short write")
                     output.flush()
                     os.fsync(output.fileno())
@@ -434,18 +494,12 @@ class StreamPair:
         return manifest, trusted
 
     @staticmethod
-    def _read_manifest(directory, trusted):
+    def _read_manifest(parent, trusted):
         require(isinstance(trusted, str) and len(trusted) == 64 and
                 all(c in "0123456789abcdef" for c in trusted), "manifest trust")
         try:
-            require(stat.S_ISDIR(directory.lstat().st_mode), "pair directory")
-            require({p.name for p in directory.iterdir()} ==
-                    {"manifest.json", "R.tar", "S.tar"}, "pair contents")
-            path = directory / "manifest.json"
-            info = path.lstat()
-            require(stat.S_ISREG(info.st_mode) and info.st_nlink == 1, "manifest type")
-            require(0 < info.st_size <= MANIFEST_LIMIT, "manifest size")
-            with path.open("rb") as src:
+            with _private_input(parent, "manifest.json", "manifest") as (src, info):
+                require(0 < info.st_size <= MANIFEST_LIMIT, "manifest size")
                 raw = src.read(info.st_size + 1)
         except OSError as exc:
             raise Blocked("manifest unavailable") from exc
@@ -456,7 +510,9 @@ class StreamPair:
             require(canonical(data) == raw, "manifest encoding")
         except (ValueError, RecursionError) as exc:
             raise Blocked("manifest encoding") from exc
-        require(isinstance(data, dict) and set(data) == {"identity", "version", "roots", "sets"}
+        require(isinstance(data, dict) and set(data) == {
+                    "identity", "version", "context", "captured_at", "sets"}
+                and isinstance(data["captured_at"], str)
                 and isinstance(data["identity"], str) and len(data["identity"]) == 32
                 and all(c in "0123456789abcdef" for c in data["identity"])
                 and isinstance(data["sets"], dict) and set(data["sets"]) == {"R", "S"},
@@ -473,7 +529,8 @@ class StreamPair:
     def resume(self, trusted):
         """Bind a fresh disposable session only after verifying both archives."""
         directory = self.volume / "pair"
-        manifest = self._read_manifest(directory, trusted)
+        with _pair_fd(self.runtime.root, directory) as parent:
+            manifest = self._read_manifest(parent, trusted)
         with self._checked(directory, manifest, trusted, resuming=True):
             pass
         self.identity = manifest["identity"]
@@ -485,15 +542,17 @@ class StreamPair:
         require((resuming or manifest["identity"] == self.identity)
                 and manifest["version"] == VERSION, "identity")
         require(set(manifest["sets"]) == {"R", "S"}, "roles")
-        require(manifest["roots"] == self.roots, "logical roots")
-        require(self._read_manifest(directory, trusted) == manifest, "manifest mismatch")
-        with ExitStack() as stack:
+        require(manifest["context"] == self._context(), "logical roots or target")
+        try:
+            timestamp = dt.datetime.fromisoformat(manifest["captured_at"])
+        except ValueError as exc:
+            raise Blocked("capture timestamp") from exc
+        require(timestamp.utcoffset() == dt.timedelta(0), "capture timestamp")
+        with _pair_fd(self.runtime.root, directory) as parent, ExitStack() as stack:
+            require(self._read_manifest(parent, trusted) == manifest, "manifest mismatch")
             for role, box in self._sets():
                 entry = manifest["sets"][role]
-                path = directory / (role + ".tar")
-                info = path.lstat()
-                require(stat.S_ISREG(info.st_mode) and info.st_nlink == 1, "archive type")
-                stream = stack.enter_context(path.open("rb"))
+                stream, info = stack.enter_context(_private_input(parent, role + ".tar", "archive"))
                 require(info.st_size == entry["size"] and sha(stream) == entry["digest"],
                         "archive integrity")
                 inspect_tar(stream, box.exclusions, budget=entry["size"])

@@ -345,3 +345,70 @@ class Pair(unittest.TestCase):
         with patch.object(r.os, "fsync", fail_third), self.assertRaisesRegex(r.Blocked, "write failed"):
             self.capture()
         self.assertEqual(list(self.p.volume.iterdir()), [])
+
+    def test_private_pair_modes(self):
+        bundle = self.capture()
+        for path in (self.ready, *self.ready.iterdir()):
+            expected = 0o700 if path.is_dir() else 0o600
+            self.assertEqual(path.stat().st_mode & 0o7777, expected)
+            path.chmod(expected | 0o040)
+            with self.subTest(path=path.name), self.assertRaisesRegex(r.Blocked, "permissions"):
+                self.p.verify(*bundle)
+            path.chmod(expected)
+        self.p.verify(*bundle)
+
+    def test_symlinked_volume(self):
+        bundle = self.capture()
+        source = self.p.volume
+        moved = source.with_name("moved")
+        source.rename(moved)
+        source.symlink_to(moved.name)
+        with self.assertRaisesRegex(r.Blocked, "pair directory"):
+            self.p.restore_runtime(*bundle)
+        self.assertFalse(self.p.runtime.stage.exists())
+
+    def test_archive_fifo_rejected(self):
+        bundle = self.capture()
+        path = self.ready / "S.tar"
+        path.unlink()
+        os.mkfifo(path, 0o600)
+        with self.assertRaisesRegex(r.Blocked, "archive type"):
+            self.p.verify(*bundle)
+
+    def test_hardlinked_archive(self):
+        bundle = self.capture()
+        os.link(self.ready / "R.tar", self.p.volume / "alias")
+        with self.assertRaisesRegex(r.Blocked, "archive type"):
+            self.p.verify(*bundle)
+
+    def test_target_commit_binding(self):
+        self.p.target_commit = "a" * 40
+        m, trusted = self.capture()
+        self.assertEqual(m["context"]["target"], "a" * 40)
+        self.assertEqual(m["context"]["exclusions"], {"R": ["commissioning"], "S": ["secrets"]})
+        wrong = self.fresh_session(target_commit="b" * 40)
+        with self.assertRaisesRegex(r.Blocked, "target"):
+            wrong.resume(trusted)
+        other = self.fresh_session(target_commit="a" * 40)
+        other.verify(*other.resume(trusted))
+
+    def test_exclusion_drift(self):
+        bundle = self.capture()
+        self.p.state.exclusions = ()
+        with self.assertRaisesRegex(r.Blocked, "scope drift"):
+            self.p.verify(*bundle)
+
+    def test_archive_substituted_at_open(self):
+        bundle = self.capture()
+        real_open = os.open
+        path = self.ready / "S.tar"
+
+        def substitute(name, flags, *args, **kwargs):
+            if name == "S.tar":
+                path.rename(self.p.volume / "saved")
+                path.symlink_to("../saved")
+            return real_open(name, flags, *args, **kwargs)
+
+        with patch.object(os, "open", substitute), self.assertRaisesRegex(r.Blocked, "archive type"):
+            self.p.restore_runtime(*bundle)
+        self.assertFalse(self.p.runtime.stage.exists())

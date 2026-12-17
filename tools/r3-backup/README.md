@@ -1,4 +1,4 @@
-# R3 backup review · 0.9.0-review
+# R3 backup review · 0.9.1-review
 
 Independent review handoff for [#642](https://github.com/01rabbit/Azazel-Nexus/issues/642) and [draft #649](https://github.com/01rabbit/Azazel-Nexus/pull/649).
 Codex owns implementation here. Claude Code owns independent verification.
@@ -68,7 +68,7 @@ to preflight, inventory and tar verification. Failed archive writes, flushes
 and fsync raise Blocked with the underlying OS error retained as the cause.
 Use the exception type and errno for diagnosis. Avoid logging sensitive paths.
 
-### Fresh-session rehearsal (format 0.9.0-review)
+### Fresh-session rehearsal (format 0.9.1-review)
 
 The published pair contains R.tar, S.tar and canonical manifest.json. The
 8 MiB metadata limit is independent of the two-tar budget. Allow additional
@@ -88,3 +88,13 @@ encoding, version, logical roots, role set and both tar files before adopting
 the identity. Restore checks the pair again. This exercises separation from
 the original in-memory object. It cannot certify a real reboot or unlock.
 Do not use real backup data, external paths or live mounts.
+
+This format also binds the logical roots, current mandatory exclusions, UTC
+capture time and optional target_commit (40 lowercase hex digits). None
+means an unbound synthetic trial. Time is descriptive only. A fresh session
+must supply the same target and scopes. The exact tool version is required.
+All directories from the sandbox root to the pair must be owner-only 0700.
+Each pair file must be a single-link regular file with mode 0600 owned by
+the effective test user. Verification uses pinned directory descriptors
+and no-follow opens. This does not verify mount identity or prevent changes
+by a writer with an already open descriptor. A quiescent fixture is required.
