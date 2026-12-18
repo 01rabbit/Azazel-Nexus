@@ -71,5 +71,31 @@ class ScopeTests(unittest.TestCase):
                 mixed = S[:i] + (replace(S[i], scope=key),) + S[i+1:]
                 self.assertEqual(evaluate(inv, PUBLIC, W, mixed, PROPOSAL), "scope_mismatch")
 
+    def test_each_veto_survives_scoped_promotion(self):
+        # A fresh inventory and a good path cannot erase a separate veto.
+        from itertools import combinations
+
+        required = ("fresh", "independent_management", "verified_path", "plane_disjoint",
+                    "separated", "listening", "edge_decision", "contained", "audit_ready",
+                    "absence_verified")
+        forbidden = ("protected_path", "live_rule", "boot_changed", "manual",
+                     "suppressed", "release_record")
+        for size in (0, 1, 2):
+            for changes in combinations(required + forbidden, size):
+                with self.subTest(changes=changes):
+                    evidence = replace(R, **{k: k in forbidden for k in changes})
+                    proposal = replace(PROPOSAL, evidence=evidence)
+                    status = evaluate(INV, PUBLIC, W, S, proposal)
+                    self.assertEqual(status == "candidate_only", not changes)
+                    self.assertNotEqual(status, "prerequisites_only")
+
+    def test_epoch_substitution_never_promotes(self):
+        for i in range(len(R.binding)):
+            for bad in (0, True, R.binding[i] + 1):
+                with self.subTest(component=i, value=bad):
+                    changed = R.binding[:i] + (bad,) + R.binding[i + 1:]
+                    proposal = replace(PROPOSAL, evidence=replace(R, binding=changed))
+                    self.assertEqual(evaluate(INV, PUBLIC, W, S, proposal), "unknown")
+
     def test_no_evidence(self):
         self.assertEqual(evaluate(INV, PUBLIC, W, S, replace(PROPOSAL, evidence=None)), "unknown")

@@ -31,3 +31,17 @@ In the same isolated environment run `python tools/continuity-review/browser_los
 Exercise aborted requests, invalid models, 503, 403, 421 and expired sessions.
 Check for an explicit saved-view warning during outages, removal of the card
 on refusal and fresh counts on recovery. No real sign-in or network is needed.
+
+## Reading the stability report
+
+Keep the original revision and any combined UI patch with the result. The
+strengthened cycle alternates observed and unknown counts, including the
+wraparound. A missed render must fail even when an HTTP response arrived.
+Run uninterrupted in one context. A restarted page begins a separate trial.
+
+Measure the browser renderer separately from Python and the Playwright
+driver. Container totals include all three. For a diagnostic comparison,
+sample retained heap, DOM nodes and listeners in a separate run after GC.
+Do not introduce forced collections into the timed stability trial.
+A stable renderer over the observed interval cannot rule out a longer-term
+leak. A growing driver or test process still counts against container limits.
