@@ -86,9 +86,9 @@ def interfaces(net_dev: str) -> set[str]:
     return names
 
 
-def _nonlocal_bind(raw: str) -> bool:
+def _eligible_bind(raw: str, wan_ipv4: Optional[str]) -> bool:
     """Decode Linux procfs native-endian 32-bit words, including mapped IPv4."""
-    if len(raw) not in (8, 32):
+    if len(raw) not in (8, 32) or any(c not in "0123456789abcdefABCDEF" for c in raw):
         return False
     try:
         packed = b"".join(int(raw[i:i + 8], 16).to_bytes(4, sys.byteorder)
@@ -98,10 +98,12 @@ def _nonlocal_bind(raw: str) -> bool:
         return False
     if isinstance(address, ipaddress.IPv6Address) and address.ipv4_mapped is not None:
         address = address.ipv4_mapped
-    return not address.is_loopback
+    if address.is_loopback or address.is_multicast:
+        return False
+    return address.is_unspecified or (wan_ipv4 is not None and str(address) == wan_ipv4)
 
 
-def listening_ports(*tables: str) -> set[int]:
+def listening_ports(*tables: str, wan_ipv4: Optional[str] = None) -> set[int]:
     """Non-loopback LISTEN candidates. Edge must still check the WAN binding."""
 
     ports = set()
@@ -111,7 +113,7 @@ def listening_ports(*tables: str) -> set[int]:
             if len(fields) < 4 or fields[3] != _LISTEN:
                 continue
             raw, _, port = fields[1].rpartition(":")
-            if not _nonlocal_bind(raw):
+            if not _eligible_bind(raw, wan_ipv4):
                 continue
             try:
                 ports.add(int(port, 16))
@@ -172,6 +174,12 @@ def _unique_fields(pairs):
 
 def _wan_description(path):
     value = json.loads(_read(path), object_pairs_hook=_unique_fields)
+    if isinstance(value, dict) and "ipv4" in value:
+        if type(value["ipv4"]) is not str:
+            raise ValueError("invalid WAN address")
+        addr = ipaddress.IPv4Address(value["ipv4"])
+        if addr.is_loopback or addr.is_unspecified or addr.is_multicast:
+            raise ValueError("invalid WAN address")
     # Reject non-finite JSON values, including numeric overflow.
     json.dumps(value, allow_nan=False)
     return value
@@ -209,7 +217,7 @@ def observe(*, proc: Path = _PROC, wan_file: Path = Path(contract.WAN_FILE),
                 tables.append(_read(proc / "1" / "net" / name))
             except FileNotFoundError:
                 continue
-        listening = listening_ports(*tables)
+        listening = listening_ports(*tables, wan_ipv4=wan.get("ipv4"))
     except (OSError, KeyError):
         return Observation(False, "unreadable")
     if interface not in host:
@@ -342,8 +350,10 @@ def _wait_for_refresh(sleep, stopping, *, published, proc=_PROC, out=None,
                     tables.append(_read(proc / "1" / "net" / name))
                 except FileNotFoundError:
                     continue
-            if (set(contract.DECOY_PORTS) <= listening_ports(*tables)
-                    and witness is not None and _still_separated(witness, proc, wan_file)):
+            if (witness is not None
+                    and set(contract.DECOY_PORTS) <= listening_ports(
+                        *tables, wan_ipv4=witness.wan.get("ipv4"))
+                    and _still_separated(witness, proc, wan_file)):
                 continue
         except (OSError, ValueError, RecursionError, KeyError, TypeError):
             pass

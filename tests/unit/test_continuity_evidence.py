@@ -164,13 +164,17 @@ def test_description_preserves_types_but_ignores_key_order(tmp_path, value, hold
 @pytest.mark.parametrize("address, accepted", [
     ("127.0.0.1", False), ("127.99.1.2", False), ("::1", False),
     ("::ffff:127.1.2.3", False), ("0.0.0.0", True), ("::", True),
-    ("192.0.2.7", True), ("2001:db8::1", True),
+    ("192.0.2.7", True), ("2001:db8::1", False),
+    ("192.0.2.8", False), ("::ffff:192.0.2.7", True), ("::ffff:192.0.2.8", False),
 ])
 def test_bind_address_checks_both_paths(tmp_path, address, accepted):
     import ipaddress
     import sys
 
-    sample, shape = fixture(tmp_path)
+    _, shape = fixture(tmp_path)
+    shape.write_text('{"interface":"wan0","ipv4":"192.0.2.7"}')
+    sample = evidence.observe(proc=tmp_path, wan_file=shape, decoy_uid=88)
+    assert sample.holds
     packed = ipaddress.ip_address(address).packed
     raw = "".join(f"{int.from_bytes(packed[i:i+4], sys.byteorder):08X}"
                   for i in range(0, len(packed), 4))
@@ -187,3 +191,10 @@ def test_bind_address_checks_both_paths(tmp_path, address, accepted):
     evidence._wait_for_refresh(lambda _: None, [], published=True, proc=tmp_path,
                                out=out, witness=sample, wan_file=shape)
     assert out.exists() is accepted
+
+
+@pytest.mark.parametrize("value", ['"127.1.2.3"', '"0.0.0.0"', '"224.0.0.1"', 'true', 'null'])
+def test_invalid_wan_binding(tmp_path, value):
+    _, shape = fixture(tmp_path)
+    shape.write_text('{"interface":"wan0","ipv4":' + value + '}')
+    assert not evidence.observe(proc=tmp_path, wan_file=shape, decoy_uid=88).holds
