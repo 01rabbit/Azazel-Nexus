@@ -60,7 +60,7 @@ def review(e, now):
     if not (target and e.edge_decision and e.audit_ready and e.contained and e.absence_verified
             and e.expires > now and not e.suppressed and not e.manual):
         return "hold"
-    return "candidate_only"
+    return "prerequisites_only"
 
 
 def ap_path(*checks):

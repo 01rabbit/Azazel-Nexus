@@ -15,6 +15,17 @@ PROPOSAL = Proposal(PUBLIC, ADMIN, R)
 
 
 class ScopeTests(unittest.TestCase):
+    def test_partial_checks_cannot_report_scoped_candidate(self):
+        from continuity import review
+        from management_path import admission
+
+        for scope in (KEY, (), KEY[::-1]):
+            evidence = replace(R, scope=scope)
+            self.assertEqual(review(evidence, W.now), "prerequisites_only")
+            self.assertEqual(admission(evidence, W, S), "prerequisites_only")
+            result = evaluate(INV, PUBLIC, W, S, replace(PROPOSAL, evidence=evidence))
+            self.assertEqual(result, "candidate_only" if scope == KEY else "scope_mismatch")
+
     def test_same_port_independent_roles(self):
         self.assertEqual(evaluate(INV, PUBLIC, W, S, PROPOSAL), "candidate_only")
         self.assertEqual(evaluate(INV, ADMIN, W, S, PROPOSAL), "management_excluded")

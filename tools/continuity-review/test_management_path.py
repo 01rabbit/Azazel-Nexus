@@ -15,11 +15,11 @@ R = Evidence(binding=(1, 2, 3, 4, 5), fresh=True, independent_management=True, v
 
 class ManagementTests(unittest.TestCase):
     def test_path_and_unrelated_candidate_coexist(self):
-        self.assertEqual(admission(R, W, S), "candidate_only")
+        self.assertEqual(admission(R, W, S), "prerequisites_only")
         self.assertEqual(admission(replace(R, protected_path=True), W, S), "protected")
         for field in ("verified_path", "independent_management", "plane_disjoint", "contained",
                       "audit_ready", "listening", "edge_decision"):
-            self.assertNotEqual(admission(replace(R, **{field: False}), W, S), "candidate_only")
+            self.assertNotEqual(admission(replace(R, **{field: False}), W, S), "prerequisites_only")
 
     def test_each_stage_and_each_epoch_component(self):
         for i in range(7):
@@ -28,8 +28,8 @@ class ManagementTests(unittest.TestCase):
                 for change in (dict(epoch=mismatch), dict(success=False), dict(success=1),
                                dict(at=True), dict(at=11), dict(step=None)):
                     bad = S[:i] + (replace(S[i], **change),) + S[i+1:]
-                    self.assertNotEqual(admission(R, W, bad), "candidate_only")
-            self.assertNotEqual(admission(R, W, S[:i] + S[i+1:]), "candidate_only")
+                    self.assertNotEqual(admission(R, W, bad), "prerequisites_only")
+            self.assertNotEqual(admission(R, W, S[:i] + S[i+1:]), "prerequisites_only")
 
     def test_pin_and_fresh_sessions(self):
         for change in (dict(connection=6), dict(connection=True), dict(pinned=False),
@@ -42,11 +42,11 @@ class ManagementTests(unittest.TestCase):
                        dict(trusted_observer=False), dict(local_recovery=False), dict(signed_roles=False),
                        dict(affected=frozenset()), dict(protected=frozenset({3}))):
             w = replace(W, **change)
-            self.assertNotEqual(admission(R, w, S), "candidate_only")
+            self.assertNotEqual(admission(R, w, S), "prerequisites_only")
             self.assertNotEqual(admission(replace(R, protected_path=True), w, S), "protected")
 
     def test_renewal_and_loss(self):
-        self.assertNotEqual(admission(replace(R, expires=46), W, S), "candidate_only")
+        self.assertNotEqual(admission(replace(R, expires=46), W, S), "prerequisites_only")
         live = replace(R, live_rule=True, absence_verified=False, owner_bound=True)
         self.assertEqual(admission(live, W, S), "observed_lease")
         self.assertEqual(admission(live, replace(W, continuous=False), S), "edge_release_review")

@@ -118,4 +118,5 @@ def evaluate(inv, target, w, samples, proposal):
         return "reconcile_first"
     if evidence.protected_path is not False:
         return "management_excluded"
-    return admission(evidence, w, samples)
+    stage = admission(evidence, w, samples)
+    return "candidate_only" if stage == "prerequisites_only" else stage

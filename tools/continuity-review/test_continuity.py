@@ -18,7 +18,7 @@ class Contract(unittest.TestCase):
             self.assertEqual(review(replace(BASE, protected_path=True), n), "protected")
 
     def test_03_untrusted(self):
-        self.assertEqual(review(BASE, 1), "candidate_only")
+        self.assertEqual(review(BASE, 1), "prerequisites_only")
         self.assertEqual(review(replace(BASE, edge_decision=False), 1), "hold")
 
     def test_04_concurrent(self):

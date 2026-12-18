@@ -59,3 +59,13 @@ also withhold defense from unrelated traffic when scope is unknown. Require
 independent containment and evidence that legitimate management survives
 while unrelated hostile traffic still receives the intended defense. Never
 weaken the management declarations to make a test pass.
+
+Only `scope.evaluate()` can promote a partial admission result to
+`candidate_only` after inventory and endpoint checks. Calling `review()` or
+`admission()` separately can return `prerequisites_only` even for a different
+endpoint. Neither status is authorization.
+
+After restart or a change of policy, the Edge startup scope describes new
+decisions and renewals. Existing leases may remain until expiry. Check the
+owner's effective rules and rollback evidence separately before recording an
+all-clear. Elapsed lease time alone cannot establish that a rule is gone.
