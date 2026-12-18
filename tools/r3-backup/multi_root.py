@@ -92,14 +92,23 @@ class MultiRootPair(r.StreamPair):
     def _links(self, role):
         return approved(role)
 
+    def _runtime_exclusions(self):
+        return ()
+
+    def _omit(self, path, key):
+        return False
+
+    def _finish_selection(self, omissions):
+        require(not omissions, "unexpected exclusion")
+
     def _context(self):
         require(self.roots == {"R": "/mock/runtime", "S": "/mock/state"}
-                and not self.runtime.exclusions
+                and self.runtime.exclusions == self._runtime_exclusions()
                 and self.state.exclusions == tuple(sorted(PROTECTED + SOCKETS)), "scope drift")
         return dict(profile="multi-root-fixture-v1", target=self.target_commit,
                     roots={k: list(v) for k, v in ROOTS.items()},
                     protected=list(PROTECTED), sockets=list(SOCKETS),
-                    links={role: approved(role) for role in ROOTS})
+                    links={role: self._links(role) for role in ROOTS})
 
     def _mounts(self):
         table = read_mounts()
@@ -112,7 +121,8 @@ class MultiRootPair(r.StreamPair):
     def _inspect_layout(self, role, box):
         roots = tuple(map(PurePosixPath, ROOTS[role]))
         parents = {part for key in roots for part in key.parents}
-        links = approved(role)
+        links = self._links(role)
+        omissions = []
         seen, sockets, found_links = set(), set(), set()
 
         def visit(path):
@@ -121,6 +131,9 @@ class MultiRootPair(r.StreamPair):
             require(len(key.parts) <= r.MAX_DEPTH, "depth")
             require(key in parents or any(key.is_relative_to(item) for item in roots),
                     "outside selected roots")
+            if role == "R" and self._omit(path, key):
+                omissions.append(name)
+                return
             if role == "S" and name in PROTECTED:
                 # No enumeration of excluded directories.
                 require(stat.S_ISDIR(path.lstat().st_mode), "protected type")
@@ -148,6 +161,8 @@ class MultiRootPair(r.StreamPair):
 
         visit(box.source)
         require(seen == set(roots), "missing root")
+        if role == "R":
+            self._finish_selection(omissions)
         require(found_links == set(links), "missing symlink")
         if role == "S":
             require(sockets == set(SOCKETS), "socket evidence")

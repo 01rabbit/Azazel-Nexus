@@ -188,6 +188,7 @@ def _inspect_tar(data, exclusions, budget, links, expected):
     require(0 < size <= budget, "size")
     stream.seek(0)
     names, leaves = set(), set()
+    excluded = {PurePosixPath(x) for x in exclusions}
     total = 0
     with tarfile.open(fileobj=stream, mode="r:") as archive:
         for member in archive:
@@ -196,7 +197,7 @@ def _inspect_tar(data, exclusions, budget, links, expected):
             require(not name.is_absolute() and ".." not in name.parts and
                     "\\" not in member.name and name not in names, "path")
             require(len(names) < MAX_MEMBERS and (name.parts or member.isdir()), "members")
-            require(not any(name.is_relative_to(x) for x in exclusions), "excluded member")
+            require(name not in excluded and excluded.isdisjoint(name.parents), "excluded member")
             if expected is not None:
                 row = expected.get(str(name))
                 require(row is not None, "unexpected member")

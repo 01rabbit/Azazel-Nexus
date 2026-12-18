@@ -31,7 +31,7 @@ def populate(pair):
         boundary.mkdir()
         os.mkfifo(boundary / "excluded")
     for role, box in pair._sets():
-        for key, target in m.approved(role).items():
+        for key, target in pair._links(role).items():
             path = box.source / key
             path.parent.mkdir(exist_ok=True)
             path.symlink_to(target)

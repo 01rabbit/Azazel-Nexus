@@ -14,7 +14,7 @@ Use Python 3.11+, GNU tar with ACL and xattr support, GnuPG 2.2+ with gpg-agent,
 
 ```sh
 python3 -m py_compile azazel_r3_backup_review.py test_r3.py test_r3_followup.py test_r3_stream.py multi_root.py test_multi_root.py
-python3 -m unittest -v test_r3 test_r3_followup test_r3_stream test_recovery_review test_recovery_points test_multi_root test_procedure_pair
+python3 -m unittest -v test_r3 test_r3_followup test_r3_stream test_recovery_review test_recovery_points test_multi_root test_procedure_pair test_unit_scope
 ```
 
 Report branch HEAD, OS, versions, test count, PASS/FAIL/ERROR/SKIP, skip reasons and reproduction for each finding. A skipped roundtrip or ACL check leaves that feature unverified. Report severity, expected and actual result, and whether the finding blocks R3. Keep additional tests separate. No merge, deployment or release actions.
@@ -233,3 +233,20 @@ record, differences require owner review. If the observed snapshot drifts
 before capture completes, discard the session and start a fresh trial.
 This is a rehearsal of the record format, not a complete inventory of #649,
 a real Mission Pack observation, or authorization to change a live system.
+
+### #649 CS2 — UnitPair
+
+UnitPair extends ProcedurePair for synthetic unit selection. Use the
+test_multi_root.populate helper. Its exact link table is independent of
+the host. The original MultiRootPair still models the measured totals
+without selection. Do not pass host directories to either profile.
+
+Only azazel-prefixed top-level entries under the local and vendor unit
+directories, their drop-ins, and the explicitly approved fixture enable
+links are included. Unknown project enable links and aliases to project
+units inside wants directories block the trial for review. An unrelated
+subtree is pruned before inventory and excluded literally from GNU tar.
+The exclusion list must remain stable through capture and fit a 64 KiB
+argument budget. Resume verifies the selected inventory independently of
+the source tree. The example does not infer a real unit allowlist or
+change systemd. Unknown hosts, aliases and links require separate review.
