@@ -26,6 +26,7 @@ class Lease:
     task: int
     started: int
     due: int
+    scope: tuple[int, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -56,6 +57,7 @@ class Rollback:
 def valid_lease(x):
     return (type(x) is Lease and valid_epoch(x.epoch)
             and all(map(positive, (x.resource, x.owner, x.task, x.started, x.due)))
+            and type(x.scope) is tuple and len(x.scope) <= 138 and all(map(positive, x.scope))
             and x.started < x.due)
 
 
