@@ -12,3 +12,15 @@ include multiple attempts per contact, stale data, zero, impossible counts,
 wrong type, absence and recovery of historical data. The six live fields must
 remain unverified. No control is provided. The separate gateway review branch
 contains the responsive layout fixes. This test targets card overflow only.
+
+## Optional real-clock coverage
+
+In the same isolated environment run `python3 -B tools/continuity-review/browser_stability.py 35`
+for a short smoke check or pass a duration up to 28800 seconds for a bounded
+run. The page uses its own polling timer. Verify one card, historical updates,
+six unknown live fields, no sensitive canary text, and card width on every poll.
+The modes and viewport alternate. Timings are measured by monotonic time.
+One compact JSON progress row is printed every 15 minutes and on exit. No image
+or log file is created by this script. Browser heap values are diagnostic only.
+A missed poll needs investigation and cannot be counted as a successful run.
+These are synthetic browser results. Never credit time here to R5.
