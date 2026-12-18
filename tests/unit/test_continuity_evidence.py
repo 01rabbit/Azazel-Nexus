@@ -132,3 +132,30 @@ def test_present_during_normal_activity(tmp_path, state):
     assert evidence._wait_for_refresh(lambda _: None, [], published=True, proc=tmp_path,
                                       out=out, witness=sample, wan_file=shape)
     assert out.read_text() == "old"
+
+
+@pytest.mark.parametrize("payload", [
+    '{"interface":"other","interface":"wan0"}',
+    '{"interface":"wan0","meta":{"a":1,"a":2}}',
+    '{"interface":"wan0","n":NaN}',
+    '{"interface":"wan0","n":1e999}',
+])
+def test_ambiguous_description_rejected(tmp_path, payload):
+    sample, shape = fixture(tmp_path)
+    shape.write_text(payload)
+    assert not evidence.observe(proc=tmp_path, wan_file=shape, decoy_uid=88).holds
+    out = tmp_path / "proof"
+    out.write_text("old")
+    evidence._wait_for_refresh(lambda _: None, [], published=True, proc=tmp_path,
+                               out=out, witness=sample, wan_file=shape)
+    assert not out.exists()
+
+
+@pytest.mark.parametrize("value, holds", [("true", False), ("1.0", False), ("1", True)])
+def test_description_preserves_types_but_ignores_key_order(tmp_path, value, holds):
+    _, shape = fixture(tmp_path)
+    shape.write_text('{"interface":"wan0","field":[1]}')
+    sample = evidence.observe(proc=tmp_path, wan_file=shape, decoy_uid=88)
+    assert sample.holds
+    shape.write_text('{"field":[' + value + '], "interface":"wan0"}')
+    assert evidence._still_separated(sample, tmp_path, shape) is holds

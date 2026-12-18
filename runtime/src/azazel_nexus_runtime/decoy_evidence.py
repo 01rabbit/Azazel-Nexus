@@ -143,10 +143,31 @@ def _process_present(root: Path, uid: int) -> bool:
     return owners == [[str(uid)] * 4] and states in ([["R"]], [["S"]], [["I"]], [["D"]])
 
 
+def _unique_fields(pairs):
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError("ambiguous WAN field")
+        result[key] = value
+    return result
+
+
+def _wan_description(path):
+    value = json.loads(_read(path), object_pairs_hook=_unique_fields)
+    # Reject non-finite JSON values, including numeric overflow.
+    json.dumps(value, allow_nan=False)
+    return value
+
+
+def _same_description(left, right):
+    # Python equality aliases booleans, integers and floats.
+    return json.dumps(left, sort_keys=True) == json.dumps(right, sort_keys=True)
+
+
 def observe(*, proc: Path = _PROC, wan_file: Path = Path(contract.WAN_FILE),
             decoy_uid: Optional[int] = None) -> Observation:
     try:
-        wan = json.loads(_read(wan_file))
+        wan = _wan_description(wan_file)
         interface = wan["interface"]
         if type(interface) is not str or not interface:
             raise ValueError
@@ -270,7 +291,8 @@ def _boot_id(path: Path = _BOOT_ID_PATH, *, opener: Callable = open) -> Optional
 
 
 def _still_separated(sample, proc, wan_file):
-    if not sample.processes or sample.uid is None or json.loads(_read(wan_file)) != sample.wan:
+    if not sample.processes or sample.uid is None or not _same_description(
+            _wan_description(wan_file), sample.wan):
         return False
     if sample.wan["interface"] not in interfaces(_read(proc / "1" / "net" / "dev")):
         return False
