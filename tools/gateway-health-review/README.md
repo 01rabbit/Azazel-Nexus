@@ -1,0 +1,20 @@
+# Gateway display review — #652 and #644
+
+Python 3.10+, standard library. In a disposable checkout only, from this directory run
+`python3 -B -m unittest -v test_health`.
+
+Feed describe() a complete, ordered synthetic window starting before initial readiness
+in a single boot. Never concatenate boots or infer current readiness from a partial
+window. READY_OBSERVED represents external evidence only. Initial association and its
+deadline belong to the existing watcher. WATCH_LOSS covers event loss and truncation.
+First change is a symptom, never a root cause. A withdrawal flag is evidence of an
+interruption, not proof of durable audit or its duration.
+
+AP events assume prior signed role attribution and fixed codes. AP_REPEAT_CONFIRMED
+means independently established recurrence, not a count of possibly duplicate rows.
+AP_SAME_ERROR_SUPPRESSED requires attribution to that same AP error family.
+Generic suppression maps to LOG_GAP. Authentication is only a sample, never proof
+of radio health or recovery. Historical flags survive missing evidence within the window.
+
+No collector, runtime import, permission check, audit writer, R4/R5 verdict or
+recovery action. Never consume this as a source of authority. Text is provisional.
