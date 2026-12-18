@@ -159,3 +159,31 @@ def test_description_preserves_types_but_ignores_key_order(tmp_path, value, hold
     assert sample.holds
     shape.write_text('{"field":[' + value + '], "interface":"wan0"}')
     assert evidence._still_separated(sample, tmp_path, shape) is holds
+
+
+@pytest.mark.parametrize("address, accepted", [
+    ("127.0.0.1", False), ("127.99.1.2", False), ("::1", False),
+    ("::ffff:127.1.2.3", False), ("0.0.0.0", True), ("::", True),
+    ("192.0.2.7", True), ("2001:db8::1", True),
+])
+def test_bind_address_checks_both_paths(tmp_path, address, accepted):
+    import ipaddress
+    import sys
+
+    sample, shape = fixture(tmp_path)
+    packed = ipaddress.ip_address(address).packed
+    raw = "".join(f"{int.from_bytes(packed[i:i+4], sys.byteorder):08X}"
+                  for i in range(0, len(packed), 4))
+    tcp = tmp_path / "1/net/tcp"
+    rows = tcp.read_text().replace("00000000:", raw + ":")
+    if len(packed) == 16:
+        tcp.write_text("header\n")
+        tcp = tcp.with_name("tcp6")
+    tcp.write_text(rows)
+    current = evidence.observe(proc=tmp_path, wan_file=shape, decoy_uid=88)
+    assert current.holds is accepted
+    out = tmp_path / "proof"
+    out.write_text("old")
+    evidence._wait_for_refresh(lambda _: None, [], published=True, proc=tmp_path,
+                               out=out, witness=sample, wan_file=shape)
+    assert out.exists() is accepted

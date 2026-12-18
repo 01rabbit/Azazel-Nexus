@@ -37,6 +37,7 @@ the fixed reason `boot_id_unreadable`, not `write_failed`.
 
 from __future__ import annotations
 
+import ipaddress
 import json
 import os
 import pwd
@@ -85,8 +86,23 @@ def interfaces(net_dev: str) -> set[str]:
     return names
 
 
+def _nonlocal_bind(raw: str) -> bool:
+    """Decode Linux procfs native-endian 32-bit words, including mapped IPv4."""
+    if len(raw) not in (8, 32):
+        return False
+    try:
+        packed = b"".join(int(raw[i:i + 8], 16).to_bytes(4, sys.byteorder)
+                          for i in range(0, len(raw), 8))
+        address = ipaddress.ip_address(packed)
+    except (ValueError, OverflowError):
+        return False
+    if isinstance(address, ipaddress.IPv6Address) and address.ipv4_mapped is not None:
+        address = address.ipv4_mapped
+    return not address.is_loopback
+
+
 def listening_ports(*tables: str) -> set[int]:
-    """Local ports in LISTEN state in `/proc/net/tcp`-format tables."""
+    """Non-loopback LISTEN candidates. Edge must still check the WAN binding."""
 
     ports = set()
     for table in tables:
@@ -94,7 +110,9 @@ def listening_ports(*tables: str) -> set[int]:
             fields = line.split()
             if len(fields) < 4 or fields[3] != _LISTEN:
                 continue
-            _, _, port = fields[1].rpartition(":")
+            raw, _, port = fields[1].rpartition(":")
+            if not _nonlocal_bind(raw):
+                continue
             try:
                 ports.add(int(port, 16))
             except ValueError:
