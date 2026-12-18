@@ -244,7 +244,10 @@ without selection. Do not pass host directories to either profile.
 Only azazel-prefixed top-level entries under the local and vendor unit
 directories, their drop-ins, and the explicitly approved fixture enable
 links are included. Unknown project enable links and aliases to project
-units inside wants directories block the trial for review. An unrelated
+units in either top-level unit directory or their immediate wants directories
+block the trial for review. The scan checks each link's literal final name
+without following it. A chain whose last hop is outside these directories
+is not resolved. An unrelated
 subtree is pruned before inventory and excluded literally from GNU tar.
 The exclusion list must remain stable through capture and fit a 64 KiB
 argument budget. Resume verifies the selected inventory independently of

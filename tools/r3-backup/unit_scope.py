@@ -21,9 +21,7 @@ def _links():
 
 def _selection(key):
     """Return False for an unrelated subtree before descending into it."""
-    if key.parent == PurePosixPath(VENDOR):
-        return key.name.startswith("azazel")
-    if key.parent == PurePosixPath(SYSTEM):
+    if key.parent in (PurePosixPath(VENDOR), PurePosixPath(SYSTEM)):
         if key.name.endswith(".wants"):
             return str(key) == WANTS
         return key.name.startswith("azazel")
@@ -59,13 +57,17 @@ class UnitPair(ProcedurePair):
             if str(key) == WANTS:
                 require(stat.S_ISDIR(path.lstat().st_mode), "wants directory")
             return False
-        if key.parent == PurePosixPath(SYSTEM) and key.name.endswith(".wants"):
+        # Inspect every omitted top-level link and every enable link. A
+        # chain through these directories is caught at its final hop without
+        # resolving absolute targets against the host or following a cycle.
+        if key.parent in (PurePosixPath(SYSTEM), PurePosixPath(VENDOR)) and key.name.endswith(".wants"):
             require(stat.S_ISDIR(path.lstat().st_mode), "wants directory")
             for child in path.iterdir():
                 require(not child.name.startswith("azazel"), "unapproved enable")
                 _check_omitted_link(child)
-        elif key.parent == PurePosixPath(WANTS):
-            require(not key.name.startswith("azazel"), "unapproved enable")
+        else:
+            if key.parent == PurePosixPath(WANTS):
+                require(not key.name.startswith("azazel"), "unapproved enable")
             _check_omitted_link(path)
         return True
 

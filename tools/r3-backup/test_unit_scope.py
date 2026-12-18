@@ -96,3 +96,41 @@ class Selection(unittest.TestCase):
         for i in range(300):
             (self.source / VENDOR / ("x" * 220 + str(i))).touch()
         self.blocked("selection budget")
+
+    def test_local_alias_outside_wants(self):
+        (self.source / SYSTEM / "nexus.service").symlink_to(
+            "/usr/lib/systemd/system/azazel-fixture-00.service")
+        self.blocked("unapproved unit alias")
+
+    def test_vendor_alias_relative(self):
+        (self.source / VENDOR / "alias.service").symlink_to("azazel-fixture-00.service")
+        self.blocked("unapproved unit alias")
+
+    def test_vendor_wants(self):
+        folder = self.source / VENDOR / "multi-user.target.wants"
+        folder.mkdir()
+        (folder / "azazel-fixture-00.service").symlink_to("../azazel-fixture-00.service")
+        self.blocked("unapproved enable")
+
+    def chain(self, folder):
+        (folder / "first.service").symlink_to("/etc/systemd/system/bridge.service")
+        (self.source / SYSTEM / "bridge.service").symlink_to(
+            "/usr/lib/systemd/system/azazel-fixture-00.service")
+        self.blocked("unapproved unit alias")
+
+    def test_chain_in_known_wants(self):
+        self.chain(self.source / WANTS)
+
+    def test_chain_in_other_wants(self):
+        folder = self.source / SYSTEM / "multi-user.target.wants"
+        folder.mkdir()
+        self.chain(folder)
+
+    def test_unrelated_cycle_never_followed(self):
+        base = self.source / VENDOR
+        (base / "one.service").symlink_to("two.service")
+        (base / "two.service").symlink_to("one.service")
+        manifest, trusted = self.capture()
+        self.p.verify(manifest, trusted)
+        for name in ("one.service", "two.service"):
+            self.assertNotIn(VENDOR + "/" + name, manifest["sets"]["R"]["inventory"])
