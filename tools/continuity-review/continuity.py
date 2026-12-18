@@ -39,7 +39,7 @@ def review(e, now):
         return "orphan_review"
     if e.boot_changed:
         return "reconcile"
-    isolated = e.plane_disjoint and not e.protected_path and e.independent_management
+    isolated = e.verified_path and e.plane_disjoint and not e.protected_path and e.independent_management
     target = e.separated and e.listening
     if e.live_rule:
         if not isolated or not target or now >= e.expires or e.manual or e.suppressed:

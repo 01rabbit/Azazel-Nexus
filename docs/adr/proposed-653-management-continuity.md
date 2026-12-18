@@ -40,3 +40,31 @@ action, reason/event reference, start, expiry, release condition, outcome and ob
 postcondition. Missing samples stay unknown. An individual release control requires
 separate review of authorization, transport and containment. Do not infer remaining
 time from contact records. The UI currently exposes counts only and explicit gaps.
+
+## M1 evidence contract (review only)
+
+The offline model requires one ordered association, authentication, address,
+DNS and uplink sequence and two distinct non-multiplexed pinned public-key
+SSH successes. Each sample belongs to the same boot, policy revision, topology,
+endpoint binding and observer generation. Endpoint means verified client plus
+route, address assignment and key binding. Invalidate on reassociation, DHCP
+change, rekey, observer restart, route replacement or any event gap. The
+trusted producer must verify all bindings and signatures. Numeric tokens are
+synthetic labels, never credentials. A common dependency between the protected
+path and effects of the proposed action is a veto. Include bridge, firewall,
+power, namespace and controller dependencies in that inventory. Explicit local
+recovery and independent WAN containment are additional requirements.
+
+The 60 second horizon and integer monotonic times are test assumptions only.
+The entire proposed lease must fit the evidence window. Revalidate and fence
+the generation at admission, commit and renewal. No live evidence producer,
+operator override, network probe, reauthorization or approved TTL exists here.
+Tests may report candidate_only. They must never authorize Edge. During a
+live lease, failed proof initiates review, never deletion or exposure.
+
+Edge #676 implements a temporary evidence-profile hold on TCP 22 and explicitly
+declared management ports. No production positive path yet. This also withholds
+defense on that scope. Do not deploy without independent origin containment,
+full port inventory and an approved trusted issuer. Probe mode is outside this
+candidate. The permanent conformance test must show unrelated hostile redirects
+still work while the protected route survives.
