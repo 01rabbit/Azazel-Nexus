@@ -1703,7 +1703,7 @@ def test_gateway_queue_requires_live_capture_and_preserves_prior_evidence(runnin
         daemon.EvidenceRecord.receive(event, server.clock), _READY_EPOCH, "gateway", _GATEWAY_EPOCH,
     ))
     wait_for(lambda: server.refused["observation_unavailable"] == 1)
-    send(server, _gateway_line(edge_event()))
+    send_refused(server, _gateway_line(edge_event()))
     wait_for(lambda: server.refused["observation_unavailable"] == 2)
     assert server.accepted == server.processed == 1
     assert evidence.read_bytes() == prior
