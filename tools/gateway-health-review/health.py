@@ -32,6 +32,7 @@ class Display:
     last_auth_sample: str | None
     guidance: str
     ap_evidence: str
+    warning_seen: bool
     recurrence_seen: bool
     log_gap_seen: bool
     withdrawal_seen: bool
@@ -46,7 +47,7 @@ def describe(events) -> Display:
     hardware = {e.DEVICE_REMOVED, e.IDENTITY_CHANGED, e.BRIDGE_LEFT}
     changes = hardware | {e.WATCH_LOSS, e.WAN_CARRIER_LOST, e.WAN_RETURNED}
     ap = "unknown"
-    repeated = gap = withdrawn = False
+    warning = repeated = gap = withdrawn = False
     for item in events:
         if type(item) is not Event:
             raise ValueError("expected fixed event code")
@@ -58,8 +59,12 @@ def describe(events) -> Display:
         elif state == "starting" and item is e.READY_OBSERVED:
             state = "ready_observed"
             pending = None
-        elif state == "starting" and item is e.WAN_CARRIER_LOST:
-            pending = item.name
+            later.clear()
+        elif state == "starting" and item in (e.WAN_CARRIER_LOST, e.BRIDGE_LEFT):
+            if pending:
+                later.add(item.name)
+            else:
+                pending = item.name
         elif item in hardware or item in (e.START_DENIED, e.WATCH_LOSS,
                                           e.WAN_CARRIER_LOST):
             withdrawn = state == "ready_observed"
@@ -82,6 +87,7 @@ def describe(events) -> Display:
             gap = True
             ap = "unknown"
         elif item is e.AP_WARNING:
+            warning = True
             if not repeated and not gap:
                 ap = "warning_seen"
         elif item in (e.AUTH_FAILED, e.AUTH_SUCCEEDED):
@@ -90,7 +96,10 @@ def describe(events) -> Display:
     guidance = ""
     if reason:
         guidance = "この起動中は観測停止。" if withdrawn else "起動時に観測を拒否。"
-        if any(x.name == first or x.name in later for x in hardware):
+        if (any(x.name == first or x.name in later for x in hardware)
+                or first == e.START_DENIED.name
+                or (not withdrawn and state == "commissioning_required"
+                    and wan == e.WAN_RETURNED.name)):
             guidance += ("機器・接続構成を確認。承認された再起動後も拒否が続く場合は"
                          "承認された役割確認手順へ。")
         elif e.WATCH_LOSS.name in later or state == "unavailable":
@@ -100,4 +109,4 @@ def describe(events) -> Display:
                 guidance += "上流リンクの喪失を最初に観測。これだけを理由に役割を変更しない。"
             guidance += "復旧は承認された再起動手順に従う。"
     return Display(state, reason, first, frozenset(later), wan, auth, guidance,
-                   ap, repeated, gap, withdrawn)
+                   ap, warning, repeated, gap, withdrawn)

@@ -20,7 +20,10 @@ No collector, runtime import, permission check, audit writer, R4/R5 verdict or
 recovery action. Never consume this as a source of authority. Text is provisional.
 
 START_DENIED specifically represents an identity refusal (including settle timeout).
-WATCH_LOSS is unavailable. Structural changes are terminal even at startup.
+WATCH_LOSS is unavailable. Device removal and identity mismatch are terminal even at startup.
+BRIDGE_LEFT before readiness represents pending membership until denial or ready.
+After readiness the same signal represents immediate withdrawal.
+warning_seen records individual AP_WARNING samples, independently of recurrence.
 No withdrawal is claimed before ready. Later changes require independent evidence
 after the watcher exits. Missing events imply nothing. Samples are historical only.
 Never infer recovery from last_wan_sample or last_auth_sample.

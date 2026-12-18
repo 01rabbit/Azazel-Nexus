@@ -95,7 +95,8 @@ class HealthTests(unittest.TestCase):
     def test_hardware_guidance(self):
         for item in (E.IDENTITY_CHANGED, E.BRIDGE_LEFT, E.DEVICE_REMOVED):
             for prefix in ([], [E.READY_OBSERVED], [E.WAN_CARRIER_LOST]):
-                d = describe(prefix + [item, E.READY_OBSERVED])
+                end = [E.START_DENIED] if item is E.BRIDGE_LEFT and E.READY_OBSERVED not in prefix else []
+                d = describe(prefix + [item, *end, E.READY_OBSERVED])
                 self.assertEqual(d.observation, "commissioning_required")
                 self.assertIn("承認された役割確認", d.guidance)
 
@@ -105,3 +106,25 @@ class HealthTests(unittest.TestCase):
             self.assertTrue(d.recurrence_seen and d.log_gap_seen)
             self.assertEqual(d.ap_evidence, "unknown")
             self.assertEqual(d.last_auth_sample, sample.name)
+
+    def test_bridge_settle(self):
+        self.assertEqual(describe([E.BRIDGE_LEFT]).observation, "starting")
+        d = describe([E.BRIDGE_LEFT, E.WAN_CARRIER_LOST, E.READY_OBSERVED])
+        self.assertEqual(d.observation, "ready_observed")
+        self.assertFalse(d.later_changes or d.first_change or d.guidance)
+        d = describe([E.BRIDGE_LEFT, E.START_DENIED])
+        self.assertEqual(d.first_change, "BRIDGE_LEFT")
+        self.assertFalse(d.withdrawal_seen)
+        self.assertEqual(d.observation, "commissioning_required")
+        self.assertTrue(describe([E.READY_OBSERVED, E.BRIDGE_LEFT]).withdrawal_seen)
+
+    def test_unspecified_denial(self):
+        for prefix in ([], [E.WAN_CARRIER_LOST, E.WAN_RETURNED]):
+            d = describe(prefix + [E.START_DENIED])
+            self.assertIn("承認された役割確認", d.guidance)
+            self.assertNotIn("役割を変更しない", d.guidance)
+
+    def test_warning_after_gap(self):
+        d = describe([E.LOG_GAP, E.AP_WARNING])
+        self.assertTrue(d.warning_seen and d.log_gap_seen)
+        self.assertEqual(d.ap_evidence, "unknown")
