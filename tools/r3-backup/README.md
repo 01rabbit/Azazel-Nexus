@@ -14,7 +14,7 @@ Use Python 3.11+, GNU tar with ACL and xattr support, GnuPG 2.2+ with gpg-agent,
 
 ```sh
 python3 -m py_compile azazel_r3_backup_review.py test_r3.py test_r3_followup.py test_r3_stream.py multi_root.py test_multi_root.py
-python3 -m unittest -v test_r3 test_r3_followup test_r3_stream test_recovery_review test_recovery_points test_multi_root test_procedure_pair test_unit_scope
+python3 -m unittest -v test_r3 test_r3_followup test_r3_stream test_recovery_review test_recovery_points test_multi_root test_procedure_pair test_unit_scope test_layout_preflight
 ```
 
 Report branch HEAD, OS, versions, test count, PASS/FAIL/ERROR/SKIP, skip reasons and reproduction for each finding. A skipped roundtrip or ACL check leaves that feature unverified. Report severity, expected and actual result, and whether the finding blocks R3. Keep additional tests separate. No merge, deployment or release actions.
@@ -253,3 +253,9 @@ The exclusion list must remain stable through capture and fit a 64 KiB
 argument budget. Resume verifies the selected inventory independently of
 the source tree. The example does not infer a real unit allowlist or
 change systemd. Unknown hosts, aliases and links require separate review.
+
+### Offline software layout preflight
+
+See [LAYOUT.md](LAYOUT.md) for the generic metadata comparator and a
+fictitious example. Only use generated fixtures for independent tests.
+No host reference or observed data belongs in this repository.
