@@ -136,7 +136,10 @@ class Contract(unittest.TestCase):
             self.units[name]["active"] = "failed"
         report = p.review(self.s, reference=reference())
         self.assertEqual(report["layout"], "MATCH")
-        self.assertEqual(report["health_findings"], {"failed_unit": 2, "gateway_not_active": 2})
+        # One required worker also owns a socket in the reference layout.
+        self.assertEqual(report["health_findings"], {
+            "failed_unit": 2, "gateway_not_active": 2, "socket_unit_not_active": 1,
+        })
         self.assertEqual(report["decision"], "BLOCK")
 
     def test_unknown_template_not_required_running(self):
