@@ -1,12 +1,16 @@
 import unittest
 from dataclasses import replace
 
-from scope import Endpoint, Inventory, Proposal, Protocol, evaluate
+from scope import Endpoint, Inventory, Proposal, Protocol, binding, evaluate
 from test_management_path import W, E, S, R
 
 ADMIN = Endpoint(1, 10, Protocol.TCP, 22, W.protected)
 PUBLIC = Endpoint(2, 11, Protocol.TCP, 22, W.affected)
 INV = Inventory(E, 1, 45, True, True, (ADMIN,), (PUBLIC,))
+KEY = binding(ADMIN, PUBLIC)
+W = replace(W, scope=KEY)
+S = tuple(replace(s, scope=KEY) for s in S)
+R = replace(R, scope=KEY)
 PROPOSAL = Proposal(PUBLIC, ADMIN, R)
 
 
@@ -41,3 +45,20 @@ class ScopeTests(unittest.TestCase):
                         dict(suppressed=True), dict(edge_decision=False)):
             proposal = replace(PROPOSAL, evidence=replace(R, **changes))
             self.assertNotEqual(evaluate(INV, PUBLIC, W, S, proposal), "candidate_only")
+
+    def test_cannot_move_evidence_between_services(self):
+        other = Endpoint(5, 13, Protocol.UDP, 5353, W.affected)
+        inv = replace(INV, defense=(PUBLIC, other))
+        self.assertEqual(evaluate(inv, PUBLIC, W, S, PROPOSAL), "candidate_only")
+        self.assertEqual(evaluate(inv, other, W, S, replace(PROPOSAL, target=other)), "scope_mismatch")
+        bad = binding(ADMIN, other)
+        for key in (bad, (), (True,) + KEY[1:]):
+            self.assertEqual(evaluate(inv, PUBLIC, replace(W, scope=key), S, PROPOSAL), "scope_mismatch")
+            moved = replace(PROPOSAL, evidence=replace(R, scope=key))
+            self.assertEqual(evaluate(inv, PUBLIC, W, S, moved), "scope_mismatch")
+            for i in range(len(S)):
+                mixed = S[:i] + (replace(S[i], scope=key),) + S[i+1:]
+                self.assertEqual(evaluate(inv, PUBLIC, W, mixed, PROPOSAL), "scope_mismatch")
+
+    def test_no_evidence(self):
+        self.assertEqual(evaluate(INV, PUBLIC, W, S, replace(PROPOSAL, evidence=None)), "unknown")

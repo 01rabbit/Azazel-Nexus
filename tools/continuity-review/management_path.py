@@ -33,6 +33,7 @@ class Sample:
     pinned: bool = False
     public_key: bool = False
     multiplexed: bool = False
+    scope: tuple[int, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -46,6 +47,7 @@ class Window:
     local_recovery: bool
     protected: frozenset[int]
     affected: frozenset[int]
+    scope: tuple[int, ...] = ()
 
 
 def positive(n):

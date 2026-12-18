@@ -2,7 +2,7 @@
 from dataclasses import dataclass
 from enum import Enum
 
-from management_path import Epoch, Window, admission, positive, valid_epoch
+from management_path import Epoch, Sample, Window, admission, positive, valid_epoch
 from continuity import Evidence
 
 
@@ -41,6 +41,18 @@ def valid_endpoint(e):
 
 def identity(e):
     return e.ingress, e.protocol, e.port
+
+
+def binding(admin, target):
+    """Ordered protected and defended identities plus exact dependency sets."""
+    def key(e):
+        return (e.ingress, e.service, e.protocol.value, e.port,
+                len(e.dependencies), *sorted(e.dependencies))
+    return key(admin) + key(target)
+
+
+def matches(raw, expected):
+    return type(raw) is tuple and len(raw) == len(expected) and all(map(positive, raw)) and raw == expected
 
 
 def classify(inv, target, w):
@@ -93,7 +105,14 @@ def evaluate(inv, target, w, samples, proposal):
             or proposal.protected_endpoint not in inv.management):
         return "scope_mismatch"
     evidence = proposal.evidence
-    if type(evidence) is not Evidence or evidence.live_rule is not False:
+    if type(evidence) is not Evidence:
+        return "unknown"
+    expected = binding(proposal.protected_endpoint, target)
+    if (not matches(w.scope, expected) or not matches(evidence.scope, expected)
+            or type(samples) is not tuple or len(samples) != 7
+            or any(type(s) is not Sample or not matches(s.scope, expected) for s in samples)):
+        return "scope_mismatch"
+    if evidence.live_rule is not False:
         return "reconcile_first"
     if evidence.protected_path is not False:
         return "management_excluded"
