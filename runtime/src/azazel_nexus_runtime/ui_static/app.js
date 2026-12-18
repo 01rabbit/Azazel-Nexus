@@ -2121,6 +2121,23 @@
     panel.appendChild(field);
   }
 
+  // ADR-0029 exposes counts only. Never turn historical contacts into live leases.
+  function continuityCard() {
+    var d = section("decoy_records");
+    var count = d && d.status === "observed" && Number.isSafeInteger(d.contacts) && d.contacts >= 0
+      ? String(d.contacts) : "未確認";
+    var box = el("article", "card wide tone-unknown");
+    add(box, el("h3", null, "管理経路とおとりの稼働確認"),
+        kv([["観測記録（24時間の接触件数）", count],
+            ["設定・稼働・実際の待受", "未確認"],
+            ["適用中の誘導・根拠・開始時刻", "未確認"],
+            ["残り時間・解除条件・解除実績", "未確認"],
+            ["転送先異常・孤立ルール", "未確認"],
+            ["保護側AP・管理用SSHの到達性", "未確認"]]),
+        el("p", "note", "接触件数は現在の転送状態を示しません。管理経路の喪失を否定できません。ホスト鍵が異なる場合は再試行を止め、独立した端末で確認してください。"));
+    return box;
+  }
+
   function integrated(panel) {
     var s = state.model.summary || {};
     fieldCop(panel);
@@ -2135,7 +2152,7 @@
     add(ops, copMap(), throughputCard());
     var sus = el("div", "ops ops-3");
     add(sus, storageRing(), unitMap(true), stageTrack(false));
-    add(deep, twin, overlap, ops, sus, nextCard(s.next));
+    add(deep, twin, overlap, ops, sus, continuityCard(), nextCard(s.next));
     panel.appendChild(deep);
   }
 

@@ -243,6 +243,35 @@ def _boot_id(path: Path = _BOOT_ID_PATH, *, opener: Callable = open) -> Optional
     return value if is_boot_id(value) else None
 
 
+def _wait_for_refresh(sleep, stopping, *, published, proc=_PROC, out=None):
+    """Revoke only. A listening port cannot prove separation or renew a lease."""
+    if not published:
+        sleep(PERIOD_SECONDS)
+        return
+    remaining = PERIOD_SECONDS
+    while remaining and not stopping:
+        step = min(2, remaining)
+        sleep(step)
+        remaining -= step
+        if stopping or not remaining:
+            break
+        try:
+            tables = []
+            for name in ("tcp", "tcp6"):
+                try:
+                    tables.append(_read(proc / "1" / "net" / name))
+                except FileNotFoundError:
+                    continue
+            if set(contract.DECOY_PORTS) <= listening_ports(*tables):
+                continue
+        except (OSError, ValueError):
+            pass
+        _withdraw(Path(contract.EVIDENCE_FILE) if out is None else out)
+        print("az-decoy-evidence: listener_evidence_withdrawn", file=sys.stderr)
+        sleep(remaining)
+        return
+
+
 def main(argv: Optional[list[str]] = None, *, rounds: Optional[Iterable[int]] = None,
          sleep: Callable[[float], None] = time.sleep) -> int:
     if argv is None:
@@ -253,17 +282,19 @@ def main(argv: Optional[list[str]] = None, *, rounds: Optional[Iterable[int]] = 
     stopping = []
     signal.signal(signal.SIGTERM, lambda *_: stopping.append(1))
     last = None
-    for _ in (rounds if rounds is not None else iter(int, 1)):
-        if stopping:
-            break
-        reason = refresh()
-        if reason != last:
-            print(f"az-decoy-evidence: {reason}", file=sys.stderr)
-            last = reason
-        if stopping:
-            break
-        sleep(PERIOD_SECONDS)
-    _withdraw(Path(contract.EVIDENCE_FILE))
+    try:
+        for _ in (rounds if rounds is not None else iter(int, 1)):
+            if stopping:
+                break
+            reason = refresh()
+            if reason != last:
+                print(f"az-decoy-evidence: {reason}", file=sys.stderr)
+                last = reason
+            if stopping:
+                break
+            _wait_for_refresh(sleep, stopping, published=reason == "holds")
+    finally:
+        _withdraw(Path(contract.EVIDENCE_FILE))
     return 0
 
 
