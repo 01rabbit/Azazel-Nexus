@@ -138,7 +138,9 @@ def _process_present(root: Path, uid: int) -> bool:
     lines = _read(root / "status").splitlines()
     owners = [line.split()[1:] for line in lines if line.startswith("Uid:")]
     states = [line.split()[1:2] for line in lines if line.startswith("State:")]
-    return owners == [[str(uid)] * 4] and states in ([["R"]], [["S"]], [["I"]])
+    # The decoy syncs contact records. Linux may report D during normal
+    # storage I/O. Presence is not proof of progress, health or reachability.
+    return owners == [[str(uid)] * 4] and states in ([["R"]], [["S"]], [["I"]], [["D"]])
 
 
 def observe(*, proc: Path = _PROC, wan_file: Path = Path(contract.WAN_FILE),

@@ -119,3 +119,16 @@ def test_republication_is_logged(monkeypatch, capsys):
     monkeypatch.setattr(evidence, "_withdraw", lambda path: None)
     assert evidence.main([], rounds=range(2)) == 0
     assert capsys.readouterr().err.count("az-decoy-evidence: holds") == 2
+
+
+@pytest.mark.parametrize("state", ["R", "S", "I", "D"])
+def test_present_during_normal_activity(tmp_path, state):
+    _, shape = fixture(tmp_path)
+    (tmp_path / "123/status").write_text(f"Uid: 88 88 88 88\nState: {state} (fixture)\n")
+    sample = evidence.observe(proc=tmp_path, wan_file=shape, decoy_uid=88)
+    assert sample.holds and evidence._still_separated(sample, tmp_path, shape)
+    out = tmp_path / "proof"
+    out.write_text("old")
+    assert evidence._wait_for_refresh(lambda _: None, [], published=True, proc=tmp_path,
+                                      out=out, witness=sample, wan_file=shape)
+    assert out.read_text() == "old"
