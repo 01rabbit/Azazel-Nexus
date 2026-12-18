@@ -28,6 +28,34 @@
 
 Offline only: run unittest discovery under tools/continuity-review and pytest on
 tests/unit/test_continuity_evidence.py in a disposable checkout with src and
-runtime/src on PYTHONPATH. The 16 scenarios exercise an oracle, not live SSH,
-AP, nftables or an authorized recovery action. See the proposed decision in
+runtime/src on PYTHONPATH. These scenarios exercise synthetic decisions. They cannot prove live SSH,
+AP or nftables behavior or authorize recovery. See the proposed decision in
 [the ADR draft](adr/proposed-653-management-continuity.md).
+
+
+## Review and handoff
+
+Run these checks in an isolated disposable checkout using synthetic inputs only.
+The modules below live under `tools/continuity-review/`. Keep the two branch
+revisions with each result. A passing result applies only to the code tested.
+
+| Question | Review entry point | What remains unproven |
+| --- | --- | --- |
+| Is the management route independent of the exact proposed change? | `scope.py`, `management_path.py`, `continuity.py` | Production issuer, complete dependency inventory and generation fence |
+| Does the original session survive and can a second client authenticate independently? | `replay_trial.py` | Two pinned sessions and AP services on actual hardware |
+| Is release scoped to the correct task, owner and lease? | `lifecycle.py` | Real rollback, connection tracking and independent origin containment |
+| Can a maintenance request be replayed? | `maintenance.py` | Signed production workflow, durable replay protection and authority |
+| Does the dashboard distinguish historical activity from current reachability? | [Browser checks](../tools/continuity-review/BROWSER.md) | Live management availability and R5 uptime |
+| Is separation evidence withdrawn between full snapshots? | `tests/unit/test_continuity_evidence.py` | Progress of a process, listener ownership and actual withdrawal latency |
+
+The intermediate sample can invalidate a published record. It never grants a
+new lease. A process waiting for disk I/O may still exist without making
+progress. The nominal two-second sampling interval excludes work and scheduling
+delay. A fresh full inventory is still needed for newly started processes.
+A lost record does not remove a rule already in force.
+
+Keep deployment blocked while Edge lacks a trusted positive path. A veto can
+also withhold defense from unrelated traffic when scope is unknown. Require
+independent containment and evidence that legitimate management survives
+while unrelated hostile traffic still receives the intended defense. Never
+weaken the management declarations to make a test pass.
