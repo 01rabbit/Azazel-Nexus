@@ -12,6 +12,10 @@ after it has seen, at that moment:
   while the host's namespace (that of pid 1) holds the WAN interface;
 - the host's TCP table (pid 1's) listening on every decoy port.
 
+Between publications, a withdrawal-only sample checks that the previously
+observed process set still has the same uid and private network, the same WAN
+description is present, and listeners remain. New processes are inventoried
+by the next complete check. Neither a PID nor a listener proves identity.
 Otherwise it removes the file, so Edge refuses (fails closed).
 
 The narrowest read the check needs (D4): world-readable procfs only --
@@ -125,6 +129,8 @@ class Observation:
         self.holds = holds
         self.reason = reason
         self.wan = wan
+        self.processes = ()
+        self.uid = None
 
 
 def observe(*, proc: Path = _PROC, wan_file: Path = Path(contract.WAN_FILE),
@@ -159,7 +165,10 @@ def observe(*, proc: Path = _PROC, wan_file: Path = Path(contract.WAN_FILE),
         return Observation(False, "wan_not_in_host_namespace")
     if not set(contract.DECOY_PORTS) <= listening:
         return Observation(False, "decoy_ports_not_listening")
-    return Observation(True, "holds", wan)
+    sample = Observation(True, "holds", wan)
+    sample.processes = tuple(pids)
+    sample.uid = decoy_uid
+    return sample
 
 
 def evidence_record(wan: dict, boot_id: str, now: float) -> dict:
@@ -204,9 +213,12 @@ def _withdraw(path: Path) -> None:
 
 
 def refresh(*, out: Path = Path(contract.EVIDENCE_FILE), clock: Callable[[], float] = time.time,
-            boot_id: Optional[Callable[[], Optional[str]]] = None, **observe_args) -> str:
+            boot_id: Optional[Callable[[], Optional[str]]] = None, witness: Optional[list] = None,
+            **observe_args) -> str:
     """One check; the evidence is written or withdrawn. The fixed reason."""
 
+    if witness is not None:
+        witness.clear()
     observation = observe(**observe_args)
     if not observation.holds:
         _withdraw(out)
@@ -220,6 +232,8 @@ def refresh(*, out: Path = Path(contract.EVIDENCE_FILE), clock: Callable[[], flo
     except OSError:
         _withdraw(out)
         return "write_failed"
+    if witness is not None:
+        witness.append(observation)
     return "holds"
 
 
@@ -243,7 +257,26 @@ def _boot_id(path: Path = _BOOT_ID_PATH, *, opener: Callable = open) -> Optional
     return value if is_boot_id(value) else None
 
 
-def _wait_for_refresh(sleep, stopping, *, published, proc=_PROC, out=None):
+def _still_separated(sample, proc, wan_file):
+    if not sample.processes or sample.uid is None or json.loads(_read(wan_file)) != sample.wan:
+        return False
+    if sample.wan["interface"] not in interfaces(_read(proc / "1" / "net" / "dev")):
+        return False
+    for pid in sample.processes:
+        root = proc / str(pid)
+        lines = _read(root / "status").splitlines()
+        owners = [line.split()[1:] for line in lines if line.startswith("Uid:")]
+        if len(owners) != 1 or not owners[0] or owners[0][0] != str(sample.uid):
+            return False
+        if any(line.split()[1:2] in (["Z"], ["X"]) for line in lines if line.startswith("State:")):
+            return False
+        if interfaces(_read(root / "net" / "dev")) != {"lo"}:
+            return False
+    return True
+
+
+def _wait_for_refresh(sleep, stopping, *, published, proc=_PROC, out=None,
+                      witness=None, wan_file=Path(contract.WAN_FILE)):
     """Revoke only. A listening port cannot prove separation or renew a lease."""
     remaining = PERIOD_SECONDS
     while remaining and not stopping:
@@ -261,12 +294,13 @@ def _wait_for_refresh(sleep, stopping, *, published, proc=_PROC, out=None):
                     tables.append(_read(proc / "1" / "net" / name))
                 except FileNotFoundError:
                     continue
-            if set(contract.DECOY_PORTS) <= listening_ports(*tables):
+            if (set(contract.DECOY_PORTS) <= listening_ports(*tables)
+                    and witness is not None and _still_separated(witness, proc, wan_file)):
                 continue
-        except (OSError, ValueError):
+        except (OSError, ValueError, RecursionError, KeyError, TypeError):
             pass
         _withdraw(Path(contract.EVIDENCE_FILE) if out is None else out)
-        print("az-decoy-evidence: listener_evidence_withdrawn", file=sys.stderr)
+        print("az-decoy-evidence: intermediate_evidence_withdrawn", file=sys.stderr)
         published = False
 
 
@@ -284,13 +318,15 @@ def main(argv: Optional[list[str]] = None, *, rounds: Optional[Iterable[int]] = 
         for _ in (rounds if rounds is not None else iter(int, 1)):
             if stopping:
                 break
-            reason = refresh()
+            witness = []
+            reason = refresh(witness=witness)
             if reason != last:
                 print(f"az-decoy-evidence: {reason}", file=sys.stderr)
                 last = reason
             if stopping:
                 break
-            _wait_for_refresh(sleep, stopping, published=reason == "holds")
+            _wait_for_refresh(sleep, stopping, published=reason == "holds",
+                              witness=witness[0] if witness else None)
     finally:
         _withdraw(Path(contract.EVIDENCE_FILE))
     return 0
