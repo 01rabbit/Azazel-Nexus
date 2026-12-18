@@ -330,7 +330,12 @@
     var w = word(value);
     var tone = opts.tone || w.tone;
     var node = el("article", "card tone-" + tone + (opts.wide ? " wide" : ""));
-    add(node, el("h3", null, title), badge(value, opts.tone), reasonLine(opts.reason));
+    if (opts.gatewayAmbiguous) {
+      add(node, el("h3", null, title), el("span", "reason", "観測許可なし（原因未確定）"),
+          el("span", "en", "commissioning_required / observation_identity_changed"));
+    } else {
+      add(node, el("h3", null, title), badge(value, opts.tone), reasonLine(opts.reason));
+    }
     if (opts.time) { node.appendChild(opts.time); }
     (opts.children || []).forEach(function (child) { if (child) { node.appendChild(child); } });
     return node;
@@ -1869,6 +1874,34 @@
      the passive watch) is withheld outside the lease on purpose, so the line
      says the route is not used instead of 利用不可 (owner decision
      2026-12-13). Any other state reads as before. */
+  // A snapshot is not an event stream. Never infer a withdrawal, a WAN
+  // cause or successful AP authentication from the observation gate.
+  function gatewaySnapshot(raw, current) {
+    var stale = {status: "unavailable", reason_code: "observation_status_stale"};
+    if (!raw) { return null; }
+    var reason = raw.reason_code;
+    if (raw.status === "ready" && raw.available === true &&
+        reason === "unique_signed_observation_match") {
+      return current ? raw : stale;
+    }
+    if (raw.available === false && (
+      (raw.status === "commissioning_required" &&
+       (reason === "observation_identity_changed" || reason === "observation_not_commissioned")) ||
+      (raw.status === "unavailable" &&
+       (reason === "observation_watch_unavailable" || reason === "observation_status_stale" ||
+        reason === "observation_grant_changed")))) { return raw; }
+    return null;
+  }
+
+  function gatewayContext(reading) {
+    var ambiguous = reading.reason_code === "observation_identity_changed";
+    var rows = [["保護側APの利用可否", "未確認（観測許可とは別に確認）"]];
+    if (ambiguous) {
+      rows.push(["確認事項", "回線断と機器・構成の変更は区別できません。接続と機器を確認し、この表示だけで役割を変更せず、承認済みの復旧手順に従ってください。"]);
+    }
+    return rows;
+  }
+
   function passiveObservationFact(obs) {
     if (obs.status !== "ready" && withheldOutsideLease("azazel-edge-core.service")) {
       return "受動観測：使っていない（ゲートウェイのみの構成）";
@@ -1880,7 +1913,7 @@
      the 連携ループ screen's chain, so the two never disagree. */
   function loopParts() {
     var s = state.model.summary || {};
-    var gw = section("gateway_observation") || {};
+    var gw = gatewaySnapshot(section("gateway_observation"), observationCurrent("gateway_observation")) || {status: "unknown"};
     var obs = section("observation") || {};
     var kl = section("knowledge_lite") || {};
     var loop = section("edge_loop") || {};
@@ -1902,7 +1935,7 @@
       facts: ["既定経路 IPv4：" + (v4 === null ? "不明" : v4 + " 本") + "・IPv6：" + (v6 === null ? "不明" : v6 + " 本"),
         "相手に届くかは確かめていません"] };
     p.edge = { tone: worstTone([loopUnitsTone(["azazel-edge-gateway"]), gw.status === "ready" ? "ok" : toneOf(gw.status)]),
-      facts: ["ゲートウェイ観測：" + word(gw.status).ja, passiveObservationFact(obs)] };
+      facts: ["ゲートウェイ観測：" + (gw.reason_code === "observation_identity_changed" ? "許可なし（原因未確定）" : word(gw.status).ja), passiveObservationFact(obs)] };
     p.intake = { tone: loopUnitsTone(["azazel-edge-intaked"]),
       facts: [total && typeof total.count === "number" ? "未解決のインシデント " + total.count + " 件" : "インシデント数：不明"] };
     p.explain = { tone: loopUnitsTone(["azazel-incident-explaind"]),
@@ -2515,16 +2548,21 @@
     [["observation", "パッシブ観測（評価時点）"],
       ["gateway_observation", "ゲートウェイ観測の許可（評価時点）"]].forEach(function (entry) {
       var reading = section(entry[0]);
-      if (reading && reading.status === "ready" && !observationCurrent(entry[0])) {
+      var gateway = entry[0] === "gateway_observation";
+      if (gateway) {
+        reading = gatewaySnapshot(reading, observationCurrent(entry[0]));
+      } else if (reading && reading.status === "ready" && !observationCurrent(entry[0])) {
         reading = { status: "unavailable", reason_code: "observation_status_stale" };
       }
       // ADR-0026: a gateway signed with no protected Ethernet port says so.
       var signedAbsence = entry[0] === "gateway_observation" && reading
         && reading.protected_ethernet === "none_signed";
+      var rows = gateway && reading ? gatewayContext(reading) : [];
+      if (signedAbsence) { rows.unshift([keyLabel("protected_ethernet"), badge(reading.protected_ethernet)]); }
+      var ambiguous = gateway && reading && reading.reason_code === "observation_identity_changed";
       c[entry[0]] = reading ? card(entry[1], reading.status, {
-        reason: reading.reason_code, time: evaluatedAt(),
-        children: signedAbsence
-          ? [kv([[keyLabel("protected_ethernet"), badge(reading.protected_ethernet)]])] : undefined
+        gatewayAmbiguous: ambiguous, reason: reading.reason_code, time: evaluatedAt(),
+        children: rows.length ? [kv(rows)] : undefined
       }) : pendingCard(entry[1], entry[0]);
     });
     var services = section("services");
@@ -5560,6 +5598,6 @@
     begin();
   }
 
-  if (typeof module !== "undefined" && module.exports) module.exports = {dashboardRows: dashboardRows};
+  if (typeof module !== "undefined" && module.exports) module.exports = {dashboardRows: dashboardRows, gatewaySnapshot: gatewaySnapshot, gatewayContext: gatewayContext};
   else document.addEventListener("DOMContentLoaded", start);
 }());
