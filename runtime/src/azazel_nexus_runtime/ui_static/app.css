@@ -694,7 +694,10 @@ button.smap-group { display: flex; flex-direction: column; align-items: flex-sta
   .aw-row { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .field-grid { grid-template-columns: minmax(0, 1fr); }
   .smap { grid-template-columns: minmax(0, 1fr); }
-  .smap .cop-link { height: 2.2rem; border-top: 0; border-left: 3px dashed var(--control); margin-left: 50%; }
+  .viewbar, .viewbar .segctl { max-width: 100%; min-width: 0; }
+  .viewbar .segctl { flex-wrap: wrap; }
+  .viewbar .segctl button { flex: 1 0 auto; }
+  .smap .cop-link { width: auto; height: 2.2rem; border-top: 0; border-left: 3px dashed var(--control); margin-left: 50%; }
   .smap .cop-link.is-observed { border-left-style: solid; border-left-color: var(--data); }
   .smap .cop-cap { top: 50%; left: .75rem; transform: translateY(-50%); text-align: left; }
 }

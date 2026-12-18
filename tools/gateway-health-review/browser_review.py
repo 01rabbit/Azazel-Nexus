@@ -79,6 +79,8 @@ def exercise(browser, output, width, mode):
         panel = page.locator("#panel-" + tab)
         expect(panel).to_be_visible()
         assert "PRIVATE_SENTINEL" not in page.locator("body").text_content()
+        measured = page.evaluate("document.documentElement.scrollWidth")
+        assert measured <= width + 1, (tab, stage, width, measured)
         assert not errors, errors
         page.screenshot(path=output / f"{width}-{mode}-{stage}-{tab}.png",
                         full_page=True, animations="disabled")
