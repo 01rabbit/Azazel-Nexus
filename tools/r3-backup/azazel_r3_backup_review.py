@@ -442,9 +442,15 @@ class StreamPair:
     def _links(self, role):
         return None
 
+    def _capture_context(self):
+        return self._context()
+
+    def _verify_context(self, context):
+        require(context == self._context(), "logical roots or target")
+
     def preflight(self, *, budget):
         """Read metadata only. A lower bound cannot predict PAX header sizes."""
-        context = self._context()
+        context = self._capture_context()
         self._guard()
         require(type(budget) is int and budget > 0, "budget")
         report = {}
@@ -513,7 +519,7 @@ class StreamPair:
     def capture(self, *, budget, timeout=300):
         """Total budget covers both tar files including padding and metadata."""
         require(type(budget) is int and budget > 0, "budget")
-        manifest = dict(version=VERSION, identity=self.identity, context=self._context(),
+        manifest = dict(version=VERSION, identity=self.identity, context=self._capture_context(),
                         captured_at=dt.datetime.now(dt.timezone.utc).isoformat(timespec="microseconds"), sets={})
         ready = self.volume / "pair"
         require(not os.path.lexists(ready), "existing pair")
@@ -607,7 +613,7 @@ class StreamPair:
         require((resuming or manifest["identity"] == self.identity)
                 and manifest["version"] == VERSION, "identity")
         require(set(manifest["sets"]) == {"R", "S"}, "roles")
-        require(manifest["context"] == self._context(), "logical roots or target")
+        self._verify_context(manifest["context"])
         try:
             timestamp = dt.datetime.fromisoformat(manifest["captured_at"])
         except ValueError as exc:

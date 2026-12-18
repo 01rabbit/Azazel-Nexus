@@ -14,7 +14,7 @@ Use Python 3.11+, GNU tar with ACL and xattr support, GnuPG 2.2+ with gpg-agent,
 
 ```sh
 python3 -m py_compile azazel_r3_backup_review.py test_r3.py test_r3_followup.py test_r3_stream.py multi_root.py test_multi_root.py
-python3 -m unittest -v test_r3 test_r3_followup test_r3_stream test_recovery_review test_recovery_points test_multi_root
+python3 -m unittest -v test_r3 test_r3_followup test_r3_stream test_recovery_review test_recovery_points test_multi_root test_procedure_pair
 ```
 
 Report branch HEAD, OS, versions, test count, PASS/FAIL/ERROR/SKIP, skip reasons and reproduction for each finding. A skipped roundtrip or ACL check leaves that feature unverified. Report severity, expected and actual result, and whether the finding blocks R3. Keep additional tests separate. No merge, deployment or release actions.
@@ -217,3 +217,19 @@ attribute values or regular file contents are read. Actual tar sizes may
 require additional decimal digits. The final encoded size check still
 applies before publication. Use a UTF-8 capable filesystem with 255-byte
 names for the long-name regression.
+
+### #649 CS1/CS3 — ProcedurePair
+
+The synthetic procedure profile adds the R directory record to the
+digest-bound manifest under context.runtime_permissions. Its six example
+paths are labels in a separate disposable tree. No host path argument is
+accepted. Only the directory UID, GID, mode and POSIX access/default ACLs
+are read via no-follow directory descriptors. No children or user xattrs
+from this tree enter either tar. The S tree remains independent.
+
+review_permissions compares a verified trial with current synthetic evidence.
+It never writes permissions or replays contents. Without an independent post
+record, differences require owner review. If the observed snapshot drifts
+before capture completes, discard the session and start a fresh trial.
+This is a rehearsal of the record format, not a complete inventory of #649,
+a real Mission Pack observation, or authorization to change a live system.
