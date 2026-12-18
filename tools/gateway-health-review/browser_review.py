@@ -79,6 +79,13 @@ def exercise(browser, output, width, mode):
         panel = page.locator("#panel-" + tab)
         expect(panel).to_be_visible()
         assert "PRIVATE_SENTINEL" not in page.locator("body").text_content()
+        if tab == "integrated" and width <= 600:
+            links = panel.locator(".smap .cop-link")
+            assert links.count() > 0
+            assert links.evaluate_all("""nodes => nodes.every(n => {
+                const css = getComputedStyle(n);
+                return css.backgroundImage === 'none' && parseFloat(css.borderLeftWidth) > 0;
+            })""")
         measured = page.evaluate("document.documentElement.scrollWidth")
         assert measured <= width + 1, (tab, stage, width, measured)
         assert not errors, errors
@@ -128,6 +135,15 @@ def exercise(browser, output, width, mode):
         expect(card).to_contain_text(args[3])
         check(*args)
     assert len({palette[key][0] for key in ("ready", "expired", "denied")}) == 3
+    page.locator("#tab-integrated").evaluate("b => b.click()")
+    for narrow in (320, 360, 390):
+        page.set_viewport_size({"width": narrow, "height": 900})
+        for view in ("field", "analyst"):
+            page.locator("#view-" + view).evaluate("b => b.click()")
+            for setting in (mode, "wall"):
+                page.locator("#mode-" + setting).evaluate("b => b.click()")
+                assert page.evaluate("document.documentElement.scrollWidth") <= narrow + 1, (
+                    narrow, view, setting)
     assert FILES.keys() <= fetched
     assert not errors, errors
     print(width, mode, json.dumps(palette))
