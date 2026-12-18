@@ -41,6 +41,7 @@ class Observation:
     exposure_blocked: bool
     audit: bool
     verified: bool
+    management_reachable: bool | None = None
 
 
 @dataclass(frozen=True)

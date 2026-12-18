@@ -17,6 +17,7 @@ class Finding:
     decision: str
     incident: str
     release: str
+    management: str = "unknown"
 
 
 def replay(inventory, target, window, samples, proposal, lease, observations,
@@ -25,10 +26,12 @@ def replay(inventory, target, window, samples, proposal, lease, observations,
     if path.status != "sample_complete" or path.reason != "candidate_only":
         return Finding(path.stage, path.reason, "unassessed", "unverified")
 
-    def result(incident, release="unverified"):
-        return Finding("complete", "candidate_only", incident, release)
+    def result(incident, release="unverified", management="unknown"):
+        return Finding("complete", "candidate_only", incident, release, management)
 
     if (not valid_lease(lease) or lease.epoch != window.epoch
+            or not positive(proposal.expected_owner) or not positive(proposal.expected_task)
+            or lease.owner != proposal.expected_owner or lease.task != proposal.expected_task
             or lease.resource != target.service or lease.started != window.now
             or lease.scope != window.scope
             or lease.due != proposal.evidence.expires):
@@ -38,7 +41,9 @@ def replay(inventory, target, window, samples, proposal, lease, observations,
     if not positive(now):
         return result("unknown_time")
     previous = None
+    # incident concerns the target, management concerns protected-route samples.
     incident = "none_observed"
+    management = "samples_present"
     for item in observations:
         if not sample_ok(item, lease):
             return result("invalid_evidence")
@@ -53,6 +58,10 @@ def replay(inventory, target, window, samples, proposal, lease, observations,
             return result("exposure_risk")
         if item.present and (not item.listener or not item.separated):
             incident = "target_loss"
+        if item.management_reachable is False:
+            management = "loss_seen"
+        elif item.management_reachable is not True and management != "loss_seen":
+            management = "unknown"
         previous = item
     before, after = observations[-2:]
     if not observations[0].present:
@@ -71,4 +80,4 @@ def replay(inventory, target, window, samples, proposal, lease, observations,
         outcome = reconcile(lease, before, record, after, now)
     else:
         outcome = edge_outcome(source_trigger, clock, lease, before, record, after, now)
-    return result(incident, outcome)
+    return result(incident, outcome, management)

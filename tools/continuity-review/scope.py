@@ -94,6 +94,8 @@ class Proposal:
     target: Endpoint
     protected_endpoint: Endpoint
     evidence: Evidence
+    expected_owner: int = 0
+    expected_task: int = 0
 
 
 def evaluate(inv, target, w, samples, proposal):
