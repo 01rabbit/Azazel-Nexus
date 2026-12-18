@@ -78,12 +78,13 @@ class Permit:
     challenge_verified: bool
     reapply_suppressed: bool
     consumed_by: int
+    challenge: int
 
 
 def approved(p, lease, before, record, after):
     return (type(p) is Permit and valid_lease(p.lease) and p.lease == lease
             and lease.epoch == before.current
-            and all(map(positive, (p.issued, p.expiry, p.audit_sequence, p.consumed_by)))
+            and all(map(positive, (p.issued, p.expiry, p.audit_sequence, p.consumed_by, p.challenge)))
             and p.issued <= before.at <= record.at <= after.at < p.expiry
             and p.expiry - p.issued <= 60
             and p.audit_sequence < before.sequence and p.consumed_by == record.sequence

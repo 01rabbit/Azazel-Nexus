@@ -54,7 +54,7 @@ class Lifecycle(unittest.TestCase):
 
     def test_scoped_manual_evidence(self):
         manual = replace(R, trigger=Trigger.MANUAL)
-        permit = Permit(L, 12, 20, 9, True, True, True, 11)
+        permit = Permit(L, 12, 20, 9, True, True, True, 11, 3)
         self.assertEqual(reconcile(L, A, manual, B, 16, maintenance=permit), "verified_release")
         for changes in (dict(lease=replace(L, owner=123)), dict(expiry=16), dict(expiry=73),
                         dict(operator_approved=False), dict(challenge_verified=1),
