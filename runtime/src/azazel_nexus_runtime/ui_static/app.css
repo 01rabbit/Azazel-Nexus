@@ -1070,6 +1070,8 @@ table.kv th { color: var(--muted); font-size: .8rem; font-weight: 700; }
 @media (max-width: 40rem) { .mio-model { grid-template-columns: 2rem minmax(0, 1fr); } }
 
 @media (max-width: 27rem) {
+  .headline { flex-wrap: wrap; }
+  .unk-chip { flex: 0 1 auto; max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
   .aw-row { grid-template-columns: minmax(0, 1fr); }
   .aw-head { flex-wrap: wrap; }
   .aw-head .tchip { max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
