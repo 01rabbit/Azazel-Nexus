@@ -2122,19 +2122,31 @@
   }
 
   // ADR-0029 exposes counts only. Never turn historical contacts into live leases.
+  function contactSummary(d) {
+    if (!d || d.status !== "observed" || !Number.isSafeInteger(d.contacts) || d.contacts < 0 ||
+        !Number.isSafeInteger(d.redirected_contacts) || d.redirected_contacts < 0 ||
+        d.redirected_contacts > d.contacts || !Number.isSafeInteger(d.login_attempts) ||
+        d.login_attempts < 0 || (d.contacts === 0 && d.login_attempts !== 0)) {
+      return "未確認";
+    }
+    return "接触 " + d.contacts + " 件 ／ 誘導経由 " + d.redirected_contacts +
+      " 件 ／ ログイン試行 " + d.login_attempts + " 件";
+  }
+
   function continuityCard() {
     var d = section("decoy_records");
-    var count = d && d.status === "observed" && Number.isSafeInteger(d.contacts) && d.contacts >= 0
-      ? String(d.contacts) : "未確認";
     var box = el("article", "card wide tone-unknown");
+    box.dataset.continuity = "management";
     add(box, el("h3", null, "管理経路とおとりの稼働確認"),
-        kv([["観測記録（24時間の接触件数）", count],
-            ["設定・稼働・実際の待受", "未確認"],
+        el("p", "note", "管理経路の喪失を否定できません。ホスト鍵が異なる場合は再試行を止め、独立した端末で確認してください。"),
+        kv([["直近24時間の記録（取得時点）", contactSummary(d)],
+            ["保護側APから管理用SSHへの接続", "未確認"],
+            ["管理経路の独立性", "未確認"],
+            ["おとりの設定・稼働・実際の待受", "未確認"],
             ["適用中の誘導・根拠・開始時刻", "未確認"],
             ["残り時間・解除条件・解除実績", "未確認"],
-            ["転送先異常・孤立ルール", "未確認"],
-            ["保護側AP・管理用SSHの到達性", "未確認"]]),
-        el("p", "note", "接触件数は現在の転送状態を示しません。管理経路の喪失を否定できません。ホスト鍵が異なる場合は再試行を止め、独立した端末で確認してください。"));
+            ["転送先異常・孤立ルール", "未確認"]]),
+        el("p", "note", "接触記録は過去の観測です。現在の転送や解除の成否は判定できません。"));
     return box;
   }
 
