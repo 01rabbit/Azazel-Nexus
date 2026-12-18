@@ -258,7 +258,10 @@ class Sandbox(tempfile.TemporaryDirectory):
 
     def __init__(self, *, logical_root="/mock/fixture"):
         self.exclusions = check_scope(logical_root)
-        super().__init__(prefix="r3-review-")
+        # mountinfo reports canonical paths. Resolve the parent before creation
+        # so paths used by the scan, tar and TemporaryDirectory cleanup agree.
+        parent = Path(tempfile.gettempdir()).resolve(strict=True)
+        super().__init__(prefix="r3-review-", dir=str(parent))
         self.root = Path(self.name)
         self.source = self.root / "fixture"
         self.stage = self.root / "restored"
@@ -441,18 +444,34 @@ class StreamPair:
 
     def preflight(self, *, budget):
         """Read metadata only. A lower bound cannot predict PAX header sizes."""
-        self._context()
+        context = self._context()
         self._guard()
         require(type(budget) is int and budget > 0, "budget")
         report = {}
+        placeholder = "0" * 64
+        skeleton = dict(version=VERSION, identity=self.identity, context=context,
+                        captured_at="2000-01-01T00:00:00.000000+00:00", sets={})
         for role, box in self._sets():
-            stats = dict(members=0, payload=0, blocks=0, hardlinks=0)
+            stats = dict(members=0, payload=0, blocks=0, hardlinks=0, inventory_bytes=2)
 
             def count(path):
                 if str(path.relative_to(box.source)) in box.exclusions:
                     return
                 require(len(path.relative_to(box.source).parts) <= MAX_DEPTH, "depth")
                 info = path.lstat()
+                # Empty JSON object already accounts for braces. Hashes are
+                # fixed-width ASCII. No file payload or xattr value is read.
+                row = dict(uid=info.st_uid, gid=info.st_gid, mode=info.st_mode,
+                           attrs={key: placeholder for key in
+                                  os.listxattr(path, follow_symlinks=False)})
+                if stat.S_ISREG(info.st_mode):
+                    row["sha256"] = placeholder
+                elif stat.S_ISLNK(info.st_mode):
+                    row["target"] = os.readlink(path)
+                key = str(path.relative_to(box.source))
+                stats["inventory_bytes"] += len(canonical({key: row})) - 2
+                if stats["members"]:
+                    stats["inventory_bytes"] += 1
                 stats["members"] += 1
                 stats["blocks"] += 1
                 if stat.S_ISDIR(info.st_mode):
@@ -470,6 +489,10 @@ class StreamPair:
             # GNU tar default blocking factor is 20, plus two end blocks.
             stats["minimum"] = ((stats.pop("blocks") + 2 + 19) // 20) * 10240
             report[role] = stats
+            skeleton["sets"][role] = dict(size=stats["minimum"], digest=placeholder,
+                                          inventory={})
+        manifest_min = len(canonical(skeleton)) + sum(
+            row["inventory_bytes"] - 2 for row in report.values())
         needed = sum(row["minimum"] for row in report.values())
         free = shutil.disk_usage(self.volume).free
         problems = []
@@ -480,15 +503,18 @@ class StreamPair:
                 problems.append(role + " hardlinks")
         if needed > budget:
             problems.append("archive budget")
-        if needed > free:
+        if manifest_min > MANIFEST_LIMIT:
+            problems.append("manifest size")
+        if needed + manifest_min > free:
             problems.append("available space")
-        return dict(sets=report, minimum=needed, free=free, problems=problems)
+        return dict(sets=report, minimum=needed, manifest_minimum=manifest_min,
+                    free=free, problems=problems)
 
     def capture(self, *, budget, timeout=300):
         """Total budget covers both tar files including padding and metadata."""
         require(type(budget) is int and budget > 0, "budget")
         manifest = dict(version=VERSION, identity=self.identity, context=self._context(),
-                        captured_at=dt.datetime.now(dt.timezone.utc).isoformat(), sets={})
+                        captured_at=dt.datetime.now(dt.timezone.utc).isoformat(timespec="microseconds"), sets={})
         ready = self.volume / "pair"
         require(not os.path.lexists(ready), "existing pair")
         plan = self.preflight(budget=budget)

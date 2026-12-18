@@ -202,3 +202,18 @@ units, previous full SHA, package versions and boot observations. The fixture
 is stricter than a partial retained log and cannot certify a real recovery.
 The older recovery_review function in the original module remains a small
 synthetic predicate and does not implement these additional checks.
+
+### MR1 and L1 regression checks
+
+Resolve TMPDIR before creating private workspaces. Capture, mountinfo
+comparisons and cleanup use the same canonical workspace paths. This
+does not protect against concurrent namespace changes during a scan.
+
+The two sets can fit the member limits and still exceed the combined
+8 MiB manifest limit. Preflight reports inventory_bytes per set and
+manifest_minimum for the pair. The estimate includes escaped JSON names,
+link targets, attribute names and fixed-width placeholder hashes. No
+attribute values or regular file contents are read. Actual tar sizes may
+require additional decimal digits. The final encoded size check still
+applies before publication. Use a UTF-8 capable filesystem with 255-byte
+names for the long-name regression.

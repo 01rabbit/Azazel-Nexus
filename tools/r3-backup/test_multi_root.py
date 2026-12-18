@@ -4,6 +4,8 @@ import shutil
 import socket
 import stat
 import tarfile
+import tempfile
+from pathlib import Path
 import unittest
 from unittest.mock import patch
 
@@ -273,3 +275,53 @@ class Multi(unittest.TestCase):
         with patch.object(r, "MANIFEST_LIMIT", 256), self.assertRaisesRegex(r.Blocked, "manifest size"):
             self.p.capture(budget=BUDGET)
         self.assertEqual(list(self.p.volume.iterdir()), [])
+
+    def test_symlink_tmpdir_canonical_bind(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            real = Path(tmp).resolve() / "d"
+            real.mkdir()
+            alias = real.with_name("a")
+            alias.symlink_to(real, target_is_directory=True)
+            with patch.dict(os.environ, TMPDIR=str(alias)), patch.object(tempfile, "tempdir", None):
+                self.assertEqual(Path(tempfile.gettempdir()), alias)
+                pair = m.MultiRootPair()
+            try:
+                populate(pair)
+                point = pair.runtime.root.resolve() / "layout" / m.VENV / "bin"
+                data = table(mountline(point))
+                with patch.object(m, "read_mounts", return_value=data), patch.object(r, "_pump") as pump:
+                    with self.assertRaisesRegex(r.Blocked, "unexpected mount"):
+                        pair.capture(budget=BUDGET)
+                pump.assert_not_called()
+                self.assertEqual(list(pair.volume.iterdir()), [])
+                self.assertEqual(pair.state.root.parent, real)
+                self.assertEqual(pair.runtime.root.parent, real)
+                alias.unlink()
+                pair.verify(*pair.capture(budget=BUDGET))
+            finally:
+                pair.cleanup()
+            self.assertEqual(list(real.iterdir()), [])
+
+    def test_manifest_estimate_matches_encoded_inventories(self):
+        populate(self.p)
+        item = self.p.runtime.source / m.VENV / 'sample-"雪"'
+        item.write_bytes(b"data")
+        os.setxattr(item, "user.example", b"metadata")
+        with patch.object(os, "getxattr", side_effect=AssertionError("xattr value read")):
+            plan = self.p.preflight(budget=BUDGET)
+        manifest, _ = self.p.capture(budget=BUDGET)
+        for role, entry in manifest["sets"].items():
+            self.assertEqual(plan["sets"][role]["inventory_bytes"],
+                             len(r.canonical(entry["inventory"])))
+        self.assertLessEqual(plan["manifest_minimum"], len(r.canonical(manifest)))
+
+    def test_long_names_over_manifest_limit_before_tar(self):
+        populate(self.p)
+        for box, name in ((self.p.runtime, m.VENV), (self.p.state, m.STATE)):
+            # JSON ASCII escaping makes 80 three-byte characters 480 bytes.
+            for i in range(7000):
+                (box.source / name / ("雪" * 78 + str(i))).touch()
+        plan = self.p.preflight(budget=BUDGET)
+        self.assertEqual(plan["problems"], ["manifest size"])
+        self.assertGreater(plan["manifest_minimum"], r.MANIFEST_LIMIT)
+        self.blocked("manifest size")
