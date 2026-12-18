@@ -133,6 +133,14 @@ class Observation:
         self.uid = None
 
 
+def _process_present(root: Path, uid: int) -> bool:
+    """Negative check only. Runnable or sleeping does not prove responsiveness."""
+    lines = _read(root / "status").splitlines()
+    owners = [line.split()[1:] for line in lines if line.startswith("Uid:")]
+    states = [line.split()[1:2] for line in lines if line.startswith("State:")]
+    return owners == [[str(uid)] * 4] and states in ([["R"]], [["S"]], [["I"]])
+
+
 def observe(*, proc: Path = _PROC, wan_file: Path = Path(contract.WAN_FILE),
             decoy_uid: Optional[int] = None) -> Observation:
     try:
@@ -140,7 +148,7 @@ def observe(*, proc: Path = _PROC, wan_file: Path = Path(contract.WAN_FILE),
         interface = wan["interface"]
         if type(interface) is not str or not interface:
             raise ValueError
-    except (OSError, ValueError, KeyError, TypeError):
+    except (OSError, ValueError, RecursionError, KeyError, TypeError):
         return Observation(False, "shape_not_ready")
     try:
         if decoy_uid is None:
@@ -150,6 +158,8 @@ def observe(*, proc: Path = _PROC, wan_file: Path = Path(contract.WAN_FILE),
         if not pids:
             return Observation(False, "decoy_not_running")
         for pid in pids:
+            if not _process_present(proc / str(pid), decoy_uid):
+                return Observation(False, "decoy_not_running")
             if interfaces(_read(proc / str(pid) / "net" / "dev")) != {"lo"}:
                 return Observation(False, "decoy_not_separated")
         tables = []
@@ -264,11 +274,7 @@ def _still_separated(sample, proc, wan_file):
         return False
     for pid in sample.processes:
         root = proc / str(pid)
-        lines = _read(root / "status").splitlines()
-        owners = [line.split()[1:] for line in lines if line.startswith("Uid:")]
-        if len(owners) != 1 or not owners[0] or owners[0][0] != str(sample.uid):
-            return False
-        if any(line.split()[1:2] in (["Z"], ["X"]) for line in lines if line.startswith("State:")):
+        if not _process_present(root, sample.uid):
             return False
         if interfaces(_read(root / "net" / "dev")) != {"lo"}:
             return False
@@ -302,6 +308,7 @@ def _wait_for_refresh(sleep, stopping, *, published, proc=_PROC, out=None,
         _withdraw(Path(contract.EVIDENCE_FILE) if out is None else out)
         print("az-decoy-evidence: intermediate_evidence_withdrawn", file=sys.stderr)
         published = False
+    return published
 
 
 def main(argv: Optional[list[str]] = None, *, rounds: Optional[Iterable[int]] = None,
@@ -325,8 +332,10 @@ def main(argv: Optional[list[str]] = None, *, rounds: Optional[Iterable[int]] = 
                 last = reason
             if stopping:
                 break
-            _wait_for_refresh(sleep, stopping, published=reason == "holds",
-                              witness=witness[0] if witness else None)
+            retained = _wait_for_refresh(sleep, stopping, published=reason == "holds",
+                                         witness=witness[0] if witness else None)
+            if reason == "holds" and not retained:
+                last = None
     finally:
         _withdraw(Path(contract.EVIDENCE_FILE))
     return 0

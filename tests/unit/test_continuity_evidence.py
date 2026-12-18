@@ -86,3 +86,36 @@ def test_withdraw_on_loss_even_with_socket_activation(tmp_path, path, content):
                                witness=sample, wan_file=shape)
     assert observed[:3] == [True, True, False]
     assert not out.exists()
+
+
+def test_deep_shape_is_unavailable(tmp_path):
+    sample, shape = fixture(tmp_path)
+    shape.write_text("[" * 10000 + "]" * 10000)
+    proof = tmp_path / "proof"
+    proof.write_text("old")
+    assert evidence.refresh(out=proof, proc=tmp_path, wan_file=shape,
+                            decoy_uid=sample.uid) == "shape_not_ready"
+    assert not proof.exists()
+
+
+@pytest.mark.parametrize("status", [
+    "Uid: 88 0 88 88\nState: S\n", "Uid: 88 88 88 88\nState: T\n",
+    "Uid: 88 88 88 88\nState: t\n", "Uid: 88 88 88 88\nState: Z\n",
+    "Uid: 88 88 88 88\nState: X\n", "Uid: 88 88 88 88\n",
+    "Uid: 88 88 88 88\nState: S\nState: S\n",
+])
+def test_same_process_checks_on_both_paths(tmp_path, status):
+    sample, shape = fixture(tmp_path)
+    (tmp_path / "123/status").write_text(status)
+    assert not evidence._still_separated(sample, tmp_path, shape)
+    assert not evidence.observe(proc=tmp_path, wan_file=shape, decoy_uid=88).holds
+
+
+def test_republication_is_logged(monkeypatch, capsys):
+    outcomes = iter([False, True])
+    monkeypatch.setattr(evidence.signal, "signal", lambda *args: None)
+    monkeypatch.setattr(evidence, "refresh", lambda **kwargs: "holds")
+    monkeypatch.setattr(evidence, "_wait_for_refresh", lambda *args, **kwargs: next(outcomes))
+    monkeypatch.setattr(evidence, "_withdraw", lambda path: None)
+    assert evidence.main([], rounds=range(2)) == 0
+    assert capsys.readouterr().err.count("az-decoy-evidence: holds") == 2

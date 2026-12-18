@@ -780,7 +780,7 @@ def _proc(tmp_path, *, decoy_dev=NET_DEV, tcp=TCP, tcp6=TCP6, decoy_uid=990, run
     (proc / "1" / "net" / "tcp6").write_text(tcp6)
     if running:
         (proc / "4242" / "net").mkdir(parents=True)
-        (proc / "4242" / "status").write_text(f"Name:\taz-decoy\nUid:\t{decoy_uid}\t{decoy_uid}\n")
+        (proc / "4242" / "status").write_text(f"Name:\taz-decoy\nState:\tS (sleeping)\nUid:\t{decoy_uid}\t{decoy_uid}\t{decoy_uid}\t{decoy_uid}\n")
         (proc / "4242" / "net" / "dev").write_text(decoy_dev)
     wan = tmp_path / "wan.json"
     wan.write_text(json.dumps({"interface": "wan0", "ipv4": "192.0.2.10"}))
