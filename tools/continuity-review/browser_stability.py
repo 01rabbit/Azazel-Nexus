@@ -51,21 +51,33 @@ def exercise(browser, seconds):
     checks = 0
     gap = 0.0
     prior = start
+    # One browser-side snapshot per poll. Return predicates only, never page text.
+    snapshot = """expected => {
+      const cards = document.querySelectorAll('[data-continuity="management"]');
+      if (cards.length !== 1) return false;
+      const c = cards[0];
+      const rows = Array.from(c.querySelectorAll('dd'), d => d.innerText);
+      return rows.length === 7 && rows[0].includes(expected)
+        && rows.slice(1).every(t => t === '未確認')
+        && c.clientWidth > 0 && c.scrollWidth <= c.clientWidth + 1
+        && !document.body.textContent.includes('SENSITIVE_FIXTURE');
+    }"""
     while True:
         n = count
         assert n == checks + 1, ("unexpected poll count", n, checks)
         _, expected = CASES[(n - 1) % len(CASES)]
-        expect(card.locator("dd").first).to_contain_text(expected, timeout=3500)
+        # The route is fulfilled before the renderer applies the new model.
+        deadline = time.monotonic() + 3.5
+        while not page.evaluate("""expected => document.querySelector(
+                '[data-continuity="management"] dd')?.innerText.includes(expected)""", expected):
+            assert time.monotonic() < deadline, "historical count did not refresh"
+            page.wait_for_timeout(40)
         if n % 30 == 1:
             mode = ("day", "night")[(n // 30) % 2]
             page.locator("#mode-" + mode).evaluate("b => b.click()")
             width = (1440, 390)[(n // 60) % 2]
             page.set_viewport_size({"width": width, "height": 900})
-        rows = card.locator("dd").all_inner_texts()
-        assert rows[1:] == ["未確認"] * 6 and expected in rows[0]
-        assert card.evaluate("c => c.scrollWidth <= c.clientWidth + 1")
-        assert page.locator('[data-continuity="management"]').count() == 1
-        assert "SENSITIVE_FIXTURE" not in page.locator("body").text_content()
+        assert page.evaluate(snapshot, expected), ("card integrity", n)
         assert not faults, faults[:2]
         instant = time.monotonic()
         gap = max(gap, instant - prior)
