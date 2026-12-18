@@ -245,9 +245,6 @@ def _boot_id(path: Path = _BOOT_ID_PATH, *, opener: Callable = open) -> Optional
 
 def _wait_for_refresh(sleep, stopping, *, published, proc=_PROC, out=None):
     """Revoke only. A listening port cannot prove separation or renew a lease."""
-    if not published:
-        sleep(PERIOD_SECONDS)
-        return
     remaining = PERIOD_SECONDS
     while remaining and not stopping:
         step = min(2, remaining)
@@ -255,6 +252,8 @@ def _wait_for_refresh(sleep, stopping, *, published, proc=_PROC, out=None):
         remaining -= step
         if stopping or not remaining:
             break
+        if not published:
+            continue
         try:
             tables = []
             for name in ("tcp", "tcp6"):
@@ -268,8 +267,7 @@ def _wait_for_refresh(sleep, stopping, *, published, proc=_PROC, out=None):
             pass
         _withdraw(Path(contract.EVIDENCE_FILE) if out is None else out)
         print("az-decoy-evidence: listener_evidence_withdrawn", file=sys.stderr)
-        sleep(remaining)
-        return
+        published = False
 
 
 def main(argv: Optional[list[str]] = None, *, rounds: Optional[Iterable[int]] = None,

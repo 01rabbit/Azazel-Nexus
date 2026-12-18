@@ -7,6 +7,7 @@ class Evidence:
     # All assertions belong to one verified epoch and a single scoped resource.
     fresh: bool = False
     independent_management: bool = False
+    verified_path: bool = False  # For AP, only the same-client ap_path result.
     protected_path: bool = False
     plane_disjoint: bool = False
     separated: bool = False
@@ -49,9 +50,9 @@ def review(e, now):
             return "edge_release_review"
         return "observed_lease"
     if e.release_record:
-        return "release_confirmed" if e.owner_bound and e.absence_verified and e.contained else "unverified"
+        return "release_confirmed" if e.audit_ready and e.owner_bound and e.absence_verified and e.contained else "unverified"
     if e.protected_path:
-        return "protected"
+        return "protected" if e.verified_path and e.independent_management else "excluded_unverified"
     if not isolated:
         return "console_required"
     if not (target and e.edge_decision and e.audit_ready and e.contained and e.absence_verified

@@ -28,6 +28,6 @@
 
 Offline only: run unittest discovery under tools/continuity-review and pytest on
 tests/unit/test_continuity_evidence.py in a disposable checkout with src and
-runtime/src on PYTHONPATH. The 15 scenarios exercise an oracle, not live SSH,
+runtime/src on PYTHONPATH. The 16 scenarios exercise an oracle, not live SSH,
 AP, nftables or an authorized recovery action. See the proposed decision in
 [the ADR draft](adr/proposed-653-management-continuity.md).

@@ -3,7 +3,7 @@ import unittest
 
 from continuity import Evidence, ap_path, review
 
-BASE = Evidence(fresh=True, independent_management=True, plane_disjoint=True,
+BASE = Evidence(fresh=True, verified_path=True, independent_management=True, plane_disjoint=True,
                 separated=True, listening=True, edge_decision=True, audit_ready=True,
                 contained=True, expires=10, absence_verified=True)
 LIVE = replace(BASE, live_rule=True, owner_bound=True, absence_verified=False)
@@ -63,8 +63,15 @@ class Contract(unittest.TestCase):
     def test_14_postcondition(self):
         r = replace(BASE, release_record=True, owner_bound=True)
         self.assertEqual(review(r, 10), "release_confirmed")
+        self.assertEqual(review(replace(r, audit_ready=False), 10), "unverified")
         self.assertEqual(review(replace(r, absence_verified=False), 10), "unverified")
 
     def test_15_unknown(self):
         self.assertEqual(review(replace(BASE, listening=1), 0), "unknown")
         self.assertEqual(review(replace(LIVE, absence_verified=True), 0), "conflict")
+
+    def test_16_exclusion_is_not_reachability(self):
+        p = replace(BASE, protected_path=True, verified_path=ap_path(True, False))
+        self.assertEqual(review(p, 1), "excluded_unverified")
+        self.assertEqual(review(replace(p, verified_path=True, independent_management=False), 1),
+                         "excluded_unverified")

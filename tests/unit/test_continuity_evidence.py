@@ -21,3 +21,19 @@ def test_intermediate_presence_does_not_renew(tmp_path):
     evidence._wait_for_refresh(waits.append, [], published=True, proc=tmp_path, out=out)
     assert out.read_text() == "old"
     assert len(waits) > 1 and sum(waits) == evidence.PERIOD_SECONDS
+
+
+def test_stop_after_withdrawal(tmp_path):
+    out = tmp_path / "proof"
+    out.write_text("fixture")
+    stopping = []
+    waits = []
+
+    def sleep(seconds):
+        waits.append(seconds)
+        if not out.exists():
+            stopping.append(True)
+
+    evidence._wait_for_refresh(sleep, stopping, published=True, proc=tmp_path, out=out)
+    assert waits == [2, 2]
+    assert not out.exists()
