@@ -15,6 +15,6 @@ def test_ambiguous_gateway_snapshot():
 def test_ready_is_not_ap_health():
     assert "does not verify" in _gateway_context(dict(
         status="ready", available=True, reason_code="unique_signed_observation_match"))
-    assert "cannot be confirmed" in _gateway_context(dict(
+    assert not _gateway_context(dict(
         status="unavailable", available=False, reason_code="observation_watch_unavailable"))
     assert not _gateway_context({})

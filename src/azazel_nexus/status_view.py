@@ -1469,8 +1469,7 @@ def _gateway_context(raw: dict) -> str:
                 "Follow the approved recovery procedure. AP usability: unverified.")
     if reason == "unique_signed_observation_match":
         return "Observation readiness does not verify AP usability."
-    if reason == "observation_watch_unavailable":
-        return "Observation cannot be confirmed. AP usability: unverified."
+    # Keep unavailable and uncommissioned output compatible.
     return ""
 
 

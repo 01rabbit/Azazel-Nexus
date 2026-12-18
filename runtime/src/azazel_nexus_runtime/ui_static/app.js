@@ -1882,7 +1882,7 @@
     var reason = raw.reason_code;
     if (raw.status === "ready" && raw.available === true &&
         reason === "unique_signed_observation_match") {
-      return current ? raw : stale;
+      return current === true ? raw : stale;
     }
     if (raw.available === false && (
       (raw.status === "commissioning_required" &&
@@ -1895,7 +1895,8 @@
 
   function gatewayContext(reading) {
     var ambiguous = reading.reason_code === "observation_identity_changed";
-    var rows = [["保護側APの利用可否", "未確認（観測許可とは別に確認）"]];
+    var rows = ambiguous || reading.status === "ready"
+      ? [["保護側APの利用可否", "未確認（観測許可とは別に確認）"]] : [];
     if (ambiguous) {
       rows.push(["確認事項", "回線断と機器・構成の変更は区別できません。接続と機器を確認し、この表示だけで役割を変更せず、承認済みの復旧手順に従ってください。"]);
     }
