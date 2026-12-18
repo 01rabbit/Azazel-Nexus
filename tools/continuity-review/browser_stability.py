@@ -7,6 +7,13 @@ import time
 from browser_review import CASES, FILES, OPS, ORIGIN, STATIC, expect, sync_playwright
 
 
+# Separate unknown readings with distinct observed totals. The final value
+# must also differ from the first so a missed update cannot pass at wraparound.
+CYCLE = (CASES[0], CASES[1], CASES[2], CASES[3],
+         (dict(CASES[0][0], contacts=4), "接触 4 件"), CASES[4],
+         (dict(CASES[0][0], contacts=5), "接触 5 件"), CASES[5])
+
+
 def exercise(browser, seconds):
     ctx = browser.new_context(viewport={"width": 1440, "height": 900},
                               service_workers="block", locale="ja-JP")
@@ -29,7 +36,7 @@ def exercise(browser, seconds):
         if path in OPS:
             return route.fulfill(status=403, json={})
         if path == "/api/view":
-            sample, _ = CASES[count % len(CASES)]
+            sample, _ = CYCLE[count % len(CYCLE)]
             count += 1
             return route.fulfill(json={
                 "schema": "azazel-nexus/ui-model/1", "origin": {"kind": "fixture"},
@@ -65,7 +72,7 @@ def exercise(browser, seconds):
     while True:
         n = count
         assert n == checks + 1, ("unexpected poll count", n, checks)
-        _, expected = CASES[(n - 1) % len(CASES)]
+        _, expected = CYCLE[(n - 1) % len(CYCLE)]
         # The route is fulfilled before the renderer applies the new model.
         deadline = time.monotonic() + 3.5
         while not page.evaluate("""expected => document.querySelector(
