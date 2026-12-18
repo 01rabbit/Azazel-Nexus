@@ -97,5 +97,15 @@ class ScopeTests(unittest.TestCase):
                     proposal = replace(PROPOSAL, evidence=replace(R, binding=changed))
                     self.assertEqual(evaluate(INV, PUBLIC, W, S, proposal), "unknown")
 
+    def test_reconciliation_and_exclusion_reasons_are_preserved(self):
+        for value in (True, None, 0):
+            for field, expected in (("live_rule", "reconcile_first"),
+                                    ("protected_path", "management_excluded")):
+                with self.subTest(field=field, value=value):
+                    proposal = replace(PROPOSAL, evidence=replace(R, **{field: value}))
+                    self.assertEqual(evaluate(INV, PUBLIC, W, S, proposal), expected)
+        both = replace(PROPOSAL, evidence=replace(R, live_rule=True, protected_path=True))
+        self.assertEqual(evaluate(INV, PUBLIC, W, S, both), "reconcile_first")
+
     def test_no_evidence(self):
         self.assertEqual(evaluate(INV, PUBLIC, W, S, replace(PROPOSAL, evidence=None)), "unknown")
