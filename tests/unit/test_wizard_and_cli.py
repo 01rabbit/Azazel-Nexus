@@ -1067,10 +1067,12 @@ def test_status_is_identical_for_the_same_instant(tmp_path):
     """
 
     sysfs = str(_tree(tmp_path))
+    meminfo = tmp_path / "meminfo"
+    meminfo.write_text("MemTotal: 4096000 kB\nMemAvailable: 2048000 kB\n", encoding="ascii")
 
     def once() -> str:
         out = io.StringIO()
-        main(["--sysfs", sysfs, *_LITE_ARGS, "status"], out=out)
+        main(["--sysfs", sysfs, "--meminfo", str(meminfo), *_LITE_ARGS, "status"], out=out)
         return out.getvalue()
 
     assert once() == once()
