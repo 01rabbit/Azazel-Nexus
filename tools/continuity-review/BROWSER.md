@@ -24,3 +24,10 @@ One compact JSON progress row is printed every 15 minutes and on exit. No image
 or log file is created by this script. Browser heap values are diagnostic only.
 A missed poll needs investigation and cannot be counted as a successful run.
 These are synthetic browser results. Never credit time here to R5.
+
+## Interrupted refresh and session loss
+
+In the same isolated environment run `python tools/continuity-review/browser_loss.py`.
+Exercise aborted requests, invalid models, 503, 403, 421 and expired sessions.
+Check for an explicit saved-view warning during outages, removal of the card
+on refusal and fresh counts on recovery. No real sign-in or network is needed.
