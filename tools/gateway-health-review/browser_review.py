@@ -9,7 +9,8 @@ from playwright.sync_api import expect, sync_playwright
 
 STATIC = Path(__file__).resolve().parents[2] / "runtime/src/azazel_nexus_runtime/ui_static"
 ORIGIN = "https://console.invalid"
-FILES = {"/": "index.html", "/static/app.css": "app.css",
+FILES = {"/static/logo.png": "logo.png", "/static/sidebar-logo.png": "sidebar-logo.png",
+         "/": "index.html", "/static/app.css": "app.css",
          "/static/app.js": "app.js", "/static/labels.json": "labels.json"}
 OPS = {"/api/ops/" + name for name in ("net-state", "bw-state", "recommission-state")}
 READY = dict(status="ready", reason_code="unique_signed_observation_match",
@@ -65,6 +66,8 @@ def exercise(browser, output, width, mode):
     page.clock.install(time=start)
     page.clock.pause_at(start + timedelta(seconds=1))
     page.goto(ORIGIN + "/#noc")
+    page.locator("#view-analyst").evaluate("b => b.click()")
+    expect(page.locator("#view-analyst")).to_have_attribute("aria-pressed", "true")
     summary = page.locator('[data-focus-key="dv-noc-observation"]')
     expect(summary).to_be_visible()
     page.locator("#mode-" + mode).evaluate("b => b.click()")
@@ -89,6 +92,10 @@ def exercise(browser, output, width, mode):
         assert ("なし（署名済み）" in card.inner_text()) == (stage == "ready")
         assert card.evaluate("c => c.scrollWidth <= c.clientWidth + 1")
         if stage == "denied":
+            badge = card.locator(".badge.tone-warn")
+            expect(badge.locator(".mark")).to_have_text("▲")
+            expect(badge).to_contain_text("観測許可なし（原因未確定）")
+            assert badge.evaluate("b => parseFloat(getComputedStyle(b).borderLeftWidth) > 0")
             expect(card).not_to_contain_text("コミッショニングが必要")
             expect(card).to_contain_text("承認済みの復旧手順")
         assert "tone-" + tone in card.get_attribute("class").split()

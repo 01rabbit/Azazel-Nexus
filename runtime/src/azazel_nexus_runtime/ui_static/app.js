@@ -215,8 +215,8 @@
     return Object.prototype.hasOwnProperty.call(table, code) ? table[code] : "（説明未登録の理由コード）";
   }
 
-  function badge(value, toneOverride) {
-    var w = word(value);
+  function badge(value, toneOverride, displayWord) {
+    var w = displayWord || word(value);
     var tone = toneOverride || w.tone;
     var mark = state.labels && state.labels.tones[tone] ? state.labels.tones[tone].mark : "？";
     var denied = state.labels && Array.isArray(state.labels.denied_words) && state.labels.denied_words.indexOf(value) !== -1;
@@ -331,8 +331,9 @@
     var tone = opts.tone || w.tone;
     var node = el("article", "card tone-" + tone + (opts.wide ? " wide" : ""));
     if (opts.gatewayAmbiguous) {
-      add(node, el("h3", null, title), el("span", "reason", "観測許可なし（原因未確定）"),
-          el("span", "en", "commissioning_required / observation_identity_changed"));
+      add(node, el("h3", null, title), badge(value, tone, {
+        ja: "観測許可なし（原因未確定）", en: "commissioning_required / observation_identity_changed"
+      }));
     } else {
       add(node, el("h3", null, title), badge(value, opts.tone), reasonLine(opts.reason));
     }
