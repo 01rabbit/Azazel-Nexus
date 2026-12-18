@@ -10,13 +10,13 @@ class HealthTests(unittest.TestCase):
             ([], "starting"),
             ([E.WAN_CARRIER_LOST, E.WAN_RETURNED], "starting"),
             ([E.WAN_CARRIER_LOST, E.READY_OBSERVED], "ready_observed"),
-            ([E.START_DENIED, E.READY_OBSERVED], "startup_failed"),
-            ([E.WATCH_LOSS, E.READY_OBSERVED], "startup_failed"),
+            ([E.START_DENIED, E.READY_OBSERVED], "commissioning_required"),
+            ([E.WATCH_LOSS, E.READY_OBSERVED], "unavailable"),
         ]:
             d = describe(events)
             self.assertEqual(d.observation, state)
             self.assertFalse(d.withdrawal_seen)
-            self.assertEqual(d.guidance, "")
+            self.assertEqual(bool(d.guidance), bool(d.reason))
 
     def test_first_change_sticks_for_every_two_event_suffix(self):
         for first in (E.WAN_CARRIER_LOST, E.DEVICE_REMOVED, E.IDENTITY_CHANGED,
@@ -30,14 +30,15 @@ class HealthTests(unittest.TestCase):
                                  else "commissioning_required")
                 self.assertEqual(d.reason, "observation_watch_unavailable" if lost
                                  else "observation_identity_changed")
-                self.assertEqual("役割を変更しない" in d.guidance,
-                                 first is E.WAN_CARRIER_LOST)
+                self.assertEqual(d.later_changes, frozenset(
+                    x.name for x in tail if x in (E.WAN_CARRIER_LOST, E.WAN_RETURNED,
+                    E.WATCH_LOSS, E.BRIDGE_LEFT, E.IDENTITY_CHANGED, E.DEVICE_REMOVED)))
 
     def test_ap_evidence_is_not_permission(self):
         for event, evidence in [
             (E.AP_WARNING, "warning_seen"),
-            (E.AUTH_FAILED, "AUTH_FAILED"),
-            (E.AUTH_SUCCEEDED, "AUTH_SUCCEEDED"),
+            (E.AUTH_FAILED, "unknown"),
+            (E.AUTH_SUCCEEDED, "unknown"),
             (E.LOG_GAP, "unknown"),
             (E.UNATTRIBUTED_WARNING, "unknown"),
             (E.OTHER_ROLE_WARNING, "unknown"),
@@ -70,3 +71,37 @@ class HealthTests(unittest.TestCase):
             with self.assertRaises(ValueError) as exc:
                 describe(events)
             self.assertNotIn("raw", str(exc.exception))
+
+    def test_later_evidence(self):
+        start = [E.READY_OBSERVED, E.WAN_CARRIER_LOST]
+        removed = describe(start + [E.DEVICE_REMOVED])
+        returned = describe(start + [E.WAN_RETURNED])
+        self.assertNotEqual(removed, returned)
+        self.assertNotIn("役割を変更しない", removed.guidance)
+        self.assertIn("役割を変更しない", returned.guidance)
+        self.assertEqual(returned.last_wan_sample, "WAN_RETURNED")
+        self.assertTrue(returned.withdrawal_seen)
+        with self.assertRaises(ValueError):
+            describe(start + ["raw"])
+
+    def test_start_denial(self):
+        d = describe([E.WAN_CARRIER_LOST, E.START_DENIED, E.READY_OBSERVED])
+        self.assertFalse(d.withdrawal_seen)
+        self.assertEqual(d.reason, "observation_identity_changed")
+        self.assertEqual(d.first_change, "WAN_CARRIER_LOST")
+        self.assertIn("役割を変更しない", d.guidance)
+        self.assertEqual(describe([E.WATCH_LOSS]).reason, "observation_watch_unavailable")
+
+    def test_hardware_guidance(self):
+        for item in (E.IDENTITY_CHANGED, E.BRIDGE_LEFT, E.DEVICE_REMOVED):
+            for prefix in ([], [E.READY_OBSERVED], [E.WAN_CARRIER_LOST]):
+                d = describe(prefix + [item, E.READY_OBSERVED])
+                self.assertEqual(d.observation, "commissioning_required")
+                self.assertIn("承認された役割確認", d.guidance)
+
+    def test_auth_is_separate(self):
+        for sample in (E.AUTH_SUCCEEDED, E.AUTH_FAILED):
+            d = describe([E.AP_REPEAT_CONFIRMED, E.LOG_GAP, sample, E.AP_WARNING])
+            self.assertTrue(d.recurrence_seen and d.log_gap_seen)
+            self.assertEqual(d.ap_evidence, "unknown")
+            self.assertEqual(d.last_auth_sample, sample.name)

@@ -18,3 +18,9 @@ of radio health or recovery. Historical flags survive missing evidence within th
 
 No collector, runtime import, permission check, audit writer, R4/R5 verdict or
 recovery action. Never consume this as a source of authority. Text is provisional.
+
+START_DENIED specifically represents an identity refusal (including settle timeout).
+WATCH_LOSS is unavailable. Structural changes are terminal even at startup.
+No withdrawal is claimed before ready. Later changes require independent evidence
+after the watcher exits. Missing events imply nothing. Samples are historical only.
+Never infer recovery from last_wan_sample or last_auth_sample.
