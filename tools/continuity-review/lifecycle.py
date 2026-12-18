@@ -1,4 +1,9 @@
-"""Offline release reconciliation. No mutation, commands or authorization."""
+"""Offline release reconciliation. No mutation, commands or authorization.
+
+One outcome says nothing about later admission. Check each new alert separately.
+Wall attribution is not proof of the wall deadline. Manual and target-loss events
+are proposed synthetic cases, not claims about current Edge trigger support.
+"""
 from dataclasses import dataclass
 from enum import Enum
 
@@ -6,6 +11,7 @@ from management_path import Epoch, positive, valid_epoch
 
 
 class Trigger(Enum):
+    WALL = 5
     EXPIRY = 1
     TARGET_LOSS = 2
     REBOOT = 3
@@ -122,4 +128,19 @@ def reconcile(lease, before, record, after, now, *, maintenance=None):
         return "cause_unverified"
     if record.trigger is Trigger.MANUAL and not approved(maintenance, lease, before, record, after):
         return "approval_unverified"
+    if record.trigger is Trigger.WALL:
+        return "wall_attributed"
     return "verified_release"
+
+
+def edge_outcome(trigger, expiry_clock, lease, before, record, after, now):
+    """Compare a normalized record with both Edge clock fields, never infer an actor."""
+    if type(trigger) is not str or trigger != "lease_expired" or type(expiry_clock) is not str:
+        return "unknown"
+    if expiry_clock in ("boot_invalid", "boot_unknown", "legacy"):
+        return "orphan_review"
+    expected = {"monotonic": Trigger.EXPIRY, "boot_changed": Trigger.REBOOT,
+                "wall": Trigger.WALL}.get(expiry_clock)
+    if expected is None or type(record) is not Rollback or record.trigger is not expected:
+        return "record_conflict"
+    return reconcile(lease, before, record, after, now)

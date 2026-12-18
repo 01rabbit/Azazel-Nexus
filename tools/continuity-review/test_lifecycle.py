@@ -1,7 +1,7 @@
 from dataclasses import replace
 import unittest
 
-from lifecycle import Permit, Lease, Observation, Rollback, Trigger, reconcile
+from lifecycle import Permit, Lease, Observation, Rollback, Trigger, edge_outcome, reconcile
 from management_path import Epoch
 
 E = Epoch(1, 2, 3, 4, 5)
@@ -61,3 +61,17 @@ class Lifecycle(unittest.TestCase):
                         dict(reapply_suppressed=False), dict(consumed_by=12), dict(audit_sequence=10)):
             self.assertEqual(reconcile(L, A, manual, B, 16, maintenance=replace(permit, **changes)),
                              "approval_unverified")
+
+    def test_edge_expiry_clocks(self):
+        def outcome(clock, r=R):
+            return edge_outcome("lease_expired", clock, L, A, r, B, 16)
+        self.assertEqual(outcome("monotonic"), "verified_release")
+        self.assertEqual(outcome("wall", replace(R, at=14, trigger=Trigger.WALL)), "wall_attributed")
+        self.assertEqual(outcome("wall"), "record_conflict")
+        for clock in ("boot_invalid", "boot_unknown", "legacy"):
+            self.assertEqual(outcome(clock), "orphan_review")
+        self.assertEqual(outcome("boot_changed", replace(R, trigger=Trigger.REBOOT)), "wrong_boot")
+        old = replace(L, epoch=replace(E, boot=7))
+        self.assertEqual(edge_outcome("lease_expired", "boot_changed", old, replace(A, lease=old),
+                                      replace(R, trigger=Trigger.REBOOT, lease=old),
+                                      replace(B, lease=old), 16), "verified_release")
