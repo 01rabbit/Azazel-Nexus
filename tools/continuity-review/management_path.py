@@ -94,6 +94,9 @@ def assess(w, samples):
 def admission(e, w, samples):
     if type(e) is not Evidence or type(w) is not Window:
         return "unknown"
+    if (not valid_epoch(w.epoch) or type(e.binding) is not tuple
+            or not all(map(positive, e.binding)) or e.binding != tuple(vars(w.epoch).values())):
+        return "unknown"
     ok = assess(w, samples) == "independent_sample"
     if not positive(e.expires) or not positive(w.expires) or e.expires > w.expires:
         ok = False

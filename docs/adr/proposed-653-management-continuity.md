@@ -62,8 +62,11 @@ operator override, network probe, reauthorization or approved TTL exists here.
 Tests may report candidate_only. They must never authorize Edge. During a
 live lease, failed proof initiates review, never deletion or exposure.
 
-Edge #676 implements a temporary evidence-profile hold on TCP 22 and explicitly
-declared management ports. No production positive path yet. This also withholds
+Edge #676 implements a temporary evidence-profile hold on ports 22, 8443 and explicitly
+declared management ports across protocols. Unscoped management entries hold
+all new disruptive actions and renewals. Keep the rollback loop running. Do
+not shrink protected networks to evade the veto. The synthetic decision
+binding must match all five epoch components of the window and its samples. No production positive path yet. This also withholds
 defense on that scope. Do not deploy without independent origin containment,
 full port inventory and an approved trusted issuer. Probe mode is outside this
 candidate. The permanent conformance test must show unrelated hostile redirects

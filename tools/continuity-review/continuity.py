@@ -24,12 +24,13 @@ class Evidence:
     absence_verified: bool = False
     release_record: bool = False
     expires: int = 0
+    binding: tuple[int, ...] = ()
 
 
 def review(e, now):
     if type(e) is not Evidence or type(now) is not int or now < 0:
         return "unknown"
-    if any(type(v) is not bool for k, v in vars(e).items() if k != "expires"):
+    if any(type(v) is not bool for k, v in vars(e).items() if k not in ("expires", "binding")):
         return "unknown"
     if type(e.expires) is not int or not e.fresh:
         return "unknown"

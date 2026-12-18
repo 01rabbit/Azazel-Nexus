@@ -8,7 +8,7 @@ E = Epoch(1, 2, 3, 4, 5)
 W = Window(E, 10, 45, True, True, True, True, frozenset({1, 2}), frozenset({3, 4}))
 S = tuple(Sample(step, E, step.value, True) for step in Step if step is not Step.SSH) + tuple(
     Sample(Step.SSH, E, n, True, n, True, True) for n in (6, 7))
-R = Evidence(fresh=True, independent_management=True, verified_path=True, plane_disjoint=True,
+R = Evidence(binding=(1, 2, 3, 4, 5), fresh=True, independent_management=True, verified_path=True, plane_disjoint=True,
              separated=True, listening=True, edge_decision=True, contained=True,
              audit_ready=True, absence_verified=True, expires=44)
 
@@ -51,3 +51,11 @@ class ManagementTests(unittest.TestCase):
         self.assertEqual(admission(live, W, S), "observed_lease")
         self.assertEqual(admission(live, replace(W, continuous=False), S), "edge_release_review")
         self.assertEqual(admission(replace(live, contained=False), W, ()), "containment_required")
+
+    def test_decision_and_window_must_share_binding(self):
+        for binding in ((), (True, 2, 3, 4, 5), (1, 2, 3, 4, 5, 6)):
+            self.assertEqual(admission(replace(R, binding=binding), W, S), "unknown")
+        for i in range(5):
+            changed = list(R.binding)
+            changed[i] = 100
+            self.assertEqual(admission(replace(R, binding=tuple(changed)), W, S), "unknown")
