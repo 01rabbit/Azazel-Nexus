@@ -22,3 +22,8 @@ alone cannot guarantee immediate revocation. No such writer is shipped here.
 Keep the hold policy until synchronized withdrawal, independent enforcement,
 kernel compatibility and isolated dual-stack packet tests are demonstrated.
 Do not install on the pilot.
+
+WL1: use one set per WAN per family. The suffix is the hexadecimal ASCII
+encoding of the exact validated ingress name. The rule binds iifname outside
+the key. IPv6 consumes 416 bits including port padding. Refuse any failed
+load and verify the effective hold policy independently before exposure.

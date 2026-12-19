@@ -14,26 +14,27 @@ def render_web(*, wan: tuple[str, ...], protected: tuple[str, ...],
         raise ValueError("incomplete or conflicting listener inventory")
     definitions = []
     checks = []
-    interfaces = ", ".join(f'"{name}"' for name in sorted(wan))
-    for family, proto in ((4, "ip"), (6, "ip6")):
-        addr = f"ipv{family}_addr"
-        definitions.append(
-            f"    set web{family} {{\n"
-            f"        type ifname . {addr} . {addr} . inet_service . {addr}\n"
-            "        flags timeout\n"
-            "        timeout 1s\n"
-            "        size 4096\n"
-            "    }\n"
-        )
-        # No bypass via native listener, DNAT alone, packet marks, established
-        # original direction or an exception for the opposite address family.
-        checks.append(
-            f"        iifname {{ {interfaces} }} meta l4proto tcp "
-            "ct direction original ct state { new, established } ct status dnat "
-            "ct original proto-dst { 80, 8080 } tcp dport 18080 "
-            f"iifname . ct original {proto} saddr . ct original {proto} daddr . "
-            f"ct original proto-dst . {proto} daddr @web{family} return\n"
-        )
+    # Separate stable names bind the ingress without consuming 128 bits
+    # in each key. Three IPv6 addresses + padded port use 416 of 512 bits.
+    for interface in sorted(wan):
+        for family, proto in ((4, "ip"), (6, "ip6")):
+            name = f"web{family}_{interface.encode('ascii').hex()}"
+            addr = f"ipv{family}_addr"
+            definitions.append(
+                f"    set {name} {{\n"
+                f"        type {addr} . {addr} . inet_service . {addr}\n"
+                "        flags timeout\n"
+                "        timeout 1s\n"
+                "        size 4096\n"
+                "    }\n"
+            )
+            checks.append(
+                f'        iifname "{interface}" meta l4proto tcp '
+                "ct direction original ct state { new, established } ct status dnat "
+                "ct original proto-dst { 80, 8080 } tcp dport 18080 "
+                f"ct original {proto} saddr . ct original {proto} daddr . "
+                f"ct original proto-dst . {proto} daddr @{name} return\n"
+            )
     chain = "    chain local_tcp {"
     deny = "        meta l4proto tcp counter drop"
     if policy.count(chain) != 1 or policy.count(deny) != 1:
