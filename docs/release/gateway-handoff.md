@@ -18,6 +18,14 @@ Require the same digests and NOTICE source commit. Stop on any difference.
 
 On a trusted offline build host, use Edge's nexus_core_acquire.py with the
 reviewed wrapper digest into a fresh slot. Keep the license companion.
+Acquisition alone does not supply the required Edge signature. Before
+preflight, obtain the approved detached Edge manifest signature for these
+exact bytes, independently verify it against the authorized Edge issuer and
+place the 64-byte file beside the manifest in SLOT as
+`azazel-edge-core-0.2.3-x86_64.manifest.json.sig`. Stop if authorization,
+signature or verification is missing. Never substitute the Nexus bundle
+signature or a placeholder. The slot check enforces file presence and
+length only. This preflight does not authenticate the signature.
 From the reviewed Nexus checkout run
 `python3 -m tools.check_gateway_handoff RELEASE SLOT` on immutable inputs
 before building R2. Check the final bundle with existing tooling.

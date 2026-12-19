@@ -41,8 +41,18 @@ def main() -> None:
     parser.add_argument("release", type=Path)
     parser.add_argument("slot", type=Path)
     args = parser.parse_args()
-    check(args.release, args.slot)
-    print(f"Gateway bytes match reviewed build for {SOURCE}. Integrity only.")
+    try:
+        check(args.release, args.slot)
+    except (OSError, ValueError, offline_bundle.BundleRefused) as exc:
+        if isinstance(exc, offline_bundle.BundleRefused):
+            reason = "slot refused; check the approved Edge .manifest.json.sig and package"
+        elif isinstance(exc, OSError):
+            reason = "handoff file inaccessible"
+        else:
+            reason = str(exc)
+        parser.exit(1, f"Gateway handoff refused: {reason}\n")
+    print(f"Gateway bytes match reviewed build for {SOURCE}. "
+          "Integrity only; signature not verified.")
 
 
 if __name__ == "__main__":

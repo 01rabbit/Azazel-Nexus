@@ -45,3 +45,20 @@ def test_each_layer_precedes_slot_validation(tmp_path, monkeypatch, change):
     else:
         gate.check(wrapper, slot)
         verify.assert_called_once_with(slot)
+
+
+def test_preflight_reports_slot_refusal(monkeypatch, capsys):
+    monkeypatch.setattr("sys.argv", ["check", "release", "slot"])
+    monkeypatch.setattr(gate, "check", Mock(side_effect=gate.offline_bundle.BundleRefused("bad")))
+    with pytest.raises(SystemExit) as error:
+        gate.main()
+    assert error.value.code == 1
+    message = capsys.readouterr().err
+    assert ".manifest.json.sig" in message and len(message.splitlines()) == 1
+
+
+def test_preflight_does_not_claim_authentication(monkeypatch, capsys):
+    monkeypatch.setattr("sys.argv", ["check", "release", "slot"])
+    monkeypatch.setattr(gate, "check", Mock())
+    gate.main()
+    assert "signature not verified" in capsys.readouterr().out
