@@ -1,0 +1,20 @@
+create table inet azazel_management_boundary
+table inet azazel_management_boundary {
+    chain local_tcp {
+        type filter hook input priority -20; policy accept;
+        iifname "lo" return
+        iifname "br0" return
+        meta l4proto tcp ct direction reply ct state established return
+        meta l4proto tcp counter drop
+    }
+}
+create table inet azazel_management_mirror
+table inet azazel_management_mirror {
+    chain local_tcp {
+        type filter hook input priority -20; policy accept;
+        iifname "lo" return
+        iifname "br0" return
+        meta l4proto tcp ct direction reply ct state established return
+        meta l4proto tcp counter drop
+    }
+}
