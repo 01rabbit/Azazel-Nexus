@@ -18,8 +18,9 @@ python3 -B tools/release_consistency.py --candidate "$C" --installed "$R3_COMMIT
 Exit 2 blocks on mismatch. Exit 0 reports consistency only. The checker compares
 the exact seven-line statement, bundle digest and filename, reads the first
 bounded manifest and requires a clean matching revision, the baseline target,
-both alpha wheels and a filled Edge slot. Use a simple ASCII artifact name.
-It cannot authenticate a signature, verify the rest of the archive or Edge pin,
+both alpha wheels and the three gateway Edge entries,
+including the declared artifact digest against the reviewed 0.2.3 gateway pin. Use a simple ASCII artifact name.
+It cannot authenticate a signature, verify the actual Edge payload against that digest,
 establish uptime or prove the supplied revisions. Perform the product checks
 and [all six release gates](v0.10.0-alpha.1.md) independently. Never count
 pre-candidate host uptime or overlapping simulations.

@@ -37,6 +37,17 @@ def check_document(document, commit):
     identity = document["repository_identity"]
     require(identity.get("commit") == commit and identity.get("worktree_state") == "clean")
     require(document["slots"].get("edge-package") == "filled")
+    pin = bundle._edge_package_module().GATEWAY_PINS["x86_64"]
+    reviewed = bundle.reviewed_edge_digest(target=document["target"], gateway=True)
+    require(reviewed is not None and reviewed[1] == pin.artifact_name)
+    require(pin.artifact_name == "azazel-edge-core-0.2.3-x86_64.tar.gz")
+    members = {item["path"]: item for item in document["artifacts"]
+               if item["kind"] == "edge-package"}
+    artifact = "edge/" + pin.artifact_name
+    metadata = "edge/" + pin.manifest_name
+    require(set(members) == {artifact, metadata, metadata + ".sig"})
+    require(members[artifact]["sha256"] == reviewed[0])
+    require(members[metadata + ".sig"]["size"] == 64)
     wheels = []
     for entry in document["artifacts"]:
         if entry["kind"] == "wheel":

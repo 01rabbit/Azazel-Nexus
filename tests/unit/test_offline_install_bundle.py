@@ -2092,8 +2092,23 @@ def test_release_consistency_uses_real_bundle_and_separate_evidence(
     root = _repo(tmp_path / "repo")
     commit = repository_identity(root)["commit"]
     wheels = _wheelhouse(tmp_path / "wheels", commit)
-    edge = _edge_package(tmp_path / "edge")
-    _pin_edge(monkeypatch, edge)
+    from _edge_package_fixture import elf_stub, write_package
+    from azazel_nexus.edge_package import GATEWAY_OBSERVATION_CAPABILITY, GATEWAY_PINS
+
+    pin = GATEWAY_PINS["x86_64"]
+    slot = tmp_path / "synthetic"
+    expected, _ = write_package(slot, pin=pin, binary=elf_stub(pin.architecture),
+                                manifest_overrides={"capabilities": [GATEWAY_OBSERVATION_CAPABILITY]})
+    edge = tmp_path / "edge"
+    edge.mkdir()
+    for name in (pin.manifest_name, pin.artifact_name):
+        (slot / name).rename(edge / name)
+    (edge / (pin.manifest_name + ".sig")).write_bytes(b"x" * 64)
+
+    def reviewed(*, target, gateway=False):
+        return (expected.removeprefix("sha256:"), pin.artifact_name) if gateway else None
+
+    monkeypatch.setattr(offline_bundle, "reviewed_edge_digest", reviewed)
     archive = tmp_path / "alpha.tar.gz"
     document = build_install_bundle(root, archive, wheelhouse=wheels,
                                     edge_package=edge, edge_source="test fixture")
@@ -2121,6 +2136,14 @@ def test_release_consistency_uses_real_bundle_and_separate_evidence(
     for field, value in (("worktree_state", "dirty"), ("commit", "e" * 40)):
         changed = copy.deepcopy(document)
         changed["repository_identity"][field] = value
+        with pytest.raises(ValueError):
+            review.check_document(changed, commit)
+    for filename, field, bad in ((pin.artifact_name, "sha256", "0" * 64),
+                                 (pin.manifest_name + ".sig", "size", 63),
+                                 (pin.manifest_name, "path", "edge/unknown")):
+        changed = copy.deepcopy(document)
+        item = next(x for x in changed["artifacts"] if x["path"] == "edge/" + filename)
+        item[field] = bad
         with pytest.raises(ValueError):
             review.check_document(changed, commit)
     archive.write_bytes(archive.read_bytes() + b"x")
