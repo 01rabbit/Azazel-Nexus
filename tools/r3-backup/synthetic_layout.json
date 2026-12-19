@@ -1,0 +1,46 @@
+{
+  "prefix": "demo-",
+  "vendor": "worker worker.socket watcher watcher.timer off temporary job@ engine reader",
+  "local": "local local.socket",
+  "dropins": {
+    "worker": "10-option.conf",
+    "example": "20-extra.conf"
+  },
+  "wants": {
+    "demo.target": "worker temporary local engine reader",
+    "sockets.target": "worker.socket local.socket",
+    "timers.target": "watcher.timer"
+  },
+  "masks": "off",
+  "runtime": "temporary",
+  "disabled": "watcher",
+  "triggers": {
+    "worker.socket": "worker",
+    "local.socket": "local",
+    "watcher.timer": "watcher"
+  },
+  "venv": "/mock/env",
+  "aliases": {
+    "bin/tool": "tool3",
+    "bin/tool3": "/mock/bin/tool3"
+  },
+  "lure": [
+    "/mock/state/view",
+    "../pool/view",
+    "/mock/pool/view"
+  ],
+  "ipc": "/mock/ipc",
+  "listeners": {
+    "west": [
+      "worker systemd",
+      "host",
+      "worker.socket"
+    ],
+    "east": [
+      "reader",
+      "separate",
+      null
+    ]
+  },
+  "required": "worker engine"
+}
