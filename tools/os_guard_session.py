@@ -118,8 +118,15 @@ class Session:
         self._lock = Lock()
         self._closed = False
         reader = EdgeReader(ledger, edge_uid, lambda: self._evidence)
-        self._guard = Guard(wan, management, epoch, reader, backend=MirroredNft())
+        self._guard = Guard(wan, management, epoch, self._prepare_reader(reader),
+                            backend=MirroredNft())
         self._guard.deploy(hold_hash=hold_hash, web_hash=web_hash, previous_hash=hold_hash)
+
+    def _prepare_reader(self, reader):
+        return reader
+
+    def _preflight(self):
+        """Subclasses may require additional OS-side checks before renewal."""
 
     def reconcile(self):
         with self._lock:
@@ -129,6 +136,7 @@ class Session:
             entered = False
             committed = False
             try:
+                self._preflight()
                 self._evidence = self._authority()
                 with ledger_barrier(self._ledger, self._uid):
                     entered = True
