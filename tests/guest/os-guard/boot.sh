@@ -16,6 +16,8 @@ templates=packaging/review/os-guard
 sudo rm -f "$root/.dockerenv"
 sudo install -m644 tests/guest/os-guard/guard-test.target "$units/guard-test.target"
 sudo ln -sfn guard-test.target "$units/default.target"
+sudo install -m644 tests/guest/os-guard/guard-ssh.socket "$units/guard-ssh.socket"
+sudo install -D -m644 "$templates/protected-socket.conf" "$units/guard-ssh.socket.d/protected-socket.conf"
 sudo install -m644 tests/guest/os-guard/guard-ui.socket "$units/guard-ui.socket"
 sudo install -D -m644 "$templates/require-hold.conf" "$units/guard-ui.socket.d/require-hold.conf"
 sudo install -D -m644 "$templates/azazel-os-hold.service" "$units/azazel-os-hold.service"

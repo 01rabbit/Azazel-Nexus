@@ -1,8 +1,11 @@
 #!/bin/sh
 set -eux
 trap 'systemctl --no-block poweroff' EXIT
-test "$(ls /sys/class/net)" = lo
+test "$(ls /sys/class/net | sort | xargs)" = "br0 lo"
+test -z "$(ls /sys/class/net/br0/brif)"
+
 stamp() { systemctl show "$1" -p "$2" --value; }
+ssh=$(stamp guard-ssh.socket ActiveEnterTimestampMonotonic)
 hold=$(stamp azazel-os-hold.service ActiveEnterTimestampMonotonic)
 probe=$(stamp guard-probe.service ExecMainStartTimestampMonotonic)
 ui=$(stamp guard-ui.socket ActiveEnterTimestampMonotonic)
@@ -11,6 +14,9 @@ case "$(cat /proc/cmdline)" in
     systemctl is-active azazel-os-hold.service
     systemctl is-active guard-probe.service
     systemctl is-active guard-ui.socket
+    systemctl is-active guard-ssh.socket
+    test "$hold" -le "$ssh"
+    ss -H -lnt 'sport = :22' | grep -F '%br0:22'
     test "$hold" -gt 0
     test "$hold" -le "$probe"
     test "$hold" -le "$ui"
@@ -28,6 +34,8 @@ case "$(cat /proc/cmdline)" in
     test ! -e /run/verified-hold
     test "$probe" = 0
     test "$ui" = 0
+    test "$ssh" = 0
+    test -z "$(ss -H -lnt 'sport = :22')"
     if grep -q ':20FB ' /proc/net/tcp; then exit 1; fi
     set +x
     echo OS-GUARD-PASS-broken ;;
