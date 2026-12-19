@@ -40,3 +40,14 @@ If isolation is uncertain preserve local control, report the gap and stop.
 5. Repeat after restart, policy reload, loss of WAN observation and rollback.
    Record gaps as unresolved. A successful synthetic check cannot attest
    actual kernel policy, reachability or the behavior of a pinned binary.
+
+## Offline review matrix
+
+Run `python -m pytest tests/unit/test_management_boundary_review.py` in an
+isolated copy. The model describes the outcome to demand from the OS baseline
+for inbound original-direction TCP traffic. It has no authorization result.
+Both original and translated ports matter, even when the destination address
+changes without a port change. An authenticated management session and a
+separately verified web lease remain external facts. A role conflict or
+unverified input blocks acceptance. Forwarded traffic is outside this local
+check and needs independent review. No OS rules are installed by these tests.
