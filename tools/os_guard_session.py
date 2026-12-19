@@ -10,6 +10,7 @@ import secrets
 import socket
 import stat
 import struct
+import time
 from threading import Lock
 
 from tools.os_edge_verifier import Approval, EdgeReader, Evidence, _unique
@@ -84,7 +85,7 @@ class LocalAuthority:
 
 
 @contextmanager
-def ledger_barrier(ledger, uid):
+def ledger_barrier(ledger, uid, *, wait=False):
     """Match be990ddc's sidecar flock. Never create or replace the lock."""
     path = Path(ledger)
     if not path.is_absolute() or type(uid) is not int or uid < 0:
@@ -96,7 +97,19 @@ def ledger_barrier(ledger, uid):
         if (not stat.S_ISREG(info.st_mode) or info.st_uid != uid
                 or info.st_nlink != 1 or info.st_mode & 0o022):
             raise Unsafe("untrusted Edge lock")
-        fcntl.flock(fd, fcntl.LOCK_SH | fcntl.LOCK_NB)
+        # Only publication can tolerate brief normal sweeper contention.
+        # No deadline extension, no grant during retry, no wait on teardown.
+        limit = time.monotonic_ns() + 20_000_000
+        while True:
+            try:
+                fcntl.flock(fd, fcntl.LOCK_SH | fcntl.LOCK_NB)
+                break
+            except BlockingIOError:
+                if not wait or time.monotonic_ns() >= limit:
+                    raise
+                time.sleep(0.001)
+                if time.monotonic_ns() >= limit:
+                    raise
         if not os.path.samestat(info, lock.lstat()):
             raise Unsafe("lock replaced")
         yield
@@ -138,7 +151,7 @@ class Session:
             try:
                 self._preflight()
                 self._evidence = self._authority()
-                with ledger_barrier(self._ledger, self._uid):
+                with ledger_barrier(self._ledger, self._uid, wait=True):
                     entered = True
                     self._guard.reconcile()
                     committed = True

@@ -1,0 +1,6 @@
+[Unit]
+Description=Synthetic network exposure dependency
+[Service]
+Type=oneshot
+ExecStart=/bin/sh -ec 'nft list table inet azazel_management_boundary && nft list table inet azazel_management_mirror && touch /run/verified-hold'
+RemainAfterExit=yes

@@ -81,7 +81,7 @@ def test_real_flock_is_compatible_with_edge(tmp_path):
 
 def controller(monkeypatch, events):
     @contextmanager
-    def barrier(*_):
+    def barrier(*_, **kwargs):
         events.append("lock")
         yield
         events.append("unlock")
@@ -182,3 +182,21 @@ def test_staging_rejects_service_dropins(tmp_path):
     target.symlink_to(template)
     with pytest.raises(session.Unsafe):
         check_dropins(tmp_path, expected)
+
+
+def test_publication_retries_short_contention(tmp_path, monkeypatch):
+    (tmp_path / ".ledger.lock").touch(mode=0o600)
+    attempts = Mock(side_effect=[BlockingIOError(), None])
+    monkeypatch.setattr(session.fcntl, "flock", attempts)
+    monkeypatch.setattr(session.time, "monotonic_ns", lambda: 10)
+    with session.ledger_barrier(tmp_path / "ledger", os.getuid(), wait=True):
+        assert attempts.call_count == 2
+
+
+def test_publication_lock_wait_is_bounded(tmp_path, monkeypatch):
+    (tmp_path / ".ledger.lock").touch(mode=0o600)
+    monkeypatch.setattr(session.fcntl, "flock", Mock(side_effect=BlockingIOError()))
+    monkeypatch.setattr(session.time, "monotonic_ns", Mock(side_effect=[0, 20_000_000]))
+    with pytest.raises(BlockingIOError), session.ledger_barrier(
+            tmp_path / "ledger", os.getuid(), wait=True):
+        pytest.fail("lock wait exceeded")
