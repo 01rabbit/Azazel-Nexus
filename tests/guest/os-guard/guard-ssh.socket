@@ -3,4 +3,4 @@ Description=Synthetic protected management listener
 Requires=guard-bridge.service
 After=guard-bridge.service
 [Socket]
-ListenStream=0.0.0.0:22
+ListenStream=0.0.0.0:2222

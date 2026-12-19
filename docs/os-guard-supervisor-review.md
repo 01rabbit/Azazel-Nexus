@@ -53,3 +53,18 @@ Record actual dependencies, monotonic activation ordering, each table before
 exposure, the failure of dependent listeners on malformed input, and the
 socket inventory. Distinguish guest evidence from static validation and
 pilot evidence. Do not infer live readiness from this review.
+
+## CI scope
+
+The isolated first-boot job uses TCG, no virtual NIC and two distinct
+ephemeral Debian guests. The internal bridge has no ports. The distribution
+ssh.socket and a synthetic alternate port use the protected socket drop-in.
+SSH has only a failing service stub. No sshd or login is required. A synthetic
+loopback socket represents the UI. Check actual port bindings and order with
+systemd-networkd, and compare both nft tables against an independent namespace.
+An invalid policy must prevent dependent activation. These checks do not
+cover ifupdown, initramfs networking, pilot units or a real SSH session.
+
+Only publication retries a busy ledger lock, for a maximum requested wait
+of 20 ms. Longer contention stops the session. Coordinated teardown remains
+nonblocking. Short waits do not extend the approval deadline.
