@@ -1058,7 +1058,7 @@ def test_the_screen_does_not_describe_an_embedded_gap_as_an_absent_peer(tmp_path
     assert "not the same fact as an external peer being absent" in text
 
 
-def test_status_is_identical_for_the_same_instant(tmp_path):
+def test_status_is_identical_for_the_same_instant(tmp_path, monkeypatch):
     """`--as-of` is an input, so two runs of one node do not differ.
 
     The tree is built once and `main` is called twice against it: rebuilding
@@ -1066,6 +1066,8 @@ def test_status_is_identical_for_the_same_instant(tmp_path):
     and weaker claim.
     """
 
+    resources = Path(__file__).resolve().parents[1] / "fixtures" / "host-resources"
+    monkeypatch.setattr("azazel_nexus.status_view._resources_root", resources)
     sysfs = str(_tree(tmp_path))
 
     def once() -> str:

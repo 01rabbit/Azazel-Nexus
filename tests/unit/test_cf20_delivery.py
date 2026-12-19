@@ -10,7 +10,7 @@ from tools import offline_bundle as bundle
 from tools import verify_cf20_delivery as forward
 from signing_oracle import public_key_for, sign_detached
 
-from _edge_package_fixture import archive, write_package
+from _edge_package_fixture import archive, elf_stub, write_package
 from test_offline_bundle import _repo
 from test_offline_install_bundle import _wheelhouse
 
@@ -146,7 +146,7 @@ def test_own_wheel_digest_cannot_be_replaced_even_if_version_matches():
 
 def test_edge_requires_authorized_signer_reviewed_pin_and_bound_companion(tmp_path, monkeypatch):
     pin = edge.GATEWAY_PINS["x86_64"]
-    digest, _ = write_package(tmp_path, pin=pin,
+    digest, _ = write_package(tmp_path, pin=pin, binary=elf_stub(pin.architecture),
                               manifest_overrides={"capabilities": [edge.GATEWAY_OBSERVATION_CAPABILITY]})
     selection = (digest.removeprefix("sha256:"), pin.artifact_name)
     monkeypatch.setattr(bundle, "reviewed_edge_digest", lambda **_: selection)
@@ -214,7 +214,7 @@ def test_complete_synthetic_delivery_uses_all_authoritative_checks(tmp_path, mon
 
     slot = tmp_path / "slot"
     pin = edge.GATEWAY_PINS["x86_64"]
-    digest, _ = write_package(slot, pin=pin,
+    digest, _ = write_package(slot, pin=pin, binary=elf_stub(pin.architecture),
                               manifest_overrides={"capabilities": [edge.GATEWAY_OBSERVATION_CAPABILITY]})
     for directory in ("bin", "config"):
         shutil.rmtree(slot / directory)

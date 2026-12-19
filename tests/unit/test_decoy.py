@@ -780,7 +780,7 @@ def _proc(tmp_path, *, decoy_dev=NET_DEV, tcp=TCP, tcp6=TCP6, decoy_uid=990, run
     (proc / "1" / "net" / "tcp6").write_text(tcp6)
     if running:
         (proc / "4242" / "net").mkdir(parents=True)
-        (proc / "4242" / "status").write_text(f"Name:\taz-decoy\nUid:\t{decoy_uid}\t{decoy_uid}\n")
+        (proc / "4242" / "status").write_text(f"Name:\taz-decoy\nState:\tS (sleeping)\nUid:\t{decoy_uid}\t{decoy_uid}\t{decoy_uid}\t{decoy_uid}\n")
         (proc / "4242" / "net" / "dev").write_text(decoy_dev)
     wan = tmp_path / "wan.json"
     wan.write_text(json.dumps({"interface": "wan0", "ipv4": "192.0.2.10"}))
@@ -969,8 +969,13 @@ def test_the_packaged_redirect_policy_is_the_owners_choice():
     import yaml
     policy = yaml.safe_load((REPO / "packaging/decoy/edge-redirect-policy.yaml").read_text())
     redirect = policy["redirect_policy"]
-    assert redirect["prepared_ports"] == contract.REDIRECT_PORTS == {22: 12222, 80: 18080,
-                                                                      8080: 18080}
+    assert redirect["prepared_ports"] == contract.REDIRECT_PORTS == {80: 18080, 8080: 18080}
+    assert redirect["enabled"] is True
+    assert redirect["unsupported_port_action"] == "notify"
+    assert redirect["high_risk_unsupported_port_action"] == "notify"
+    assert "scan_burst_action" not in redirect
+    assert contract.SSH_PORT not in redirect["prepared_ports"].values()
+    assert set(contract.DECOY_PORTS) == {12222, 18080}
     assert redirect["decoy_separation_evidence_path"] == contract.EVIDENCE_FILE
     assert redirect["decoy_evidence_max_age_sec"] == 600
 

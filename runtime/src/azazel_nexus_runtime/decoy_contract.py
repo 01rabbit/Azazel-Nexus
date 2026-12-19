@@ -74,12 +74,12 @@ RETIRED_DECOY_NAMES = frozenset({
     "azazel-decoy-verify.service",
 })
 
-#: The redirect targets Edge's policy names (owner Q2): 22 -> 12222,
-#: 80 and 8080 -> 18080.
+#: Alpha #653 holds SSH diversion. Retain both listeners in the isolation
+#: inventory and direct-access guard until a separate lifecycle review.
 SSH_PORT = 12222
 HTTP_PORT = 18080
 DECOY_PORTS = (SSH_PORT, HTTP_PORT)
-REDIRECT_PORTS = {22: SSH_PORT, 80: HTTP_PORT, 8080: HTTP_PORT}
+REDIRECT_PORTS = {80: HTTP_PORT, 8080: HTTP_PORT}
 
 #: The decoy's own table. The removed design used the same name; the residue
 #: check tells them apart by this table's comment and its exact chains

@@ -44,6 +44,7 @@ REPO_ROOT=$(CDPATH= cd -- "$HERE/.." && pwd)
 WITH_SERVICE_MANAGER=yes
 WITH_ACCOUNTS=yes
 WITH_GATEWAY=no
+CHECK_POLICY_ONLY=no
 while [ "$#" -gt 0 ]; do
     argument=$1
     shift
@@ -51,9 +52,44 @@ while [ "$#" -gt 0 ]; do
         --without-service-manager) WITH_SERVICE_MANAGER=no ;;
         --without-accounts) WITH_ACCOUNTS=no ;;
         --gateway) WITH_GATEWAY=yes ;;
+        --check-redirect-policy-only) CHECK_POLICY_ONLY=yes ;;
         *) echo "unknown option: $argument" >&2; exit 2 ;;
     esac
 done
+
+# R3 safety check. A fresh installation may create a missing file, but an
+# upgrade must first use the read-only check and retain an identical copy.
+policy_file="${DESTDIR:-}/etc/azazel/decoy/edge-redirect-policy.yaml"
+policy_source="$HERE/decoy/edge-redirect-policy.yaml"
+policy_stop() {
+    echo "refusing to install: redirect policy check failed" >&2
+    exit 2
+}
+check_policy() {
+    for part in "${DESTDIR:-}/etc" "${DESTDIR:-}/etc/azazel" "${DESTDIR:-}/etc/azazel/decoy"; do
+        [ ! -L "$part" ] || policy_stop
+        if [ -e "$part" ]; then
+            [ -d "$part" ] && [ -x "$part" ] || policy_stop
+        fi
+    done
+    [ ! -L "$policy_source" ] && [ -f "$policy_source" ] && [ -s "$policy_source" ] || policy_stop
+    [ ! -L "$policy_file" ] || policy_stop
+    if [ -e "$policy_file" ]; then
+        [ -f "$policy_file" ] && cmp -s -- "$policy_source" "$policy_file" || policy_stop
+    elif [ "$1" = required ]; then
+        policy_stop
+    fi
+}
+if [ "$CHECK_POLICY_ONLY" = yes ]; then
+    check_policy required
+    echo "redirect policy bytes match"
+    exit 0
+fi
+policy_mode=fresh
+check_policy "$policy_mode"
+if [ -f "$policy_file" ]; then
+    policy_mode=required
+fi
 
 # DESTDIR redirects installed files; it does not redirect systemctl. Refuse
 # before any host mutation unless the caller explicitly selects the staging
@@ -539,7 +575,17 @@ install -m 0644 "$HERE"/systemd/azazel-decoy-http.socket "$UNIT_DIR"
 install -m 0644 "$HERE"/systemd/azazel-wan-suricata.service "$UNIT_DIR"
 install -m 0644 "$HERE"/systemd/azazel-decoy-evidence.service "$UNIT_DIR"
 install -d -m 0755 "${DESTDIR:-}/etc/azazel/decoy"
-install -m 0644 "$HERE"/decoy/edge-redirect-policy.yaml "${DESTDIR:-}/etc/azazel/decoy/edge-redirect-policy.yaml"
+check_policy "$policy_mode"
+if [ ! -e "$policy_file" ]; then
+    # Publish a new complete file only if the destination is still absent.
+    (
+        stage=$(mktemp "${policy_file}.XXXXXXXX") || exit 2
+        trap 'rm -f -- "$stage"' EXIT
+        install -m 0644 "$policy_source" "$stage"
+        ln -T -- "$stage" "$policy_file" || policy_stop
+    )
+fi
+check_policy required
 # The operator observers (U2): a oneshot and its timer. Not governed, never
 # masked, and not enabled here: an operator enables the timer. Nothing
 # requires or binds to them, so stopping them stops nothing else.
