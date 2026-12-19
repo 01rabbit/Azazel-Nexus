@@ -2082,3 +2082,80 @@ def test_only_a_clean_tree_hands_its_commit_to_the_installer():
     assert installer_build_commit({"repository_identity": {
         "commit": "C" * 40, "worktree_state": "clean"}}) == {}
     assert installer_build_commit({"repository_identity": {"commit": commit}}) == {}
+
+
+def test_release_consistency_uses_real_bundle_and_separate_evidence(
+        tmp_path, monkeypatch, empty_third_party_lock, capsys):
+    import hashlib
+    from tools import release_consistency as review
+
+    root = _repo(tmp_path / "repo")
+    commit = repository_identity(root)["commit"]
+    wheels = _wheelhouse(tmp_path / "wheels", commit)
+    from _edge_package_fixture import elf_stub, write_package
+    from azazel_nexus.edge_package import GATEWAY_OBSERVATION_CAPABILITY, GATEWAY_PINS
+
+    pin = GATEWAY_PINS["x86_64"]
+    slot = tmp_path / "synthetic"
+    expected, _ = write_package(slot, pin=pin, binary=elf_stub(pin.architecture),
+                                manifest_overrides={"capabilities": [GATEWAY_OBSERVATION_CAPABILITY]})
+    edge = tmp_path / "edge"
+    edge.mkdir()
+    for name in (pin.manifest_name, pin.artifact_name):
+        (slot / name).rename(edge / name)
+    (edge / (pin.manifest_name + ".sig")).write_bytes(b"x" * 64)
+
+    def reviewed(*, target, gateway=False):
+        return (expected.removeprefix("sha256:"), pin.artifact_name) if gateway else None
+
+    monkeypatch.setattr(offline_bundle, "reviewed_edge_digest", reviewed)
+    archive = tmp_path / "alpha.tar.gz"
+    document = build_install_bundle(root, archive, wheelhouse=wheels,
+                                    edge_package=edge, edge_source="test fixture")
+    statement = tmp_path / "statement"
+    digest = hashlib.sha256(archive.read_bytes()).hexdigest()
+    data = (f"purpose: azazel-nexus-release-bundle/v1\nproduct: azazel-nexus\n"
+            f"version: 0.10.0a1\ntag: v0.10.0-alpha.1\ncommit: {commit}\n"
+            f"artifact: alpha.tar.gz\nsha256: {digest}\n").encode()
+    statement.write_bytes(data)
+    argv = ["--bundle", str(archive), "--statement", str(statement),
+            "--candidate", commit, "--installed", commit, "--soak", commit, "--tag-target", commit]
+    assert review.main(argv) == 0
+    assert "CONSISTENT ONLY" in capsys.readouterr().out
+    for index in (5, 7, 9, 11):
+        changed = argv.copy()
+        changed[index] = "f" * 40
+        assert review.main(changed) == 2
+    for bad in (data[:-1], data.replace(b"0.10.0a1", b"0.10.0a2"),
+                data.replace(b"alpha.tar.gz", b"other"), data.replace(b"\n", b"\r\n"),
+                data + b"private-marker", b"x" * 2048):
+        statement.write_bytes(bad)
+        assert review.main(argv) == 2
+    assert "private-marker" not in capsys.readouterr().err
+    statement.write_bytes(data)
+    for field, value in (("worktree_state", "dirty"), ("commit", "e" * 40)):
+        changed = copy.deepcopy(document)
+        changed["repository_identity"][field] = value
+        with pytest.raises(ValueError):
+            review.check_document(changed, commit)
+    for filename, field, bad in ((pin.artifact_name, "sha256", "0" * 64),
+                                 (pin.manifest_name + ".sig", "size", 63),
+                                 (pin.manifest_name, "path", "edge/unknown")):
+        changed = copy.deepcopy(document)
+        item = next(x for x in changed["artifacts"] if x["path"] == "edge/" + filename)
+        item[field] = bad
+        with pytest.raises(ValueError):
+            review.check_document(changed, commit)
+    archive.write_bytes(archive.read_bytes() + b"x")
+    assert review.main(argv) == 2
+
+
+@pytest.mark.parametrize("raw", [
+    b'{"schema":"first","schema":"last"}',
+    b'{"repository_identity":{"worktree_state":"dirty","worktree_state":"clean"}}',
+    b'{"repository_identity":{"commit":"a","\\u0063ommit":"b"}}',
+    b'{"artifacts":[{"sha256":"x","sha256":"x"}]}',
+])
+def test_duplicate_manifest_fields_rejected_at_every_depth(raw):
+    with pytest.raises(BundleRefused, match="duplicate manifest field"):
+        offline_bundle.load_manifest(raw)
