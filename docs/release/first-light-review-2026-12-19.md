@@ -53,7 +53,10 @@ the candidate run. A later uptime milestone cannot retroactively clear it.
   refusal race fix in #654 preserves rejection counts and existing evidence.
 - [Combined disposable copy](https://github.com/01rabbit/Azazel-Nexus/issues/651#issuecomment-7855025191)
   used 4c8a5737, b9b7ae1d and 33313a2d. 15,347 passed, 233 skipped,
-  six failed (five platform profile cases and one missing interpreter).
+  six installer cases failed because the image lacked the required
+  `/usr/bin/python3`. The arm64 profile line was informational. All six passed
+  in a targeted rerun with the interpreter available in a disposable image.
+  See the [independent review](https://github.com/01rabbit/Azazel-Nexus/issues/651#issuecomment-7857936397).
   This run preceded the final three offline test additions. No integrated
   commit was merged. Rerun on the actual integration tree.
 
