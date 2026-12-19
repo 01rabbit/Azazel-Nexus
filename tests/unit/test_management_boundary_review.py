@@ -18,7 +18,7 @@ def test_wan_management_and_listener_matrix(family):
             assert verdict == ("require_independent_web_check"
                                if old in (80, 8080) and owner else "require_block")
         else:
-            assert verdict == ("unverified" if owner else "outside_local_scope")
+            assert verdict == "require_block"
         assert expected(replace(row, local=False), (2222,)) == "outside_local_scope"
 
 
@@ -43,3 +43,9 @@ def test_unknown_input_or_ambiguous_role_cannot_be_web_candidate():
         assert expected(row, ports) == "inventory_conflict"
     for ports in (None, (False,), (0,), (65536,)):
         assert expected(row, ports) == "unverified"
+
+
+@pytest.mark.parametrize("family", [4, 6])
+def test_no_unmapped_direct_wan_listener_is_exempt(family):
+    for port in range(1, 65536):
+        assert expected(Sample(family, Ingress.WAN, True, port, port, False)) == "require_block"

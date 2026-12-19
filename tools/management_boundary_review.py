@@ -55,6 +55,5 @@ def expected(sample, other_management=()):
         if old in (80, 8080) and sample.translated and sample.owned_web_lease:
             return "require_independent_web_check"
         return "require_block"
-    if sample.owned_web_lease:
-        return "unverified"
-    return "outside_local_scope"
+    # Unlisted listeners also require containment on the WAN.
+    return "require_block"

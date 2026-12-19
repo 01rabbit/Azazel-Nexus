@@ -51,3 +51,9 @@ changes without a port change. An authenticated management session and a
 separately verified web lease remain external facts. A role conflict or
 unverified input blocks acceptance. Forwarded traffic is outside this local
 check and needs independent review. No OS rules are installed by these tests.
+
+For inbound original-direction TCP to this host from WAN, require a block
+by default, including unlisted listeners. The only exception to that expectation
+is an owned web diversion from 80 or 8080 to 18080, which needs a separate
+check. A missing or expired lease must never expose an origin web service.
+Do not apply this model to reply traffic, transit traffic or protected clients.
