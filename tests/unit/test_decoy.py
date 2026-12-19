@@ -969,8 +969,13 @@ def test_the_packaged_redirect_policy_is_the_owners_choice():
     import yaml
     policy = yaml.safe_load((REPO / "packaging/decoy/edge-redirect-policy.yaml").read_text())
     redirect = policy["redirect_policy"]
-    assert redirect["prepared_ports"] == contract.REDIRECT_PORTS == {22: 12222, 80: 18080,
-                                                                      8080: 18080}
+    assert redirect["prepared_ports"] == contract.REDIRECT_PORTS == {80: 18080, 8080: 18080}
+    assert redirect["enabled"] is True
+    assert redirect["unsupported_port_action"] == "notify"
+    assert redirect["high_risk_unsupported_port_action"] == "notify"
+    assert "scan_burst_action" not in redirect
+    assert contract.SSH_PORT not in redirect["prepared_ports"].values()
+    assert set(contract.DECOY_PORTS) == {12222, 18080}
     assert redirect["decoy_separation_evidence_path"] == contract.EVIDENCE_FILE
     assert redirect["decoy_evidence_max_age_sec"] == 600
 

@@ -17,11 +17,11 @@ build ships the parts that answer a redirect Edge has already made; nothing
 in Nexus asks Edge to redirect, chooses a source or starts Edge.
 
 ```
-upstream attacker --22/80/8080--> gateway (WAN)
+upstream attacker --80/8080--> gateway (WAN)
   azazel-wan-suricata      EVE alert, severity 2 (sids 9100001-9100003)
   Edge (enforcing; Edge's own unit, First Defense #513)
                            reads the alert, redirects that source and port to
-                           12222 or 18080, lets the redirect expire; refuses
+                           18080, lets the redirect expire; refuses
                            without fresh separation evidence
   azazel-decoy-{ssh,http}.socket   systemd listens on 12222 and 18080
   azazel-decoy             answers on the passed sockets; no network of its own
@@ -165,12 +165,26 @@ missing file is no refusal. A refused file is counted
 ## Edge's configuration
 
 `packaging/decoy/edge-redirect-policy.yaml`, installed to
-`/etc/azazel/decoy/edge-redirect-policy.yaml`, is the owner's Q2 redirect
-policy (22 to 12222, 80 and 8080 to 18080) with the separation evidence path
+`/etc/azazel/decoy/edge-redirect-policy.yaml`, is the proposed alpha web-only
+policy (80 and 8080 to 18080) with the separation evidence path
 `/run/azazel-decoy-evidence/decoy-separation.json`. It is a file for Edge to
 read. The WAN Suricata writes EVE to `/var/lib/azazel/wan-suricata/eve.json`
 (group `azedge`). Edge's enforcing unit and its protected flows are Edge's
 (First Defense, #513) and are not in this build.
+
+### Alpha SSH hold (#653)
+
+Only the two web mappings are prepared. Both unsupported-port fallbacks
+are notify. The retired scan setting is omitted. Independent throttle
+decisions still require a management veto. Keep both socket units, evidence
+checks and direct-access protections while legacy leases may exist. SSH
+listener support is retained. No new SSH diversion is requested by this
+policy. This does not clear old rules or connections.
+
+**Do not deploy this change alone.** A policy difference must stop the R3
+in-place procedure. Do not silently replace it. Require independent OS
+containment, verification of effective Edge behavior and reconciliation
+of existing leases first. See the [OS boundary proposal](management-boundary-review.md).
 
 Three settings of Edge's enforcing unit follow from this build's files. All
 were found on the pilot on 2026-12-13, when Edge read no alert and then
