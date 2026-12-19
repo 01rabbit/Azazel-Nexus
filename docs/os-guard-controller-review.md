@@ -16,7 +16,16 @@ trusted hash from the deployment target. Verify set definitions and absence
 of any exceptions in the reference renderings.
 
 Guard.deploy creates the hold exclusively. For controlled restarts provide a
-previously approved matching previous_hash. Unknown ownership blocks takeover.
+previous_hash equal to the reviewed HOLD hash only after verified withdrawal.
+Never take over a live WEB table. After a crash keep ingress externally isolated
+until an authorized OS owner restores and verifies HOLD. Generate the WEB
+reference with epoch_policy(wan, management, epoch) for a unique, never
+reused epoch. A non-hooked chain binds each lease batch to that epoch.
+An obsolete writer cannot publish into a successor's table. Its failure
+recovery can still force HOLD, so external single-writer exclusion is required.
+The recovery transaction ensures the reserved table exists before replacement.
+Deletion still opens a gap until detected. Prevent unauthorized deletion and
+use independent isolation on loss of the OS writer.
 Replacement deletes and recreates only the reserved table in one transaction.
 The second transaction installs empty Web sets. Any error blocks exposure.
 Failure to confirm rollback requires external isolation. Never assume a failed

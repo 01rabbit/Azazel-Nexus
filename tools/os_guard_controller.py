@@ -97,14 +97,21 @@ def _element(flow, wan):
     return f"add element {_TABLE} {name} {{ {key} timeout 500ms }}\n"
 
 
+def epoch_policy(wan, management, epoch):
+    """Reference rendering for one independently approved deployment epoch."""
+    if type(epoch) is not str or not re.fullmatch("[0-9a-f]{32}", epoch):
+        raise Unsafe("bad epoch")
+    policy = render_web(wan=wan, protected=("br0",), management=management)
+    return policy.replace("    chain local_tcp {",
+                          f"    chain epoch_{epoch} {{ }}\n    chain local_tcp {{")
+
+
 class Guard:
     """Single writer. Each fresh snapshot replaces ALL leases, never appends."""
 
     def __init__(self, wan, management, epoch, verifier, *, backend=None, clock=boottime):
         self._hold = render(wan=wan, protected=("br0",))
-        self._web = render_web(wan=wan, protected=("br0",), management=management)
-        if type(epoch) is not str or not re.fullmatch("[0-9a-f]{32}", epoch):
-            raise Unsafe("bad epoch")
+        self._web = epoch_policy(wan, management, epoch)
         self._wan = wan
         self._epoch = epoch
         self._read = verifier
@@ -114,7 +121,9 @@ class Guard:
         self._serial = -1
         self._state = "new"
         self._fingerprint = None
-        self._flush = "".join(
+        # The empty, unhooked chain must still exist in the SAME transaction
+        # as publication. An old epoch cannot repopulate a successor's sets.
+        self._flush = f"flush chain {_TABLE} epoch_{epoch}\n" + "".join(
             f"flush set {_TABLE} web{family}_{name.encode('ascii').hex()}\n"
             for name in wan for family in (4, 6)
         )
@@ -124,7 +133,8 @@ class Guard:
 
     def _stop(self):
         self._state = "stopped"
-        self._replace(self._hold)
+        # add is idempotent. Recover even if the reserved table disappeared.
+        self._nft.commit(f"add table {_TABLE}\ndelete table {_TABLE}\n" + self._hold)
         if self._nft.fingerprint() != self._hold_hash:
             raise Unsafe("hold not confirmed")
 
@@ -143,7 +153,7 @@ class Guard:
             if previous_hash is None:
                 self._nft.commit(f"create table {_TABLE}\n" + self._hold)
             else:
-                if (previous_hash not in (hold_hash, web_hash)
+                if (type(previous_hash) is not str or previous_hash != hold_hash
                         or self._nft.fingerprint() != previous_hash):
                     raise Unsafe("refuse takeover")
                 self._replace(self._hold)

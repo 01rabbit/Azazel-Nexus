@@ -147,3 +147,38 @@ def test_nft_uses_fixed_binary_and_stdin(monkeypatch):
     assert runner.call_args.args[0] == ["/usr/sbin/nft", "-f", "-"]
     assert runner.call_args.kwargs["input"] == b"synthetic"
     assert "shell" not in runner.call_args.kwargs
+
+
+def test_missing_table_recovered_even_when_fingerprint_fails():
+    guard, kernel, _ = setup()
+    kernel.current = None
+    kernel.fingerprint = Mock(side_effect=[Unsafe("missing"), H])
+    with pytest.raises(Unsafe):
+        guard.reconcile()
+    assert kernel.writes[-1].startswith(
+        "add table inet azazel_management_boundary\n"
+        "delete table inet azazel_management_boundary\n")
+    assert kernel.current == H
+
+
+def test_active_takeover_refused_even_for_known_web_hash():
+    guard, kernel, _ = setup(active=False)
+    kernel.current = W
+    with pytest.raises(Unsafe):
+        guard.deploy(hold_hash=H, web_hash=W, previous_hash=W)
+    assert not kernel.writes
+
+
+def test_epoch_barrier_precedes_all_lease_updates():
+    guard, kernel, _ = setup()
+    assert f"chain epoch_{GOOD.epoch} {{ }}" in kernel.writes[-1]
+    guard.reconcile()
+    assert kernel.writes[-1].splitlines()[0] == (
+        f"flush chain inet azazel_management_boundary epoch_{GOOD.epoch}")
+
+
+def test_handoff_from_verified_hold():
+    guard, kernel, _ = setup(active=False)
+    kernel.current = H
+    guard.deploy(hold_hash=H, web_hash=W, previous_hash=H)
+    assert kernel.current == W
