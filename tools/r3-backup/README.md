@@ -259,3 +259,18 @@ change systemd. Unknown hosts, aliases and links require separate review.
 See [LAYOUT.md](LAYOUT.md) for the generic metadata comparator and a
 fictitious example. Only use generated fixtures for independent tests.
 No host reference or observed data belongs in this repository.
+
+## Policy stop condition
+
+`upgrade_review.upgrade_review` rehearses the documented R3 policy stop using
+two synthetic byte strings and an independently supplied attribute comparison.
+Run `python -B -m unittest test_upgrade_review` from this directory in the
+disposable checkout. A mismatch, missing copy, oversized input (above 1 MiB)
+or unconfirmed attributes stops the upgrade rehearsal before capacity planning.
+Exact equality says nothing about policy validity. It cannot clear a health or
+layout block. This function has no filesystem inputs or installation authority.
+
+A web-only package compared with an earlier SSH-enabled policy must stop.
+Keep the original and obtain an explicit migration decision. Never change
+the installed copy to make the comparison pass. The standalone layout CLI,
+backup and recovery remain independent. No installer calls this helper.
