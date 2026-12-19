@@ -137,3 +137,43 @@ def test_management_binding(binding):
     else:
         with pytest.raises(session.Unsafe):
             require_protected(sock, 8443)
+
+
+
+def test_busy_teardown_is_terminal_and_never_calls_edge(monkeypatch):
+    obj = controller(monkeypatch, [])
+    monkeypatch.setattr(session, "ledger_barrier", Mock(side_effect=BlockingIOError()))
+    callback = Mock()
+    with pytest.raises(session.Unsafe, match="Edge writer active; release not called"):
+        obj.teardown(callback)
+    callback.assert_not_called()
+    obj._guard.withdraw.assert_called_once()
+    with pytest.raises(session.Unsafe, match="closed epoch"):
+        obj.teardown(callback)
+
+
+def test_staging_rejects_service_dropins(tmp_path):
+    from pathlib import Path
+    from tools.os_management_socket import check_dropins
+
+    template = Path(__file__).resolve().parents[2] / "packaging/review/os-guard/protected-socket.conf"
+    expected = ("ssh.socket",)
+    with pytest.raises(session.Unsafe):
+        check_dropins(tmp_path, expected)
+    target = tmp_path / "ssh.socket.d" / template.name
+    target.parent.mkdir()
+    target.write_bytes(template.read_bytes())
+    check_dropins(tmp_path, expected)
+    wrong = tmp_path / "ssh.service.d" / template.name
+    wrong.parent.mkdir()
+    wrong.write_bytes(template.read_bytes())
+    with pytest.raises(session.Unsafe):
+        check_dropins(tmp_path, expected)
+    wrong.unlink()
+    target.write_bytes(b"[Socket]")
+    with pytest.raises(session.Unsafe):
+        check_dropins(tmp_path, expected)
+    target.unlink()
+    target.symlink_to(template)
+    with pytest.raises(session.Unsafe):
+        check_dropins(tmp_path, expected)

@@ -149,7 +149,12 @@ class Session:
             # An Edge writer may own the lock already. Remove our permissions
             # first, even in that case. No callback unless HOLD is confirmed.
             self._guard.withdraw()
-            with ledger_barrier(self._ledger, self._uid):
-                pass
+            try:
+                with ledger_barrier(self._ledger, self._uid):
+                    pass
+            except BlockingIOError:
+                raise Unsafe("Edge writer active; release not called") from None
+            except OSError:
+                raise Unsafe("Edge lock unavailable; release not called") from None
             # Edge takes LOCK_EX internally. Never call it under LOCK_SH.
             return release()

@@ -70,3 +70,16 @@ Never attach an external NIC. Verify service dependencies offline first.
    HOLD and no new admission on that epoch.
 
 Static systemd verification cannot substitute for the guest boots.
+
+## Staging and recovery requirements
+
+Before activation run check_dropins on the staged unit directory with the
+complete approved tuple of socket unit names. Keep the filename
+protected-socket.conf. Check effective merged units separately for overrides,
+then verify every inherited descriptor. The staged check alone cannot
+prove runtime coverage. A br0-bound socket also rejects loopback. Require a
+tested physical console or getty. Localhost SSH is not a recovery mechanism.
+
+When an Edge writer is active, coordinated teardown raises Unsafe after
+HOLD and never calls release. Keep this epoch closed. Verify the final
+ledger and effective rules independently before considering a new epoch.
