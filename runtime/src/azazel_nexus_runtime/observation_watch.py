@@ -57,7 +57,9 @@ _HEX = re.compile(r"[0-9a-f]{64}")
 
 
 class WatchRefused(Exception):
-    def __init__(self, reason: str):
+    def __init__(self, reason: str, *, detail: str = "unclassified"):
+        self.detail = detail
+        self.phase = "unknown"
         self.reason = reason
         super().__init__(reason)
 
@@ -232,12 +234,12 @@ def check_events(connection: socket.socket, selected: frozenset[int], timeout: f
         timeout = 0
         body, _, flags, sender = connection.recvmsg(65536)
         if not body or flags & socket.MSG_TRUNC or not sender or sender[0] != _KERNEL_ADDRESS[0]:
-            raise WatchRefused("observation_watch_unavailable")
+            raise WatchRefused("observation_watch_unavailable", detail="event_gap")
         for kind, _, _, _, payload in _messages(body):
             if kind in (2, 3, 4):  # error, unexpected multipart end, overrun
-                raise WatchRefused("observation_watch_unavailable")
+                raise WatchRefused("observation_watch_unavailable", detail="event_gap")
             if kind == _RTM_DELLINK and _IFINFO.unpack_from(payload)[3] in selected:
-                raise WatchRefused("observation_identity_changed")
+                raise WatchRefused("observation_identity_changed", detail="link_removed")
             if kind == _RTM_NEWLINK and gateway is not None:
                 _, _, _, index, flags, _ = _IFINFO.unpack_from(payload)
                 attrs = tuple(_attributes(payload))
@@ -248,17 +250,20 @@ def check_events(connection: socket.socket, selected: frozenset[int], timeout: f
                     if index in (gateway.wan, gateway.wired):
                         expected_flags |= _IFF_LOWER_UP
                     if flags & expected_flags != expected_flags:
-                        raise WatchRefused("observation_identity_changed")
+                        detail = "link_flags"
+                        if index == gateway.wan and flags & _IFF_UP and not masters:
+                            detail = "wan_carrier_lost"
+                        raise WatchRefused("observation_identity_changed", detail=detail)
                 if index == gateway.bridge:
                     names = [value for attr, value in attrs if attr == _IFLA_IFNAME]
                     if names and names != [b"br0\0"]:
-                        raise WatchRefused("observation_identity_changed")
+                        raise WatchRefused("observation_identity_changed", detail="topology_change")
                 if index in (gateway.wired, gateway.ap):
                     if masters != [gateway.bridge]:
-                        raise WatchRefused("observation_identity_changed")
+                        raise WatchRefused("observation_identity_changed", detail="topology_change")
                 elif gateway.bridge in masters or (index == gateway.wan and masters):
-                    raise WatchRefused("observation_identity_changed")
-    raise WatchRefused("observation_watch_unavailable")
+                    raise WatchRefused("observation_identity_changed", detail="topology_change")
+    raise WatchRefused("observation_watch_unavailable", detail="event_gap")
 
 
 def _publish(path: Path, boot_id: str, state: str, reason: str,
@@ -341,38 +346,49 @@ def _publish_gateway_source(bridge: int, epoch: str) -> None:
 
 def _observe(ticket: Ticket, boot_id: str, process_ticks: int, path: Path,
              witness_fd: int, *, gateway: bool = False) -> None:
-    with socket.socket(socket.AF_NETLINK, socket.SOCK_RAW, socket.NETLINK_ROUTE) as links:
-        links.bind((0, _RTMGRP_LINK))
-        unit = GATEWAY_UNIT if gateway else EDGE_UNIT
-        gateway_links = settle_gateway(ticket, links) if gateway else None
-        selected = gateway_links.selected() if gateway_links is not None else resolve_indexes(ticket)
-        epoch = str(uuid.uuid4()) if gateway else None
-        admitted = False
-        last_positive = None
-        while True:
-            if inspect_grant_marker(unit) != ticket.marker:
-                raise WatchRefused("observation_watch_unavailable")
-            if gateway:
-                if resolve_gateway(ticket) != gateway_links:
-                    raise WatchRefused("observation_identity_changed")
-                check_events(links, selected, 0, gateway=gateway_links)
-            else:
-                if resolve_indexes(ticket) != selected:
-                    raise WatchRefused("observation_identity_changed")
-                check_events(links, selected, 0)
-            if gateway and not admitted:
-                _publish_gateway_source(gateway_links.bridge, epoch)
-                check_events(links, selected, 0, gateway=gateway_links)
-            last_positive = _renew(path, boot_id, ticket, process_ticks, witness_fd,
-                                   last_positive, gateway=gateway, epoch=epoch)
-            if not admitted:
-                notify_ready()
-                admitted = True
-            notify_watchdog()
-            if gateway:
-                check_events(links, selected, INTERVAL, gateway=gateway_links)
-            else:
-                check_events(links, selected, INTERVAL)
+    admitted = False
+    try:
+        with socket.socket(socket.AF_NETLINK, socket.SOCK_RAW, socket.NETLINK_ROUTE) as links:
+            links.bind((0, _RTMGRP_LINK))
+            unit = GATEWAY_UNIT if gateway else EDGE_UNIT
+            gateway_links = settle_gateway(ticket, links) if gateway else None
+            selected = gateway_links.selected() if gateway_links is not None else resolve_indexes(ticket)
+            epoch = str(uuid.uuid4()) if gateway else None
+            last_positive = None
+            while True:
+                if inspect_grant_marker(unit) != ticket.marker:
+                    raise WatchRefused("observation_watch_unavailable")
+                if gateway:
+                    if resolve_gateway(ticket) != gateway_links:
+                        raise WatchRefused("observation_identity_changed")
+                    check_events(links, selected, 0, gateway=gateway_links)
+                else:
+                    if resolve_indexes(ticket) != selected:
+                        raise WatchRefused("observation_identity_changed")
+                    check_events(links, selected, 0)
+                if gateway and not admitted:
+                    _publish_gateway_source(gateway_links.bridge, epoch)
+                    check_events(links, selected, 0, gateway=gateway_links)
+                last_positive = _renew(path, boot_id, ticket, process_ticks, witness_fd,
+                                       last_positive, gateway=gateway, epoch=epoch)
+                if not admitted:
+                    notify_ready()
+                    admitted = True
+                notify_watchdog()
+                if gateway:
+                    check_events(links, selected, INTERVAL, gateway=gateway_links)
+                else:
+                    check_events(links, selected, INTERVAL)
+    except Exception as exc:
+        if not gateway:
+            raise
+        phase = "after_ready" if admitted else "before_ready"
+        if isinstance(exc, WatchRefused):
+            exc.phase = phase
+            raise
+        failure = WatchRefused("observation_watch_unavailable", detail="watch_failure")
+        failure.phase = phase
+        raise failure from exc
 
 
 def _main(argv, *, gateway: bool) -> int:
@@ -400,7 +416,22 @@ def _main(argv, *, gateway: bool) -> int:
                      gateway=gateway)
         except Exception:  # the old READY expires and also requires a live process
             pass
-        print(f"Observation withdrawn: {reason}", file=sys.stderr, flush=True)
+        # Only after handoff cleanup and negative publication. The journal
+        # timestamp marks detection, never the exact beginning of lost data.
+        suffix = ""
+        if gateway:
+            phase = getattr(exc, "phase", None)
+            detail = getattr(exc, "detail", None)
+            if phase not in ("before_ready", "after_ready"):
+                phase = "unknown"
+            if detail not in ("event_gap", "link_removed", "link_flags", "wan_carrier_lost",
+                              "topology_change", "watch_failure"):
+                detail = "unclassified"
+            suffix = f" phase={phase} detail={detail}"
+        try:
+            print(f"Observation withdrawn: {reason}{suffix}", file=sys.stderr, flush=True)
+        except (OSError, ValueError):
+            pass
         return 1
 
 
