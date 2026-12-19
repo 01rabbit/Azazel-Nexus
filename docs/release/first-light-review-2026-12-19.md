@@ -51,15 +51,15 @@ The later endurance report stays outside the tested tree. The OS baseline
 is proposed. Edge #676 is separate and is not in the pinned artifact.
 
 - [Candidate verification](https://github.com/01rabbit/Azazel-Nexus/issues/651#issuecomment-7859452313)
-  reported 15,400 passes, 233 skips and no failures, 79 preflight checks and
+  reported 15,400 passes, 233 skips and no failures, 79 independent probes of preflight behavior and
   72 browser captures. These results follow the earlier environment diagnosis.
 - [Four-hour UI run](https://github.com/01rabbit/Azazel-Nexus/issues/651#issuecomment-7862609269)
   recorded 2,869 polls over 14,401 s, with a maximum gap of 5.19 s.
   No page error or crash occurred. Heap telemetry lacked sufficient precision.
 - [State review](https://github.com/01rabbit/Azazel-Nexus/issues/651#issuecomment-7860768761)
-  covered three code revisions and three sets of fixtures. All nine combinations
-  passed on rerun with 2,128 passes and 41 skips each. One initial failure did
-  not recur. Retain a separately protected audit head and sequence before each
+  covered three code revisions and three sets of fixtures. Six combinations passed initially. The three using
+  8da8568d fixtures passed on rerun. Each reported 2,128 passes and 41 skips.
+  One initial failure did not recur. Retain a separately protected audit head and sequence before each
   restart and verify that prefix after recovery. Full hardware recovery,
   ownership, power-loss behavior and encrypted state remain unverified.
 
