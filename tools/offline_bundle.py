@@ -783,6 +783,15 @@ def _json_nesting(text: str) -> int:
     return deepest
 
 
+def _unique_manifest_fields(pairs):
+    fields = {}
+    for key, value in pairs:
+        if key in fields:
+            raise BundleRefused("duplicate manifest field")
+        fields[key] = value
+    return fields
+
+
 def load_manifest(data: bytes, limits: Limits = DEFAULT_LIMITS) -> dict:
     if len(data) > limits.max_manifest_bytes:
         raise BundleRefused("the manifest is larger than its cap")
@@ -790,7 +799,7 @@ def load_manifest(data: bytes, limits: Limits = DEFAULT_LIMITS) -> dict:
         text = data.decode("utf-8")
         if _json_nesting(text) > MANIFEST_MAX_NESTING:
             raise BundleRefused(f"the manifest nests deeper than {MANIFEST_MAX_NESTING}")
-        document = json.loads(text)
+        document = json.loads(text, object_pairs_hook=_unique_manifest_fields)
     except BundleRefused:
         raise
     except (UnicodeDecodeError, ValueError, RecursionError) as exc:

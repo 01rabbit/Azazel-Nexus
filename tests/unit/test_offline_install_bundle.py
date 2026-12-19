@@ -2125,3 +2125,14 @@ def test_release_consistency_uses_real_bundle_and_separate_evidence(
             review.check_document(changed, commit)
     archive.write_bytes(archive.read_bytes() + b"x")
     assert review.main(argv) == 2
+
+
+@pytest.mark.parametrize("raw", [
+    b'{"schema":"first","schema":"last"}',
+    b'{"repository_identity":{"worktree_state":"dirty","worktree_state":"clean"}}',
+    b'{"repository_identity":{"commit":"a","\\u0063ommit":"b"}}',
+    b'{"artifacts":[{"sha256":"x","sha256":"x"}]}',
+])
+def test_duplicate_manifest_fields_rejected_at_every_depth(raw):
+    with pytest.raises(BundleRefused, match="duplicate manifest field"):
+        offline_bundle.load_manifest(raw)
