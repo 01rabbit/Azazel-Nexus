@@ -2082,3 +2082,46 @@ def test_only_a_clean_tree_hands_its_commit_to_the_installer():
     assert installer_build_commit({"repository_identity": {
         "commit": "C" * 40, "worktree_state": "clean"}}) == {}
     assert installer_build_commit({"repository_identity": {"commit": commit}}) == {}
+
+
+def test_release_consistency_uses_real_bundle_and_separate_evidence(
+        tmp_path, monkeypatch, empty_third_party_lock, capsys):
+    import hashlib
+    from tools import release_consistency as review
+
+    root = _repo(tmp_path / "repo")
+    commit = repository_identity(root)["commit"]
+    wheels = _wheelhouse(tmp_path / "wheels", commit)
+    edge = _edge_package(tmp_path / "edge")
+    _pin_edge(monkeypatch, edge)
+    archive = tmp_path / "alpha.tar.gz"
+    document = build_install_bundle(root, archive, wheelhouse=wheels,
+                                    edge_package=edge, edge_source="test fixture")
+    statement = tmp_path / "statement"
+    digest = hashlib.sha256(archive.read_bytes()).hexdigest()
+    data = (f"purpose: azazel-nexus-release-bundle/v1\nproduct: azazel-nexus\n"
+            f"version: 0.10.0a1\ntag: v0.10.0-alpha.1\ncommit: {commit}\n"
+            f"artifact: alpha.tar.gz\nsha256: {digest}\n").encode()
+    statement.write_bytes(data)
+    argv = ["--bundle", str(archive), "--statement", str(statement),
+            "--candidate", commit, "--installed", commit, "--soak", commit, "--tag-target", commit]
+    assert review.main(argv) == 0
+    assert "CONSISTENT ONLY" in capsys.readouterr().out
+    for index in (5, 7, 9, 11):
+        changed = argv.copy()
+        changed[index] = "f" * 40
+        assert review.main(changed) == 2
+    for bad in (data[:-1], data.replace(b"0.10.0a1", b"0.10.0a2"),
+                data.replace(b"alpha.tar.gz", b"other"), data.replace(b"\n", b"\r\n"),
+                data + b"private-marker", b"x" * 2048):
+        statement.write_bytes(bad)
+        assert review.main(argv) == 2
+    assert "private-marker" not in capsys.readouterr().err
+    statement.write_bytes(data)
+    for field, value in (("worktree_state", "dirty"), ("commit", "e" * 40)):
+        changed = copy.deepcopy(document)
+        changed["repository_identity"][field] = value
+        with pytest.raises(ValueError):
+            review.check_document(changed, commit)
+    archive.write_bytes(archive.read_bytes() + b"x")
+    assert review.main(argv) == 2
