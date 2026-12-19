@@ -8,6 +8,12 @@ Conflicts=shutdown.target
 
 [Service]
 Type=oneshot
+User=azazel-os-hold
+Group=azazel-os-hold
+AmbientCapabilities=CAP_NET_ADMIN
+ProtectControlGroups=yes
+ProtectKernelTunables=yes
+RestrictSUIDSGID=yes
 RemainAfterExit=yes
 ExecStart=/usr/sbin/nft -f /etc/azazel-os-guard/hold.nft
 NoNewPrivileges=yes

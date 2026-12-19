@@ -7,6 +7,11 @@ given to Nexus, Edge or the UI. Use disposable isolated network namespaces.
 
 The proposed OS package maps packaging/review/os-guard/hold.nft to
 /etc/azazel-os-guard/hold.nft and the oneshot to the OS system unit directory.
+Provision azazel-os-hold as a locked dedicated local system user and group
+without login or supplementary groups before boot. Keep the directory and
+hold.nft root-owned and non-writable by the service, readable by its group.
+Never fall back to root. The oneshot receives CAP_NET_ADMIN only for nft.
+Do not place the dependency drop-in on nftables.service itself.
 Enable it under sysinit.target in a disposable image. Its only operation is a
 single exclusive creation transaction for both local TCP guards. Never flush
 the ruleset on stop. Order after the distro firewall. Avoid services that
@@ -53,3 +58,10 @@ of the OS, wall and boot deadlines. Missing or incompatible evidence blocks
 renewal. Snapshots are not an atomic kernel/ledger lock. A trusted interlock
 with Edge teardown and an independent authority are still required before
 activation. No persistent daemon or untrusted request interface is provided.
+
+## Pinned scope
+
+The pinned Edge build admits only IPv4 flow redirects. Reject IPv6 Web
+approvals until a separately reviewed Edge build supports them. Both
+firewall tables retain IPv6 management protection. Synthetic dual-stack
+renderer results do not establish IPv6 Edge support.

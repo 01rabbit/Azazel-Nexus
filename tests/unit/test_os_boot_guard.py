@@ -96,3 +96,21 @@ def test_duplicate_or_missing_proof():
         check(policy, ledger, live)
     with pytest.raises(Unsafe):
         edge._unique([("status", "released"), ("status", "active")])
+
+
+def test_boot_identity_is_dedicated_and_unprivileged():
+    unit = (ROOT / "azazel-os-hold.service").read_text().splitlines()
+    for field in ("User", "Group"):
+        assert [row for row in unit if row.startswith(field + "=")] == [
+            field + "=azazel-os-hold"]
+    for field in ("AmbientCapabilities", "CapabilityBoundingSet"):
+        assert [row for row in unit if row.startswith(field + "=")] == [
+            field + "=CAP_NET_ADMIN"]
+
+
+def test_pinned_edge_cannot_authorize_ipv6():
+    policy, ledger, live = fixture()
+    flow = Flow("wan0", "2001:db8::2", "2001:db8::1", 80, "2001:db8::1")
+    approval = replace(policy.approvals[0], flow=flow)
+    with pytest.raises(Unsafe, match="IPv6"):
+        check(replace(policy, approvals=(approval,)), ledger, live)

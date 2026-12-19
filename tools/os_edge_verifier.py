@@ -112,6 +112,8 @@ def verify(evidence, ledger, live, boot, now, wall):
         if type(approval) is not Approval or type(approval.flow) is not Flow:
             raise Unsafe("bad scope")
         flow = approval.flow
+        if any(":" in value for value in (flow.source, flow.original, flow.local)):
+            raise Unsafe("pinned Edge does not admit IPv6 redirects")
         tasks = [t for t in ledger["tasks"] if t["task_id"] == approval.task_id]
         if len(tasks) != 1:
             raise Unsafe("missing or duplicate ownership")
