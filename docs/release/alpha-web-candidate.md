@@ -26,10 +26,9 @@ here. If using this snapshot, do not apply its component patches twice.
   actions. Review the [boundary expectations](../management-boundary-review.md)
   and protected management sessions. No persistent OS policy is installed
   here. Explicitly reconcile prior leases and verify rollback.
-- Edge 0.2.3 remains pinned. Edge PR 676 is separate, is not bundled and
-  cannot be credited as a control. Require effective protection against
-  both throttling and redirection, including missing policy and default
-  modes. A different Edge artifact requires a separately reviewed pin.
+- The candidate gateway x86_64 pin now targets Edge 0.2.3 from #676.
+  See [handoff verification](gateway-handoff.md). Neither the version alone
+  nor this proposed pin establishes deployment or effective enforcement.
 - Resolve the installed policy mismatch and qualify persistent state in
   both directions. No silent exception to the R3 stop. Keep audit, grants
   and monotonic state forward-only. Resolve the observation interruption
