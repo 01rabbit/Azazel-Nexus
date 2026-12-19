@@ -1466,7 +1466,8 @@ def _gateway_context(raw: dict) -> str:
     if reason == "observation_identity_changed":
         return ("Link loss or a configuration change is possible. Check links and hardware. "
                 "Do not change roles based on this status alone. "
-                "Follow the approved recovery procedure. AP usability: unverified.")
+                "Follow the approved recovery procedure. AP usability: unverified. "
+                "Link recovery cannot resume observation during this boot.")
     if reason == "unique_signed_observation_match":
         return "Observation readiness does not verify AP usability."
     # Keep unavailable and uncommissioned output compatible.
