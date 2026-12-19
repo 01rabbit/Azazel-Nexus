@@ -164,6 +164,11 @@ def test_staging_rejects_service_dropins(tmp_path):
     target.parent.mkdir()
     target.write_bytes(template.read_bytes())
     check_dropins(tmp_path, expected)
+    override = target.with_name("zz-override.conf")
+    override.write_text("[Socket]\nBindToDevice=\n")
+    with pytest.raises(session.Unsafe):
+        check_dropins(tmp_path, expected)
+    override.unlink()
     wrong = tmp_path / "ssh.service.d" / template.name
     wrong.parent.mkdir()
     wrong.write_bytes(template.read_bytes())

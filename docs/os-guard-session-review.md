@@ -75,7 +75,9 @@ Static systemd verification cannot substitute for the guest boots.
 
 Before activation run check_dropins on the staged unit directory with the
 complete approved tuple of socket unit names. Keep the filename
-protected-socket.conf. Check effective merged units separately for overrides,
+protected-socket.conf as the only entry in each reviewed socket drop-in directory.
+The socket template already requires the hold service. Do not duplicate
+require-hold.conf there. Check effective merged units separately for overrides,
 then verify every inherited descriptor. The staged check alone cannot
 prove runtime coverage. A br0-bound socket also rejects loopback. Require a
 tested physical console or getty. Localhost SSH is not a recovery mechanism.

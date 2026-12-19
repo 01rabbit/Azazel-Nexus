@@ -35,5 +35,6 @@ def check_dropins(unit_dir, expected):
         raise Unsafe("missing or misplaced management drop-in")
     for path in required:
         if (path.parent.is_symlink() or path.is_symlink() or not path.is_file()
+                or set(path.parent.iterdir()) != {path}
                 or path.read_bytes() != template):
             raise Unsafe("untrusted management drop-in")
