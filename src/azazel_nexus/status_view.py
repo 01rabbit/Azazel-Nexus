@@ -1455,6 +1455,24 @@ def build(
 # from the terminal half, which holds them whole (the view may withhold one).
 
 
+def _gateway_context(raw: dict) -> str:
+    """A snapshot cannot identify the first event or establish AP health."""
+    from .observation_status import read_public_section
+
+    reading = read_public_section(raw)
+    if not reading:
+        return ""
+    reason = reading["reason_code"]
+    if reason == "observation_identity_changed":
+        return ("Link loss or a configuration change is possible. Check links and hardware. "
+                "Do not change roles based on this status alone. "
+                "Follow the approved recovery procedure. AP usability: unverified.")
+    if reason == "unique_signed_observation_match":
+        return "Observation readiness does not verify AP usability."
+    # Keep unavailable and uncommissioned output compatible.
+    return ""
+
+
 def render_text(status: StatusView, out: TextIO) -> None:
     """The `status` screen, from the read model and its terminal half."""
 
@@ -1481,6 +1499,8 @@ def render_text(status: StatusView, out: TextIO) -> None:
         observation = s.get(key)
         if observation is not None:
             print(f"{label}: {observation['status']} ({observation['reason_code']})", file=out)
+            if key == "gateway_observation" and (context := _gateway_context(observation)):
+                print(f"    {context}", file=out)
             if observation.get("protected_ethernet") == "none_signed":
                 print("    protected Ethernet: none (signed)", file=out)
     from .operator_snapshots import GATEWAY_OBSERVED_UNITS

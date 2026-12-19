@@ -694,8 +694,11 @@ button.smap-group { display: flex; flex-direction: column; align-items: flex-sta
   .aw-row { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .field-grid { grid-template-columns: minmax(0, 1fr); }
   .smap { grid-template-columns: minmax(0, 1fr); }
-  .smap .cop-link { height: 2.2rem; border-top: 0; border-left: 3px dashed var(--control); margin-left: 50%; }
-  .smap .cop-link.is-observed { border-left-style: solid; border-left-color: var(--data); }
+  .viewbar, .viewbar .segctl { max-width: 100%; min-width: 0; }
+  .viewbar .segctl { flex-wrap: wrap; }
+  .viewbar .segctl button { flex: 1 0 auto; }
+  .smap .cop-link { background: none; width: auto; height: 2.2rem; border-top: 0; border-left: 3px dashed var(--control); margin-left: 50%; }
+  .smap .cop-link.is-observed { background: none; border-left-style: solid; border-left-color: var(--data); }
   .smap .cop-cap { top: 50%; left: .75rem; transform: translateY(-50%); text-align: left; }
 }
 /* The field view reads in words: the machine code beside a state word is the analyst's. */
@@ -1065,3 +1068,11 @@ table.kv th { color: var(--muted); font-size: .8rem; font-weight: 700; }
 .mio-order { font-family: var(--mono); font-weight: 700; }
 .mio-dirty { margin: 0; color: var(--fg); }
 @media (max-width: 40rem) { .mio-model { grid-template-columns: 2rem minmax(0, 1fr); } }
+
+@media (max-width: 27rem) {
+  .headline { flex-wrap: wrap; }
+  .unk-chip { flex: 0 1 auto; max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
+  .aw-row { grid-template-columns: minmax(0, 1fr); }
+  .aw-head { flex-wrap: wrap; }
+  .aw-head .tchip { max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
+}
