@@ -1,0 +1,5 @@
+[Unit]
+Description=Isolated policy first boot
+AllowIsolate=yes
+Wants=guard-case.service
+After=guard-case.service

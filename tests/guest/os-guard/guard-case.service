@@ -1,7 +1,7 @@
 [Unit]
 Description=Check first boot policy
-Wants=guard-probe.service
-After=guard-probe.service azazel-os-hold.service
+Wants=guard-ui.socket guard-probe.service
+After=guard-ui.socket guard-probe.service azazel-os-hold.service
 [Service]
 Type=oneshot
 StandardOutput=journal+console
