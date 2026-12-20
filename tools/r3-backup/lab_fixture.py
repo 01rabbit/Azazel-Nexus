@@ -12,8 +12,12 @@ sock = "var/lib/azazel/run/sample.sock"
 link = "opt/azazel-nexus/venv/python"
 plan = {"R": (list(t.ROOTS["R"]), {link: "/usr/bin/python3"}, []),
         "S": (list(t.ROOTS["S"]), {}, [sock]), "offline": (["delivery"], {}, [])}
-expected = (base / "expected").read_text().strip()
+import lab_media
 mode = sys.argv[1]
+if mode != "seed":
+    expected = lab_media.stage(mode, t.validate(plan))
+if mode in ("reserve", "preformat", "enroll"):
+    sys.exit(0)
 
 
 def refuse(fn, reason):

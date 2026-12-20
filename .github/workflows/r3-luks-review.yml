@@ -57,6 +57,7 @@ jobs:
           identity=$(stat -c '%d:%i' disk)
           test "$(stat -c '%h:%u:%a' disk)" = 1:0:600
           test "$(stat -c %b disk)" -ge 8388608
+          /usr/bin/python3 -B "$tools/lab_fixture.py" reserve
           echo checked
           attach() {
             loop=$(losetup --find --show "$@" "$work/disk")
@@ -75,17 +76,18 @@ jobs:
           }
           attach
           test "$(blockdev --getro "$loop")" = 0
+          /usr/bin/python3 -B "$tools/lab_fixture.py" preformat
           cryptsetup luksFormat --type luks2 --batch-mode --key-file keys/random "$loop"
           cryptsetup isLuks --type luks2 "$loop"
           cryptsetup open --key-file keys/random "$loop" "$name"
           opened=1
-          cat "/sys/class/block/$(basename "$(readlink -f "$dev")")/dm/uuid" >expected
           mkfs.ext4 -q "$dev"
           mount -o nodev,nosuid,noexec "$dev" volume
           chmod 0700 volume
-          python3 -B "$tools/lab_fixture.py" seed
+          /usr/bin/python3 -B "$tools/lab_fixture.py" enroll
+          /usr/bin/python3 -B "$tools/lab_fixture.py" seed
           for d in etc/azazel/commissioning var/lib/azazel/secrets; do mount --bind "source/$d" "source/$d"; done
-          python3 -B "$tools/lab_fixture.py" capture
+          /usr/bin/python3 -B "$tools/lab_fixture.py" capture
           sync -f volume
           test ! -e source/opt/sample/bad
           close_all
@@ -100,7 +102,7 @@ jobs:
           }
           reopen
           if touch volume/must-not-write 2>/dev/null; then exit 1; fi
-          python3 -B "$tools/lab_fixture.py" restore good
+          /usr/bin/python3 -B "$tools/lab_fixture.py" restore good
           close_all
           umount stage
           mount -t tmpfs -o size=256M,mode=0700,noswap,nodev,noexec,nosuid tmpfs stage
@@ -111,7 +113,7 @@ jobs:
           printf X >> volume/capture/S.tar
           close_all
           reopen
-          python3 -B "$tools/lab_fixture.py" restore bad
+          /usr/bin/python3 -B "$tools/lab_fixture.py" restore bad
           close_all
           umount stage keys
           echo "LUKS2 rehearsal complete"
