@@ -1,4 +1,6 @@
 """C prime review gates. No mutation, credential or activation capability."""
+import hashlib
+
 from azazel_nexus.edge_issuer import decode_floor
 from azazel_r3_backup_review import require
 from recovery_points import review_points
@@ -16,7 +18,9 @@ def review_boundary(evidence, readers, expected_units, web_bytes):
     """Consume independently collected records, never infer truth from absent units."""
     require(type(evidence) is dict and set(evidence) == GUARDS
             and all(v is True for v in evidence.values()), "containment")
-    require(type(web_bytes) is bytes and web_bytes and type(readers) is dict
+    require(type(web_bytes) is bytes and hashlib.sha256(web_bytes).hexdigest() ==
+            "bb5e36803633f6d5690d0d2e650c0bdf3ce48a5ba55205b811909cf591759781"
+            and type(readers) is dict
             and expected_units and set(readers) == set(expected_units)
             and set(readers) <= {"azazel-edge-core.service", "azazel-edge-gateway.service"},
             "unknown or external enforcer")
