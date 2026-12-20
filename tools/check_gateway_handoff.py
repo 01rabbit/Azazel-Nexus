@@ -8,8 +8,8 @@ from tools import offline_bundle
 
 
 STEM = "azazel-edge-core-0.2.4-x86_64"
-SOURCE = "bb6eebcf1e9e0485d9bc39f53ad4b9cc680fa3e6"
-WRAPPER = "84ede257e37bb0bfe095f35a4b048f1c1b3ab12a15741baadca7fcb733a66dd9"
+SOURCE = "b0a7346a8e5696b446107173dc96df9a5812deef"
+WRAPPER = "ebc48e6734cb760cc30cb7a2f57ff9031ccf6d905614ee63e2ffba3c53cfc537"
 MANIFEST = "047007b78501ae59001e9a0224228aa1d4cf4b882898a6f78f0c20f3e922cf8d"
 PAYLOAD = "4e55280ba36df0eeeab757f279f33beeafd6f75e7f21673ba0e46978fd28a3c6"
 

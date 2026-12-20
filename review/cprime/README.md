@@ -2,7 +2,7 @@
 
 C (99b6e81cebf7b3898cc3aef6d95cf9817de42bee) and its signed R2 bundle remain historical evidence.
 Do not transfer signatures, operational approval, runtime, R4 or R5 results to this revision.
-The Edge source is 01rabbit/Azazel-Edge@bb6eebcf1e9e0485d9bc39f53ad4b9cc680fa3e6. Use the **gateway** capability
+The Edge source is 01rabbit/Azazel-Edge@b0a7346a8e5696b446107173dc96df9a5812deef. Use the **gateway** capability
 build, with all three hashes in tools/check_gateway_handoff.py and the x86_64 pin.
 ARM gateway packaging remains disabled without its own reviewed payload digest. No key from
 the review container is trusted or exported. No production signature is included.

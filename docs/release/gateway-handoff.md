@@ -1,12 +1,12 @@
 # x86_64 gateway handoff for R2
 
-Review candidate 01rabbit/Azazel-Edge bb6eebcf1e9e0485d9bc39f53ad4b9cc680fa3e6 (#677).
+Review candidate 01rabbit/Azazel-Edge b0a7346a8e5696b446107173dc96df9a5812deef (#677).
 Use only this 0.2.4 source for C′. Earlier unsigned review builds
-27a2bedf and 01b55f3e are superseded. Never sign, deploy or reuse them.
+27a2bedf, 01b55f3e and bb6eebcf are superseded. Never sign, deploy or reuse them.
 No historical 0.2.3 signature authenticates this handoff. A change to
 the source commit requires a fresh provenance and wrapper check.
 
-[Review build](https://github.com/01rabbit/Azazel-Edge/actions/runs/50609858585)
+[Review build](https://github.com/01rabbit/Azazel-Edge/actions/runs/50612464023)
 used rust@sha256:09027f873d45b8ecd1dc86f1fa13b7a62b875c961f017a0e331267b350430137,
 rustc and cargo 1.99.1 and Python 3.13.5. Repeat from a clean checkout
 using the documented Edge release-out procedure for gateway observation.
@@ -14,7 +14,7 @@ Require the same digests and NOTICE source commit. Stop on any difference.
 
 | SHA-256 target | Expected digest |
 |---|---|
-| .release.tar.gz | `84ede257e37bb0bfe095f35a4b048f1c1b3ab12a15741baadca7fcb733a66dd9` |
+| .release.tar.gz | `ebc48e6734cb760cc30cb7a2f57ff9031ccf6d905614ee63e2ffba3c53cfc537` |
 | .manifest.json | `047007b78501ae59001e9a0224228aa1d4cf4b882898a6f78f0c20f3e922cf8d` |
 | .tar.gz | `4e55280ba36df0eeeab757f279f33beeafd6f75e7f21673ba0e46978fd28a3c6` |
 
