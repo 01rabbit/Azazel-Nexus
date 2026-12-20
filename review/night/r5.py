@@ -34,7 +34,7 @@ class Tally:
 
 
 def tally(spans):
-    """Return accounting facts only. No automatic release decision."""
+    """Return conservative accounting facts only. No automatic release decision."""
     seen = set()
     previous = None
     total = 0
@@ -66,7 +66,7 @@ def tally(spans):
             raise ValueError("coverage")
         if s.wifi_fault is not False:
             raise ValueError("review #644")
-        total += s.elapsed
+        total += min(s.elapsed, wall)
         previous = s
         seen.add(s.boot)
     if not seen:

@@ -21,6 +21,12 @@ class R5(unittest.TestCase):
         self.assertTrue(done.renewal_complete)
         self.assertEqual(done.excluded_gap_seconds, 9899)
 
+    def test_conservative_clock_credit(self):
+        slow_wall = replace(A, end=60095, elapsed=60000)
+        fast_elapsed = replace(A, end=60100, elapsed=60005)
+        self.assertEqual(tally([slow_wall]).credited_seconds, 59995)
+        self.assertEqual(tally([fast_elapsed]).credited_seconds, 60000)
+
     def test_anomalies(self):
         changes = (
             dict(commit="old"), dict(boot="a"), dict(first_seq=9),

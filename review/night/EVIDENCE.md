@@ -93,3 +93,23 @@ and tag-target only as a structural pre-sign rehearsal—those placeholder equal
 values are not operational proof. A statement for C, an old signature, any digest
 difference, unexpected file, nonregular file or extra output stops signing.
 Record only redacted hashes and verdicts in #651; never post paths, keys or raw logs.
+
+
+## Independent-review amendments
+
+- `monotonic_clock` means CLOCK_MONOTONIC sampled inside one named boot only.
+  It is compared only when two checkpoints have the same nonempty boot identifier.
+  Persistent `time_floor`, approval/security counters and audit sequence remain
+  nondecreasing across boots.
+- The exact old Edge tuple is not inferred by CI. `approved_old_edge` must come
+  from a separately collected, owner-approved pre-migration inventory. The review
+  refuses an unapproved or malformed 0.2.3 tuple. Until the pilot inventory is
+  collected, the operational R3 gate remains pending.
+- R4 carries the evidence hash at Edge alert, intake, explanation, status, UI,
+  audit and M.I.O.; every value must be identical.
+- R5 credits `min(monotonic elapsed, wall span)` after the tolerance check, so
+  clock disagreement can never add credited time.
+- The GitHub Release body is a publication blocker: it must tell third-party
+  verifiers to compare the signed statement's full `commit:` value with C′
+  `b19461f732a33b5f9f16a27adf6128be12ab25f2`, not merely verify the Ed25519
+  signature. The historical C statement/signature pair must never be distributed.
