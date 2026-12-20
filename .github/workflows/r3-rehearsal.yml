@@ -1,0 +1,43 @@
+name: R3 isolated rehearsal
+on:
+  push:
+    branches: ['review/r3-edge-web-99b6e81c']
+permissions:
+  actions: read
+  contents: read
+jobs:
+  rehearsal:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: 99b6e81cebf7b3898cc3aef6d95cf9817de42bee
+          path: frozen
+          persist-credentials: false
+      - name: Prepare pinned R2 input without executing the payload
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$(git -C frozen rev-parse HEAD)" = 99b6e81cebf7b3898cc3aef6d95cf9817de42bee
+          gh api repos/01rabbit/Azazel-Nexus/actions/artifacts/17352835935/zip > input.zip
+          echo '836c26ea2646868a4ada78189ab8a9354349f0c3f7dad3b7c3aeedef5e03ccc3  input.zip' | sha256sum -c -
+          unzip -p input.zip azazel-nexus-0.10.0a1-debian13-x86_64.tar.gz > bundle.tgz
+          echo '5974c2af2391914406e60866ccc9853157ad686249d6d8a08918b649b5905374  bundle.tgz' | sha256sum -c -
+      - name: Prepare disposable test image
+        run: |
+          docker build -t rehearsal - <<'EOF'
+          FROM debian:trixie-slim@sha256:353279db7fe205451ab3aaf24621c31ce51c344b72fc8a1e9e8003dc03833747
+          RUN apt-get update && apt-get install -y --no-install-recommends python3 openssl
+          EOF
+      - name: Test with no NIC, capabilities, host writes or credentials
+        run: |
+          docker run --rm --network none --read-only --cap-drop ALL --security-opt no-new-privileges \
+            --tmpfs /tmp:rw,noexec,nosuid,nodev,size=192m --pids-limit 64 --memory 512m \
+            -v "$PWD/frozen:/c:ro" -v "$PWD/bundle.tgz:/bundle.tgz:ro" \
+            -v "$PWD/review/r3/test_migration.py:/test.py:ro" \
+            -e PYTHONPATH=/c/src:/c:/c/runtime/src rehearsal python3 -B /test.py -v
