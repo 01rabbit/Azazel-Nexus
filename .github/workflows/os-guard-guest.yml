@@ -1,0 +1,19 @@
+name: Isolated OS guard first boot
+on:
+  pull_request:
+    paths:
+      - 'packaging/review/os-guard/**'
+      - 'tests/guest/os-guard/**'
+      - '.github/workflows/os-guard-guest.yml'
+permissions:
+  contents: read
+jobs:
+  boot:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Build disposable Debian image and boot each case once
+        run: bash tests/guest/os-guard/boot.sh
