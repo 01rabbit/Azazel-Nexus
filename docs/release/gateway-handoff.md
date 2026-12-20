@@ -3,7 +3,7 @@
 Review candidate 01rabbit/Azazel-Edge bb6eebcf1e9e0485d9bc39f53ad4b9cc680fa3e6 (#677).
 Use only this 0.2.4 source for C′. Earlier unsigned review builds
 27a2bedf and 01b55f3e are superseded. Never sign, deploy or reuse them.
-No historical CF-20 signature authenticates this handoff. A change to
+No historical 0.2.3 signature authenticates this handoff. A change to
 the source commit requires a fresh provenance and wrapper check.
 
 [Review build](https://github.com/01rabbit/Azazel-Edge/actions/runs/50609858585)

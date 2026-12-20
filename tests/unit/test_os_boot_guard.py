@@ -42,7 +42,11 @@ def test_boot_files_match_verified_renderer():
     assert (ROOT / "hold.nft").read_text() == mirrored(f"create table {PRIMARY}\n" + hold)
     unit = (ROOT / "azazel-os-hold.service").read_text()
     assert "Before=network-pre.target" in unit and "ExecStop" not in unit
-    assert "Requires=azazel-os-hold.service" in (ROOT / "require-hold.conf").read_text()
+    assert "Type=notify" in unit and "WatchdogSec=" in unit
+    for drop_in in ("require-hold.conf", "protected-socket.conf"):
+        lines = (ROOT / drop_in).read_text().splitlines()
+        assert "BindsTo=azazel-os-hold.service" in lines
+        assert "After=azazel-os-hold.service" in lines
 
 
 def test_atomic_batch_and_two_readbacks(monkeypatch):

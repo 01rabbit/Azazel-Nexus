@@ -109,7 +109,7 @@ For the x86_64 C′ gateway use the [0.2.4 handoff](../release/gateway-handoff.m
 Only the reviewed release wrapper, manifest and payload from that record
 are eligible. Stop until an owner-authorized 0.2.4 manifest signature exists
 and authenticates the exact reviewed bytes. Place it in the extracted
-edge-slot directory. Historical CF-20 signatures are ineligible.
+edge-slot directory. Historical 0.2.3 signatures are ineligible.
 The 0.2.0 candidate (producer `01bd24e6a64287efe76e2fe10723243efd422e65`,
 payload `79dd1eb07ec71ad1f731cad62f33209e66bc235ae50666ae1b3c8bedc4e8189c`),
 the 0.2.1 candidate (producer `96b4d8c9bc919aed9f048b5c5d0266c6b4625e0e`,
