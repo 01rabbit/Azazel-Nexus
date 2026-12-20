@@ -14,6 +14,7 @@ ui=$(stamp guard-ui.socket ActiveEnterTimestampMonotonic)
 case "$(cat /proc/cmdline)" in
   *guardtest=normal*)
     systemctl is-active azazel-os-hold.service
+    python3 -IB /opt/os_guard_image.py --verify-live
     systemctl is-active guard-probe.service
     systemctl is-active guard-ui.socket
     systemctl is-active guard-ssh.socket
@@ -36,6 +37,23 @@ case "$(cat /proc/cmdline)" in
     done
     set +x
     /bin/sh /opt/ssh-test.sh
+    # This guest has no external NIC. Check loss detection and stop bindings.
+    echo OS-GUARD-ACTIVE-BEFORE-LOSS
+    nft flush ruleset
+    for i in $(seq 1 150); do
+      systemctl is-failed --quiet azazel-os-hold.service && ! systemctl is-active --quiet ssh.socket guard-ui.socket guard-ssh.socket && break
+      sleep .1
+    done
+    systemctl is-failed azazel-os-hold.service
+    for u in ssh.socket guard-ui.socket guard-ssh.socket; do
+      test "$(stamp "$u" ActiveState)" = inactive
+    done
+    nft list table inet azazel_management_static >/dev/null
+    echo OS-GUARD-LOSS-DETECTED-DEPENDENTS-INACTIVE
+    systemctl reset-failed azazel-os-hold.service
+    systemctl start azazel-os-hold.service
+    systemctl is-active azazel-os-hold.service
+    nft list table inet azazel_management_boundary >/dev/null
     echo OS-GUARD-PASS-normal ;;
   *guardtest=broken*)
     systemctl is-failed azazel-os-hold.service

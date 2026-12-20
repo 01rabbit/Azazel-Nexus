@@ -28,11 +28,22 @@ peer -M -S /run/check-control -fN "$dest"
 peer -S /run/check-control -O check "$dest"
 test "$(peer -S /run/check-control "$dest" id -un)" = guestcheck
 echo GUEST-SSH-AUTHENTICATED
-nft delete table inet azazel_management_boundary
-nft delete table inet azazel_management_mirror
+nft -f - <<'EOF'
+delete table inet azazel_management_boundary
+delete table inet azazel_management_mirror
+EOF
 peer -S /run/check-control -O check "$dest"
 test "$(peer -S /run/check-control "$dest" id -un)" = guestcheck
 test "$(peer -S none "$dest" id -un)" = guestcheck
 echo GUEST-SSH-EXISTING-AND-FRESH
-nft -f /etc/azazel-os-guard/hold.nft
+for i in $(seq 1 80); do
+    if nft list table inet azazel_management_mirror >/dev/null 2>&1; then break; fi
+    sleep .1
+done
+for table in azazel_management_boundary azazel_management_mirror; do
+    nft -s -n list table inet "$table" >/run/installed
+    unshare -n sh -ec 'nft -f /etc/azazel-os-guard/hold.nft; nft -s -n list table inet "$1"' sh "$table" >/run/reference
+    cmp /run/reference /run/installed
+done
+echo GUEST-LEASE-LOSS-HOLD-RESTORED
 peer -S /run/check-control -O exit "$dest"

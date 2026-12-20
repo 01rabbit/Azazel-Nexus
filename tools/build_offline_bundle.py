@@ -155,6 +155,9 @@ def _inputs(root: Path) -> list[tuple[Path, str]]:
         (root / "runtime" / "MANIFEST.in", "runtime/MANIFEST.in"),
         (root / "runtime" / "src" / "azazel_nexus_runtime" / "_bootstrap_deadline.c",
          "runtime/src/azazel_nexus_runtime/_bootstrap_deadline.c"),
+        *((root / "packaging/review/os-guard" / filename, "packaging/review/os-guard/" + filename)
+          for filename in ("azazel-os-hold.conf", "azazel-os-hold.service", "guard_watch.py", "hold.nft", "static.nft", "nft-owner.conf", "protected-socket.conf", "require-hold.conf")),
+        (root / "packaging" / "os_guard_image.py", "packaging/os_guard_image.py"),
         (root / "packaging" / "install.sh", "packaging/install.sh"),
         (root / "packaging" / "azazel-nexus.preset", "packaging/azazel-nexus.preset"),
         (root / "packaging" / "tmpfiles.d" / "azazel-nexus-bootstrap.conf",

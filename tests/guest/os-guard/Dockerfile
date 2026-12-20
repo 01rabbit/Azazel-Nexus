@@ -1,7 +1,6 @@
 FROM debian:trixie-slim
 RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
-    linux-image-amd64 initramfs-tools systemd-sysv udev iproute2 diffutils nftables kmod && \
-    useradd --system --user-group --no-create-home --shell /usr/sbin/nologin azazel-os-hold && \
+    linux-image-amd64 initramfs-tools systemd-sysv udev iproute2 diffutils nftables kmod python3 && \
     update-initramfs -u -k all && test -f /boot/initrd.img-*
 # Disposable guest only. Never export signing keys or use a host SSH agent.
 RUN DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends openssh-server openssh-client && \

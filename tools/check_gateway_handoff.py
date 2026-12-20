@@ -7,11 +7,11 @@ from pathlib import Path
 from tools import offline_bundle
 
 
-STEM = "azazel-edge-core-0.2.3-x86_64"
-SOURCE = "be990ddcb16518386b8a9db702958d781648a1f7"
-WRAPPER = "d24efe2612230f75af8c745cd7fc75cd88dd160be86905aae3b5ab9dab83ed3c"
-MANIFEST = "16a4484325260dc22da88645f37b30301bcc62d9e9aa94c6c6ce3b77b661581a"
-PAYLOAD = "79a1c7b4bc1cc6c786faead09c5126ca265c5093d61561ef2116b05f649e90c8"
+STEM = "azazel-edge-core-0.2.4-x86_64"
+SOURCE = "b0a7346a8e5696b446107173dc96df9a5812deef"
+WRAPPER = "ebc48e6734cb760cc30cb7a2f57ff9031ccf6d905614ee63e2ffba3c53cfc537"
+MANIFEST = "047007b78501ae59001e9a0224228aa1d4cf4b882898a6f78f0c20f3e922cf8d"
+PAYLOAD = "4e55280ba36df0eeeab757f279f33beeafd6f75e7f21673ba0e46978fd28a3c6"
 
 
 def _match(path: Path, expected: str) -> None:
