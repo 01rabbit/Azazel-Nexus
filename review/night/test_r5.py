@@ -27,7 +27,7 @@ class R5(unittest.TestCase):
             dict(first_seq=5000), dict(start=60000), dict(last_seq=8),
             dict(elapsed=True), dict(planned_renewal=False),
             dict(wifi_fault=True), dict(gateway_ready=1),
-            dict(end=122010), dict(wifi_fault=None),
+            dict(end=122100), dict(wifi_fault=None),
         )
         for change in changes:
             with self.subTest(change=change), self.assertRaises(ValueError):
