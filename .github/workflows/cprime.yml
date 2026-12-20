@@ -11,6 +11,22 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           persist-credentials: false
-      - run: |
-          git grep -lF '0.2.3' -- '*.py' '*.sh' '*.service' '*.toml' | head -90
-          git ls-files | grep -E 'os.guard|os-guard|wan.guard|wan-guard|recovery_points|review_runtime' | head -70
+      - name: Prepare disposable environments
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y nftables
+          docker build -t review - <<'EOF'
+          FROM debian:trixie-slim@sha256:353279db7fe205451ab3aaf24621c31ce51c344b72fc8a1e9e8003dc03833747
+          RUN apt-get update && apt-get install -y python3-pytest python3-yaml openssl git python3-cryptography
+          EOF
+      - name: Disposable veth peers in two private network namespaces
+        run: sudo unshare -n bash tests/guest/os-guard/cprime.sh
+      - name: Offline regression
+        if: always()
+        run: |
+          docker run --rm --network none --read-only --tmpfs /tmp:exec,size=384m --cap-drop ALL -u 65534:65534 \
+            -v "$PWD:/src:ro" -w /src -e HOME=/tmp -e PYTHONDONTWRITEBYTECODE=1 \
+            -e PYTHONPATH=/src:/src/src:/src/runtime/src:/src/tools/r3-backup \
+            review python3 -m pytest -o addopts= -p no:cacheprovider -q --tb=short \
+            tests/unit/test_edge_package.py tests/unit/test_hil_gateway_evidence.py \
+            tests/unit/test_os_guard*.py tools/r3-backup/test_recovery_points.py

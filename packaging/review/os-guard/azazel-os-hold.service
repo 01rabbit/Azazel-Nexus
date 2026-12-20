@@ -15,6 +15,7 @@ ProtectControlGroups=yes
 ProtectKernelTunables=yes
 RestrictSUIDSGID=yes
 RemainAfterExit=yes
+ExecStartPre=/usr/sbin/nft -f /etc/azazel-os-guard/static.nft
 ExecStart=/usr/sbin/nft -f /etc/azazel-os-guard/hold.nft
 NoNewPrivileges=yes
 CapabilityBoundingSet=CAP_NET_ADMIN
