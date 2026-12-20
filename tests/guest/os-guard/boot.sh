@@ -31,6 +31,7 @@ sudo ln -s ../azazel-os-hold.service "$units/sysinit.target.wants/azazel-os-hold
 sudo cp "$root"/boot/vmlinuz-* "$work/kernel"
 sudo cp "$root"/boot/initrd.img-* "$work/initrd"
 sudo chmod 644 "$work/kernel" "$work/initrd"
+sudo install -m644 "$templates/static.nft" "$root/etc/azazel-os-guard/static.nft"
 for mode in normal broken; do
   if [[ $mode == normal ]]; then
     sudo install -m644 "$templates/hold.nft" "$root/etc/azazel-os-guard/hold.nft"

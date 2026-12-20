@@ -10,13 +10,14 @@
       "manifest": "azazel-edge-core-0.2.3-aarch64.manifest.json"
     },
     "x86_64": {
-      "artifact": "azazel-edge-core-0.2.3-x86_64.tar.gz",
+      "version": "0.2.4",
+      "artifact": "azazel-edge-core-0.2.4-x86_64.tar.gz",
       "elf": {
         "class": "ELFCLASS64",
         "data": "ELFDATA2LSB",
         "machine": "EM_X86_64"
       },
-      "manifest": "azazel-edge-core-0.2.3-x86_64.manifest.json"
+      "manifest": "azazel-edge-core-0.2.4-x86_64.manifest.json"
     }
   },
   "consumer_must": [

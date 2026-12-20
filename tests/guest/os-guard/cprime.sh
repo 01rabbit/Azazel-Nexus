@@ -1,7 +1,7 @@
 #!/bin/bash
 # Only in an empty network namespace on an Actions guest.
 set -euo pipefail
-test "$(ls /sys/class/net)" = lo
+test "$(ip -o link show | awk -F': ' '{print $2}')" = lo
 test "$(readlink /proc/self/ns/net)" != "$(readlink /proc/1/ns/net)"
 ip link set lo up
 unshare --net sleep 90 &
