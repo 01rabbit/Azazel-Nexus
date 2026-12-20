@@ -38,6 +38,7 @@ case "$(cat /proc/cmdline)" in
     set +x
     /bin/sh /opt/ssh-test.sh
     # This guest has no external NIC. Check loss detection and stop bindings.
+    echo OS-GUARD-ACTIVE-BEFORE-LOSS
     nft flush ruleset
     for i in $(seq 1 150); do
       systemctl is-failed --quiet azazel-os-hold.service && ! systemctl is-active --quiet ssh.socket guard-ui.socket guard-ssh.socket && break
@@ -48,6 +49,7 @@ case "$(cat /proc/cmdline)" in
       test "$(stamp "$u" ActiveState)" = inactive
     done
     nft list table inet azazel_management_static >/dev/null
+    echo OS-GUARD-LOSS-DETECTED-DEPENDENTS-INACTIVE
     systemctl reset-failed azazel-os-hold.service
     systemctl start azazel-os-hold.service
     systemctl is-active azazel-os-hold.service

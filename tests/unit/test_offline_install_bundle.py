@@ -312,7 +312,7 @@ def test_the_real_source_selection_carries_the_offline_verifier():
     assert "tools/offline_bundle.py" in names
     assert "packaging/install.sh" in names
     assert "packaging/os_guard_image.py" in names
-    for template in ("azazel-os-hold.service", "azazel-os-hold.conf", "hold.nft",
+    for template in ("guard_watch.py", "nft-owner.conf", "azazel-os-hold.service", "azazel-os-hold.conf", "hold.nft",
                      "static.nft", "protected-socket.conf", "require-hold.conf"):
         assert "packaging/review/os-guard/" + template in names
 

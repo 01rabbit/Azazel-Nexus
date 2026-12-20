@@ -54,6 +54,12 @@ def _repo(root: Path) -> Path:
         # An empty third-party lock: the fixture wheelhouses carry no locked wheel.
         "packaging/offline/requirements-x86_64-cp313.lock": b"",
     }
+    # Exercise the same gateway provisioning inputs as a real source checkout.
+    packaging = Path(__file__).resolve().parents[2] / "packaging"
+    files["packaging/os_guard_image.py"] = (packaging / "os_guard_image.py").read_bytes()
+    for member in (packaging / "review/os-guard").iterdir():
+        if member.is_file():
+            files["packaging/review/os-guard/" + member.name] = member.read_bytes()
     for name, contents in files.items():
         path = root / name
         path.parent.mkdir(parents=True, exist_ok=True)
