@@ -58,6 +58,9 @@ elif mode == "capture":
     bad.symlink_to("/etc")
     refuse(run, "link or special")
     bad.unlink()
+    refuse(lambda: t.capture(src, vol, plan, 1000), "budget")
+    refuse(lambda: t.validate(dict(plan, R=(["var/lib/azazel"], {}, []))), "runtime")
+    refuse(lambda: t.validate(dict(plan, offline=(["opt/sample/config"], {}, []))), "overlap")
     trusted = run()
     for k in t.ROLES:
         with tarfile.open(vol / "capture" / (k + ".tar")) as archive:
@@ -66,6 +69,8 @@ elif mode == "capture":
 elif mode == "restore":
     trusted = (base / "trust").read_text()
     refuse(lambda: t.rehearse(vol, dest, "0"*64, plan), "trust")
+    other = dict(plan, offline=(["other"], {}, []))
+    refuse(lambda: t.rehearse(vol, dest, trusted, other), "changed plan")
     if sys.argv[2] == "bad":
         refuse(lambda: t.rehearse(vol, dest, trusted, plan), "digest")
         t.check(not any(dest.iterdir()), "partial restore")

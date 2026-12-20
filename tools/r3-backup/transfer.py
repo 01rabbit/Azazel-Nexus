@@ -38,17 +38,24 @@ def encode(value):
 def boundary(path, fs, access):
     check(path.is_absolute() and path.resolve(strict=True) == path
           and path.is_dir() and path != Path("/"), "path")
+    mounts = read_mounts()
+    check(len(mounts.get(path, ())) == 1 and not any(
+        p != path and p.is_relative_to(path) for p in mounts), "nested mount")
     data = json.loads(subprocess.check_output(
         ["findmnt", "--json", "--mountpoint", path, "-o", "FSTYPE,OPTIONS,SOURCE"],
         env=ENV))["filesystems"]
     check(len(data) == 1 and data[0]["fstype"] == fs, "mount")
     opts = set(data[0]["options"].split(","))
     check({access, "nodev", "nosuid", "noexec"} <= opts, "options")
+    check(path.stat().st_uid == 0 and not path.stat().st_mode & 0o077, "private")
     if fs == "ext4":
         dev = Path(data[0]["source"]).resolve(strict=True)
         dm = Path("/sys/class/block") / dev.name / "dm/uuid"
         check(dm.read_text().startswith("CRYPT-LUKS2-"), "LUKS2")
+        slaves = list((dm.parent.parent / "slaves").iterdir())
+        check(len(slaves) == 1 and (slaves[0] / "loop/backing_file").exists(), "loop")
         if access == "ro":
+            check((slaves[0] / "ro").read_text().strip() == "1", "loop ro")
             check(opts & {"norecovery", "noload"}, "journal")
             check((dm.parent.parent / "ro").read_text().strip() == "1", "mapper")
     else:
@@ -119,11 +126,30 @@ def archive_check(path, rows):
     check(seen == set(rows), "missing")
 
 
+def validate(plan):
+    check(set(plan) == set(ROLES), "roles")
+    names = []
+    for role, (roots, links, sockets) in plan.items():
+        check(roots and all(valid(n) for n in roots), "roots")
+        for name in roots:
+            p = Path(name)
+            check(all(not p.is_relative_to(other) and not other.is_relative_to(p)
+                      for other in names), "overlap")
+            names.append(p)
+            if role == "R":
+                check(p.parts[0] in {"etc", "usr", "opt"} and len(p.parts) > 1, "runtime")
+        check(not sockets or role == "S", "socket role")
+        for key in [*links, *sockets]:
+            check(valid(key) and any(Path(key).is_relative_to(x) for x in roots), "declaration")
+    return hashlib.sha256(encode(plan)).hexdigest()
+
+
 def capture(source, volume, plan, budget):
     boundary(volume, "ext4", "rw")
     check(source.resolve(strict=True) == source and source != Path("/") and
           not volume.is_relative_to(source) and not source.is_relative_to(volume), "source")
-    check(set(plan) == set(ROLES) and 0 < budget <= 3 << 30, "plan")
+    pin = validate(plan)
+    check(type(budget) is int and 0 < budget <= 3 << 30, "plan")
     mounts = read_mounts()
     def snapshot():
         return {k: inventory(source, *plan[k], mounts) for k in ROLES}
@@ -132,12 +158,14 @@ def capture(source, volume, plan, budget):
           sum(map(len, rows.values())) == len(set().union(*rows.values())), "overlap or cap")
     check(os.statvfs(volume).f_bavail * os.statvfs(volume).f_frsize > budget + CAP, "space")
     out = volume / "capture"
+    check(sum(r[4] for group in rows.values() for r in group.values()
+              if stat.S_ISREG(r[0])) <= budget, "budget")
     out.mkdir(mode=0o700)
     hashes = {}
     for k in ROLES:
         path = out / (k + ".tar")
         with path.open("xb") as fd:
-            subprocess.run(["tar", *FLAGS, "-C", source, "--no-recursion", "--null",
+            subprocess.run(["prlimit", f"--fsize={budget}:{budget}", "--", "tar", *FLAGS, "-C", source, "--no-recursion", "--null",
                             "--verbatim-files-from", "-cf", "-", "-T", "-"],
                            input=b"".join(os.fsencode(n) + b"\0" for n in rows[k]),
                            stdout=fd, env=ENV, check=True, timeout=300)
@@ -146,7 +174,7 @@ def capture(source, volume, plan, budget):
         archive_check(path, rows[k])
         hashes[k] = digest(path)
     check(snapshot() == rows and read_mounts() == mounts, "drift")
-    raw = encode(dict(rows=rows, sha256=hashes))
+    raw = encode(dict(rows=rows, sha256=hashes, plan=pin))
     check(len(raw) <= CAP, "manifest")
     with (out / "manifest.json").open("xb") as fd:
         fd.write(raw)
@@ -167,10 +195,16 @@ def rehearse(volume, stage, trust, plan):
     meta = out / "manifest.json"
     check(meta.stat().st_size <= CAP and digest(meta) == trust, "trust")
     data = json.loads(meta.read_bytes())
+    check(validate(plan) == data["plan"], "changed plan")
     for k in ROLES:
         path = out / (k + ".tar")
         check(digest(path) == data["sha256"][k], "digest")
         archive_check(path, data["rows"][k])
+    fs = os.statvfs(stage)
+    needed = sum((r[4] if stat.S_ISREG(r[0]) else 0) + fs.f_frsize
+                 for r in data["rows"]["R"].values())
+    check(fs.f_bavail * fs.f_frsize > needed and
+          fs.f_favail > len(data["rows"]["R"]), "stage space")
     subprocess.run(["tar", *FLAGS, "--same-owner", "--same-permissions",
                     "--delay-directory-restore", "-C", stage, "-xf", out / "R.tar"],
                    check=True, env=ENV, timeout=300)

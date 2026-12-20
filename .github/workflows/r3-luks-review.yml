@@ -13,6 +13,9 @@ jobs:
         with:
           persist-credentials: false
       - run: sudo apt-get update -qq && sudo apt-get install -y cryptsetup acl zstd
+      - name: Existing synthetic regression tests
+        working-directory: tools/r3-backup
+        run: python3 -B -m unittest discover -q
       - name: Disposable runner only, private mounts and no network
         run: |
           sudo unshare --net --mount --propagation private bash -se <<'LAB'
@@ -52,10 +55,12 @@ jobs:
           opened=1
           mkfs.ext4 -q "$dev"
           mount -o nodev,nosuid,noexec "$dev" volume
+          chmod 0700 volume
           python3 -B "$tools/lab_fixture.py" seed
           for d in etc/azazel/commissioning var/lib/azazel/secrets; do mount --bind "source/$d" "source/$d"; done
           python3 -B "$tools/lab_fixture.py" capture
           sync -f volume
+          test ! -e source/opt/sample/bad
           close_all
           reopen() {
             attach --read-only
@@ -66,6 +71,7 @@ jobs:
             mount -o ro,noload,nodev,nosuid,noexec "$dev" volume
           }
           reopen
+          if touch volume/must-not-write 2>/dev/null; then exit 1; fi
           python3 -B "$tools/lab_fixture.py" restore good
           close_all
           umount stage
