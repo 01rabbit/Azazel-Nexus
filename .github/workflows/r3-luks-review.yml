@@ -12,10 +12,11 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           persist-credentials: false
-      - run: sudo apt-get update -qq && sudo apt-get install -y cryptsetup acl zstd
+      - run: sudo apt-get update -qq && sudo apt-get install -y cryptsetup acl zstd python3-pytest python3-cryptography
       - name: Existing synthetic regression tests
-        working-directory: tools/r3-backup
-        run: python3 -B -m unittest discover -q
+        run: |
+          export PYTHONPATH="$PWD/src:$PWD/tools/r3-backup"
+          /usr/bin/python3 -B -m pytest -q tools/r3-backup --disable-warnings
       - name: Disposable runner only, private mounts and no network
         run: |
           sudo unshare --net --mount --propagation private bash -se <<'LAB'
@@ -40,12 +41,15 @@ jobs:
           mount -t tmpfs -o size=1M,mode=0700,noswap,nodev,noexec,nosuid tmpfs keys
           mount -t tmpfs -o size=256M,mode=0700,noswap,nodev,noexec,nosuid tmpfs stage
           head -c 64 /dev/urandom >keys/random
-          set -C
-          : > disk
-          fallocate -l 4G disk
+          python3 -c 'import os; f=os.open("disk", os.O_CREAT|os.O_EXCL|os.O_RDWR, 0o600); os.posix_fallocate(f,0,4<<30); os.fsync(f)'
+          identity=$(stat -c '%d:%i' disk)
+          test "$(stat -c '%h:%u:%a' disk)" = 1:0:600
+          test "$(stat -c %b disk)" -ge 8388608
           attach() {
             loop=$(losetup --find --show "$@" "$work/disk")
             test "$(losetup -n -O BACK-FILE "$loop")" = "$work/disk"
+            test "$(stat -c '%d:%i' disk)" = "$identity"
+            test "$(losetup -n -O BACK-INO "$loop")" = "${identity#*:}"
             test "$(blockdev --getsize64 "$loop")" = 4294967296
           }
           attach
@@ -68,6 +72,27 @@ jobs:
             opened=1
             test "$(blockdev --getro "$loop")" = 1
             test "$(blockdev --getro "$dev")" = 1
+            LC_ALL=C dumpe2fs -h "$dev" | grep -E '^Filesystem state: +clean,nodev,nosuid,noexec "$dev" volume
+          }
+          reopen
+          if touch volume/must-not-write 2>/dev/null; then exit 1; fi
+          python3 -B "$tools/lab_fixture.py" restore good
+          close_all
+          umount stage
+          mount -t tmpfs -o size=256M,mode=0700,noswap,nodev,noexec,nosuid tmpfs stage
+          attach
+          cryptsetup open --key-file keys/random "$loop" "$name"
+          opened=1
+          mount -o nodev,nosuid,noexec "$dev" volume
+          printf X >> volume/capture/S.tar
+          close_all
+          reopen
+          python3 -B "$tools/lab_fixture.py" restore bad
+          close_all
+          umount stage keys
+          echo "LUKS2 rehearsal complete"
+          LAB
+
             mount -o ro,noload,nodev,nosuid,noexec "$dev" volume
           }
           reopen

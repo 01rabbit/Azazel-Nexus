@@ -11,7 +11,7 @@ import stat
 import subprocess
 import tarfile
 
-from multi_root import read_mounts
+from multi_root import EDGE, REQUIRED_R, read_mounts
 
 ROLES = ("R", "S", "offline")
 CUT = {"etc/azazel/commissioning", "var/lib/azazel/secrets"}
@@ -141,6 +141,7 @@ def validate(plan):
         check(not sockets or role == "S", "socket role")
         for key in [*links, *sockets]:
             check(valid(key) and any(Path(key).is_relative_to(x) for x in roots), "declaration")
+    check(EDGE in plan["R"][0], "old slot")
     return hashlib.sha256(encode(plan)).hexdigest()
 
 
@@ -154,6 +155,9 @@ def capture(source, volume, plan, budget):
     def snapshot():
         return {k: inventory(source, *plan[k], mounts) for k in ROLES}
     rows = snapshot()
+    for item in REQUIRED_R:
+        row = rows["R"].get(item)
+        check(row and stat.S_ISREG(row[0]) and row[4] > 0, "incomplete runtime")
     check(len(encode(rows)) <= CAP and
           sum(map(len, rows.values())) == len(set().union(*rows.values())), "overlap or cap")
     check(os.statvfs(volume).f_bavail * os.statvfs(volume).f_frsize > budget + CAP, "space")

@@ -10,7 +10,7 @@ base = Path.cwd()
 src, vol, dest = [base / n for n in ("source", "volume", "stage")]
 sock = "var/lib/azazel/run/sample.sock"
 link = "opt/sample/python"
-plan = {"R": (["etc/azazel", "opt/sample"], {link: "/usr/bin/python3"}, []),
+plan = {"R": (["etc/azazel", "opt/sample", t.EDGE, "etc/azazel-os-guard", "etc/sysusers.d/azazel-os-hold.conf"], {link: "/usr/bin/python3"}, []),
         "S": (["var/lib/azazel"], {}, [sock]), "offline": (["delivery"], {}, [])}
 mode = sys.argv[1]
 
@@ -27,6 +27,10 @@ def refuse(fn, reason):
 
 
 if mode == "seed":
+    for item in t.REQUIRED_R:
+        p = src / item
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_bytes(b"synthetic")
     for d in ["opt/sample", "var/lib/azazel/run", "delivery", *t.CUT]:
         (src / d).mkdir(parents=True, exist_ok=True)
     for n in t.CUT:
@@ -58,9 +62,16 @@ elif mode == "capture":
     bad.symlink_to("/etc")
     refuse(run, "link or special")
     bad.unlink()
-    refuse(lambda: t.capture(src, vol, plan, 1000), "budget")
+
     refuse(lambda: t.validate(dict(plan, R=(["var/lib/azazel"], {}, []))), "runtime")
     refuse(lambda: t.validate(dict(plan, offline=(["opt/sample/config"], {}, []))), "overlap")
+    refuse(lambda: t.validate(dict(plan, R=(["opt/sample"], {}, []))), "old slot")
+    for item in t.REQUIRED_R:
+        p = src / item
+        p.unlink()
+        refuse(run, "incomplete runtime")
+        p.write_bytes(b"synthetic")
+    refuse(lambda: t.capture(src, vol, plan, 1000), "budget")
     trusted = run()
     for k in t.ROLES:
         with tarfile.open(vol / "capture" / (k + ".tar")) as archive:
@@ -78,6 +89,8 @@ elif mode == "restore":
         t.rehearse(vol, dest, trusted, plan)
         t.check(not (dest / "var").exists() and not (dest / "delivery").exists(), "R only")
         refuse(lambda: t.rehearse(vol, dest, trusted, plan), "stage")
+        for n in t.REQUIRED_R:
+            t.check((dest / n).read_bytes() == b"synthetic", "runtime files")
         print("R only, ownership, ACL, xattr, links and hashes verified")
 else:
     raise ValueError("mode")

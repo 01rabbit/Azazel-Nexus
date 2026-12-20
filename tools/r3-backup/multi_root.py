@@ -12,8 +12,15 @@ SYSTEM = "etc/systemd/system"
 CONFIG = "etc/azazel"
 STATE = "var/lib/azazel"
 LURE = "var/lib/private/azazel/lure"
+EDGE = "opt/azazel/edge-core"
+GUARD = "etc/azazel-os-guard"
+HOLD = "etc/sysusers.d/azazel-os-hold.conf"
+REQUIRED_R = (EDGE + "/bin/azazel-edge-core", EDGE + "/config/redirect_policy.yaml",
+              *(EDGE + "/azazel-edge-core-0.2.3-x86_64" + suffix
+                for suffix in (".manifest.json", ".manifest.json.sig", ".tar.gz")),
+              GUARD + "/guard_watch.py", GUARD + "/static.nft", GUARD + "/hold.nft", HOLD)
 ROOTS = {
-    "R": (VENV, SYSTEM, "usr/lib/systemd/system", "usr/libexec/azazel",
+    "R": (EDGE, GUARD, "etc/sysusers.d", VENV, SYSTEM, "usr/lib/systemd/system", "usr/libexec/azazel",
           "usr/share/azazel", "etc/hostapd", "etc/azazel-edge",
           "etc/NetworkManager/system-connections", "etc/systemd/network",
           "etc/nftables.d", "usr/lib/systemd/system-preset",
@@ -162,6 +169,9 @@ class MultiRootPair(r.StreamPair):
         visit(box.source)
         require(seen == set(roots), "missing root")
         if role == "R":
+            for item in REQUIRED_R:
+                path = box.source / item
+                require(path.is_file() and path.stat().st_size > 0, "incomplete runtime")
             self._finish_selection(omissions)
         require(found_links == set(links), "missing symlink")
         if role == "S":
