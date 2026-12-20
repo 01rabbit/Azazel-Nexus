@@ -20,7 +20,8 @@ jobs:
       - name: Disposable runner only, private mounts and no network
         run: |
           sudo unshare --net --mount --propagation private bash -se <<'LAB'
-          set -euo pipefail
+          set -Eeuo pipefail
+          trap 'echo "failed at line $LINENO" >&2' ERR
           umask 077
           ulimit -c 0
           tools="$PWD/tools/r3-backup"
@@ -42,17 +43,28 @@ jobs:
           mount -t tmpfs -o size=256M,mode=0700,noswap,nodev,noexec,nosuid tmpfs stage
           head -c 64 /dev/urandom >keys/random
           python3 -c 'import os; f=os.open("disk", os.O_CREAT|os.O_EXCL|os.O_RDWR, 0o600); os.posix_fallocate(f,0,4<<30); os.fsync(f)'
+          echo allocated
           identity=$(stat -c '%d:%i' disk)
           test "$(stat -c '%h:%u:%a' disk)" = 1:0:600
           test "$(stat -c %b disk)" -ge 8388608
+          echo checked
           attach() {
             loop=$(losetup --find --show "$@" "$work/disk")
             test "$(losetup -n -O BACK-FILE "$loop")" = "$work/disk"
             test "$(stat -c '%d:%i' disk)" = "$identity"
-            test "$(losetup -n -O BACK-INO "$loop")" = "${identity#*:}"
+            python3 - "$loop" <<'PY'
+          import fcntl, os, struct, sys
+          fd = os.open(sys.argv[1], os.O_RDONLY)
+          status = fcntl.ioctl(fd, 0x4C05, bytes(232))  # LOOP_GET_STATUS64
+          dev, inode, _, offset, limit = struct.unpack_from("=5Q", status)
+          s = os.stat("disk")
+          if (dev, inode, offset, limit) != (s.st_dev, s.st_ino, 0, 0):
+              raise SystemExit("backing mismatch")
+          PY
             test "$(blockdev --getsize64 "$loop")" = 4294967296
           }
           attach
+          test "$(blockdev --getro "$loop")" = 0
           cryptsetup luksFormat --type luks2 --batch-mode --key-file keys/random "$loop"
           cryptsetup isLuks --type luks2 "$loop"
           cryptsetup open --key-file keys/random "$loop" "$name"
