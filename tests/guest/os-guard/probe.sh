@@ -14,6 +14,7 @@ ui=$(stamp guard-ui.socket ActiveEnterTimestampMonotonic)
 case "$(cat /proc/cmdline)" in
   *guardtest=normal*)
     systemctl is-active azazel-os-hold.service
+    python3 -IB /opt/os_guard_image.py --verify-live
     systemctl is-active guard-probe.service
     systemctl is-active guard-ui.socket
     systemctl is-active guard-ssh.socket

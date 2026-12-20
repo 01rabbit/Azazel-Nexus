@@ -219,6 +219,12 @@ if [ "$WITH_GATEWAY" = yes ]; then
         printf '%s\n' "$MISSING_GATEWAY" >&2
         exit 1
     fi
+    # Only provision an offline image. A live upgrade must already be guarded.
+    if [ -n "${DESTDIR:-}" ]; then
+        python_fixed -I "$HERE/os_guard_image.py" "$DESTDIR"
+    else
+        python_fixed -I "$HERE/os_guard_image.py" --verify-live
+    fi
 fi
 
 # Deception Lite (ADR-0012), the Knowledge Context broker, its observation

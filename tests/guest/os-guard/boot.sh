@@ -18,24 +18,19 @@ sudo install -m644 tests/guest/os-guard/guard-test.target "$units/guard-test.tar
 sudo ln -sfn guard-test.target "$units/default.target"
 sudo install -m644 tests/guest/os-guard/guard-ssh.socket "$units/guard-ssh.socket"
 sudo install -D -m644 "$templates/protected-socket.conf" "$units/guard-ssh.socket.d/protected-socket.conf"
-sudo install -D -m644 "$templates/protected-socket.conf" "$units/ssh.socket.d/protected-socket.conf"
-for dep in systemd-networkd.service systemd-networkd.socket; do
-  sudo install -D -m644 "$templates/require-hold.conf" "$units/$dep.d/require-hold.conf"
-done
+sudo python3 -IB packaging/os_guard_image.py "$root"
+sudo python3 -IB packaging/os_guard_image.py "$root"
+sudo install -D -m644 packaging/os_guard_image.py "$root/opt/os_guard_image.py"
+sudo cp -r packaging/review "$root/opt/"
 sudo install -m644 tests/guest/os-guard/guard-ui.socket "$units/guard-ui.socket"
 sudo install -D -m644 "$templates/require-hold.conf" "$units/guard-ui.socket.d/require-hold.conf"
-sudo install -D -m644 "$templates/azazel-os-hold.service" "$units/azazel-os-hold.service"
 sudo install -D -m644 "$templates/require-hold.conf" "$units/guard-probe.service.d/require-hold.conf"
 sudo mkdir -p "$units/sysinit.target.wants" "$root/etc/azazel-os-guard"
-sudo ln -s ../azazel-os-hold.service "$units/sysinit.target.wants/azazel-os-hold.service"
 sudo cp "$root"/boot/vmlinuz-* "$work/kernel"
 sudo cp "$root"/boot/initrd.img-* "$work/initrd"
 sudo chmod 644 "$work/kernel" "$work/initrd"
-sudo install -m644 "$templates/static.nft" "$root/etc/azazel-os-guard/static.nft"
 for mode in normal broken; do
-  if [[ $mode == normal ]]; then
-    sudo install -m644 "$templates/hold.nft" "$root/etc/azazel-os-guard/hold.nft"
-  else
+  if [[ $mode == broken ]]; then
     echo 'invalid syntax for fault injection' | sudo tee "$root/etc/azazel-os-guard/hold.nft"
   fi
   sudo mkfs.ext4 -q -F -d "$root" "$work/$mode.img" 3G

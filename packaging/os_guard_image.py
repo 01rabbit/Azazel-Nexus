@@ -1,0 +1,104 @@
+"""Provision the OS-owned boundary in a trusted, unbooted gateway image.
+
+On a running node only verify pre-existing files and active hold. Never
+create live rules, enable a service, restart SSH, or accept a changed file.
+"""
+import os
+from pathlib import Path
+import stat
+import subprocess
+import sys
+
+HERE = Path(__file__).resolve().parent / "review/os-guard"
+UNIT = "azazel-os-hold.service"
+SYSTEM = Path("etc/systemd/system")
+REQUIRE = ("systemd-networkd.service", "systemd-networkd.socket",
+           "NetworkManager.service", "networking.service", "ssh.service",
+           "azazel-ui.socket", "azazel-ui.service", "azazel-edge-core.service",
+           "azazel-edge-gateway.service", "azazel-activated.service")
+LINK = SYSTEM / "sysinit.target.wants" / UNIT
+
+
+def require(ok, reason):
+    if not ok:
+        raise SystemExit("OS guard refused: " + reason)
+
+
+def files():
+    result = {Path("etc/sysusers.d/azazel-os-hold.conf"): "azazel-os-hold.conf",
+              SYSTEM / UNIT: UNIT,
+              Path("etc/azazel-os-guard/static.nft"): "static.nft",
+              Path("etc/azazel-os-guard/hold.nft"): "hold.nft",
+              SYSTEM / "ssh.socket.d/90-azazel-guard.conf": "protected-socket.conf"}
+    for unit in REQUIRE:
+        result[SYSTEM / (unit + ".d") / "90-azazel-guard.conf"] = "require-hold.conf"
+    return result
+
+
+def verify_parent(root, target, stage):
+    part = root
+    for component in ("", *target.parent.parts):
+        part = part / component
+        if stage and not os.path.lexists(part):
+            continue
+        st = part.lstat()
+        require(stat.S_ISDIR(st.st_mode) and st.st_uid == os.geteuid()
+                and not st.st_mode & 0o022, "unsafe parent")
+
+
+def verify_live():
+    def read(*args):
+        return subprocess.check_output(args, timeout=8, env={"PATH": "/usr/sbin:/usr/bin", "LC_ALL": "C"})
+    require(read("systemctl", "is-active", UNIT).strip() == b"active", "inactive hold")
+    require(read("systemctl", "show", UNIT, "-p", "NeedDaemonReload", "--value").strip()
+            == b"no", "stale unit")
+    require(read("systemctl", "show", "azazel-edge-enforce.service", "-p", "LoadState",
+                 "--value").strip() in (b"masked", b"not-found"), "external enforce")
+    require(read("systemctl", "show", "azazel-edge-enforce.service", "-p", "MainPID",
+                 "--value").strip() == b"0", "external process")
+    # Produce the reference from the reviewed files in a new empty namespace.
+    dump = 'for t in static boundary mirror; do nft -s -n list table inet azazel_management_$t || exit 1; done'
+    expected = read("unshare", "--net", "sh", "-ec",
+                    'nft -f "$1"; nft -f "$2"; ' + dump, "reference",
+                    str(HERE / "static.nft"), str(HERE / "hold.nft"))
+    require(expected and read("sh", "-ec", dump) == expected, "effective policy drift")
+
+
+def main():
+    require(len(sys.argv) == 2, "expected image root or --verify-live")
+    stage = sys.argv[1] != "--verify-live"
+    root = Path(sys.argv[1]) if stage else Path("/")
+    require(root.is_absolute() and root.resolve(strict=True) == root and
+            (not stage or not root.samefile("/")), "invalid image root")
+    targets = files()
+    for rel in [*targets, LINK]:
+        verify_parent(root, rel, stage)
+        dest = root / rel
+        if not os.path.lexists(dest):
+            require(stage, "incomplete image")
+            continue
+        if rel == LINK:
+            require(dest.is_symlink() and os.readlink(dest) == "../" + UNIT, "activation link")
+            continue
+        st = dest.lstat()
+        require(stat.S_ISREG(st.st_mode) and st.st_nlink == 1 and st.st_uid == os.geteuid()
+                and stat.S_IMODE(st.st_mode) == 0o644
+                and dest.read_bytes() == (HERE / targets[rel]).read_bytes(), "installed drift")
+    if not stage:
+        verify_live()
+        return
+    for rel, source in targets.items():
+        dest = root / rel
+        if not dest.exists():
+            dest.parent.mkdir(mode=0o755, parents=True, exist_ok=True)
+            with dest.open("xb") as out:
+                out.write((HERE / source).read_bytes())
+                os.fchmod(out.fileno(), 0o644)
+    link = root / LINK
+    if not link.is_symlink():
+        link.parent.mkdir(parents=True, exist_ok=True)
+        link.symlink_to("../" + UNIT)
+
+
+if __name__ == "__main__":
+    main()
