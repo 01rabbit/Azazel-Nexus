@@ -106,6 +106,31 @@ class Migration(unittest.TestCase):
         self.assertFalse(exact(self.slot))
         self.assertFalse(inspect_slot(self.slot, None).issuer_authenticated)
 
+    def test_installer_gate(self):
+        import subprocess
+        policy = self.work / "etc/azazel/decoy/edge-redirect-policy.yaml"
+        policy.parent.mkdir(parents=True)
+        def check():
+            return subprocess.run(
+                ["sh", "/c/packaging/install.sh", "--check-redirect-policy-only"],
+                env={"PATH": "/usr/bin:/bin", "DESTDIR": str(self.work)},
+                capture_output=True, text=True, timeout=10)
+        self.assertNotEqual(check().returncode, 0)
+        legacy = (self.slot / "config/redirect_policy.yaml").read_bytes()
+        policy.write_bytes(legacy)
+        self.assertNotEqual(check().returncode, 0)
+        self.assertEqual(policy.read_bytes(), legacy)
+        policy.unlink()
+        policy.symlink_to("/c/packaging/decoy/edge-redirect-policy.yaml")
+        self.assertNotEqual(check().returncode, 0)
+        policy.unlink()
+        policy.write_bytes(WEB)
+        result = check()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("redirect policy bytes match", result.stdout)
+        policy.write_bytes(WEB + b" ")
+        self.assertNotEqual(check().returncode, 0)
+
     def test_policy_stop(self):
         embedded = (self.slot / "config/redirect_policy.yaml").read_bytes()
         self.assertIn(b"22: 12222", embedded)
