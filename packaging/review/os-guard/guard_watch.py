@@ -73,8 +73,14 @@ def main():
             if nft("-s", "-n", "list", "table", "inet", TABLES[0]) != baseline:
                 raise ValueError("static guard drift")
             tables = nft("list", "tables").splitlines()
-            if any(f"table inet {t}".encode() not in tables for t in TABLES):
-                raise ValueError("guard lost")
+            if b"table inet azazel_management_static" not in tables:
+                raise ValueError("static guard lost")
+            if any(f"table inet {t}".encode() not in tables for t in TABLES[1:]):
+                # Loss of the replaceable lease tables must not stop local SSH.
+                # Only re-arm a closed hold while the static boundary is intact.
+                if nft("-s", "-n", "list", "table", "inet", TABLES[0]) != baseline:
+                    raise ValueError("static guard lost during lease recovery")
+                install()
             notify(b"WATCHDOG=1")
         except Exception:
             install()
