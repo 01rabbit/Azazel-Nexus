@@ -13,24 +13,27 @@ KEYS = Path("keys")
 
 
 def observe():
-    # A hosted runner lacks a USB medium. Only its hardware fields are simulated.
-    s = Path("disk").lstat()
-    reg.require(stat.S_ISREG(s.st_mode) and s.st_uid == 0 and s.st_nlink == 1
-                and s.st_mode & 0o777 == 0o600 and s.st_blocks * 512 >= s.st_size)
-    return reg.Carrier(reg.digest(b"synthetic primary"), str(uuid.UUID(int=1)),
-                       str(uuid.UUID(int=2)), 16 << 30, s.st_ino, s.st_size, True, False)
-
-
-def volume():
-    dev = Path("/sys/dev/block") / ("%d:%d" % (
-        os.major(Path("volume").stat().st_dev), os.minor(Path("volume").stat().st_dev)))
-    mapper = (dev / "dm/uuid").read_text().strip()
-    slave, = (dev / "slaves").iterdir()
-    loop = Path("/dev") / slave.name
-    fs = subprocess.check_output(["findmnt", "-n", "-o", "UUID", "--mountpoint",
-                                  str(Path("volume").absolute())], text=True).strip()
-    luks = subprocess.check_output(["cryptsetup", "luksUUID", loop], text=True).strip()
-    return reg.Volume(luks, mapper, fs)
+    mount = str(Path.cwd())
+    # Synthetic bus metadata, real filesystem device and inode on a disposable VM.
+    dev = Path.cwd().stat().st_dev
+    part = dict(type="part", size=16 << 30, partuuid=str(uuid.UUID(int=1)),
+                uuid=str(uuid.UUID(int=2)), mountpoints=[mount], ro=False, fstype="ext4")
+    usb = dict(type="disk", ro=False, tran="usb", children=[part], mountpoints=[None],
+               wwn="fixture", serial="primary")
+    pin = reg.External(reg.digest(reg.canonical(["fixture", "primary"])),
+                       str(uuid.UUID(int=1)), str(uuid.UUID(int=2)), 16 << 30)
+    def bind():
+        return reg.bind_image({"blockdevices": [usb]}, Path.cwd() / "disk", mount=mount,
+                              excluded=frozenset({reg.digest(b"system")}), approved=pin)
+    part["maj:min"] = "0:0"
+    try:
+        bind()
+    except ValueError:
+        print("refused wrong partition")
+    else:
+        raise RuntimeError("partition mismatch accepted")
+    part["maj:min"] = f"{os.major(dev)}:{os.minor(dev)}"
+    return bind()
 
 
 def write(name, data):
@@ -57,7 +60,9 @@ def load(name):
 
 def stage(mode, plan):
     options = dict(slot="primary", epoch=1, plan=plan)
-    carrier = observe()
+    carrier, device = observe()
+    epoch = int(read("epoch"))
+    reg.require(epoch == options["epoch"])
     if mode == "reserve":
         write("fixture.key", os.urandom(32))
         signer = Ed25519PrivateKey.from_private_bytes(read("fixture.key"))
@@ -70,11 +75,19 @@ def stage(mode, plan):
     if mode in ("reserve", "preformat"):
         print("verified reservation", mode)
         return
-    observed = volume()
+    from dataclasses import replace
+    mount = Path("volume")
+    try:
+        reg.inspect_volume(mount, device, replace(carrier, image_inode=carrier.image_inode + 1))
+    except ValueError:
+        print("refused different backing", mode)
+    else:
+        raise RuntimeError("unexpected backing accepted")
+    observed = reg.inspect_volume(mount, device, carrier)
     if mode == "enroll":
         seal("sealed", reg.proposal(carrier, **options, volume=observed, parent=first[2]))
         (KEYS / "fixture.key").unlink()
     expected = reg.authorize(carrier, observed, public=public, reservation=first,
-                             sealed=load("sealed"), **options)
+                             sealed=load("sealed"), current_epoch=epoch, **options)
     print("verified sealed enrollment", mode)
-    return expected
+    return reg.BoundVolume(carrier, device, expected)

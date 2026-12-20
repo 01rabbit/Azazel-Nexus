@@ -35,7 +35,7 @@ jobs:
           umask 077
           ulimit -c 0
           tools="$PWD/tools/r3-backup"
-          work=$(mktemp -d /tmp/r3.XXXXXXXX)
+          work=$(mktemp -d /mnt/r3.XXXXXXXX)
           cd "$work"
           mkdir volume stage keys
           name=r3-${work##*.}
@@ -53,6 +53,7 @@ jobs:
           mount -t tmpfs -o size=256M,mode=0700,noswap,nodev,noexec,nosuid tmpfs stage
           head -c 64 /dev/urandom >keys/random
           python3 -c 'import os; f=os.open("disk", os.O_CREAT|os.O_EXCL|os.O_RDWR, 0o600); os.posix_fallocate(f,0,4<<30); os.fsync(f)'
+          printf 1 >keys/epoch
           echo allocated
           identity=$(stat -c '%d:%i' disk)
           test "$(stat -c '%h:%u:%a' disk)" = 1:0:600

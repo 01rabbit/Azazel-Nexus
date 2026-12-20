@@ -50,3 +50,12 @@ bridges and absent identifiers stop. Bind the backing file's device and inode
 to the verified mount immediately before use. Preexisting approved hardware
 and the exclusion set must come from an independent trusted inventory. Neither
 the lab nor this parser discovers the system exclusion set automatically.
+
+bind_image checks the mount selection against st_dev and binds the reserved
+inode. inspect_volume checks kernel loop status against both values before
+accepting the volume and probes ext4 directly. Recheck these at enrollment,
+transfer and rehearsal. Keep the separately authenticated current epoch outside
+the carrier. check_pair consumes two signed enrollments with one plan and epoch
+and rejects cloned encrypted volumes. A pair of signed records is not evidence
+that either archive is recoverable. Both physical copies need separate trials.
+The lab models a mount using a private directory and synthetic bus metadata.

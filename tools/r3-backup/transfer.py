@@ -4,6 +4,7 @@ No device operations or live restore. Independent plans and outer digests are
 caller inputs. A source inventory is evidence of stability, not authorization.
 """
 import hashlib
+from media_registry import BoundVolume
 import json
 import os
 from pathlib import Path
@@ -52,7 +53,8 @@ def boundary(path, fs, access, expected=None):
         dev = Path(data[0]["source"]).resolve(strict=True)
         dm = Path("/sys/class/block") / dev.name / "dm/uuid"
         check(dm.read_text().startswith("CRYPT-LUKS2-"), "LUKS2")
-        check(expected and dm.read_text().strip() == expected, "identity")
+        check(type(expected) is BoundVolume and dm.read_text().strip() == expected.volume.mapper, "identity")
+        expected.recheck(path)
         slaves = list((dm.parent.parent / "slaves").iterdir())
         check(len(slaves) == 1 and (slaves[0] / "loop/backing_file").exists(), "loop")
         if access == "ro":
@@ -193,7 +195,7 @@ def capture(source, volume, plan, budget, *, expected):
         hashes[k] = digest(path)
     check(snapshot() == rows and read_mounts() == mounts, "drift")
     sync_directory(out)
-    raw = encode(dict(rows=rows, sha256=hashes, plan=pin, volume=expected))
+    raw = encode(dict(rows=rows, sha256=hashes, plan=pin, volume=expected.volume.mapper))
     check(len(raw) <= CAP, "manifest")
     with (out / "manifest.json").open("xb") as fd:
         fd.write(raw)
@@ -216,7 +218,7 @@ def rehearse(volume, stage, trust, plan, *, expected):
     meta = out / "manifest.json"
     check(meta.stat().st_size <= CAP and digest(meta) == trust, "trust")
     data = json.loads(meta.read_bytes())
-    check(data["volume"] == expected, "identity")
+    check(data["volume"] == expected.volume.mapper, "identity")
     check(validate(plan) == data["plan"], "changed plan")
     for k in ROLES:
         path = out / (k + ".tar")

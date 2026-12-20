@@ -91,14 +91,15 @@ def verify(record, signature, *, public, pin, observed):
         raise ValueError("media registration rejected") from None
 
 
-def authorize(carrier, volume, *, slot, epoch, plan, public, reservation, sealed):
+def authorize(carrier, volume, *, slot, epoch, plan, public, reservation, sealed, current_epoch):
+    require(type(current_epoch) is int and epoch == current_epoch)
     first = proposal(carrier, slot=slot, epoch=epoch, plan=plan)
     raw, sig, pin = reservation
     verify(raw, sig, public=public, pin=pin, observed=first)
     final = proposal(carrier, slot=slot, epoch=epoch, plan=plan, volume=volume, parent=pin)
     raw, sig, pin = sealed
     verify(raw, sig, public=public, pin=pin, observed=final)
-    return volume.mapper
+    return volume
 
 
 def distinct(a, b):
@@ -170,3 +171,75 @@ def identify(snapshot, *, mount, excluded, approved):
     require(hexid(approved.hardware) and uuid_ok(approved.partition) and
             uuid_ok(approved.filesystem) and approved.capacity > 4 << 30)
     return approved
+
+
+def check_pair(primary, reserve, *, current_epoch, plan, public):
+    distinct(primary[0], reserve[0])
+    volumes = []
+    for slot, (disk, volume, reservation, sealed) in zip(("primary", "reserve"),
+                                                         (primary, reserve)):
+        volumes.append(authorize(disk, volume, slot=slot, epoch=current_epoch,
+                        plan=plan, public=public, current_epoch=current_epoch,
+                        reservation=reservation, sealed=sealed))
+    require(len({s for v in volumes for s in (v.luks, v.ext4)}) == 4)
+    return tuple(volumes)
+
+
+def bind_image(snapshot, image, *, mount, excluded, approved):
+    import os
+    import stat
+    from pathlib import Path
+    chosen = identify(snapshot, mount=mount, excluded=excluded, approved=approved)
+    part = next(p for d in snapshot["blockdevices"] for p in d.get("children", [])
+                if p.get("mountpoints") == [mount])
+    s = image.lstat()
+    require(image.is_absolute() and image.resolve(strict=True) == image
+            and image.parent == Path(mount) and stat.S_ISREG(s.st_mode)
+            and s.st_nlink == 1 and s.st_uid == 0 and s.st_mode & 0o7777 == 0o600
+            and s.st_blocks * 512 >= s.st_size)
+    require(part.get("maj:min") == f"{os.major(s.st_dev)}:{os.minor(s.st_dev)}")
+    return chosen.bind(s.st_ino, s.st_size), s.st_dev
+
+
+def match_backing(status, device, carrier):
+    import struct
+    carrier.check()
+    dev, ino, _, offset, limit = struct.unpack_from("=5Q", status)
+    require((dev, ino, offset, limit) == (device, carrier.image_inode, 0, 0))
+
+
+def inspect_volume(mount, device, carrier):
+    import fcntl
+    import os
+    from pathlib import Path
+    import subprocess
+    st = mount.stat()
+    sysdev = Path("/sys/dev/block") / f"{os.major(st.st_dev)}:{os.minor(st.st_dev)}"
+    mapper = (sysdev / "dm/uuid").read_text().strip()
+    slave, = (sysdev / "slaves").iterdir()
+    require(re.fullmatch("loop[0-9]+", slave.name))
+    loop = Path("/dev") / slave.name
+    fd = os.open(loop, os.O_RDONLY | os.O_NOFOLLOW)
+    try:
+        require(os.fstat(fd).st_rdev == os.stat(loop).st_rdev)
+        match_backing(fcntl.ioctl(fd, 0x4C05, bytes(232)), device, carrier)
+    finally:
+        os.close(fd)
+    def probe(*args):
+        return subprocess.check_output(args, text=True, timeout=10,
+                 env={"PATH": "/usr/sbin:/usr/bin:/sbin:/bin", "LC_ALL": "C"}).strip()
+    fs = probe("blkid", "-p", "-s", "UUID", "-o", "value",
+               "/dev/" + sysdev.resolve().name)
+    observed = Volume(probe("cryptsetup", "luksUUID", loop), mapper, fs)
+    observed.check()
+    return observed
+
+
+@dataclass(frozen=True)
+class BoundVolume:
+    carrier: Carrier
+    device: int
+    volume: Volume
+
+    def recheck(self, mount):
+        require(inspect_volume(mount, self.device, self.carrier) == self.volume)
