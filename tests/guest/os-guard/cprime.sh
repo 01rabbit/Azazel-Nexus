@@ -121,6 +121,71 @@ probe(1,[80,8080,18080],False)
 nft("delete","table","inet","fixture")
 print("Web decoy delivery, kernel expiry, explicit revoke and withdrawal: PASS")
 
+# Real EdgeReader with a synthetic v2 ledger and matching live kernel rules.
+# The pinned verifier only accepts IPv4. IPv6 positive cases above test
+# the OS lease engine in isolation, never claim IPv6 support in Edge.
+import json, os, tempfile
+from tools.os_edge_verifier import EdgeReader, Evidence, Approval, _identity
+boot = Path("/proc/sys/kernel/random/boot_id").read_text().strip()
+tasks, approvals, rules = [], [], []
+for flow in flows[:2]:
+    trace = "review-" + str(flow.port)
+    name, key, resource, mark = _identity(trace,flow)
+    token = "azazel-edge:" + name
+    tasks.append(dict(task_id=name, trace_id=trace, owner_token=token, status="active",
+        action="redirect", mechanism="nft_flow_redirect", protocol="tcp", iface=flow.ingress,
+        source_ip=flow.source, destination_ip=flow.original, destination_port=flow.port,
+        redirect_port=18080, ct_mark=mark, resource_key=resource, flow_key=key, due_boot_id=boot,
+        due_epoch=int(time.time())+60, due_boottime_ns=boottime()+60_000_000_000))
+    approvals.append(Approval(name,flow))
+    rules.append(f'  iifname "outside" ip saddr {flow.source} ip daddr {flow.original} tcp dport {flow.port} ct mark set {mark} redirect to :18080 comment "{token}"')
+backend._run(["-f","-"],"table inet azazel_edge {\n chain prerouting {\n type nat hook prerouting priority dstnat; policy accept;\n" + "\n".join(rules) + "\n }\n}\n")
+def authority():
+    global serial
+    serial+=1
+    now=boottime()
+    return Evidence(epoch,serial,now,now+3_000_000_000,True,True,True,tuple(approvals))
+def clients(allowed):
+    for port in (80,8080):
+        subprocess.run(["nsenter","-t",sys.argv[1],"-n","python3","-IB","-c","""
+import socket,sys
+try:
+    socket.create_connection(("192.0.1.1",int(sys.argv[1])),timeout=.20).close()
+    assert sys.argv[2]=="allow"
+except TimeoutError:
+    assert sys.argv[2]=="deny"
+""",str(port),"allow" if allowed else "deny"],check=True)
+        if allowed:
+            conn,_=listeners[3].accept()
+            conn.close()
+with tempfile.TemporaryDirectory() as tmp:
+    ledger=Path(tmp)/"ledger.json"
+    def write():
+        ledger.write_text(json.dumps(dict(schema_version="azazel-release-ledger/v2",tasks=tasks)))
+    write()
+    reader=EdgeReader(ledger,os.getuid(),authority)
+    signed=Guard(wan,management,epoch,reader,backend=backend)
+    signed.deploy(hold_hash=hold,web_hash=web,previous_hash=hold)
+    clients(False)
+    signed.reconcile()
+    clients(True)
+    time.sleep(1.1)
+    clients(False)
+    signed.reconcile()
+    clients(True)
+    tasks[0]["status"]="released"
+    write()
+    try:
+        signed.reconcile()
+    except Unsafe:
+        pass
+    else:
+        raise AssertionError("accepted released task")
+    assert backend.fingerprint()==hold
+    clients(False)
+nft("delete","table","inet","azazel_edge")
+print("EdgeReader v2 ownership, kernel delivery, TTL and lost ownership: PASS")
+
 for table in ("azazel_management_boundary","azazel_management_mirror"):
     nft("delete","table","inet",table)
     probe(1,ports,False)

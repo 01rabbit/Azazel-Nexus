@@ -2,7 +2,7 @@
 
 C (99b6e81cebf7b3898cc3aef6d95cf9817de42bee) and its signed R2 bundle remain historical evidence.
 Do not transfer signatures, operational approval, runtime, R4 or R5 results to this revision.
-The Edge source is 01rabbit/Azazel-Edge@27a2bedf6c280b6ec0e39e79cc411e0757a1b367. Use the **gateway** capability
+The Edge source is 01rabbit/Azazel-Edge@01b55f3e36498be7c8dab3db8cf28a52f52f44bd. Use the **gateway** capability
 build, with all three hashes in tools/check_gateway_handoff.py and the x86_64 pin.
 ARM remains outside this release and retains its previous Nexus pin. No key from
 the review container is trusted or exported. No production signature is included.

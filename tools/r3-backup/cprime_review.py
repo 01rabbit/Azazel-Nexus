@@ -6,8 +6,8 @@ from azazel_r3_backup_review import require
 from recovery_points import review_points
 
 OLD = "sha256:adef78e14f6dd431ba87846a63ec5cdc58b05a9059547491c67e3a0b47381b5b"
-NEW = "sha256:a766c58e991d2d2107e6363e317d346f03de1f7190933e556d7f624678bb113b"
-IMAGE = "521fae5e3b636160227606c1111e0f6b9e46ec9fc99b9e260de05c581ff6a4dd"
+NEW = "sha256:4e55280ba36df0eeeab757f279f33beeafd6f75e7f21673ba0e46978fd28a3c6"
+IMAGE = "01bc152bf62e09e2c7176a6ca438de17bd4f7b5e81d16fd87cbb62de659de6da"
 WEB = "/etc/azazel/decoy/edge-redirect-policy.yaml"
 EMBEDDED = "/opt/azazel/edge-core/config/redirect_policy.yaml"
 GUARDS = {"os_static", "hold_or_verified_web", "protected_bridge", "wan_isolated",
