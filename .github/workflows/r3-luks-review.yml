@@ -1,0 +1,84 @@
+name: R3 synthetic LUKS2 rehearsal
+on:
+  push:
+    branches: ['review/r3-luks2-cprime']
+permissions:
+  contents: read
+jobs:
+  isolated:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - run: sudo apt-get update -qq && sudo apt-get install -y cryptsetup acl zstd
+      - name: Disposable runner only, private mounts and no network
+        run: |
+          sudo unshare --net --mount --propagation private bash -se <<'LAB'
+          set -euo pipefail
+          umask 077
+          ulimit -c 0
+          tools="$PWD/tools/r3-backup"
+          work=$(mktemp -d /tmp/r3.XXXXXXXX)
+          cd "$work"
+          mkdir volume stage keys
+          name=r3-${work##*.}
+          dev=/dev/mapper/$name
+          test ! -e "$dev"
+          loop=
+          opened=0
+          close_all() {
+            if mountpoint -q volume; then umount volume || return 1; fi
+            if ((opened)); then cryptsetup close "$name" || return 1; opened=0; fi
+            if [[ -n $loop ]]; then losetup -d "$loop" || return 1; loop=; fi
+          }
+          trap close_all EXIT
+          mount -t tmpfs -o size=1M,mode=0700,noswap,nodev,noexec,nosuid tmpfs keys
+          mount -t tmpfs -o size=256M,mode=0700,noswap,nodev,noexec,nosuid tmpfs stage
+          head -c 64 /dev/urandom >keys/random
+          set -C
+          : > disk
+          fallocate -l 4G disk
+          attach() {
+            loop=$(losetup --find --show "$@" "$work/disk")
+            test "$(losetup -n -O BACK-FILE "$loop")" = "$work/disk"
+            test "$(blockdev --getsize64 "$loop")" = 4294967296
+          }
+          attach
+          cryptsetup luksFormat --type luks2 --batch-mode --key-file keys/random "$loop"
+          cryptsetup isLuks --type luks2 "$loop"
+          cryptsetup open --key-file keys/random "$loop" "$name"
+          opened=1
+          mkfs.ext4 -q "$dev"
+          mount -o nodev,nosuid,noexec "$dev" volume
+          python3 -B "$tools/lab_fixture.py" seed
+          for d in etc/azazel/commissioning var/lib/azazel/secrets; do mount --bind "source/$d" "source/$d"; done
+          python3 -B "$tools/lab_fixture.py" capture
+          sync -f volume
+          close_all
+          reopen() {
+            attach --read-only
+            cryptsetup open --readonly --key-file keys/random "$loop" "$name"
+            opened=1
+            test "$(blockdev --getro "$loop")" = 1
+            test "$(blockdev --getro "$dev")" = 1
+            mount -o ro,noload,nodev,nosuid,noexec "$dev" volume
+          }
+          reopen
+          python3 -B "$tools/lab_fixture.py" restore good
+          close_all
+          umount stage
+          mount -t tmpfs -o size=256M,mode=0700,noswap,nodev,noexec,nosuid tmpfs stage
+          attach
+          cryptsetup open --key-file keys/random "$loop" "$name"
+          opened=1
+          mount -o nodev,nosuid,noexec "$dev" volume
+          printf X >> volume/capture/S.tar
+          close_all
+          reopen
+          python3 -B "$tools/lab_fixture.py" restore bad
+          close_all
+          umount stage keys
+          echo "LUKS2 rehearsal complete"
+          LAB

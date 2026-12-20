@@ -1,0 +1,177 @@
+"""Offline R3 transfer adapter. Trusted, quiesced source, private Linux mount namespace.
+
+No device operations or live restore. Independent plans and outer digests are
+caller inputs. A source inventory is evidence of stability, not authorization.
+"""
+import hashlib
+import json
+import os
+from pathlib import Path
+import stat
+import subprocess
+import tarfile
+
+from multi_root import read_mounts
+
+ROLES = ("R", "S", "offline")
+CUT = {"etc/azazel/commissioning", "var/lib/azazel/secrets"}
+CAP = 8 << 20
+LIMIT = 8192
+FLAGS = ["--numeric-owner", "--acls", "--xattrs", "--xattrs-include=*"]
+ENV = {"PATH": "/usr/bin:/bin", "LC_ALL": "C"}
+
+
+def check(ok, reason):
+    if not ok:
+        raise ValueError(reason)
+
+
+def digest(path):
+    with path.open("rb") as stream:
+        return hashlib.file_digest(stream, "sha256").hexdigest()
+
+
+def encode(value):
+    return json.dumps(value, sort_keys=True, separators=(",", ":")).encode()
+
+
+def boundary(path, fs, access):
+    check(path.is_absolute() and path.resolve(strict=True) == path
+          and path.is_dir() and path != Path("/"), "path")
+    data = json.loads(subprocess.check_output(
+        ["findmnt", "--json", "--mountpoint", path, "-o", "FSTYPE,OPTIONS,SOURCE"],
+        env=ENV))["filesystems"]
+    check(len(data) == 1 and data[0]["fstype"] == fs, "mount")
+    opts = set(data[0]["options"].split(","))
+    check({access, "nodev", "nosuid", "noexec"} <= opts, "options")
+    if fs == "ext4":
+        dev = Path(data[0]["source"]).resolve(strict=True)
+        dm = Path("/sys/class/block") / dev.name / "dm/uuid"
+        check(dm.read_text().startswith("CRYPT-LUKS2-"), "LUKS2")
+        if access == "ro":
+            check(opts & {"norecovery", "noload"}, "journal")
+            check((dm.parent.parent / "ro").read_text().strip() == "1", "mapper")
+    else:
+        check("noswap" in opts or len(Path("/proc/swaps").read_text().splitlines()) == 1,
+              "swap")
+
+
+def valid(name):
+    p = Path(name)
+    return (p.parts and not p.is_absolute() and ".." not in p.parts and
+            str(p) == name and len(p.parts) <= 128 and
+            not any(name == x or name.startswith(x + "/") for x in CUT))
+
+
+def inventory(root, roots, links, sockets, mounts):
+    rows = {}
+    found = set()
+    def walk(name):
+        if name in CUT:
+            return
+        check(valid(name) and name not in rows and len(rows) < LIMIT, "scope")
+        p = root / name
+        check(p.parent.resolve(strict=True) == p.parent and p not in mounts, "boundary")
+        check(not any(parent in mounts for parent in p.parents if parent != root and parent.is_relative_to(root)), "mount ancestor")
+        st = p.lstat()
+        mode = st.st_mode
+        if name in sockets:
+            check(stat.S_ISSOCK(mode), "socket type")
+            found.add(name)
+            return
+        attrs = {k: hashlib.sha256(os.getxattr(p, k, follow_symlinks=False)).hexdigest()
+                 for k in os.listxattr(p, follow_symlinks=False)}
+        row = [mode, st.st_uid, st.st_gid, attrs]
+        rows[name] = row
+        if stat.S_ISDIR(mode):
+            for child in sorted(os.listdir(p)):
+                walk(name + "/" + child)
+        elif stat.S_ISREG(mode):
+            check(st.st_nlink == 1, "hardlink")
+            row.extend([st.st_size, digest(p)])
+        else:
+            check(stat.S_ISLNK(mode) and links.get(name) == os.readlink(p), "link or special")
+            row.append(os.readlink(p))
+    for n in roots:
+        walk(n)
+    check(found == set(sockets) and set(links) ==
+          {n for n, r in rows.items() if stat.S_ISLNK(r[0])}, "layout")
+    check(rows and len(encode(rows)) <= CAP, "inventory")
+    return rows
+
+
+def archive_check(path, rows):
+    seen = set()
+    with tarfile.open(path, "r:") as stream:
+        for member in stream:
+            n = member.name
+            check(valid(n) and n in rows and n not in seen, "archive scope")
+            seen.add(n)
+            mode = rows[n][0]
+            if member.isfile():
+                check(stat.S_ISREG(mode) and member.size == rows[n][4], "size")
+                check(hashlib.file_digest(stream.extractfile(member), "sha256").hexdigest()
+                      == rows[n][5], "content")
+            elif member.issym():
+                check(stat.S_ISLNK(mode) and member.linkname == rows[n][4], "link")
+            else:
+                check(member.isdir() and stat.S_ISDIR(mode), "type")
+    check(seen == set(rows), "missing")
+
+
+def capture(source, volume, plan, budget):
+    boundary(volume, "ext4", "rw")
+    check(source.resolve(strict=True) == source and source != Path("/") and
+          not volume.is_relative_to(source) and not source.is_relative_to(volume), "source")
+    check(set(plan) == set(ROLES) and 0 < budget <= 3 << 30, "plan")
+    mounts = read_mounts()
+    def snapshot():
+        return {k: inventory(source, *plan[k], mounts) for k in ROLES}
+    rows = snapshot()
+    check(len(encode(rows)) <= CAP and
+          sum(map(len, rows.values())) == len(set().union(*rows.values())), "overlap or cap")
+    check(os.statvfs(volume).f_bavail * os.statvfs(volume).f_frsize > budget + CAP, "space")
+    out = volume / "capture"
+    out.mkdir(mode=0o700)
+    hashes = {}
+    for k in ROLES:
+        path = out / (k + ".tar")
+        with path.open("xb") as fd:
+            subprocess.run(["tar", *FLAGS, "-C", source, "--no-recursion", "--null",
+                            "--verbatim-files-from", "-cf", "-", "-T", "-"],
+                           input=b"".join(os.fsencode(n) + b"\0" for n in rows[k]),
+                           stdout=fd, env=ENV, check=True, timeout=300)
+        budget -= path.stat().st_size
+        check(budget >= 0, "budget")
+        archive_check(path, rows[k])
+        hashes[k] = digest(path)
+    check(snapshot() == rows and read_mounts() == mounts, "drift")
+    raw = encode(dict(rows=rows, sha256=hashes))
+    check(len(raw) <= CAP, "manifest")
+    with (out / "manifest.json").open("xb") as fd:
+        fd.write(raw)
+        fd.flush()
+        os.fsync(fd)
+    return hashlib.sha256(raw).hexdigest()
+
+
+def rehearse(volume, stage, trust, plan):
+    boundary(volume, "ext4", "ro")
+    boundary(stage, "tmpfs", "rw")
+    check(not any(stage.iterdir()) and stage.stat().st_mode & 0o077 == 0, "stage")
+    out = volume / "capture"
+    check(out.resolve(strict=True) == out and
+          set(os.listdir(out)) == {"manifest.json", *(k + ".tar" for k in ROLES)}, "set")
+    for p in out.iterdir():
+        check(stat.S_ISREG(p.lstat().st_mode) and p.lstat().st_nlink == 1, "file")
+    meta = out / "manifest.json"
+    check(meta.stat().st_size <= CAP and digest(meta) == trust, "trust")
+    data = json.loads(meta.read_bytes())
+    for k in ROLES:
+        path = out / (k + ".tar")
+        check(digest(path) == data["sha256"][k], "digest")
+        archive_check(path, data["rows"][k])
+    subprocess.run(["tar", *FLAGS, "--same-owner", "--same-permissions",
+                    "--delay-directory-restore", "-C", stage, "-xf", out / "R.tar"],
+                   check=True, env=ENV, timeout=300)
+    check(inventory(stage, *plan["R"], read_mounts()) == data["rows"]["R"], "restore")
