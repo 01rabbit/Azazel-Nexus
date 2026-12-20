@@ -55,6 +55,72 @@ probe(1,[80,8080],True)
 nft("-f","packaging/review/os-guard/hold.nft")
 probe(1,ports+[80,8080,18080],False)
 probe(2,[22,8443],True)
+# Real kernel NAT and real controller, synthetic Edge rule and verifier input.
+import time
+from pathlib import Path
+sys.path.insert(0, str(Path.cwd()))
+from tools.os_guard_controller import Flow, Guard, Snapshot, boottime, epoch_policy, Unsafe
+from tools.os_guard_mirror import MirroredNft, mirrored
+
+wan = ("outside",)
+management = (22,8443)
+epoch = "3" * 32
+backend = MirroredNft()
+def baseline(data):
+    return subprocess.check_output(["unshare","-n","python3","-IB","-c", """
+import sys
+from pathlib import Path
+sys.path.insert(0,str(Path.cwd()))
+from tools.os_guard_mirror import MirroredNft
+MirroredNft._run(["-f","-"],sys.stdin.read())
+print(MirroredNft().fingerprint())
+"""],input=data,text=True).strip()
+hold = baseline(Path("packaging/review/os-guard/hold.nft").read_text())
+web = baseline(mirrored(epoch_policy(wan,management,epoch)))
+flows = tuple(Flow("outside",src,dest,p,dest) for src,dest in
+              [("192.0.1.2","192.0.1.1"),("2001:db8:1::2","2001:db8:1::1")] for p in (80,8080))
+serial=0
+approved=()
+def snapshot():
+    global serial
+    serial+=1
+    now=boottime()
+    return Snapshot(epoch,serial,now,now+2_000_000_000,True,True,True,flows,approved)
+guard=Guard(wan,management,epoch,snapshot,backend=backend)
+guard.deploy(hold_hash=hold,web_hash=web,previous_hash=hold)
+backend._run(["-f","-"],"""table inet fixture {
+ chain web {
+  type nat hook prerouting priority dstnat; policy accept;
+  iifname "outside" tcp dport { 80, 8080 } redirect to :18080
+ }
+}
+""")
+guard.reconcile()
+probe(1,[80,8080,18080],False)
+approved=flows
+def delivered():
+    guard.reconcile()
+    probe(1,[80,8080],True)
+    target=listeners[3]
+    target.settimeout(1)
+    for _ in flows:
+        conn,_=target.accept()
+        conn.close()
+delivered()
+time.sleep(1.1)
+probe(1,[80,8080],False)
+delivered()
+approved=()
+guard.reconcile()
+probe(1,[80,8080],False)
+approved=flows
+delivered()
+guard.withdraw()
+assert backend.fingerprint()==hold
+probe(1,[80,8080,18080],False)
+nft("delete","table","inet","fixture")
+print("Web decoy delivery, kernel expiry, explicit revoke and withdrawal: PASS")
+
 for table in ("azazel_management_boundary","azazel_management_mirror"):
     nft("delete","table","inet",table)
     probe(1,ports,False)
