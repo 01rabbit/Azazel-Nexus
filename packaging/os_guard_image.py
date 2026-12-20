@@ -25,7 +25,9 @@ def require(ok, reason):
 
 
 def files():
-    result = {Path("etc/sysusers.d/azazel-os-hold.conf"): "azazel-os-hold.conf",
+    result = {Path("etc/azazel-os-guard/guard_watch.py"): "guard_watch.py",
+              SYSTEM / "nftables.service.d/90-azazel-guard.conf": "nft-owner.conf",
+              Path("etc/sysusers.d/azazel-os-hold.conf"): "azazel-os-hold.conf",
               SYSTEM / UNIT: UNIT,
               Path("etc/azazel-os-guard/static.nft"): "static.nft",
               Path("etc/azazel-os-guard/hold.nft"): "hold.nft",

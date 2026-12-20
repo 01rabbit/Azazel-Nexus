@@ -7,16 +7,16 @@ Wants=network-pre.target
 Conflicts=shutdown.target
 
 [Service]
-Type=oneshot
+Type=notify
+WatchdogSec=15s
+TimeoutStartSec=30s
 User=azazel-os-hold
 Group=azazel-os-hold
 AmbientCapabilities=CAP_NET_ADMIN
 ProtectControlGroups=yes
 ProtectKernelTunables=yes
 RestrictSUIDSGID=yes
-RemainAfterExit=yes
-ExecStartPre=/usr/sbin/nft -f /etc/azazel-os-guard/static.nft
-ExecStart=/usr/sbin/nft -f /etc/azazel-os-guard/hold.nft
+ExecStart=/usr/bin/python3 -IB /etc/azazel-os-guard/guard_watch.py
 NoNewPrivileges=yes
 CapabilityBoundingSet=CAP_NET_ADMIN
 ProtectSystem=strict

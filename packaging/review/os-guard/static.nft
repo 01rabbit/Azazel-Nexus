@@ -12,7 +12,7 @@ table inet azazel_management_static {
         type filter hook input priority -30; policy accept;
         iifname { "lo", "br0" } return
         meta l4proto tcp ct direction reply ct state established return
-        tcp dport { 22, 8443, 12222 } counter drop
-        meta l4proto tcp ct original proto-dst { 22, 8443, 12222 } counter drop
+        meta l4proto tcp ct direction original ct state { new, established } ct status dnat ct original proto-dst { 80, 8080 } tcp dport 18080 return
+        meta l4proto tcp counter drop
     }
 }

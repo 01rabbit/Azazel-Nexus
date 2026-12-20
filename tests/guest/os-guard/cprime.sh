@@ -26,7 +26,7 @@ done
 python3 -IB - "$peer" <<'PY'
 import socket, subprocess, sys
 listeners = []
-for port in (22,8443,12222,18080,80,8080):
+for port in (22,8443,12222,18080,80,8080,9000):
     s=socket.socket(socket.AF_INET6)
     s.setsockopt(socket.IPPROTO_IPV6,socket.IPV6_V6ONLY,0)
     s.bind(("::",port))
@@ -46,12 +46,12 @@ for host in sys.argv[1:3]:
 """,f"192.0.{n}.1",f"2001:db8:{n}::1","yes" if expected else "no",*map(str,ports)],check=True)
 def nft(*args):
     subprocess.run(["nft",*args],check=True)
-ports=[22,8443,12222]
+ports=[22,8443,12222,9000]
 probe(1,ports,True)
 nft("-f","packaging/review/os-guard/static.nft")
 probe(1,ports,False)
 probe(2,[22,8443],True)
-probe(1,[80,8080],True)
+probe(1,[80,8080,18080],False)
 nft("-f","packaging/review/os-guard/hold.nft")
 probe(1,ports+[80,8080,18080],False)
 probe(2,[22,8443],True)
@@ -62,6 +62,11 @@ sys.path.insert(0, str(Path.cwd()))
 from tools.os_guard_controller import Flow, Guard, Snapshot, boottime, epoch_policy, Unsafe
 from tools.os_guard_mirror import MirroredNft, mirrored
 
+import runpy
+roles = runpy.run_path("packaging/review/os-guard/guard_watch.py")["role_check"]
+assert roles(["lan"],{"lan":"protected","outside":"wan"})
+assert not roles(["lan","outside"],{"lan":"protected","outside":"wan"})
+assert not roles(["unknown"],{"lan":"protected"})
 wan = ("outside",)
 management = (22,8443)
 epoch = "3" * 32
@@ -190,5 +195,6 @@ for table in ("azazel_management_boundary","azazel_management_mirror"):
     nft("delete","table","inet",table)
     probe(1,ports,False)
     probe(2,[22,8443],True)
+probe(1,[80,8080,18080],False)
 print("IPv4/IPv6 static management guard and independent hold: PASS")
 PY
