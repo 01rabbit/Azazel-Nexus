@@ -57,9 +57,12 @@ pilot evidence. Do not infer live readiness from this review.
 ## CI scope
 
 The isolated first-boot job uses TCG, no virtual NIC and two distinct
-ephemeral Debian guests. The internal bridge has no ports. The distribution
+ephemeral Debian guests. The bridge starts empty and only gains an internal veth pair. The distribution
 ssh.socket and a synthetic alternate port use the protected socket drop-in.
-SSH has only a failing service stub. No sshd or login is required. A synthetic
+The normal guest uses Debian sshd and a disposable non-root account.
+The synthetic client lives only on an internal bridge with no uplink. Require
+a pinned host key, a multiplexed connection and a fresh public-key login
+while both tables are absent. The alternate listener remains a stub. A synthetic
 loopback socket represents the UI. Check actual port bindings and order with
 systemd-networkd, and compare both nft tables against an independent namespace.
 An invalid policy must prevent dependent activation. These checks do not
@@ -68,3 +71,15 @@ cover ifupdown, initramfs networking, pilot units or a real SSH session.
 Only publication retries a busy ledger lock, for a maximum requested wait
 of 20 ms. Longer contention stops the session. Coordinated teardown remains
 nonblocking. Short waits do not extend the approval deadline.
+
+## Early release boundary
+
+The pinned Edge appends rollback-start evidence before executing a release,
+but proceeds even on logging failure. Observe metadata changes to the sibling
+rollback audit during renewal and at nominal 10 ms intervals between updates.
+Any activity, even for a different lease, terminates this epoch conservatively.
+A missing file is allowed before the first event. No contents are trusted.
+A stalled worker, unwritten event or immediate release may precede detection.
+This is an additional withdrawal trigger, not a synchronous acknowledgement.
+Require coordinated teardown for advance withdrawal. Keep uncoordinated
+early release outside the deployment claim.

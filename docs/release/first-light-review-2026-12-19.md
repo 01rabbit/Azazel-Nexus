@@ -27,6 +27,42 @@ The installed build stamp differed from the candidate baseline. Credit **zero**
 of these 12 hours to formal R5. Record the outage even though this was outside
 the candidate run. A later uptime milestone cannot retroactively clear it.
 
+### Follow-up at the 48-hour host milestone
+
+At the 19 December 17:17 JST follow-up, the kernel uptime counter read
+172,854 whole seconds (**48 h 00 min 54 s**). The boot time was unchanged
+and no kernel suspend entry or exit was recorded in the boot journal.
+This supersedes the earlier projection for host uptime only.
+
+The three observation units were still failed. At the follow-up wall-clock
+sample their interruption had lasted **26 h 45 min 36 s**. No later unit
+journal events were found for them. The installed build stamp was unchanged.
+The UI, AP service, WAN sensor, advice and audit daemons reported active.
+The audit status reported a verified chain and no warning at that instant.
+This snapshot cannot prove client access or continuity from an independently
+retained earlier head. **No time is credited to R5.**
+
+## Replacement candidate review (historical snapshot before #662 merged)
+
+The owner requested preparation of a web-only replacement and fresh R2
+onward evidence. [Draft #662](https://github.com/01rabbit/Azazel-Nexus/pull/662)
+at 09974d2e integrates the reviewed source snapshots from #654 through #661.
+The later endurance report stays outside the tested tree. The OS baseline
+is proposed. Edge #676 is separate and is not in the pinned artifact.
+
+- [Candidate verification](https://github.com/01rabbit/Azazel-Nexus/issues/651#issuecomment-7859452313)
+  reported 15,400 passes, 233 skips and no failures, 79 independent probes of preflight behavior and
+  72 browser captures. These results follow the earlier environment diagnosis.
+- [Four-hour UI run](https://github.com/01rabbit/Azazel-Nexus/issues/651#issuecomment-7862609269)
+  recorded 2,869 polls over 14,401 s, with a maximum gap of 5.19 s.
+  No page error or crash occurred. Heap telemetry lacked sufficient precision.
+- [State review](https://github.com/01rabbit/Azazel-Nexus/issues/651#issuecomment-7860768761)
+  covered three code revisions and three sets of fixtures. Six combinations passed initially. The three using
+  8da8568d fixtures passed on rerun. Each reported 2,128 passes and 41 skips.
+  One initial failure did not recur. Retain a separately protected audit head and sequence before each
+  restart and verify that prefix after recovery. Full hardware recovery,
+  ownership, power-loss behavior and encrypted state remain unverified.
+
 ## Release ledger
 
 | Gate | Evidence | Remaining acceptance |

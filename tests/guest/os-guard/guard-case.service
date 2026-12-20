@@ -1,7 +1,7 @@
 [Unit]
 Description=Check first boot policy
-Wants=systemd-networkd.service ssh.socket guard-ssh.socket guard-ui.socket guard-probe.service
-After=systemd-networkd.service ssh.socket guard-ssh.socket guard-ui.socket guard-probe.service azazel-os-hold.service
+Wants=systemd-user-sessions.service systemd-networkd.service ssh.socket guard-ssh.socket guard-ui.socket guard-probe.service
+After=systemd-user-sessions.service systemd-networkd.service ssh.socket guard-ssh.socket guard-ui.socket guard-probe.service azazel-os-hold.service
 [Service]
 Type=oneshot
 StandardOutput=journal+console
