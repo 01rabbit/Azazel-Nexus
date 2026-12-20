@@ -65,3 +65,32 @@ def test_two_copies():
     with pytest.raises(ValueError):
         m.distinct(disk, other)
     m.distinct(disk, replace(other, hardware=m.digest(b"reserve")))
+
+
+def test_external_selection():
+    from copy import deepcopy
+    target = "/mnt/fixture"
+    part = dict(type="part", size=16 << 30, partuuid=uid(1), uuid=uid(2),
+                mountpoints=[target], ro=False, fstype="ext4")
+    usb = dict(type="disk", ro=False, tran="usb", children=[part],
+               mountpoints=[None], wwn="fake-id", serial="fake-serial")
+    pin = m.External(m.digest(m.canonical(["fake-id", "fake-serial"])),
+                     uid(1), uid(2), 16 << 30)
+    forbidden = frozenset({m.digest(b"root")})
+    def choose(nodes, deny=forbidden):
+        return m.identify({"blockdevices": nodes}, mount=target, excluded=deny, approved=pin)
+    assert choose([usb]).bind(123, 4 << 30).hardware == pin.hardware
+    for change in (dict(ro=True), dict(serial="other"), dict(tran="sata"),
+                   dict(wwn=None), dict(children=[part, part]), dict(mountpoints=["/"])):
+        with pytest.raises(ValueError):
+            choose([usb | change])
+    for change in (dict(uuid=uid(9)), dict(partuuid=uid(8)), dict(ro=True),
+                   dict(mountpoints=[target, "[SWAP]"]), dict(children=[part])):
+        with pytest.raises(ValueError):
+            choose([usb | dict(children=[part | change])])
+    clone = deepcopy(usb)
+    clone["children"][0]["mountpoints"] = [None]
+    with pytest.raises(ValueError):
+        choose([usb, clone])
+    with pytest.raises(ValueError):
+        choose([usb], frozenset({pin.hardware}))

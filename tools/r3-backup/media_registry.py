@@ -106,3 +106,67 @@ def distinct(a, b):
         item.check()
     require(a.hardware != b.hardware and a.partition != b.partition
             and a.filesystem != b.filesystem)
+
+
+@dataclass(frozen=True)
+class External:
+    hardware: str
+    partition: str
+    filesystem: str
+    capacity: int
+
+    def bind(self, image_inode, image_bytes):
+        bound = Carrier(self.hardware, self.partition, self.filesystem,
+                        self.capacity, image_inode, image_bytes, True, False)
+        bound.check()
+        return bound
+
+
+def identify(snapshot, *, mount, excluded, approved):
+    """Compare a trusted lsblk JSON snapshot with independent physical inventory.
+
+    Input: lsblk -b -J -o NAME,TYPE,TRAN,WWN,SERIAL,SIZE,RO,PARTUUID,UUID,FSTYPE,MOUNTPOINTS
+    excluded contains the hardware hashes for all boot/data/recovery dependencies.
+    This narrow profile accepts one dedicated USB disk with one ext4 partition.
+    """
+    from pathlib import PurePosixPath
+    require(type(approved) is External and type(excluded) is frozenset and excluded
+            and all(hexid(x) for x in excluded) and approved.hardware not in excluded)
+    require(type(mount) is str and mount.startswith("/mnt/") and
+            str(PurePosixPath(mount)) == mount and ".." not in PurePosixPath(mount).parts)
+    hardware_ids, parts, filesystems, mounts = [], [], [], []
+    matches = []
+    def walk(node, parent=None):
+        require(type(node) is dict)
+        slots = node.get("mountpoints")
+        children = node.get("children", [])
+        require(type(slots) is list and type(children) is list)
+        mounts.extend(x for x in slots if x)
+        if node.get("partuuid"):
+            parts.append(node["partuuid"].lower())
+        if node.get("uuid"):
+            filesystems.append(node["uuid"].lower())
+        if node.get("type") == "disk":
+            wwn, serial = node.get("wwn"), node.get("serial")
+            if all(type(x) is str and x.strip() == x and x for x in (wwn, serial)):
+                hardware_ids.append(digest(canonical([wwn, serial])))
+        if mount in slots:
+            require(parent and parent.get("type") == "disk" and parent.get("tran") == "usb"
+                    and len(parent["children"]) == 1 and not any(parent["mountpoints"])
+                    and parent.get("ro") is False and node.get("ro") is False)
+            require(node.get("type") == "part" and not children and slots == [mount]
+                    and node.get("fstype") == "ext4" and type(node.get("size")) is int)
+            ids = [parent.get("wwn"), parent.get("serial")]
+            require(all(type(x) is str and x.strip() == x and x for x in ids))
+            matches.append(External(digest(canonical(ids)), node.get("partuuid"),
+                                    node.get("uuid"), node["size"]))
+        for child in children:
+            walk(child, node)
+    for node in snapshot["blockdevices"]:
+        walk(node)
+    require(matches == [approved] and mounts.count(mount) == 1 and
+            hardware_ids.count(approved.hardware) == 1 and
+            parts.count(approved.partition) == 1 and filesystems.count(approved.filesystem) == 1)
+    require(hexid(approved.hardware) and uuid_ok(approved.partition) and
+            uuid_ok(approved.filesystem) and approved.capacity > 4 << 30)
+    return approved
