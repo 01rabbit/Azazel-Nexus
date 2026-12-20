@@ -29,4 +29,12 @@ jobs:
             -e PYTHONPATH=/src:/src/src:/src/runtime/src:/src/tools/r3-backup \
             review python3 -m pytest -o addopts= -p no:cacheprovider -q --tb=short \
             tests/unit/test_edge_package.py tests/unit/test_hil_gateway_evidence.py \
-            tests/unit/test_os_guard*.py tools/r3-backup/test_recovery_points.py
+            tests/unit/test_os_guard*.py tools/r3-backup/test_recovery_points.py tools/r3-backup/test_cprime_review.py
+  guest:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - run: bash tests/guest/os-guard/boot.sh
