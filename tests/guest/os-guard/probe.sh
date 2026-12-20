@@ -35,6 +35,7 @@ case "$(cat /proc/cmdline)" in
       cmp /run/reference /run/installed
     done
     set +x
+    /bin/sh /opt/ssh-test.sh
     echo OS-GUARD-PASS-normal ;;
   *guardtest=broken*)
     systemctl is-failed azazel-os-hold.service

@@ -18,7 +18,6 @@ sudo install -m644 tests/guest/os-guard/guard-test.target "$units/guard-test.tar
 sudo ln -sfn guard-test.target "$units/default.target"
 sudo install -m644 tests/guest/os-guard/guard-ssh.socket "$units/guard-ssh.socket"
 sudo install -D -m644 "$templates/protected-socket.conf" "$units/guard-ssh.socket.d/protected-socket.conf"
-sudo install -m644 tests/guest/os-guard/guard-ssh.service "$units/ssh.service"
 sudo install -D -m644 "$templates/protected-socket.conf" "$units/ssh.socket.d/protected-socket.conf"
 for dep in systemd-networkd.service systemd-networkd.socket; do
   sudo install -D -m644 "$templates/require-hold.conf" "$units/$dep.d/require-hold.conf"

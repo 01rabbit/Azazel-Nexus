@@ -93,11 +93,54 @@ def test_supervisor_stops_before_deadline(monkeypatch):
     obj = supervisor.SupervisedSession.__new__(supervisor.SupervisedSession)
     obj._lock, obj._closed, obj._guard = Lock(), False, Mock()
     obj._window = SimpleNamespace(deadline=10_000_000)
+    obj._rollback = Mock()
+    obj._rollback.wait.return_value = False
     obj.reconcile = Mock()
     stop = Mock()
     stop.is_set.return_value = stop.wait.return_value = False
     monkeypatch.setattr(supervisor, "boottime", Mock(side_effect=[0, 10_000_000]))
     obj.serve(stop)
-    stop.wait.assert_called_once_with(0.01)
+    obj._rollback.wait.assert_called_once_with(stop, 0.01)
     obj._guard.withdraw.assert_called_once()
     assert obj._closed
+
+
+@pytest.mark.parametrize("change", ["create", "append", "replace", "delete"])
+def test_rollback_metadata_stops_wait(tmp_path, change):
+    ledger = tmp_path / "edge.tasks.json"
+    audit = tmp_path / "edge.tasks.rollback-audit.jsonl"
+    if change != "create":
+        audit.write_bytes(b"old")
+    watcher = supervisor.RollbackWatch(ledger)
+    assert not watcher.changed()
+    if change == "delete":
+        audit.unlink()
+    elif change == "replace":
+        replacement = tmp_path / "next"
+        replacement.write_bytes(b"old")
+        replacement.replace(audit)
+    else:
+        with audit.open("ab") as stream:
+            stream.write(b"event")
+    event = Mock()
+    assert watcher.wait(event, 1)
+    event.wait.assert_not_called()
+
+
+def test_rollback_symlink_never_followed(tmp_path):
+    (tmp_path / "edge.rollback-audit.jsonl").symlink_to("missing")
+    with pytest.raises(Unsafe):
+        supervisor.RollbackWatch(tmp_path / "edge.json")
+
+
+def test_rollback_during_read_blocks_publication(tmp_path):
+    obj = supervisor.SupervisedSession.__new__(supervisor.SupervisedSession)
+    obj._ledger = tmp_path / "edge.json"
+
+    def reader():
+        (tmp_path / "edge.rollback-audit.jsonl").touch()
+        return SimpleNamespace(valid_until_ns=10**18)
+
+    guarded = obj._prepare_reader(reader)
+    with pytest.raises(Unsafe, match="rollback observed"):
+        guarded()

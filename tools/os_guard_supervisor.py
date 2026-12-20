@@ -1,5 +1,7 @@
 """Review-only serialized OS session with conservative pre-expiry withdrawal."""
 
+from pathlib import Path
+import stat
 import time
 
 from tools.os_guard_controller import Unsafe, boottime
@@ -10,6 +12,38 @@ from tools.os_listener_inventory import check_listeners
 _POLL_SECONDS = 0.1
 _WINDOW_NS = 1_250_000_000
 _MAX_OFFSET_CHANGE = 50_000_000
+
+
+class RollbackWatch:
+    """Observe only metadata. A change can withdraw, never authorize."""
+
+    def __init__(self, ledger):
+        path = Path(ledger)
+        self._audit = path.with_name(path.stem + ".rollback-audit.jsonl")
+        self._initial = self._stamp()
+
+    def _stamp(self):
+        try:
+            info = self._audit.lstat()
+        except FileNotFoundError:
+            return None
+        if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
+            raise Unsafe("unexpected rollback audit file")
+        return info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns
+
+    def changed(self):
+        return self._initial != self._stamp()
+
+    def wait(self, stop, timeout):
+        deadline = time.monotonic() + timeout
+        while True:
+            if self.changed():
+                return True
+            left = deadline - time.monotonic()
+            if left <= 0:
+                return False
+            if stop.wait(min(left, 0.010)):
+                return True
 
 
 class SweepWindow:
@@ -46,7 +80,15 @@ class SupervisedSession(Session):
         super().__init__(management=management, **kwargs)
 
     def _prepare_reader(self, reader):
-        self._window = SweepWindow(reader)
+        self._rollback = RollbackWatch(self._ledger)
+
+        def checked():
+            snapshot = reader()
+            if self._rollback.changed():
+                raise Unsafe("Edge rollback observed")
+            return snapshot
+
+        self._window = SweepWindow(checked)
         return self._window
 
     def _preflight(self):
@@ -60,7 +102,7 @@ class SupervisedSession(Session):
                 budget = self._window.deadline - boottime()
                 if budget <= 0:
                     break
-                if stop.wait(min(_POLL_SECONDS, budget / 1_000_000_000)):
+                if self._rollback.wait(stop, min(_POLL_SECONDS, budget / 1_000_000_000)):
                     break
                 if boottime() >= self._window.deadline:
                     break
