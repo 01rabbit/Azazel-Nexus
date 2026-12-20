@@ -12,6 +12,16 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           persist-credentials: false
+      - name: Validate the entire shell before allocating storage
+        run: |
+          python3 - <<'PY'
+          import pathlib, subprocess, textwrap
+          raw = pathlib.Path(".github/workflows/r3-luks-review.yml").read_text()
+          block = raw.split("bash -se <<" + "'LAB'\n", 1)[1]
+          body, end = block.split("\n          LAB\n")
+          assert not end.strip()
+          subprocess.run(["bash", "-n"], input=textwrap.dedent(body), text=True, check=True)
+          PY
       - run: sudo apt-get update -qq && sudo apt-get install -y cryptsetup acl zstd python3-pytest python3-cryptography
       - name: Existing synthetic regression tests
         run: |
@@ -69,6 +79,7 @@ jobs:
           cryptsetup isLuks --type luks2 "$loop"
           cryptsetup open --key-file keys/random "$loop" "$name"
           opened=1
+          cat "/sys/class/block/$(basename "$(readlink -f "$dev")")/dm/uuid" >expected
           mkfs.ext4 -q "$dev"
           mount -o nodev,nosuid,noexec "$dev" volume
           chmod 0700 volume
@@ -84,27 +95,7 @@ jobs:
             opened=1
             test "$(blockdev --getro "$loop")" = 1
             test "$(blockdev --getro "$dev")" = 1
-            LC_ALL=C dumpe2fs -h "$dev" | grep -E '^Filesystem state: +clean,nodev,nosuid,noexec "$dev" volume
-          }
-          reopen
-          if touch volume/must-not-write 2>/dev/null; then exit 1; fi
-          python3 -B "$tools/lab_fixture.py" restore good
-          close_all
-          umount stage
-          mount -t tmpfs -o size=256M,mode=0700,noswap,nodev,noexec,nosuid tmpfs stage
-          attach
-          cryptsetup open --key-file keys/random "$loop" "$name"
-          opened=1
-          mount -o nodev,nosuid,noexec "$dev" volume
-          printf X >> volume/capture/S.tar
-          close_all
-          reopen
-          python3 -B "$tools/lab_fixture.py" restore bad
-          close_all
-          umount stage keys
-          echo "LUKS2 rehearsal complete"
-          LAB
-
+            LC_ALL=C dumpe2fs -h "$dev" | grep -E '^Filesystem state: +clean$'
             mount -o ro,noload,nodev,nosuid,noexec "$dev" volume
           }
           reopen

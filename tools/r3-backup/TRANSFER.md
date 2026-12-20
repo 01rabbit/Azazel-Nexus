@@ -62,3 +62,10 @@ stop the rehearsal. Inventory an unprovisioned guard as a migration blocker;
 never synthesize missing files in production. Loss of the only medium, header
 or unlock secret is not recoverable. Independent protected redundancy and
 header custody require an owner decision before deployment.
+
+The synthetic multi_root contract keeps etc/azazel in S, unlike the earlier
+proposed field plan. Do not use this contract to replace configuration on the
+pilot. S is never restored. A separate owner-reviewed, file-specific mapping
+for mutable configuration, service links and protected state is still required
+for actual migration. A transfer plan cannot override the fixture role sets.
+The expected full dm UUID must come from a separate authenticated enrollment.

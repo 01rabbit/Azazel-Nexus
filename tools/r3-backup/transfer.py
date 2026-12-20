@@ -11,7 +11,7 @@ import stat
 import subprocess
 import tarfile
 
-from multi_root import EDGE, REQUIRED_R, read_mounts
+from multi_root import EDGE, REQUIRED_R, ROOTS, VENV, read_mounts
 
 ROLES = ("R", "S", "offline")
 CUT = {"etc/azazel/commissioning", "var/lib/azazel/secrets"}
@@ -35,7 +35,7 @@ def encode(value):
     return json.dumps(value, sort_keys=True, separators=(",", ":")).encode()
 
 
-def boundary(path, fs, access):
+def boundary(path, fs, access, expected=None):
     check(path.is_absolute() and path.resolve(strict=True) == path
           and path.is_dir() and path != Path("/"), "path")
     mounts = read_mounts()
@@ -52,6 +52,7 @@ def boundary(path, fs, access):
         dev = Path(data[0]["source"]).resolve(strict=True)
         dm = Path("/sys/class/block") / dev.name / "dm/uuid"
         check(dm.read_text().startswith("CRYPT-LUKS2-"), "LUKS2")
+        check(expected and dm.read_text().strip() == expected, "identity")
         slaves = list((dm.parent.parent / "slaves").iterdir())
         check(len(slaves) == 1 and (slaves[0] / "loop/backing_file").exists(), "loop")
         if access == "ro":
@@ -115,6 +116,8 @@ def archive_check(path, rows):
             check(valid(n) and n in rows and n not in seen, "archive scope")
             seen.add(n)
             mode = rows[n][0]
+            check((member.uid, member.gid, member.mode & 0o7777) ==
+                  (rows[n][1], rows[n][2], stat.S_IMODE(mode)), "metadata")
             if member.isfile():
                 check(stat.S_ISREG(mode) and member.size == rows[n][4], "size")
                 check(hashlib.file_digest(stream.extractfile(member), "sha256").hexdigest()
@@ -142,11 +145,21 @@ def validate(plan):
         for key in [*links, *sockets]:
             check(valid(key) and any(Path(key).is_relative_to(x) for x in roots), "declaration")
     check(EDGE in plan["R"][0], "old slot")
+    for k, expected in dict(ROOTS, offline=("delivery",)).items():
+        check(set(plan[k][0]) == set(expected), "role roots")
     return hashlib.sha256(encode(plan)).hexdigest()
 
 
-def capture(source, volume, plan, budget):
-    boundary(volume, "ext4", "rw")
+def sync_directory(path):
+    fd = os.open(path, os.O_DIRECTORY | os.O_RDONLY | os.O_NOFOLLOW)
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+
+
+def capture(source, volume, plan, budget, *, expected):
+    boundary(volume, "ext4", "rw", expected)
     check(source.resolve(strict=True) == source and source != Path("/") and
           not volume.is_relative_to(source) and not source.is_relative_to(volume), "source")
     pin = validate(plan)
@@ -173,22 +186,26 @@ def capture(source, volume, plan, budget):
                             "--verbatim-files-from", "-cf", "-", "-T", "-"],
                            input=b"".join(os.fsencode(n) + b"\0" for n in rows[k]),
                            stdout=fd, env=ENV, check=True, timeout=300)
+            os.fsync(fd)
         budget -= path.stat().st_size
         check(budget >= 0, "budget")
         archive_check(path, rows[k])
         hashes[k] = digest(path)
     check(snapshot() == rows and read_mounts() == mounts, "drift")
-    raw = encode(dict(rows=rows, sha256=hashes, plan=pin))
+    sync_directory(out)
+    raw = encode(dict(rows=rows, sha256=hashes, plan=pin, volume=expected))
     check(len(raw) <= CAP, "manifest")
     with (out / "manifest.json").open("xb") as fd:
         fd.write(raw)
         fd.flush()
         os.fsync(fd)
+    sync_directory(out)
+    sync_directory(volume)
     return hashlib.sha256(raw).hexdigest()
 
 
-def rehearse(volume, stage, trust, plan):
-    boundary(volume, "ext4", "ro")
+def rehearse(volume, stage, trust, plan, *, expected):
+    boundary(volume, "ext4", "ro", expected)
     boundary(stage, "tmpfs", "rw")
     check(not any(stage.iterdir()) and stage.stat().st_mode & 0o077 == 0, "stage")
     out = volume / "capture"
@@ -199,6 +216,7 @@ def rehearse(volume, stage, trust, plan):
     meta = out / "manifest.json"
     check(meta.stat().st_size <= CAP and digest(meta) == trust, "trust")
     data = json.loads(meta.read_bytes())
+    check(data["volume"] == expected, "identity")
     check(validate(plan) == data["plan"], "changed plan")
     for k in ROLES:
         path = out / (k + ".tar")
