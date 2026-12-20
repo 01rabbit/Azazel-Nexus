@@ -2,9 +2,9 @@
 
 C (99b6e81cebf7b3898cc3aef6d95cf9817de42bee) and its signed R2 bundle remain historical evidence.
 Do not transfer signatures, operational approval, runtime, R4 or R5 results to this revision.
-The Edge source is 01rabbit/Azazel-Edge@01b55f3e36498be7c8dab3db8cf28a52f52f44bd. Use the **gateway** capability
+The Edge source is 01rabbit/Azazel-Edge@bb6eebcf1e9e0485d9bc39f53ad4b9cc680fa3e6. Use the **gateway** capability
 build, with all three hashes in tools/check_gateway_handoff.py and the x86_64 pin.
-ARM remains outside this release and retains its previous Nexus pin. No key from
+ARM gateway packaging remains disabled without its own reviewed payload digest. No key from
 the review container is trusted or exported. No production signature is included.
 
 ## Release holds
@@ -60,4 +60,29 @@ the review container is trusted or exported. No production signature is included
 The isolated kernel test uses synthetic interfaces and listeners with IPv4/IPv6.
 The no-NIC guest exercises systemd startup. The offline integration uses a disposable
 issuer and the real Edge package. These do not establish physical NIC identity,
-live service inventory, persistent OS installation, real policy leases or pilot safety.
+live service inventory, persistent pilot installation or pilot safety.
+
+## OS boundary and recovery
+
+The OS owner provisions /etc/azazel-os-guard/roles.json from independently
+approved topology before connecting bridge ports. This root-owned JSON object
+maps exact interface names to protected or wan. Empty inventory admits only an
+empty bridge. Unknown bridge members, a WAN member or malformed evidence
+must stop activation. Keep real role inventories out of version control.
+A name alone does not establish physical role; verify the signed interface
+assignment and absence of alternate configuration managers independently.
+
+The hold service loads a single nft transaction. Its systemd drop-ins bind
+management and network units to the supervisor. Managed nftables reload and
+manual restart are disabled on this image. Unauthorized ruleset removal is a
+fault: the monitor attempts recontainment and exits to stop bound units.
+Detection is asynchronous. A privileged flush can create a gap until detection.
+Do not reconnect an uplink if another writer can flush the ruleset or change
+topology. A live install only verifies existing guard files and active rules.
+Preflight the closed hold state with no Web leases. Do not enable old enforce
+units, inject synthetic authorizations or enable an OS lease publisher on the pilot.
+
+The kernel test covers dual-stack hold and lease expiry with simulated policy
+inputs. The v2 ledger reader path uses IPv4, real NAT readback and synthetic
+ownership records. The two layers are separate from the Edge netns lab.
+No production Web approvals are created by these tests.

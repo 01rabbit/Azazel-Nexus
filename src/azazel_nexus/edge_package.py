@@ -348,7 +348,7 @@ PINS = MappingProxyType({
 })
 
 GATEWAY_PINS = MappingProxyType({
-    architecture: replace(pin, version="0.2.4" if architecture == "x86_64" else "0.2.3")
+    architecture: replace(pin, version="0.2.4")
     for architecture, pin in PINS.items()
 })
 

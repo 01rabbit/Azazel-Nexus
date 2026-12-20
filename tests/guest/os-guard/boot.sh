@@ -20,6 +20,8 @@ sudo install -m644 tests/guest/os-guard/guard-ssh.socket "$units/guard-ssh.socke
 sudo install -D -m644 "$templates/protected-socket.conf" "$units/guard-ssh.socket.d/protected-socket.conf"
 sudo python3 -IB packaging/os_guard_image.py "$root"
 sudo python3 -IB packaging/os_guard_image.py "$root"
+# The synthetic SSH client has exactly one approved bridge member.
+echo '{"guest0":"protected"}' | sudo tee "$root/etc/azazel-os-guard/roles.json" >/dev/null
 sudo install -D -m644 packaging/os_guard_image.py "$root/opt/os_guard_image.py"
 sudo cp -r packaging/review "$root/opt/"
 sudo install -m644 tests/guest/os-guard/guard-ui.socket "$units/guard-ui.socket"
