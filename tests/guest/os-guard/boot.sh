@@ -7,7 +7,7 @@ sudo apt-get update -qq
 sudo apt-get install -y --no-install-recommends qemu-system-x86
 docker build -t guard-test -f tests/guest/os-guard/Dockerfile tests/guest/os-guard
 container=$(docker create guard-test)
-mkdir "$work/root"
+sudo install -d -o root -g root -m0755 "$work/root"
 docker export "$container" | sudo tar -xpf - -C "$work/root"
 docker rm "$container"
 root=$work/root

@@ -24,8 +24,13 @@ the review container is trusted or exported. No production signature is included
    SSH, SSH socket, UI and redirect services. Include static.nft alongside hold.nft.
    The static table has separate ownership from lease tables. Guard reload, firewall
    flush, unknown NIC roles or missing independent coverage must keep exposure off.
-   The guest overlay is not installed by packaging/install.sh. No production
-   service enablement is authorized by this review.
+   The gateway installer includes packaging/os_guard_image.py and the guard
+   templates in the bundle. Only a trusted offline image root may be provisioned
+   through DESTDIR. A live gateway install requires an existing, booted hold and
+   exact kernel readback. New guards must first be staged offline under separate
+   authorization. Never pass the running root through DESTDIR. Provisioning is
+   idempotent for matching files and refuses drift. Do not boot a partial image.
+   No production service enablement is authorized by this review.
 4. Quiesce and quarantine the separately installed enforce service, all drop-ins
    and restart sources, including during recovery. An unaccounted process is a stop.
    Verify actual binary, effective policy and protected management paths on every

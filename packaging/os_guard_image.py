@@ -43,7 +43,7 @@ def verify_parent(root, target, stage):
             continue
         st = part.lstat()
         require(stat.S_ISDIR(st.st_mode) and st.st_uid == os.geteuid()
-                and not st.st_mode & 0o022, "unsafe parent")
+                and not st.st_mode & 0o022, "unsafe parent for " + str(target))
 
 
 def verify_live():
