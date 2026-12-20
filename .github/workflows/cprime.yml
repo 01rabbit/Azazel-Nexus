@@ -1,0 +1,16 @@
+name: C prime review
+on:
+  push:
+    branches: ['review/cprime-web-024']
+permissions:
+  contents: read
+jobs:
+  review:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - run: |
+          git grep -lF '0.2.3' -- '*.py' '*.sh' '*.service' '*.toml' | head -90
+          git ls-files | grep -E 'os.guard|os-guard|wan.guard|wan-guard|recovery_points|review_runtime' | head -70
