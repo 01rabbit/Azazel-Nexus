@@ -1,4 +1,4 @@
-name: R2 preflight (no distribution)
+name: R2 formal x86_64 bundle
 on:
   push:
     branches: ['build/r2-alpha1-99b6e81c']
@@ -63,3 +63,22 @@ jobs:
           "${run[@]}" "$RUST" cargo fetch --locked --manifest-path rust/azazel-edge-core/Cargo.toml
           "${run[@]}" --network none "$RUST" python3 -B packaging/nexus-core/nexus_core_package.py --gateway-observation --architecture x86_64 --release-out /work/release
           echo "d24efe2612230f75af8c745cd7fc75cd88dd160be86905aae3b5ab9dab83ed3c  edge-work/release/azazel-edge-core-0.2.3-x86_64.release.tar.gz" | sha256sum -c -
+      - name: Authenticate Edge and assemble offline
+        run: |
+          set -euo pipefail
+          docker run --rm --network none --user "$(id -u):$(id -g)" \
+            -v "$PWD/source:/src:ro" -v "$PWD/edge:/edge:ro" -v "$PWD/driver/r2:/driver:ro" \
+            -v "$PWD/edge-work/release:/release:ro" -v "$PWD/staging:/work" -v "$PWD/output:/out" \
+            -e C -e EDGE -e RUST -e DEBIAN -e GITHUB_SHA -e GITHUB_RUN_ID \
+            -w /src -e HOME=/work -e PYTHONDONTWRITEBYTECODE=1 r2-debian bash /driver/assemble.sh
+          test -z "$(git -C source status --porcelain)"
+          cat output/SHA256SUMS
+          cat output/release-statement.txt
+      - name: Preserve exact bytes for offline owner signature
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: nexus-r2-99b6e81c-${{ github.run_id }}-${{ github.run_attempt }}
+          path: output/
+          compression-level: 0
+          retention-days: 30
+          if-no-files-found: error
