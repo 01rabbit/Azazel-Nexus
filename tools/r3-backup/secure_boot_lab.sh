@@ -52,9 +52,26 @@ mcopy -i esp "$grub" ::/EFI/BOOT/grubx64.efi
 mcopy -i esp "$kernel" ::/vmlinuz
 mcopy -i esp initrd ::/initrd
 for dir in EFI/BOOT EFI/ubuntu boot/grub; do mcopy -i esp grub.cfg ::/$dir/; done
+# Synthetic offline approver. Never derive a pin from the volume being tested.
+openssl genpkey -algorithm ED25519 -out fixture.secret
+openssl pkey -in fixture.secret -pubout -out approval.pub
+sha256sum esp | cut -d' ' -f1 >approved.digest
+openssl pkeyutl -sign -rawin -inkey fixture.secret -in approved.digest -out approval.sig
+unlink fixture.secret
+check_esp() {
+  openssl pkeyutl -verify -rawin -pubin -inkey approval.pub -in approved.digest -sigfile approval.sig || return 1
+  dd if=usb.img bs=1M skip=1 count=256 status=none | sha256sum | cut -d' ' -f1 | cmp approved.digest -
+}
 truncate -s 512M usb.img
 sgdisk -o -n 1:2048:+256M -t 1:ef00 -n 2:0:0 -t 2:8300 usb.img
 dd if=esp of=usb.img bs=1M seek=1 conv=notrunc status=none
+check_esp
+printf altered >changed
+mcopy -o -i usb.img@@1048576 changed ::/initrd
+if check_esp; then exit 1; fi
+echo ESP-INITRD-REJECTION-PASS
+dd if=esp of=usb.img bs=1M seek=1 conv=notrunc status=none
+check_esp
 cp /usr/share/OVMF/OVMF_VARS_4M.ms.fd vars.fd
 timeout 110 qemu-system-x86_64 -machine q35,smm=on,accel=tcg -cpu max -m 1024 -nic none \
  -global driver=cfi.pflash01,property=secure,value=on \

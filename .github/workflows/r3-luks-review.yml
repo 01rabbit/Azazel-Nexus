@@ -120,6 +120,18 @@ jobs:
           /usr/bin/python3 -B "$tools/lab_fixture.py" restore good
           close_all
           umount stage
+          # Disposable approval ceremony outside the transfer program.
+          openssl genpkey -algorithm ED25519 -out keys/test-approver
+          openssl pkey -in keys/test-approver -pubout -out keys/test-public
+          openssl dgst -sha256 -binary vault/disk >keys/approved-digest
+          openssl pkeyutl -sign -rawin -inkey keys/test-approver -in keys/approved-digest -out keys/test-signature
+          unlink keys/test-approver
+          check_pin() {
+            openssl pkeyutl -verify -rawin -pubin -inkey keys/test-public -sigfile keys/test-signature -in "$1"
+          }
+          head -c32 /dev/urandom >keys/invalid
+          if check_pin keys/invalid; then exit 1; fi
+          check_pin keys/approved-digest
           /usr/bin/python3 -B "$tools/replica_lab.py" export
           umount vault
           mv synthetic.img offline-original.img
@@ -128,6 +140,7 @@ jobs:
           mv keys/new keys/enrollment
           printf 2 >keys/enrollment/epoch
           touch replacement
+          check_pin keys/approved-digest
           /usr/bin/python3 -B "$tools/replica_lab.py" recover
           identity=$(stat -c '%d:%i' vault/disk)
           /usr/bin/python3 -B "$tools/lab_fixture.py" reserve

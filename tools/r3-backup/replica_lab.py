@@ -42,8 +42,7 @@ if __name__ == "__main__":
     primary, replica = Path("vault/disk"), Path("mac/sealed")
     pin = Path("keys/approved-digest")
     if sys.argv[1:] == ["export"]:
-        with pin.open("xb") as out:
-            out.write(digest(primary))
+        check(primary.stat().st_size == 4 << 30 and digest(primary) == pin.read_bytes())
         copy(primary, replica, pin.read_bytes())
         print("CLOSED CIPHERTEXT COPY VERIFIED")
     elif sys.argv[1:] == ["recover"]:
