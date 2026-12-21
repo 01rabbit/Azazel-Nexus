@@ -11,7 +11,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        profile: [combined, delayed, serial]
+        profile: [control, pressure, single, combined, serial, delayed]
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
@@ -20,3 +20,25 @@ jobs:
         env:
           PROFILE: ${{ matrix.profile }}
         run: bash review/r3-wan/diagnose.sh
+
+  peers:
+    timeout-minutes: 8
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - run: sudo apt-get update -qq && sudo apt-get install -y nftables
+      - name: Isolated management and Web lease regression
+        run: sudo unshare -n bash tests/guest/os-guard/cprime.sh
+  startup:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Reject incomplete evidence
+        run: python3 -B -m unittest discover -s review/r3-wan -v
+      - name: Check conflicts and interrupted installs in disposable roots
+        run: sudo unshare --net --mount --propagation private env GUARD_SYNTHETIC=1 python3 -IB review/r3-wan/fixture.py

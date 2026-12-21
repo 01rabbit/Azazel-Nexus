@@ -38,7 +38,8 @@ case "$PROFILE" in
     sudo mv "$root/usr/sbin/nft" "$root/usr/sbin/nft.real"
     sudo tee "$root/usr/sbin/nft" >/dev/null <<'EOF'
 #!/bin/sh
-if [ "$1" = -f ] && [ "$2" = - ]; then
+if [ "$1" = -f ] && [ "$2" = - ] && (set -C; : >/dev/shm/wg-first) 2>/dev/null; then
+  echo WG-B1-delay-injected >&2
   exec /usr/bin/python3 -IB -c 'import os, time
 time.sleep(2.4)
 os.execv("/usr/sbin/nft.real", ["nft", "-f", "-"])'
@@ -46,17 +47,20 @@ fi
 exec /usr/sbin/nft.real "$@"
 EOF
     sudo chmod 0755 "$root/usr/sbin/nft" ;;
-  combined|serial)
-    cpus=1
+  pressure|combined|serial)
+    if [[ $PROFILE == combined ]]; then cpus=1; fi
     if [[ $PROFILE == serial ]]; then cpus=2; accel=tcg,thread=single; fi
     sudo install -m644 review/r3-wan/pressure.service "$units/pressure.service"
     sudo ln -s ../pressure.service "$units/sysinit.target.wants/pressure.service" ;;
   *) exit 2 ;;
 esac
-# Keep default journal+console delivery for guest-case markers.
+forward=
+case "$PROFILE" in
+  combined|serial|delayed) forward=systemd.journald.forward_to_console=1 ;;
+esac
 failed=0
-for attempt in normal repeat2; do
-  if [[ $PROFILE == delayed && $attempt != normal ]]; then continue; fi
+for attempt in normal repeat2 repeat3 repeat4 broken; do
+
   mode=$attempt
   if [[ $attempt == repeat* ]]; then mode=normal; fi
   if [[ $mode == broken ]]; then
@@ -78,7 +82,7 @@ for attempt in normal repeat2; do
     -display none -serial stdio -monitor none -no-reboot -nic none -snapshot \
     -kernel "$work/kernel" -initrd "$work/initrd" \
     -drive "file=$boot,if=virtio,format=raw" \
-    -append "console=ttyS0 root=/dev/vda rw systemd.unit=guard-test.target systemd.show_status=yes systemd.log_target=console systemd.journald.forward_to_console=1 guardtest=$mode" \
+    -append "console=ttyS0 root=/dev/vda rw systemd.unit=guard-test.target systemd.show_status=yes systemd.log_target=console $forward guardtest=$mode" \
     >"$work/$attempt.log" 2>&1; then
     tail -120 "$work/$attempt.log"
     echo "guest process failure $attempt"
@@ -90,6 +94,9 @@ for attempt in normal repeat2; do
   fi
   grep -E 'GUARD-FAILURE|hold.service:|guard_watch.py|Traceback|[Ee]rror:|TimeoutExpired|Exception:|WG-B1|guest process failure|bridge.service:|GUEST-SSH-AUTHENTICATED' "$work/$attempt.log" || true
   if [[ $mode == normal ]]; then
+    if [[ $PROFILE == delayed ]]; then
+      grep -Fq WG-B1-delay-injected "$work/$attempt.log" || failed=1
+    fi
     cmp "$work/normal.img" "$work/cold.img"
     cmp "$work/cold.img" "$work/trial.img"
     grep -F BRIDGE-ROLE-PASS "$work/$attempt.log" || failed=1
