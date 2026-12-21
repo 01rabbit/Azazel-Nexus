@@ -4,17 +4,19 @@
 mkdir initrd vault mac
 mkdir -p initrd/{bin,dev,proc,sys}
 cp /bin/busybox initrd/bin/
+mknod -m 600 initrd/dev/console c 5 1
 cat >initrd/init <<'INIT'
 #!/bin/busybox sh
-export PATH=/bin
-busybox --install -s /bin
-mount -t proc proc /proc
-mount -t sysfs sysfs /sys
-mount -t devtmpfs devtmpfs /dev
-if ! grep -Eq ' (ext4|vfat|swap) ' /proc/mounts && [ "$(wc -l </proc/swaps)" -eq 1 ]; then
-  echo "RESCUE-RAM-NO-AUTOMOUNT" >/dev/ttyS0
+set -e
+/bin/busybox mount -t proc proc /proc
+/bin/busybox mount -t sysfs sysfs /sys
+/bin/busybox mount -t devtmpfs devtmpfs /dev
+exec >/dev/console 2>&1
+echo "RESCUE-INIT"
+if ! /bin/busybox grep -Eq ' (ext4|vfat|swap) ' /proc/mounts && [ "$(/bin/busybox wc -l </proc/swaps)" -eq 1 ]; then
+  echo "RESCUE-RAM-NO-AUTOMOUNT"
 fi
-poweroff -f
+/bin/busybox poweroff -f
 INIT
 chmod 755 initrd/init
 (cd initrd && find . -print0 | cpio --null -o -H newc | gzip -1) >initrd.gz
@@ -54,6 +56,7 @@ bootcheck() {
     -drive if=pflash,format=raw,file=vars.fd -device qemu-xhci \
     -drive if=none,format=raw,readonly=on,file=synthetic.img,id=usbroot \
     -device usb-storage,drive=usbroot,bootindex=1 -display none -serial file:serial.log \
-    -monitor none -no-reboot </dev/null || { tail -30 serial.log; return 1; }
-  grep -F RESCUE-RAM-NO-AUTOMOUNT serial.log || { tail -30 serial.log; return 1; }
+    -monitor none -no-reboot </dev/null || { tail -80 serial.log; return 1; }
+  if grep -qi 'kernel panic' serial.log; then tail -80 serial.log; return 1; fi
+  grep -F RESCUE-RAM-NO-AUTOMOUNT serial.log || { tail -80 serial.log; return 1; }
 }
