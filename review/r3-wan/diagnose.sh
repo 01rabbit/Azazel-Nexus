@@ -29,18 +29,34 @@ sudo mkdir -p "$units/sysinit.target.wants" "$root/etc/azazel-os-guard"
 sudo cp "$root"/boot/vmlinuz-* "$work/kernel"
 sudo cp "$root"/boot/initrd.img-* "$work/initrd"
 sudo chmod 644 "$work/kernel" "$work/initrd"
+accel=tcg
 cpus=2
 case "$PROFILE" in
   control) ;;
   single) cpus=1 ;;
-  pressure)
+  delayed)
+    sudo mv "$root/usr/sbin/nft" "$root/usr/sbin/nft.real"
+    sudo tee "$root/usr/sbin/nft" >/dev/null <<'EOF'
+#!/bin/sh
+if [ "$1" = -f ] && [ "$2" = - ]; then
+  exec /usr/bin/python3 -IB -c 'import os, time
+time.sleep(2.4)
+os.execv("/usr/sbin/nft.real", ["nft", "-f", "-"])'
+fi
+exec /usr/sbin/nft.real "$@"
+EOF
+    sudo chmod 0755 "$root/usr/sbin/nft" ;;
+  combined|serial)
+    cpus=1
+    if [[ $PROFILE == serial ]]; then cpus=2; accel=tcg,thread=single; fi
     sudo install -m644 review/r3-wan/pressure.service "$units/pressure.service"
     sudo ln -s ../pressure.service "$units/sysinit.target.wants/pressure.service" ;;
   *) exit 2 ;;
 esac
 # Keep default journal+console delivery for guest-case markers.
 failed=0
-for attempt in normal repeat{2..4}; do
+for attempt in normal repeat2; do
+  if [[ $PROFILE == delayed && $attempt != normal ]]; then continue; fi
   mode=$attempt
   if [[ $attempt == repeat* ]]; then mode=normal; fi
   if [[ $mode == broken ]]; then
@@ -58,11 +74,11 @@ for attempt in normal repeat{2..4}; do
   fi
   fi
   echo "isolated attempt: $attempt"
-  if ! timeout 240 qemu-system-x86_64 -machine accel=tcg -cpu max,svm=off -m 1024 -smp "$cpus" \
+  if ! timeout 240 qemu-system-x86_64 -accel "$accel" -cpu max,svm=off -m 1024 -smp "$cpus" \
     -display none -serial stdio -monitor none -no-reboot -nic none -snapshot \
     -kernel "$work/kernel" -initrd "$work/initrd" \
     -drive "file=$boot,if=virtio,format=raw" \
-    -append "console=ttyS0 root=/dev/vda rw systemd.unit=guard-test.target systemd.show_status=yes systemd.log_target=console guardtest=$mode" \
+    -append "console=ttyS0 root=/dev/vda rw systemd.unit=guard-test.target systemd.show_status=yes systemd.log_target=console systemd.journald.forward_to_console=1 guardtest=$mode" \
     >"$work/$attempt.log" 2>&1; then
     tail -120 "$work/$attempt.log"
     echo "guest process failure $attempt"
