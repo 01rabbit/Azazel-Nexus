@@ -20,7 +20,6 @@ sudo install -m644 tests/guest/os-guard/guard-ssh.socket "$units/guard-ssh.socke
 sudo install -D -m644 "$templates/protected-socket.conf" "$units/guard-ssh.socket.d/protected-socket.conf"
 sudo env GUARD_SYNTHETIC=1 python3 -IB review/r3-wan/fixture.py "$root"
 # The synthetic SSH client has exactly one approved bridge member.
-echo '{"guest0":"protected"}' | sudo tee "$root/etc/azazel-os-guard/roles.json" >/dev/null
 sudo install -D -m644 packaging/os_guard_image.py "$root/opt/os_guard_image.py"
 sudo cp -r packaging/review "$root/opt/"
 sudo install -m644 tests/guest/os-guard/guard-ui.socket "$units/guard-ui.socket"
@@ -36,12 +35,25 @@ for mode in normal broken; do
   fi
   sudo mkfs.ext4 -q -F -d "$root" "$work/$mode.img" 3G
   sudo chown "$(id -u)" "$work/$mode.img"
-  timeout 180 qemu-system-x86_64 -machine accel=tcg -cpu max,svm=off -m 1024 -smp 2 \
+  boot="$work/$mode.img"
+  if [[ $mode == normal ]]; then
+    chmod 0400 "$boot"
+    python3 -IB review/r3-wan/cold.py "$work"
+    boot="$work/trial.img"
+    e2fsck -fn "$boot"
+  fi
+  timeout 240 qemu-system-x86_64 -machine accel=tcg -cpu max,svm=off -m 1024 -smp 2 \
     -display none -serial stdio -monitor none -no-reboot -nic none -snapshot \
     -kernel "$work/kernel" -initrd "$work/initrd" \
-    -drive "file=$work/$mode.img,if=virtio,format=raw" \
+    -drive "file=$boot,if=virtio,format=raw" \
     -append "console=ttyS0 root=/dev/vda rw systemd.unit=guard-test.target systemd.show_status=yes systemd.log_target=console guardtest=$mode" \
     | tee "$work/$mode.log"
+  if [[ $mode == normal ]]; then
+    cmp "$work/normal.img" "$work/cold.img"
+    cmp "$work/cold.img" "$work/trial.img"
+    grep -F BRIDGE-ROLE-PASS "$work/$mode.log"
+    grep -F SSH-EFFECTIVE-DEPENDENCIES-PASS "$work/$mode.log"
+  fi
   grep -F "LEGACY-ENFORCER-HELD" "$work/$mode.log"
   grep -F "OS-GUARD-PASS-$mode" "$work/$mode.log"
 done

@@ -7,6 +7,13 @@ import subprocess
 import sys
 import tempfile
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import checks
+import hashlib
+import shutil
+
+SAMPLE = b'{"guest0":"protected"}\n'
+PIN = hashlib.sha256(SAMPLE).hexdigest()
 TOOL = Path("packaging/os_guard_image.py").resolve()
 spec = importlib.util.spec_from_file_location("image", TOOL)
 image = importlib.util.module_from_spec(spec)
@@ -24,6 +31,7 @@ def check(value, reason):
 
 
 def complete(root):
+    checks.overrides(root, image.REQUIRE, APPROVED)
     count = 0
     for rel in ORDER:
         image.verify_parent(root, rel, True)
@@ -50,9 +58,27 @@ def run(root, ok=True):
 def reject(root):
     try:
         complete(root)
-    except (RuntimeError, SystemExit):
+    except (RuntimeError, SystemExit, ValueError):
         return
     raise AssertionError("unrecognized partial or conflicting image")
+
+
+def install_checked(root):
+    complete(root)
+    checks.roles(root, PIN, ["guest0"])
+    run(root)
+    check(complete(root), "incomplete stage")
+
+
+def inhibit_local(root):
+    # Rehearsal only. Keep exact bytes outside all unit search paths.
+    p = root / ENFORCE
+    s = p.lstat()
+    check(stat.S_ISREG(s.st_mode) and s.st_nlink == 1 and s.st_uid == 0, "local unit")
+    saved = root / "private-fixture"
+    saved.mkdir(mode=0o700)
+    p.rename(saved / p.name)
+    p.symlink_to("/dev/null")
 
 
 def offline_tests():
@@ -60,8 +86,40 @@ def offline_tests():
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp)
         check(not complete(root), "baseline")
-        run(root)
+        role = root / checks.ROLES
+        role.parent.mkdir(parents=True)
+        for value in (None, b'{"guest0":"wan"}', b'{"guest0":"protected","guest0":"wan"}'):
+            if value:
+                role.write_bytes(value)
+            try:
+                install_checked(root)
+            except (ValueError, FileNotFoundError):
+                pass
+            else:
+                raise AssertionError("roles")
+            check(not complete(root), "premature staging")
+        role.write_bytes(SAMPLE)
+        role.chmod(0o600)
+        for unit in (image.UNIT, "ssh.socket", "ssh.service", "nftables.service"):
+            for tree in checks.TREES:
+                f = root / tree / (unit + ".d/99-local.conf")
+                f.parent.mkdir(exist_ok=True, parents=True)
+                f.write_text("[Unit]\nAfter=\n")
+                reject(root)
+                f.unlink()
+        install_checked(root)
         check(complete(root), "install")
+        for unit in (image.UNIT, "ssh.socket", "ssh.service", "nftables.service"):
+            f = root / image.SYSTEM / (unit + ".d/99-local.conf")
+            f.write_text("[Unit]\nAfter=\n")
+            reject(root)
+            f.unlink()
+        local = root / ENFORCE
+        local.write_text("legacy")
+        inhibit_local(root)
+        check(os.readlink(local) == "/dev/null" and
+              (root / "private-fixture" / local.name).read_text() == "legacy", "legacy")
+        print("PASS unapproved overrides, missing and wrong roles, local enforce")
         for rel in ORDER:
             f = root / rel
             original = f.with_name(f.name + ".saved")
@@ -121,7 +179,18 @@ test ! -e /run/legacy-started
 echo LEGACY-ENFORCER-HELD
 """
     proof.write_text(original.replace("stamp() {", checks + "stamp() {", 1))
-    run(root)
+    roles = root / checks.ROLES
+    roles.parent.mkdir(exist_ok=True)
+    with roles.open("xb") as f:
+        f.write(SAMPLE)
+    roles.chmod(0o600)
+    install_checked(root)
+    shutil.copyfile(Path(__file__).with_name("checks.py"), root / "opt/checks.py")
+    ssh = root / "opt/ssh-test.sh"
+    ssh.write_text(ssh.read_text().replace("ip link set guest0 up",
+        "ip link set guest0 up\npython3 -IB /opt/checks.py members " + PIN))
+    proof.write_text(proof.read_text().replace("    /bin/sh /opt/ssh-test.sh",
+        "    python3 -IB /opt/checks.py live\n    /bin/sh /opt/ssh-test.sh"))
     check(complete(root), "incomplete")
     before = [(root / rel).lstat().st_ino for rel in ORDER]
     run(root)
