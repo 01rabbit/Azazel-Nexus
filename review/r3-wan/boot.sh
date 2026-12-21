@@ -29,10 +29,13 @@ sudo mkdir -p "$units/sysinit.target.wants" "$root/etc/azazel-os-guard"
 sudo cp "$root"/boot/vmlinuz-* "$work/kernel"
 sudo cp "$root"/boot/initrd.img-* "$work/initrd"
 sudo chmod 644 "$work/kernel" "$work/initrd"
-for mode in normal broken; do
+for attempt in normal repeat broken; do
+  mode=$attempt
+  if [[ $attempt == repeat ]]; then mode=normal; fi
   if [[ $mode == broken ]]; then
     echo 'invalid syntax for fault injection' | sudo tee "$root/etc/azazel-os-guard/hold.nft"
   fi
+  if [[ $attempt != repeat ]]; then
   sudo mkfs.ext4 -q -F -d "$root" "$work/$mode.img" 3G
   sudo chown "$(id -u)" "$work/$mode.img"
   boot="$work/$mode.img"
@@ -42,18 +45,20 @@ for mode in normal broken; do
     boot="$work/trial.img"
     e2fsck -fn "$boot"
   fi
+  fi
+  echo "isolated attempt: $attempt"
   timeout 240 qemu-system-x86_64 -machine accel=tcg -cpu max,svm=off -m 1024 -smp 2 \
     -display none -serial stdio -monitor none -no-reboot -nic none -snapshot \
     -kernel "$work/kernel" -initrd "$work/initrd" \
     -drive "file=$boot,if=virtio,format=raw" \
     -append "console=ttyS0 root=/dev/vda rw systemd.unit=guard-test.target systemd.show_status=yes systemd.log_target=console guardtest=$mode" \
-    | tee "$work/$mode.log"
+    | tee "$work/$attempt.log"
   if [[ $mode == normal ]]; then
     cmp "$work/normal.img" "$work/cold.img"
     cmp "$work/cold.img" "$work/trial.img"
-    grep -F BRIDGE-ROLE-PASS "$work/$mode.log"
-    grep -F SSH-EFFECTIVE-DEPENDENCIES-PASS "$work/$mode.log"
+    grep -F BRIDGE-ROLE-PASS "$work/$attempt.log"
+    grep -F SSH-EFFECTIVE-DEPENDENCIES-PASS "$work/$attempt.log"
   fi
-  grep -F "LEGACY-ENFORCER-HELD" "$work/$mode.log"
-  grep -F "OS-GUARD-PASS-$mode" "$work/$mode.log"
+  grep -F "LEGACY-ENFORCER-HELD" "$work/$attempt.log"
+  grep -F "OS-GUARD-PASS-$mode" "$work/$attempt.log"
 done

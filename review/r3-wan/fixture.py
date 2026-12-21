@@ -187,7 +187,18 @@ def stage_guest(root):
     (wants / ENFORCE.name).symlink_to("/" + str(LEGACY))
     proof = root / "opt/probe.sh"
     original = proof.read_text()
-    snippet = """test "$(systemctl show azazel-edge-enforce.service -p LoadState --value)" = masked
+    snippet = """dump_hold() {
+    rc=$?
+    if [ "$rc" -ne 0 ]; then
+        echo GUARD-FAILURE-DIAGNOSTICS
+        journalctl -b --no-pager -u azazel-os-hold.service -u guard-bridge.service -o short-monotonic || true
+        systemctl show azazel-os-hold.service -p Result -p ExecMainStatus -p ActiveState || true
+    fi
+    systemctl --no-block poweroff
+    exit "$rc"
+}
+trap dump_hold EXIT
+test "$(systemctl show azazel-edge-enforce.service -p LoadState --value)" = masked
 test "$(systemctl show azazel-edge-enforce.service -p MainPID --value)" = 0
 test ! -e /run/legacy-started
 echo LEGACY-ENFORCER-HELD
