@@ -53,6 +53,7 @@ def overrides(root, units, approved):
 
 def roles(root, approved_digest, members):
     raw = safe(root, ROLES)
+    check(stat.S_IMODE((root / ROLES).lstat().st_mode) == 0o644, "service readability")
     check(hashlib.sha256(raw).hexdigest() == approved_digest, "role digest")
     def unique(pairs):
         check(len(pairs) == len(dict(pairs)), "duplicate")

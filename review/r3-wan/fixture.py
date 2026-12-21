@@ -99,7 +99,7 @@ def offline_tests():
                 raise AssertionError("roles")
             check(not complete(root), "premature staging")
         role.write_bytes(SAMPLE)
-        role.chmod(0o600)
+        role.chmod(0o644)
         for unit in (image.UNIT, "ssh.socket", "ssh.service", "nftables.service"):
             for tree in checks.TREES:
                 f = root / tree / (unit + ".d/99-local.conf")
@@ -173,17 +173,17 @@ def stage_guest(root):
     (wants / ENFORCE.name).symlink_to("/" + str(LEGACY))
     proof = root / "opt/probe.sh"
     original = proof.read_text()
-    checks = """test "$(systemctl show azazel-edge-enforce.service -p LoadState --value)" = masked
+    snippet = """test "$(systemctl show azazel-edge-enforce.service -p LoadState --value)" = masked
 test "$(systemctl show azazel-edge-enforce.service -p MainPID --value)" = 0
 test ! -e /run/legacy-started
 echo LEGACY-ENFORCER-HELD
 """
-    proof.write_text(original.replace("stamp() {", checks + "stamp() {", 1))
+    proof.write_text(original.replace("stamp() {", snippet + "stamp() {", 1))
     roles = root / checks.ROLES
     roles.parent.mkdir(exist_ok=True)
     with roles.open("xb") as f:
         f.write(SAMPLE)
-    roles.chmod(0o600)
+    roles.chmod(0o644)
     install_checked(root)
     shutil.copyfile(Path(__file__).with_name("checks.py"), root / "opt/checks.py")
     ssh = root / "opt/ssh-test.sh"

@@ -2,6 +2,8 @@
 
 対象は候補 C′ `b19461f732a33b5f9f16a27adf6128be12ab25f2`。この文書と試験はレビュー専用で、実機変更の許可を含まない。判定が不明ならその段階で停止する。通信の復旧や観測の再許可を自動で行わない。
 
+停止時の保全・復旧、媒体容量、再起動前後の判断は [COLD.md](COLD.md) を先に読む。18件は製品テンプレートだけを指す。別途、承認したroles.jsonと実効設定の照合が必須。
+
 ## 0. 変更前の判断
 
 1. 同一OSの停止中の複製を用意できること、物理コンソールと独立した復旧起動経路が使えることを別途確認する。SSHだけに依存しない。物理的にWANと外部経路を切り離せない場合は中止。現場での停止、複製、保護の導入、試験起動、再接続はそれぞれ作業範囲を明示して承認を得る。
@@ -14,7 +16,7 @@
 
 原本を保全したまま、隔離した作業環境で起動していない複製だけを対象にする。対象のデバイス・マウントとルートを独立照合し、ホストの /、稼働中ルートの別名、bindや意図しない入れ子のマウント、リンク経由の親、他の書き込み主体を拒否。対象のバイナリは実行しない。
 
-- 旧enforceはプロセス停止を前提に、起動時にも有効な抑止を別途設計・確認する。既存のローカルunit本体をマスクで上書きしない。旧版の起動リンクと一時マスクを区別し、再起動で一時マスクが消えても旧経路が起動しないことを確認。guardが依存するunitは無差別にマスクしない。
+- 旧enforceはプロセス停止を前提に、起動時にも有効な抑止を別途設計・確認する。既存のローカルunit本体をマスクで上書きしない。抑止の責任者と手順はCOLD.mdに従う。旧版の起動リンクと一時マスクを区別し、再起動で一時マスクが消えても旧経路が起動しないことを確認。guardが依存するunitは無差別にマスクしない。
 - C′の `packaging/os_guard_image.py` の `files()` と `LINK` を基準に以下の18件を照合する。全欠落の新規導入か全件一致の再検証だけを扱い、部分導入・属性差・競合時は作業コピーを隔離する。C′の個別ファイル補完機能に頼って混在状態を続行しない。
 
 | 内容 | 件数 |
@@ -23,6 +25,10 @@
 | azazel-os-hold.service と sysinit.target.wants の相対リンク | 2 |
 | nftables.service と ssh.socket の専用drop-in | 2 |
 | networkdのservice/socket、NetworkManager、networking、ssh.service、UIのservice/socket、edge-core、edge-gateway、activated の依存drop-in | 10 |
+
+ステージ前に追加drop-inを列挙する。対象はREQUIREの10件、hold、nftables、ssh.socket、旧enforce。/etc、/run、/usr/lib の systemd/system と systemd/system.control、/usr/local/lib/systemd/system、generator・transient、型別とハイフン階層の継承も含む。未承認の .conf、リンク親、別名経由の変更があれば停止。既存ローカル差分を削除して通さない。起動時には改めて実効 FragmentPath、DropInPaths、BindsTo、Requires、After、Listen、BindToDevice と実リスナーを照合する。C′は BindsTo と After でholdに依存する。SSHはbr0限定とし、追加の全側待受を拒否。
+
+roles.json は commissioning で認証した最新の役割割当から所有者が別途承認する。/etc/azazel-os-guard/roles.json に root:root、0644、親に探索権限を設定し、hold専用ユーザーからの可読性を確認する。別保管した承認済みハッシュ、重複なしの辞書、protected/wan のみを要求。停止前の実測と次回の予定でbr0構成員の集合がprotectedと完全一致し、WAN混入なしを照合する。起動後も実測で再確認。空のブリッジで検査を省略しない。機器名は非公開。fixtureの guest0 は演習専用。
 
 検証済みのC′に含まれるオフライン用ステージ処理だけを使用する。OS保護だけの移行で製品インストーラ全体を走らせない。ライブ用の `--verify-live` は既存保護の確認だけを行う。ステージ後はファイルごとのバイト列、root所有、0644、リンク数、親の権限、起動リンクの相対宛先を照合。追加変更が18件と承認済みの抑止差分に限定されることを前後で比べる。同期、正常な切り離し、再読込と再照合を記録する。停電や中断で部分導入になったコピーは採用しない。
 

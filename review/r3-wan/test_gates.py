@@ -26,3 +26,61 @@ class Evidence(unittest.TestCase):
         for args in [("old", 0, 0), (CANDIDATE, 18, 0), (CANDIDATE, False, 0)]:
             with self.assertRaises(ValueError):
                 review(*args, evidence)
+
+
+class Interrupted(unittest.TestCase):
+    def test_recovery(self):
+        from gates import recovery
+        args = dict(booted=False, floor="unchanged", prefix=True, state_same=True)
+        for changes, expected in [
+            ({}, "discard-unbooted-work-copy"),
+            (dict(booted=True), "preserve-current-state"),
+            (dict(state_same=False), "preserve-current-state"),
+            (dict(floor="advanced"), "forward-only"),
+            (dict(floor="unknown"), "isolate"), (dict(prefix=False), "isolate")]:
+            self.assertEqual(recovery(**(args | changes)), expected)
+
+    def test_copy(self):
+        from cold import copy_checked, checksum
+        from pathlib import Path
+        import tempfile
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d).resolve()
+            src, saved, trial = [root / n for n in ("original.img", "saved.img", "trial.img")]
+            src.write_bytes(b"synthetic" * 600000)
+            pin = checksum(src)
+            with self.assertRaises(ValueError):
+                copy_checked(src, saved, pin)
+            src.chmod(0o400)
+            with self.assertRaises(ValueError):
+                copy_checked(src, src, pin)
+            with self.assertRaises(InterruptedError):
+                copy_checked(src, saved, pin, interrupt=True)
+            self.assertFalse(saved.exists())
+            with self.assertRaises(FileExistsError):
+                copy_checked(src, saved, pin)
+            saved.with_suffix(".partial").unlink()
+            trial.symlink_to(saved)
+            with self.assertRaises(ValueError):
+                copy_checked(src, trial, pin)
+            trial.unlink()
+            copy_checked(src, saved, pin)
+            with self.assertRaises(ValueError):
+                copy_checked(src, saved, pin)
+            saved.chmod(0o600)
+            saved.write_bytes(b"damaged")
+            saved.chmod(0o400)
+            with self.assertRaises(ValueError):
+                copy_checked(saved, trial, pin)
+            self.assertEqual(checksum(src), pin)
+            self.assertFalse(trial.exists())
+
+    def test_dependencies(self):
+        from checks import HOLD, dependencies
+        args = [HOLD, HOLD, "[::]:22 (Stream)", "br0"]
+        dependencies(*args)
+        for i in range(len(args)):
+            bad = args.copy()
+            bad[i] = ""
+            with self.assertRaises(ValueError):
+                dependencies(*bad)
