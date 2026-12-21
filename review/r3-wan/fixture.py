@@ -77,7 +77,13 @@ def inhibit_local(root):
     check(stat.S_ISREG(s.st_mode) and s.st_nlink == 1 and s.st_uid == 0, "local unit")
     saved = root / "private-fixture"
     saved.mkdir(mode=0o700)
+    def record(item):
+        st = item.lstat()
+        return (hashlib.sha256(item.read_bytes()).digest(), st.st_mode, st.st_uid, st.st_gid,
+                {name: os.getxattr(item, name) for name in os.listxattr(item)})
+    before = record(p)
     p.rename(saved / p.name)
+    check(record(saved / p.name) == before, "quarantine drift")
     p.symlink_to("/dev/null")
 
 
@@ -107,6 +113,13 @@ def offline_tests():
                 f.write_text("[Unit]\nAfter=\n")
                 reject(root)
                 f.unlink()
+        for key in ("sshd.service.d/99-local.conf", "ssh.socket", "nftables.service"):
+            f = root / image.SYSTEM / key
+            f.parent.mkdir(parents=True, exist_ok=True)
+            f.write_text("[Unit]\\nAfter=\\n")
+            reject(root)
+            f.unlink()
+        print("PASS alias and unit overrides D5-D7")
         install_checked(root)
         check(complete(root), "install")
         for unit in (image.UNIT, "ssh.socket", "ssh.service", "nftables.service"):
@@ -116,6 +129,7 @@ def offline_tests():
             f.unlink()
         local = root / ENFORCE
         local.write_text("legacy")
+        reject(root)
         inhibit_local(root)
         check(os.readlink(local) == "/dev/null" and
               (root / "private-fixture" / local.name).read_text() == "legacy", "legacy")
