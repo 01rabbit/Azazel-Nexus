@@ -1,0 +1,104 @@
+name: R2 C double prime preflight and signature gate
+on:
+  push:
+    branches: ['build/r2-alpha1-@SHORT_SHA@']
+permissions:
+  contents: read
+concurrency:
+  group: r2-@SHORT_SHA@
+  cancel-in-progress: false
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    env:
+      C: '@FULL_SHA@'
+      EDGE: 'b0a7346a8e5696b446107173dc96df9a5812deef'
+      RUST: rust@sha256:09027f873d45b8ecd1dc86f1fa13b7a62b875c961f017a0e331267b350430137
+      DEBIAN: debian:trixie-slim@sha256:353279db7fe205451ab3aaf24621c31ce51c344b72fc8a1e9e8003dc03833747
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          path: driver
+          persist-credentials: false
+          sparse-checkout: r2
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          path: source
+          ref: '@FULL_SHA@'
+          persist-credentials: false
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          repository: 01rabbit/Azazel-Edge
+          ref: 'b0a7346a8e5696b446107173dc96df9a5812deef'
+          path: edge
+          persist-credentials: false
+      - name: Check inputs and prepare unprivileged environments
+        run: |
+          set -euo pipefail
+          test "$(uname -m)" = x86_64
+          test "$(git -C source rev-parse HEAD)" = "$C"
+          cmp driver/r2/expected-guard.py source/packaging/review/os-guard/guard_watch.py
+          test "$(git -C edge rev-parse HEAD)" = "$EDGE"
+          test -z "$(git -C source status --porcelain)"
+          test -z "$(git -C edge status --porcelain)"
+          mkdir -m755 staging output
+          docker build --build-arg BASE="$DEBIAN" -t r2-debian driver/r2
+      - name: Build locked dependencies and both wheels from C double prime
+        run: |
+          docker run --rm --user "$(id -u):$(id -g)" -v "$PWD/source:/src:ro" -v "$PWD/staging:/work" -w /src -e C -e HOME=/work -e PYTHONDONTWRITEBYTECODE=1 r2-debian bash -euc '
+            umask 022
+            test "$(id -u)" != 0
+            test "$(dpkg --print-architecture)" = amd64
+            . /etc/os-release
+            test "$VERSION_ID" = 13
+            python3 -B tools/build_wheelhouse.py --output /work/wheels > /work/build.json
+            test "$(git rev-parse HEAD)" = "$C"
+            test -z "$(git status --porcelain)"
+          '
+      - name: Rebuild pinned gateway handoff without network after fetch
+        run: |
+          set -euo pipefail
+          mkdir -m755 edge-work
+          run=(docker run --rm --user "$(id -u):$(id -g)" -v "$PWD/edge:/edge:ro" -v "$PWD/edge-work:/work" -w /edge -e HOME=/work -e CARGO_HOME=/work/cargo)
+          "${run[@]}" "$RUST" cargo fetch --locked --manifest-path rust/azazel-edge-core/Cargo.toml
+          "${run[@]}" --network none "$RUST" python3 -B packaging/nexus-core/nexus_core_package.py --gateway-observation --architecture x86_64 --release-out /work/release
+          echo "ebc48e6734cb760cc30cb7a2f57ff9031ccf6d905614ee63e2ffba3c53cfc537  edge-work/release/azazel-edge-core-0.2.4-x86_64.release.tar.gz" | sha256sum -c -
+      - name: Check handoff and require separate owner inputs for assembly
+        id: gate
+        run: |
+          set -euo pipefail
+          bash -n driver/r2/assemble.sh
+          python3 -B -c "import ast; ast.parse(open('driver/r2/verify.py').read())"
+          tar -xOzf edge-work/release/*.release.tar.gz --wildcards '*.manifest.json' > staging/manifest.json
+          echo '047007b78501ae59001e9a0224228aa1d4cf4b882898a6f78f0c20f3e922cf8d  staging/manifest.json' | sha256sum -c -
+          tar -xOzf edge-work/release/*.release.tar.gz --wildcards '*.manifest.json' | PYTHONPATH=source/src python3 -B -c 'from azazel_nexus.edge_issuer import manifest_signature_target as target; import sys; sys.stdout.buffer.write(target(sys.stdin.buffer.read()))' > staging/target.bin
+          echo 'c0c6da85f779b5064df46426f722c3dd5ca43aa542646bc22089752d3528fb02  staging/target.bin' | sha256sum -c -
+          test "$(wc -c < staging/target.bin)" = 2440
+          if [[ -e driver/r2/edge-signature.b64 || -e driver/r2/edge-signature.sha256 ]]; then
+            test -s driver/r2/edge-signature.b64 && test -s driver/r2/edge-signature.sha256 || exit 1
+            echo 'assemble=yes' >> "$GITHUB_OUTPUT"
+          else
+            echo 'PREFLIGHT ONLY: no Edge signature, no Nexus release bundle' >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - name: Authenticate Edge and assemble offline
+        if: steps.gate.outputs.assemble == 'yes'
+        run: |
+          set -euo pipefail
+          docker run --rm --network none --user "$(id -u):$(id -g)" \
+            -v "$PWD/source:/src:ro" -v "$PWD/edge:/edge:ro" -v "$PWD/driver/r2:/driver:ro" \
+            -v "$PWD/edge-work/release:/release:ro" -v "$PWD/staging:/work" -v "$PWD/output:/out" \
+            -e C -e EDGE -e RUST -e DEBIAN -e GITHUB_SHA -e GITHUB_RUN_ID \
+            -w /src -e HOME=/work -e PYTHONDONTWRITEBYTECODE=1 r2-debian bash /driver/assemble.sh
+          test -z "$(git -C source status --porcelain)"
+          cat output/SHA256SUMS
+          cat output/release-statement.txt
+      - name: Preserve exact bytes for offline owner signature
+        if: steps.gate.outputs.assemble == 'yes'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: nexus-r2-@SHORT_SHA@-${{ github.run_id }}-${{ github.run_attempt }}
+          path: output/
+          compression-level: 0
+          retention-days: 30
+          if-no-files-found: error
