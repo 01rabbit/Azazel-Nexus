@@ -31,6 +31,11 @@ def refuse(fn, reason):
         raise RuntimeError("unexpected acceptance")
 
 
+if mode in ("capture", "restore"):
+    from dataclasses import replace
+    authority = lab_media.authority()
+    wrong = replace(authority, public=bytes(32))
+
 if mode == "seed":
     for roots, _, _ in plan.values():
         for n in roots:
@@ -62,7 +67,7 @@ if mode == "seed":
     with (src / "delivery/blob").open("wb") as stream:
         stream.truncate(525 << 20)
 elif mode == "capture":
-    run = lambda: t.capture(src, vol, plan, 1 << 30, expected=expected)
+    run = lambda: t.capture(src, vol, plan, 1 << 30, authority=authority, expected=expected)
     mounts = t.read_mounts()
     t.check(all(src / n in mounts for n in t.CUT), "real cuts")
     refuse(lambda: t.inventory(src, *plan["R"], {src / "opt/azazel-nexus/venv": []}), "boundary")
@@ -82,8 +87,8 @@ elif mode == "capture":
         p.unlink()
         refuse(run, "incomplete runtime")
         p.write_bytes(b"synthetic")
-    refuse(lambda: t.capture(src, vol, plan, 1000, expected=expected), "budget")
-    refuse(lambda: t.capture(src, vol, plan, 1 << 30, expected="other"), "identity")
+    refuse(lambda: t.capture(src, vol, plan, 1000, authority=authority, expected=expected), "budget")
+    refuse(lambda: t.capture(src, vol, plan, 1 << 30, authority=authority, expected="other"), "identity")
     for roots in ([t.EDGE], list(t.ROOTS["R"]) + ["usr/bin"]):
         refuse(lambda: t.validate(dict(plan, R=(roots, {}, []))), "role roots")
     swapped = dict(plan, R=plan["S"], S=plan["R"])
@@ -93,19 +98,22 @@ elif mode == "capture":
     refuse(lambda: t.validate(misplaced), "role roots")
     from dataclasses import replace
     refuse(lambda: t.capture(src, vol, plan, 1 << 30,
-           expected=replace(expected, plan="0"*64)), "registration plan")
+           authority=authority, expected=replace(expected, plan="0"*64)), "registration plan")
     unsigned = replace(expected, enrollment=None)
-    refuse(lambda: t.capture(src, vol, plan, 1 << 30, expected=unsigned),
+    refuse(lambda: t.capture(src, vol, plan, 1 << 30, authority=authority, expected=unsigned),
            "media registration rejected")
     altered = dict(plan, S=(plan["S"][0], {}, [sock, sock]))
     fake = replace(expected, plan=t.validate(altered))
-    refuse(lambda: t.capture(src, vol, altered, 1 << 30, expected=fake),
+    refuse(lambda: t.capture(src, vol, altered, 1 << 30, authority=authority, expected=fake),
            "media registration rejected")
     t.check(not (vol / "capture").exists(), "early write")
     extra = src / "etc/azazel/ui/display.ini.old"
     extra.touch()
     refuse(run, "config coverage")
     extra.unlink()
+    refuse(lambda: t.capture(src, vol, plan, 1 << 30, authority=wrong, expected=expected),
+           "media registration rejected")
+    t.check(not (vol / "capture").exists(), "authority write")
     trusted = run()
     for k in t.ROLES:
         with tarfile.open(vol / "capture" / (k + ".tar")) as archive:
@@ -114,22 +122,25 @@ elif mode == "capture":
 elif mode == "restore":
     from dataclasses import replace
     trusted = (base / "trust").read_text()
+    refuse(lambda: t.rehearse(vol, dest, trusted, plan, authority=wrong, expected=expected),
+           "media registration rejected")
+    t.check(not any(dest.iterdir()), "authority restore")
     altered = dict(plan, S=(plan["S"][0], {}, [sock, sock]))
     for target, obj in ((plan, replace(expected, enrollment=None)),
                         (altered, replace(expected, plan=t.validate(altered)))):
-        refuse(lambda: t.rehearse(vol, dest, trusted, target, expected=obj),
+        refuse(lambda: t.rehearse(vol, dest, trusted, target, authority=authority, expected=obj),
                "media registration rejected")
         t.check(not any(dest.iterdir()), "early restore")
-    refuse(lambda: t.rehearse(vol, dest, "0"*64, plan, expected=expected), "trust")
+    refuse(lambda: t.rehearse(vol, dest, "0"*64, plan, authority=authority, expected=expected), "trust")
     other = dict(plan, offline=(["other"], {}, []))
-    refuse(lambda: t.rehearse(vol, dest, trusted, other, expected=expected), "role roots")
+    refuse(lambda: t.rehearse(vol, dest, trusted, other, authority=authority, expected=expected), "role roots")
     if sys.argv[2] == "bad":
-        refuse(lambda: t.rehearse(vol, dest, trusted, plan, expected=expected), "digest")
+        refuse(lambda: t.rehearse(vol, dest, trusted, plan, authority=authority, expected=expected), "digest")
         t.check(not any(dest.iterdir()), "partial restore")
     else:
-        t.rehearse(vol, dest, trusted, plan, expected=expected)
+        t.rehearse(vol, dest, trusted, plan, authority=authority, expected=expected)
         t.check(not (dest / "var").exists() and not (dest / "delivery").exists(), "R only")
-        refuse(lambda: t.rehearse(vol, dest, trusted, plan, expected=expected), "stage")
+        refuse(lambda: t.rehearse(vol, dest, trusted, plan, authority=authority, expected=expected), "stage")
         for n in t.REQUIRED_R:
             t.check((dest / n).read_bytes() == b"synthetic", "runtime files")
         t.check((dest / "etc/azazel/ui/display.ini").read_text() == "display", "R config")

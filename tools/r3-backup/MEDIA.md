@@ -61,3 +61,9 @@ that either archive is recoverable. Both physical copies need separate trials.
 The lab models a mount using a private directory and synthetic bus metadata.
 
 C″ uses new v2 registrations only. The transfer plan digest binds the exact CONFIG leaf mapping and full source commit. Re-enroll independently after any change.
+
+Both capture and rehearsal require a separate Authority input with the approved
+registration public key, current epoch, slot and both pins. Never construct it
+from the presented registration. Authenticate it independently before calling.
+The test stores synthetic approvals in the same disposable tmpfs as test keys.
+This checks substitution at the API, not physical custody or compromised callers.

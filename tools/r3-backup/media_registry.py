@@ -246,6 +246,16 @@ class Enrollment:
 
 
 @dataclass(frozen=True)
+class Authority:
+    """Separate off-media input from the approved operator record."""
+    public: bytes
+    current_epoch: int
+    reservation_pin: str
+    sealed_pin: str
+    slot: str
+
+
+@dataclass(frozen=True)
 class BoundVolume:
     carrier: Carrier
     device: int
@@ -253,12 +263,20 @@ class BoundVolume:
     plan: str
     enrollment: Enrollment | None = None
 
-    def verify_plan(self, requested):
+    def verify_plan(self, requested, *, authority):
         e = self.enrollment
         require(type(e) is Enrollment and requested == self.plan)
+        require(type(authority) is Authority and type(authority.public) is bytes
+                and len(authority.public) == 32 and type(authority.current_epoch) is int
+                and authority.slot == e.slot and authority.public == e.public
+                and type(e.current_epoch) is int and authority.current_epoch == e.current_epoch
+                and type(e.reservation) is tuple and len(e.reservation) == 3
+                and type(e.sealed) is tuple and len(e.sealed) == 3
+                and authority.reservation_pin == e.reservation[2]
+                and authority.sealed_pin == e.sealed[2])
         authorize(self.carrier, self.volume, slot=e.slot, epoch=e.epoch,
-                  plan=requested, public=e.public, reservation=e.reservation,
-                  sealed=e.sealed, current_epoch=e.current_epoch)
+                  plan=requested, public=authority.public, reservation=e.reservation,
+                  sealed=e.sealed, current_epoch=authority.current_epoch)
 
     def recheck(self, mount):
         require(inspect_volume(mount, self.device, self.carrier) == self.volume)

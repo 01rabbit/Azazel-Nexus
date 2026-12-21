@@ -193,9 +193,9 @@ def validate(plan):
     return hashlib.sha256(encode([CANDIDATE, plan, FILES])).hexdigest()
 
 
-def verify_registration(expected, pin):
+def verify_registration(expected, pin, authority):
     check(type(expected) is BoundVolume, "identity")
-    expected.verify_plan(pin)
+    expected.verify_plan(pin, authority=authority)
 
 
 def sync_directory(path):
@@ -206,14 +206,14 @@ def sync_directory(path):
         os.close(fd)
 
 
-def capture(source, volume, plan, budget, *, expected):
+def capture(source, volume, plan, budget, *, expected, authority):
     boundary(volume, "ext4", "rw", expected)
     check(source.resolve(strict=True) == source and source != Path("/") and
           not volume.is_relative_to(source) and not source.is_relative_to(volume), "source")
     pin = validate(plan)
     check(expected.plan == pin, 'registration plan')
     check(type(budget) is int and 0 < budget <= 3 << 30, "plan")
-    verify_registration(expected, pin)
+    verify_registration(expected, pin, authority)
     mounts = read_mounts()
     def snapshot():
         return split_config({k: inventory(source, *plan[k], mounts) for k in ROLES})
@@ -254,11 +254,11 @@ def capture(source, volume, plan, budget, *, expected):
     return hashlib.sha256(raw).hexdigest()
 
 
-def rehearse(volume, stage, trust, plan, *, expected):
+def rehearse(volume, stage, trust, plan, *, expected, authority):
     boundary(volume, "ext4", "ro", expected)
     boundary(stage, "tmpfs", "rw")
     check(not any(stage.iterdir()) and stage.stat().st_mode & 0o077 == 0, "stage")
-    verify_registration(expected, validate(plan))
+    verify_registration(expected, validate(plan), authority)
     out = volume / "capture"
     check(out.resolve(strict=True) == out and
           set(os.listdir(out)) == {"manifest.json", *(k + ".tar" for k in ROLES)}, "set")

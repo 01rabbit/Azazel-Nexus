@@ -52,6 +52,7 @@ def seal(name, record):
     write(name, record)
     write(name + ".sig", signer.sign(record))
     write(name + ".pin", reg.digest(record).encode())
+    write("approval-" + name, reg.digest(record).encode())
 
 
 def load(name):
@@ -67,6 +68,7 @@ def stage(mode, plan):
         write("fixture.key", os.urandom(32))
         signer = Ed25519PrivateKey.from_private_bytes(read("fixture.key"))
         write("public", signer.public_key().public_bytes(Encoding.Raw, PublicFormat.Raw))
+        write("approval-key", read("public"))
         seal("reservation", reg.proposal(carrier, **options))
     public = read("public")
     first = load("reservation")
@@ -93,3 +95,10 @@ def stage(mode, plan):
     evidence = reg.Enrollment(options["slot"], options["epoch"], epoch,
                               public, first, load("sealed"))
     return reg.BoundVolume(carrier, device, expected, plan, evidence)
+
+
+def authority():
+    # Synthetic only: a real operator must authenticate these off-media.
+    return reg.Authority(read("approval-key"), int(read("epoch")),
+                         read("approval-reservation").decode(),
+                         read("approval-sealed").decode(), "primary")

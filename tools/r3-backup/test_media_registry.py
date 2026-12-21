@@ -156,11 +156,35 @@ def test_registration_reverified_at_use():
     plan = args.pop("plan")
     signed = m.Enrollment(**args)
     bound = m.BoundVolume(disk, 1, vol, plan, signed)
-    bound.verify_plan(plan)
+    auth = m.Authority(signed.public, 2, signed.reservation[2], signed.sealed[2], "primary")
+    bound.verify_plan(plan, authority=auth)
     swapped = m.digest(b"other")
     for bad in (m.BoundVolume(disk, 1, vol, plan),
                 replace(bound, plan=swapped),
                 replace(bound, enrollment=replace(signed, current_epoch=3)),
                 replace(bound, enrollment=replace(signed, sealed=credentials()["sealed"]))):
         with pytest.raises(ValueError, match="media registration rejected"):
-            bad.verify_plan(bad.plan)
+            bad.verify_plan(bad.plan, authority=auth)
+
+
+@pytest.mark.parametrize("field,value", [
+    ("public", bytes(32)), ("current_epoch", 1), ("current_epoch", True),
+    ("slot", "reserve"), ("reservation_pin", "0"*64), ("sealed_pin", "0"*64)])
+def test_external_approval(field, value):
+    args = credentials()
+    plan = args.pop("plan")
+    e = m.Enrollment(**args)
+    auth = m.Authority(e.public, 2, e.reservation[2], e.sealed[2], "primary")
+    with pytest.raises(ValueError):
+        m.BoundVolume(disk, 1, vol, plan, e).verify_plan(
+            plan, authority=replace(auth, **{field: value}))
+
+
+def test_foreign_signer_with_consistent_registration():
+    a = credentials()
+    b = credentials()
+    plan = b.pop("plan")
+    e = m.Enrollment(**b)
+    auth = m.Authority(a["public"], 2, e.reservation[2], e.sealed[2], "primary")
+    with pytest.raises(ValueError):
+        m.BoundVolume(disk, 1, vol, plan, e).verify_plan(plan, authority=auth)
