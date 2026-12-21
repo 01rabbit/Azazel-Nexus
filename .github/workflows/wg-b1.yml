@@ -1,0 +1,22 @@
+name: WG-B1 isolated startup investigation
+on:
+  push:
+    branches: ['review/wg-b1-isolated']
+permissions:
+  contents: read
+jobs:
+  guest:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 26
+    strategy:
+      fail-fast: false
+      matrix:
+        profile: [control, pressure, single]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Disposable Debian snapshots without NIC
+        env:
+          PROFILE: ${{ matrix.profile }}
+        run: bash review/r3-wan/diagnose.sh
