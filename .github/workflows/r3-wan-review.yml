@@ -28,3 +28,14 @@ jobs:
       - run: sudo apt-get update -qq && sudo apt-get install -y nftables
       - name: Isolated management and Web lease regression
         run: sudo unshare -n bash tests/guest/os-guard/cprime.sh
+  whole-image:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - run: sudo apt-get update -qq && sudo apt-get install -y gdisk
+      - name: Synthetic four-partition disk, no real devices
+        working-directory: review/r3-wan
+        run: sudo unshare --net --mount --propagation private runuser -u "$(id -un)" -- python3 -B -m unittest -v gpt_fixture
