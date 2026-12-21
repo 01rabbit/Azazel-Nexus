@@ -191,6 +191,7 @@ def stage_guest(root):
     rc=$?
     trap - EXIT TERM
     if [ "$rc" -ne 0 ]; then
+        journalctl -b --no-pager -u azazel-os-hold.service -o short-monotonic >/dev/ttyS0 || true
         echo GUARD-FAILURE-DIAGNOSTICS
         journalctl -b --no-pager -u azazel-os-hold.service -u guard-bridge.service -o short-monotonic || true
         systemctl show azazel-os-hold.service -p Result -p ExecMainStatus -p ActiveState || true

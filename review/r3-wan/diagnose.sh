@@ -38,9 +38,7 @@ case "$PROFILE" in
     sudo ln -s ../pressure.service "$units/sysinit.target.wants/pressure.service" ;;
   *) exit 2 ;;
 esac
-# Only this throwaway image forwards its system journal to the synthetic console.
-sudo mkdir -p "$root/etc/systemd/journald.conf.d"
-printf '[Journal]\nForwardToConsole=yes\nMaxLevelConsole=warning\n' | sudo tee "$root/etc/systemd/journald.conf.d/diagnostics.conf" >/dev/null
+# Keep default journal+console delivery for guest-case markers.
 failed=0
 for attempt in normal repeat{2..4}; do
   mode=$attempt
@@ -66,9 +64,13 @@ for attempt in normal repeat{2..4}; do
     -drive "file=$boot,if=virtio,format=raw" \
     -append "console=ttyS0 root=/dev/vda rw systemd.unit=guard-test.target systemd.show_status=yes systemd.log_target=console guardtest=$mode" \
     >"$work/$attempt.log" 2>&1; then
+    tail -120 "$work/$attempt.log"
     echo "guest process failure $attempt"
     failed=1
     continue
+  fi
+  if ! grep -Fq "OS-GUARD-PASS-$mode" "$work/$attempt.log"; then
+    tail -220 "$work/$attempt.log"
   fi
   grep -E 'GUARD-FAILURE|hold.service:|guard_watch.py|Traceback|[Ee]rror:|TimeoutExpired|Exception:|WG-B1|guest process failure|bridge.service:|GUEST-SSH-AUTHENTICATED' "$work/$attempt.log" || true
   if [[ $mode == normal ]]; then
