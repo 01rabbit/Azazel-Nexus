@@ -22,7 +22,15 @@ jobs:
           assert not end.strip()
           subprocess.run(["bash", "-n"], input=textwrap.dedent(body), text=True, check=True)
           PY
-      - run: sudo apt-get update -qq && sudo apt-get install -y cryptsetup acl zstd python3-pytest python3-cryptography
+      - run: sudo apt-get update -qq && sudo apt-get install -y cryptsetup acl zstd python3-pytest python3-cryptography qemu-system-x86 ovmf grub-efi-amd64-bin grub-common dosfstools gdisk mtools busybox-static cpio
+      - name: Stage a disposable generic kernel
+        run: |
+          pkg=$(apt-cache depends linux-image-virtual | awk '/Depends: linux-image-[0-9].*generic$/ {print $2; exit}')
+          test -n "$pkg"
+          cd "$RUNNER_TEMP"
+          apt-get download "$pkg"
+          dpkg-deb -x "$pkg"_*.deb kernel
+          cp kernel/boot/vmlinuz-* "$RUNNER_TEMP/rescue-kernel"
       - name: Existing synthetic regression tests
         run: |
           /usr/bin/python3 -B -m unittest discover -s review/r3-wan -v
@@ -30,7 +38,7 @@ jobs:
           /usr/bin/python3 -B -m pytest -q tools/r3-backup --disable-warnings
       - name: Disposable runner only, private mounts and no network
         run: |
-          sudo unshare --net --mount --propagation private bash -se <<'LAB'
+          sudo env KERNEL="$RUNNER_TEMP/rescue-kernel" GITHUB_ACTIONS="$GITHUB_ACTIONS" RUNNER_ENVIRONMENT="$RUNNER_ENVIRONMENT" unshare --net --mount --propagation private bash -se <<'LAB'
           set -Eeuo pipefail
           trap 'echo "failed at line $LINENO" >&2' ERR
           umask 077
@@ -49,28 +57,30 @@ jobs:
             if ((opened)); then cryptsetup close "$name" || return 1; opened=0; fi
             if [[ -n $loop ]]; then losetup -d "$loop" || return 1; loop=; fi
           }
-          trap close_all EXIT
+          trap 'close_all; if mountpoint -q vault; then umount vault; fi' EXIT
           mount -t tmpfs -o size=1M,mode=0700,noswap,nodev,noexec,nosuid tmpfs keys
           mount -t tmpfs -o size=256M,mode=0700,noswap,nodev,noexec,nosuid tmpfs stage
+          mkdir keys/enrollment
+          source "$tools/rescue_fixture.sh"
           head -c 64 /dev/urandom >keys/random
-          python3 -c 'import os; f=os.open("disk", os.O_CREAT|os.O_EXCL|os.O_RDWR, 0o600); os.posix_fallocate(f,0,4<<30); os.fsync(f)'
-          printf 1 >keys/epoch
+          python3 -c 'import os; f=os.open("vault/disk", os.O_CREAT|os.O_EXCL|os.O_RDWR, 0o600); os.posix_fallocate(f,0,4<<30); os.fsync(f)'
+          printf 1 >keys/enrollment/epoch
           echo allocated
-          identity=$(stat -c '%d:%i' disk)
-          test "$(stat -c '%h:%u:%a' disk)" = 1:0:600
-          test "$(stat -c %b disk)" -ge 8388608
+          identity=$(stat -c '%d:%i' vault/disk)
+          test "$(stat -c '%h:%u:%a' vault/disk)" = 1:0:600
+          test "$(stat -c %b vault/disk)" -ge 8388608
           /usr/bin/python3 -B "$tools/lab_fixture.py" reserve
           echo checked
           attach() {
-            loop=$(losetup --find --show "$@" "$work/disk")
-            test "$(losetup -n -O BACK-FILE "$loop")" = "$work/disk"
-            test "$(stat -c '%d:%i' disk)" = "$identity"
+            loop=$(losetup --find --show "$@" "$work/vault/disk")
+            test "$(losetup -n -O BACK-FILE "$loop")" = "$work/vault/disk"
+            test "$(stat -c '%d:%i' vault/disk)" = "$identity"
             python3 - "$loop" <<'PY'
           import fcntl, os, struct, sys
           fd = os.open(sys.argv[1], os.O_RDONLY)
           status = fcntl.ioctl(fd, 0x4C05, bytes(232))  # LOOP_GET_STATUS64
           dev, inode, _, offset, limit = struct.unpack_from("=5Q", status)
-          s = os.stat("disk")
+          s = os.stat("vault/disk")
           if (dev, inode, offset, limit) != (s.st_dev, s.st_ino, 0, 0):
               raise SystemExit("backing mismatch")
           PY
@@ -102,9 +112,30 @@ jobs:
             LC_ALL=C dumpe2fs -h "$dev" | grep -E '^Filesystem state: +clean$'
             mount -o ro,noload,nodev,nosuid,noexec "$dev" volume
           }
+          umount vault
+          bootcheck
+          mountvault ro,noload
           reopen
           if touch volume/must-not-write 2>/dev/null; then exit 1; fi
           /usr/bin/python3 -B "$tools/lab_fixture.py" restore good
+          close_all
+          umount stage
+          /usr/bin/python3 -B "$tools/replica_lab.py" export
+          umount vault
+          mv synthetic.img offline-original.img
+          mkdir keys/new
+          mv keys/enrollment keys/previous
+          mv keys/new keys/enrollment
+          printf 2 >keys/enrollment/epoch
+          touch replacement
+          /usr/bin/python3 -B "$tools/replica_lab.py" recover
+          identity=$(stat -c '%d:%i' vault/disk)
+          /usr/bin/python3 -B "$tools/lab_fixture.py" reserve
+          reopen
+          /usr/bin/python3 -B "$tools/lab_fixture.py" enroll
+          mount -t tmpfs -o size=256M,mode=0700,noswap,nodev,noexec,nosuid tmpfs stage
+          /usr/bin/python3 -B "$tools/lab_fixture.py" restore good
+          echo "REPLICA R ONLY VERIFIED"
           close_all
           umount stage
           mount -t tmpfs -o size=256M,mode=0700,noswap,nodev,noexec,nosuid tmpfs stage

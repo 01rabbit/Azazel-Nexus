@@ -123,12 +123,19 @@ class External:
         return bound
 
 
-def identify(snapshot, *, mount, excluded, approved):
+@dataclass(frozen=True)
+class RescueESP:
+    partition: str
+    filesystem: str
+    size: int
+
+
+def identify(snapshot, *, mount, excluded, approved, rescue=None):
     """Compare a trusted lsblk JSON snapshot with independent physical inventory.
 
     Input: lsblk -b -J -o NAME,TYPE,TRAN,WWN,SERIAL,SIZE,RO,PARTUUID,UUID,FSTYPE,MOUNTPOINTS
     excluded contains the hardware hashes for all boot/data/recovery dependencies.
-    This narrow profile accepts one dedicated USB disk with one ext4 partition.
+    A second partition requires explicit approval of an unmounted ESP.
     """
     from pathlib import PurePosixPath
     require(type(approved) is External and type(excluded) is frozenset and excluded
@@ -153,10 +160,25 @@ def identify(snapshot, *, mount, excluded, approved):
                 hardware_ids.append(digest(canonical([wwn, serial])))
         if mount in slots:
             require(parent and parent.get("type") == "disk" and parent.get("tran") == "usb"
-                    and len(parent["children"]) == 1 and not any(parent["mountpoints"])
+                    and not any(parent["mountpoints"])
                     and parent.get("ro") is False and node.get("ro") is False)
             require(node.get("type") == "part" and not children and slots == [mount]
                     and node.get("fstype") == "ext4" and type(node.get("size")) is int)
+            siblings = parent["children"]
+            if rescue is None:
+                require(len(siblings) == 1)
+            else:
+                require(type(rescue) is RescueESP and len(siblings) == 2
+                        and siblings[1] is node and parent.get("pttype") == "gpt")
+                esp = siblings[0]
+                require(uuid_ok(rescue.partition) and type(rescue.filesystem) is str
+                        and bool(re.fullmatch("[0-9A-F]{4}-[0-9A-F]{4}", rescue.filesystem))
+                        and type(rescue.size) is int and rescue.size >= 256 << 20
+                        and esp.get("type") == "part" and not esp.get("children")
+                        and esp.get("mountpoints") == [None] and esp.get("fstype") == "vfat"
+                        and esp.get("parttype") == "c12a7328-f81f-11d2-ba4b-00a0c93ec93b"
+                        and esp.get("partuuid") == rescue.partition
+                        and esp.get("uuid") == rescue.filesystem and esp.get("size") == rescue.size)
             ids = [parent.get("wwn"), parent.get("serial")]
             require(all(type(x) is str and x.strip() == x and x for x in ids))
             matches.append(External(digest(canonical(ids)), node.get("partuuid"),
@@ -170,6 +192,8 @@ def identify(snapshot, *, mount, excluded, approved):
             parts.count(approved.partition) == 1 and filesystems.count(approved.filesystem) == 1)
     require(hexid(approved.hardware) and uuid_ok(approved.partition) and
             uuid_ok(approved.filesystem) and approved.capacity > 4 << 30)
+    if rescue is not None:
+        require(parts.count(rescue.partition) == filesystems.count(rescue.filesystem.lower()) == 1)
     return approved
 
 
@@ -185,11 +209,11 @@ def check_pair(primary, reserve, *, current_epoch, plan, public):
     return tuple(volumes)
 
 
-def bind_image(snapshot, image, *, mount, excluded, approved):
+def bind_image(snapshot, image, *, mount, excluded, approved, rescue=None):
     import os
     import stat
     from pathlib import Path
-    chosen = identify(snapshot, mount=mount, excluded=excluded, approved=approved)
+    chosen = identify(snapshot, mount=mount, excluded=excluded, approved=approved, rescue=rescue)
     part = next(p for d in snapshot["blockdevices"] for p in d.get("children", [])
                 if p.get("mountpoints") == [mount])
     s = image.lstat()

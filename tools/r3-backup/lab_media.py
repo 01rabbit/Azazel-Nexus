@@ -9,22 +9,35 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
 import media_registry as reg
 
-KEYS = Path("keys")
+KEYS = Path("keys") / "enrollment"
 
 
 def observe():
-    mount = str(Path.cwd())
+    root = Path.cwd() / "vault"
+    mount = str(root)
     # Synthetic bus metadata, real filesystem device and inode on a disposable VM.
-    dev = Path.cwd().stat().st_dev
+    dev = root.stat().st_dev
     part = dict(type="part", size=16 << 30, partuuid=str(uuid.UUID(int=1)),
                 uuid=str(uuid.UUID(int=2)), mountpoints=[mount], ro=False, fstype="ext4")
     usb = dict(type="disk", ro=False, tran="usb", children=[part], mountpoints=[None],
                wwn="fixture", serial="primary")
     pin = reg.External(reg.digest(reg.canonical(["fixture", "primary"])),
                        str(uuid.UUID(int=1)), str(uuid.UUID(int=2)), 16 << 30)
+    rescue = None
+    if not Path("replacement").exists():
+        rescue = reg.RescueESP(str(uuid.UUID(int=3)), "1234-ABCD", 256 << 20)
+        usb["pttype"] = "gpt"
+        usb["children"].insert(0, dict(type="part", partuuid=rescue.partition,
+            uuid=rescue.filesystem, size=rescue.size, fstype="vfat", mountpoints=[None],
+            parttype="c12a7328-f81f-11d2-ba4b-00a0c93ec93b"))
+    else:
+        usb["serial"] = "recovery"
+        part.update(partuuid=str(uuid.UUID(int=4)), uuid=str(uuid.UUID(int=5)))
+        pin = reg.External(reg.digest(reg.canonical(["fixture", "recovery"])),
+                           part["partuuid"], part["uuid"], part["size"])
     def bind():
-        return reg.bind_image({"blockdevices": [usb]}, Path.cwd() / "disk", mount=mount,
-                              excluded=frozenset({reg.digest(b"system")}), approved=pin)
+        return reg.bind_image({"blockdevices": [usb]}, root / "disk", mount=mount,
+                              excluded=frozenset({reg.digest(b"system")}), approved=pin, rescue=rescue)
     part["maj:min"] = "0:0"
     try:
         bind()
@@ -60,7 +73,7 @@ def load(name):
 
 
 def stage(mode, plan):
-    options = dict(slot="primary", epoch=1, plan=plan)
+    options = dict(slot="primary", epoch=2 if Path("replacement").exists() else 1, plan=plan)
     carrier, device = observe()
     epoch = int(read("epoch"))
     reg.require(epoch == options["epoch"])
