@@ -189,6 +189,7 @@ def stage_guest(root):
     original = proof.read_text()
     snippet = """dump_hold() {
     rc=$?
+    trap - EXIT TERM
     if [ "$rc" -ne 0 ]; then
         echo GUARD-FAILURE-DIAGNOSTICS
         journalctl -b --no-pager -u azazel-os-hold.service -u guard-bridge.service -o short-monotonic || true
@@ -198,6 +199,7 @@ def stage_guest(root):
     exit "$rc"
 }
 trap dump_hold EXIT
+trap 'exit 143' TERM
 test "$(systemctl show azazel-edge-enforce.service -p LoadState --value)" = masked
 test "$(systemctl show azazel-edge-enforce.service -p MainPID --value)" = 0
 test ! -e /run/legacy-started
