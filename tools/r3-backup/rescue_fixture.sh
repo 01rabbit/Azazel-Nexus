@@ -21,12 +21,15 @@ chmod 755 initrd/init
 kernel=$KERNEL
 test -s "$kernel"
 cat >grub.cfg <<'GRUB'
-search --file --set=root /rescue-kernel
+insmod part_gpt
+insmod fat
+insmod linux
+search --no-floppy --file --set=root /rescue-kernel
 linux /rescue-kernel console=ttyS0 panic=1 quiet rdinit=/init
 initrd /rescue-initrd
 boot
 GRUB
-grub-mkstandalone -O x86_64-efi -o BOOTX64.EFI "boot/grub/grub.cfg=grub.cfg"
+grub-mkstandalone --modules='part_gpt fat search search_fs_file linux' -O x86_64-efi -o BOOTX64.EFI "boot/grub/grub.cfg=grub.cfg"
 truncate -s 256M esp.img
 mkfs.vfat -F32 -i 1234ABCD esp.img
 mmd -i esp.img ::/EFI ::/EFI/BOOT
@@ -46,11 +49,11 @@ mountvault() {
 mountvault rw
 bootcheck() {
   cp /usr/share/OVMF/OVMF_VARS_4M.fd vars.fd
-  timeout 160 qemu-system-x86_64 -machine q35,accel=tcg -cpu max -m 1024 -nic none \
+  timeout 100 qemu-system-x86_64 -machine q35,accel=tcg -cpu max -m 1024 -nic none \
     -drive if=pflash,format=raw,readonly=on,file=/usr/share/OVMF/OVMF_CODE_4M.fd \
     -drive if=pflash,format=raw,file=vars.fd -device qemu-xhci \
     -drive if=none,format=raw,readonly=on,file=synthetic.img,id=usbroot \
-    -device usb-storage,drive=usbroot,bootindex=1 -display none -serial stdio \
-    -monitor none -no-reboot >serial.log 2>&1 || { tail -30 serial.log; return 1; }
+    -device usb-storage,drive=usbroot,bootindex=1 -display none -serial file:serial.log \
+    -monitor none -no-reboot </dev/null || { tail -30 serial.log; return 1; }
   grep -F RESCUE-RAM-NO-AUTOMOUNT serial.log || { tail -30 serial.log; return 1; }
 }
