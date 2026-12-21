@@ -40,6 +40,31 @@ def topology(roles):
         raise ValueError("unverified protected bridge")
 
 
+def startup_topology(roles, *, required=False):
+    # Once observed, a disappearing bridge cannot count as an empty bridge.
+    bridge = Path("/sys/class/net/br0")
+    if not required:
+        try:
+            bridge.lstat()
+        except FileNotFoundError:
+            return False
+    deadline = time.monotonic() + 1.0
+    while True:
+        try:
+            members = [entry.name for entry in (bridge / "brif").iterdir()]
+        except FileNotFoundError:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise
+            time.sleep(min(0.05, remaining))
+            if time.monotonic() >= deadline:
+                raise
+            continue
+        if not role_check(members, roles):
+            raise ValueError("unverified protected bridge")
+        return True
+
+
 # Two bounded calls within TimeoutStartSec=30. Runtime stays at two seconds.
 STARTUP_NFT_SECONDS = 8
 
@@ -71,7 +96,7 @@ def main():
     try:
         roles = configured_roles()
         phase = "topology"
-        topology(roles)
+        observed = startup_topology(roles)
         phase = "install"
         install(timeout=STARTUP_NFT_SECONDS)
         installed = time.monotonic()
@@ -81,7 +106,7 @@ def main():
         if not baseline.strip():
             raise ValueError("empty static guard")
         phase = "final-topology"
-        topology(roles)
+        startup_topology(roles, required=observed)
         phase = "notify"
         print(f"WG-B1 verified install_end={installed - started:.3f}s "
               f"total={time.monotonic() - started:.3f}s", file=sys.stderr, flush=True)

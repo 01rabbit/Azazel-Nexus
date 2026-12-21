@@ -28,3 +28,8 @@ The diagnostic phase and elapsed time distinguish boot problems from this probe.
 
 Passing here does not qualify the signed release or authorize migration.
 A product change requires a new reviewed build and signature before deployment.
+
+WG-B2: only before READY, allow up to one second per bridge sample for
+missing brif. Never accept an observed bridge disappearing, or retry a
+rejected member. WG-B3: require both an install error and nft syntax
+diagnostic from the failed unit journal before accepting a broken boot.

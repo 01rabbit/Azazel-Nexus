@@ -67,6 +67,9 @@ case "$(cat /proc/cmdline)" in
     test -z "$(ss -H -lnt 'sport = :22')"
     if grep -q ':20FB ' /proc/net/tcp; then exit 1; fi
     set +x
+    journalctl -b -u azazel-os-hold.service --no-pager -o cat >/run/hold.log
+    grep -E '^WG-B1 phase=install error=CalledProcessError ' /run/hold.log
+    grep -F 'Error: syntax error' /run/hold.log
     echo OS-GUARD-PASS-broken ;;
   *) exit 1 ;;
 esac

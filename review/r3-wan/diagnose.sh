@@ -94,6 +94,7 @@ for attempt in normal repeat2 repeat3 repeat4 broken; do
   fi
   grep -E 'GUARD-FAILURE|hold.service:|guard_watch.py|Traceback|[Ee]rror:|TimeoutExpired|Exception:|WG-B1|guest process failure|bridge.service:|GUEST-SSH-AUTHENTICATED' "$work/$attempt.log" || true
   if [[ $mode == normal ]]; then
+    grep -Fq GUEST-SSH-AUTHENTICATED "$work/$attempt.log" || failed=1
     if [[ $PROFILE == delayed ]]; then
       grep -Fq WG-B1-delay-injected "$work/$attempt.log" || failed=1
     fi

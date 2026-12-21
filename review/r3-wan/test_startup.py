@@ -104,3 +104,40 @@ class Startup(TestCase):
             watch.main()
         nft.assert_called_once()
         self.assertEqual(self.messages, [])
+
+    def test_late_bridge_is_read_before_install(self):
+        self.bridge.mkdir()
+        def publish(delay):
+            self.assertFalse(self.messages)
+            (self.bridge / "brif" / "inside").mkdir(parents=True)
+        with mock.patch.object(watch.time, "sleep", side_effect=publish) as wait, \
+                mock.patch.object(watch, "nft", side_effect=[b"", b"policy"]) as nft, \
+                self.assertRaises(Ready):
+            watch.main()
+        wait.assert_called_once()
+        self.assertEqual(nft.call_count, 2)
+        self.assertEqual(self.messages, [b"READY=1"])
+
+    def test_observed_bridge_disappears(self):
+        members = self.bridge / "brif"
+        members.mkdir(parents=True)
+        def remove(*args, **kwargs):
+            if self.bridge.exists():
+                members.rmdir()
+                self.bridge.rmdir()
+            return b"policy"
+        with mock.patch.object(watch, "nft", side_effect=remove), self.assertRaises(FileNotFoundError):
+            watch.main()
+        self.assertFalse(self.messages)
+
+    def test_no_wait_for_unknown_member_or_runtime(self):
+        unknown = self.bridge / "brif" / "outside"
+        unknown.mkdir(parents=True)
+        with mock.patch.object(watch.time, "sleep") as wait:
+            with self.assertRaises(ValueError):
+                watch.startup_topology({})
+            unknown.rmdir()
+            unknown.parent.rmdir()
+            with self.assertRaises(FileNotFoundError):
+                watch.topology({})
+            wait.assert_not_called()
