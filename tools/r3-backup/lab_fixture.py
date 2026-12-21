@@ -94,6 +94,14 @@ elif mode == "capture":
     from dataclasses import replace
     refuse(lambda: t.capture(src, vol, plan, 1 << 30,
            expected=replace(expected, plan="0"*64)), "registration plan")
+    unsigned = replace(expected, enrollment=None)
+    refuse(lambda: t.capture(src, vol, plan, 1 << 30, expected=unsigned),
+           "media registration rejected")
+    altered = dict(plan, S=(plan["S"][0], {}, [sock, sock]))
+    fake = replace(expected, plan=t.validate(altered))
+    refuse(lambda: t.capture(src, vol, altered, 1 << 30, expected=fake),
+           "media registration rejected")
+    t.check(not (vol / "capture").exists(), "early write")
     extra = src / "etc/azazel/ui/display.ini.old"
     extra.touch()
     refuse(run, "config coverage")
@@ -104,7 +112,14 @@ elif mode == "capture":
             t.check(all(m.name != sock and t.valid(m.name) for m in archive), "omissions")
     (base / "trust").write_text(trusted)
 elif mode == "restore":
+    from dataclasses import replace
     trusted = (base / "trust").read_text()
+    altered = dict(plan, S=(plan["S"][0], {}, [sock, sock]))
+    for target, obj in ((plan, replace(expected, enrollment=None)),
+                        (altered, replace(expected, plan=t.validate(altered)))):
+        refuse(lambda: t.rehearse(vol, dest, trusted, target, expected=obj),
+               "media registration rejected")
+        t.check(not any(dest.iterdir()), "early restore")
     refuse(lambda: t.rehearse(vol, dest, "0"*64, plan, expected=expected), "trust")
     other = dict(plan, offline=(["other"], {}, []))
     refuse(lambda: t.rehearse(vol, dest, trusted, other, expected=expected), "role roots")

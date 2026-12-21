@@ -193,6 +193,11 @@ def validate(plan):
     return hashlib.sha256(encode([CANDIDATE, plan, FILES])).hexdigest()
 
 
+def verify_registration(expected, pin):
+    check(type(expected) is BoundVolume, "identity")
+    expected.verify_plan(pin)
+
+
 def sync_directory(path):
     fd = os.open(path, os.O_DIRECTORY | os.O_RDONLY | os.O_NOFOLLOW)
     try:
@@ -208,6 +213,7 @@ def capture(source, volume, plan, budget, *, expected):
     pin = validate(plan)
     check(expected.plan == pin, 'registration plan')
     check(type(budget) is int and 0 < budget <= 3 << 30, "plan")
+    verify_registration(expected, pin)
     mounts = read_mounts()
     def snapshot():
         return split_config({k: inventory(source, *plan[k], mounts) for k in ROLES})
@@ -252,6 +258,7 @@ def rehearse(volume, stage, trust, plan, *, expected):
     boundary(volume, "ext4", "ro", expected)
     boundary(stage, "tmpfs", "rw")
     check(not any(stage.iterdir()) and stage.stat().st_mode & 0o077 == 0, "stage")
+    verify_registration(expected, validate(plan))
     out = volume / "capture"
     check(out.resolve(strict=True) == out and
           set(os.listdir(out)) == {"manifest.json", *(k + ".tar" for k in ROLES)}, "set")

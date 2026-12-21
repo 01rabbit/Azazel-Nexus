@@ -149,3 +149,18 @@ def test_previous_protocol_rejected(monkeypatch):
         args = credentials()
     with pytest.raises(ValueError):
         m.authorize(disk, vol, **args)
+
+
+def test_registration_reverified_at_use():
+    args = credentials()
+    plan = args.pop("plan")
+    signed = m.Enrollment(**args)
+    bound = m.BoundVolume(disk, 1, vol, plan, signed)
+    bound.verify_plan(plan)
+    swapped = m.digest(b"other")
+    for bad in (m.BoundVolume(disk, 1, vol, plan),
+                replace(bound, plan=swapped),
+                replace(bound, enrollment=replace(signed, current_epoch=3)),
+                replace(bound, enrollment=replace(signed, sealed=credentials()["sealed"]))):
+        with pytest.raises(ValueError, match="media registration rejected"):
+            bad.verify_plan(bad.plan)

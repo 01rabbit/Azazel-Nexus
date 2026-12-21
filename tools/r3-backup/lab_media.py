@@ -90,4 +90,6 @@ def stage(mode, plan):
     expected = reg.authorize(carrier, observed, public=public, reservation=first,
                              sealed=load("sealed"), current_epoch=epoch, **options)
     print("verified sealed enrollment", mode)
-    return reg.BoundVolume(carrier, device, expected, plan)
+    evidence = reg.Enrollment(options["slot"], options["epoch"], epoch,
+                              public, first, load("sealed"))
+    return reg.BoundVolume(carrier, device, expected, plan, evidence)

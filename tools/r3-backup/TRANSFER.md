@@ -78,3 +78,9 @@ Never migrate an old signature or infer an approved map from observed files.
 The fixture map is not the pilot map. Keep the owner's per-file inventory
 private. A missing guard, policy mismatch, changed floor or unknown audit
 prefix remains a stop condition. No authorization for activation or overwrite.
+
+At capture and restore, reverify both signed records against the requested
+plan before any output. BoundVolume alone is not an authorization. The
+trusted caller supplies independently pinned public key, record pins and
+current epoch. A synthetic enrollment is never valid for live use.
+Run tests from repository root with PYTHONPATH=src:tools/r3-backup.

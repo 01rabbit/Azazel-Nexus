@@ -236,11 +236,29 @@ def inspect_volume(mount, device, carrier):
 
 
 @dataclass(frozen=True)
+class Enrollment:
+    slot: str
+    epoch: int
+    current_epoch: int
+    public: bytes
+    reservation: tuple
+    sealed: tuple
+
+
+@dataclass(frozen=True)
 class BoundVolume:
     carrier: Carrier
     device: int
     volume: Volume
     plan: str
+    enrollment: Enrollment | None = None
+
+    def verify_plan(self, requested):
+        e = self.enrollment
+        require(type(e) is Enrollment and requested == self.plan)
+        authorize(self.carrier, self.volume, slot=e.slot, epoch=e.epoch,
+                  plan=requested, public=e.public, reservation=e.reservation,
+                  sealed=e.sealed, current_epoch=e.current_epoch)
 
     def recheck(self, mount):
         require(inspect_volume(mount, self.device, self.carrier) == self.volume)
