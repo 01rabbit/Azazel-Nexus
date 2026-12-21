@@ -45,7 +45,7 @@ def test_rescue_partition():
         usb = dict(type="disk", pttype="gpt", tran="usb", wwn="w", serial="s",
                    ro=False, children=children, mountpoints=[None])
         return reg.identify({"blockdevices": [usb]}, mount=target, rescue=approval,
-                            excluded=frozenset({"internal"}), approved=pin)
+                            excluded=frozenset({reg.digest(b"internal")}), approved=pin)
     assert choose([esp, part]) == pin
     with pytest.raises(ValueError):
         choose([esp, part], None)
