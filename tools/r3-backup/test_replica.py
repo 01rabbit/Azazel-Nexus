@@ -56,3 +56,21 @@ def test_rescue_partition():
     for layout in ([part], [part, esp], [esp, part, part]):
         with pytest.raises(ValueError):
             choose(layout)
+
+
+def test_external_approval_signature():
+    from cryptography.exceptions import InvalidSignature
+    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+    from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
+    from replica_lab import approved_pin
+    key = Ed25519PrivateKey.generate()
+    public = key.public_key().public_bytes(Encoding.PEM, PublicFormat.SubjectPublicKeyInfo)
+    pin = bytes(32)
+    sig = key.sign(pin)
+    assert approved_pin(pin, sig, public) == pin
+    with pytest.raises(InvalidSignature):
+        approved_pin(bytes([1])*32, sig, public)
+    with pytest.raises(InvalidSignature):
+        approved_pin(pin, Ed25519PrivateKey.generate().sign(pin), public)
+    with pytest.raises(ValueError):
+        approved_pin(pin, b"", public)

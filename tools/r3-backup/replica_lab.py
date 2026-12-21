@@ -37,17 +37,28 @@ def copy(src, dst, pin, *, size=4 << 30, free=None):
     check(digest(dst) == pin)
 
 
+def approved_pin(raw, signature, public):
+    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
+    from cryptography.hazmat.primitives.serialization import load_pem_public_key
+    key = load_pem_public_key(public)
+    check(isinstance(key, Ed25519PublicKey) and len(raw) == 32 and len(signature) == 64)
+    key.verify(signature, raw)
+    return raw
+
+
 if __name__ == "__main__":
     check(Path.cwd().parent == Path("/mnt") and Path.cwd().name.startswith("r3."))
     primary, replica = Path("vault/disk"), Path("mac/sealed")
-    pin = Path("keys/approved-digest")
-    if sys.argv[1:] == ["export"]:
-        check(primary.stat().st_size == 4 << 30 and digest(primary) == pin.read_bytes())
-        copy(primary, replica, pin.read_bytes())
+    check(len(sys.argv) == 4)
+    pin = approved_pin(Path("keys/approved-digest").read_bytes(),
+                       Path(sys.argv[3]).read_bytes(), Path(sys.argv[2]).read_bytes())
+    if sys.argv[1] == "export":
+        check(primary.stat().st_size == 4 << 30 and digest(primary) == pin)
+        copy(primary, replica, pin)
         print("CLOSED CIPHERTEXT COPY VERIFIED")
-    elif sys.argv[1:] == ["recover"]:
+    elif sys.argv[1] == "recover":
         check(not Path("synthetic.img").exists() and not primary.exists())
-        copy(replica, primary, pin.read_bytes())
+        copy(replica, primary, pin)
         print("REPLACEMENT FROM REPLICA VERIFIED")
     else:
         raise ValueError("mode")

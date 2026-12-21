@@ -132,7 +132,7 @@ jobs:
           head -c32 /dev/urandom >keys/invalid
           if check_pin keys/invalid; then exit 1; fi
           check_pin keys/approved-digest
-          /usr/bin/python3 -B "$tools/replica_lab.py" export
+          /usr/bin/python3 -B "$tools/replica_lab.py" export keys/test-public keys/test-signature
           umount vault
           mv synthetic.img offline-original.img
           mkdir keys/new
@@ -141,7 +141,7 @@ jobs:
           printf 2 >keys/enrollment/epoch
           touch replacement
           check_pin keys/approved-digest
-          /usr/bin/python3 -B "$tools/replica_lab.py" recover
+          /usr/bin/python3 -B "$tools/replica_lab.py" recover keys/test-public keys/test-signature
           identity=$(stat -c '%d:%i' vault/disk)
           /usr/bin/python3 -B "$tools/lab_fixture.py" reserve
           reopen
