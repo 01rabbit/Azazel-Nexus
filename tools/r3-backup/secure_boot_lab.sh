@@ -21,11 +21,12 @@ B=/bin/busybox
 $B mount -t proc proc /proc
 $B mount -t sysfs sysfs /sys
 $B mount -t devtmpfs devtmpfs /dev
-exec >/dev/console 2>&1
+exec >/dev/ttyS0 2>&1
+set -x
 $B mount -t efivarfs none /sys/firmware/efi/efivars
 cd /sys/firmware/efi/efivars
-test "$($B od -An -tu1 -j4 -N1 SecureBoot-* | $B tr -d ' ')" = 1
-test "$($B od -An -tu1 -j4 -N1 SetupMode-* | $B tr -d ' ')" = 0
+test "$($B od -An -tu1 -j4 -N1 SecureBoot-8be4df61-93ca-11d2-aa0d-00e098032b8c | $B tr -d '[:space:]')" = 1
+test "$($B od -An -tu1 -j4 -N1 SetupMode-8be4df61-93ca-11d2-aa0d-00e098032b8c | $B tr -d '[:space:]')" = 0
 $B grep -Eq '\[(integrity|confidentiality)\]' /sys/kernel/security/lockdown || {
   $B mount -t securityfs securityfs /sys/kernel/security
   $B grep -Eq '\[(integrity|confidentiality)\]' /sys/kernel/security/lockdown
@@ -62,5 +63,5 @@ timeout 110 qemu-system-x86_64 -machine q35,smm=on,accel=tcg -cpu max -m 1024 -n
  -drive if=none,format=raw,readonly=on,file=usb.img,id=stick \
  -device usb-storage,drive=stick,bootindex=1 -display none -serial file:boot.log \
  -monitor none -no-reboot </dev/null || { tail -30 boot.log; exit 1; }
-if grep -qi 'kernel panic' boot.log; then tail -65 boot.log; exit 1; fi
+if grep -qi 'kernel panic' boot.log; then tail -95 boot.log; exit 1; fi
 grep -F SECURE-UEFI-RAM-PASS boot.log || { tail -30 boot.log; exit 1; }
