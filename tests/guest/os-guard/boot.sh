@@ -31,17 +31,53 @@ sudo mkdir -p "$units/sysinit.target.wants" "$root/etc/azazel-os-guard"
 sudo cp "$root"/boot/vmlinuz-* "$work/kernel"
 sudo cp "$root"/boot/initrd.img-* "$work/initrd"
 sudo chmod 644 "$work/kernel" "$work/initrd"
+PROFILE=${PROFILE:-control}
+accel=tcg
+cpus=2
+case "$PROFILE" in
+  control) ;;
+  single) cpus=1 ;;
+  delayed)
+    sudo mv "$root/usr/sbin/nft" "$root/usr/sbin/nft.real"
+    sudo tee "$root/usr/sbin/nft" >/dev/null <<'EOF'
+#!/bin/sh
+if [ "$1" = -f ] && [ "$2" = - ] && (set -C; : >/dev/shm/wg-first) 2>/dev/null; then
+  echo WG-B1-delay-injected >&2
+  exec /usr/bin/python3 -IB -c 'import os, time
+time.sleep(2.4)
+os.execv("/usr/sbin/nft.real", ["nft", "-f", "-"])'
+fi
+exec /usr/sbin/nft.real "$@"
+EOF
+    sudo chmod 0755 "$root/usr/sbin/nft" ;;
+  pressure|combined|serial)
+    if [[ $PROFILE == combined ]]; then cpus=1; fi
+    if [[ $PROFILE == serial ]]; then cpus=2; accel=tcg,thread=single; fi
+    sudo install -m644 tests/guest/os-guard/pressure.service "$units/pressure.service"
+    sudo ln -s ../pressure.service "$units/sysinit.target.wants/pressure.service" ;;
+  *) exit 2 ;;
+esac
+forward=
+case "$PROFILE" in
+  combined|serial|delayed) forward=systemd.journald.forward_to_console=1 ;;
+esac
 for mode in normal broken; do
   if [[ $mode == broken ]]; then
     echo 'invalid syntax for fault injection' | sudo tee "$root/etc/azazel-os-guard/hold.nft"
   fi
   sudo mkfs.ext4 -q -F -d "$root" "$work/$mode.img" 3G
   sudo chown "$(id -u)" "$work/$mode.img"
-  timeout 180 qemu-system-x86_64 -machine accel=tcg -cpu max,svm=off -m 1024 -smp 2 \
+  timeout 180 qemu-system-x86_64 -accel "$accel" -cpu max,svm=off -m 1024 -smp "$cpus" \
     -display none -serial stdio -monitor none -no-reboot -nic none -snapshot \
     -kernel "$work/kernel" -initrd "$work/initrd" \
     -drive "file=$work/$mode.img,if=virtio,format=raw" \
-    -append "console=ttyS0 root=/dev/vda rw systemd.unit=guard-test.target systemd.show_status=yes systemd.log_target=console guardtest=$mode" \
+    -append "console=ttyS0 root=/dev/vda rw systemd.unit=guard-test.target systemd.show_status=yes systemd.log_target=console $forward guardtest=$mode" \
     | tee "$work/$mode.log"
+  if [[ $mode == normal ]]; then
+    grep -F GUEST-SSH-AUTHENTICATED "$work/$mode.log"
+    if [[ $PROFILE == delayed ]]; then
+      grep -F WG-B1-delay-injected "$work/$mode.log"
+    fi
+  fi
   grep -F "OS-GUARD-PASS-$mode" "$work/$mode.log"
 done

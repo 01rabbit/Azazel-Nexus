@@ -1,0 +1,29 @@
+name: WG-B1 isolated startup investigation
+on:
+  push:
+    branches: ['review/wg-b1-cdoubleprime']
+  pull_request:
+    paths:
+      - 'packaging/review/os-guard/**'
+      - 'tests/guest/os-guard/**'
+      - '.github/workflows/wg-b1.yml'
+permissions:
+  contents: read
+jobs:
+  guest:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 26
+    strategy:
+      fail-fast: false
+      matrix:
+        profile: [control, pressure, single, combined, serial, delayed]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - run: python3 -B tests/guest/os-guard/test_startup.py
+      - name: Disposable Debian snapshots without NIC
+        env:
+          PROFILE: ${{ matrix.profile }}
+        run: bash tests/guest/os-guard/boot.sh
+
