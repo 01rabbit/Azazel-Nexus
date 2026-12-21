@@ -22,11 +22,11 @@ $B mount -t proc proc /proc
 $B mount -t sysfs sysfs /sys
 $B mount -t devtmpfs devtmpfs /dev
 exec >/dev/ttyS0 2>&1
-set -x
+set -o pipefail
 $B mount -t efivarfs none /sys/firmware/efi/efivars
 cd /sys/firmware/efi/efivars
-test "$($B od -An -tu1 -j4 -N1 SecureBoot-8be4df61-93ca-11d2-aa0d-00e098032b8c | $B tr -d '[:space:]')" = 1
-test "$($B od -An -tu1 -j4 -N1 SetupMode-8be4df61-93ca-11d2-aa0d-00e098032b8c | $B tr -d '[:space:]')" = 0
+test "$($B cat SecureBoot-8be4df61-93ca-11d2-aa0d-00e098032b8c | $B tail -c 1 | $B od -An -tu1 | $B tr -d '[:space:]')" = 1
+test "$($B cat SetupMode-8be4df61-93ca-11d2-aa0d-00e098032b8c | $B tail -c 1 | $B od -An -tu1 | $B tr -d '[:space:]')" = 0
 $B grep -Eq '\[(integrity|confidentiality)\]' /sys/kernel/security/lockdown || {
   $B mount -t securityfs securityfs /sys/kernel/security
   $B grep -Eq '\[(integrity|confidentiality)\]' /sys/kernel/security/lockdown

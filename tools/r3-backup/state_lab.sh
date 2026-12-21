@@ -18,7 +18,7 @@ prepare() {
   cryptsetup open --test-passphrase --header "escrow/$2.header" --key-file "escrow/$2" "$2.bin"
 }
 open_image() {
-  cryptsetup open "$3" "$n-$1" --key-file "escrow/$1" "$2"
+  cryptsetup open "$3" --key-file "escrow/$1" "$2" "$n-$1"
   touch "escrow/$1.active"
 }
 finish() {
