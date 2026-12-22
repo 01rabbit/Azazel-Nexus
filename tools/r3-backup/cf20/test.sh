@@ -80,6 +80,7 @@ echo CF20-REPLICA-ROUNDTRIP-PASS
 trap - EXIT
 sha256sum -c initial
 echo CF20-WHOLE-DISK-PASS
+bash "$SRC/compressed.sh"
 
 # Disposable negative control only. No altered payload leaves the lab.
 cp --sparse=always combined.img control.img
