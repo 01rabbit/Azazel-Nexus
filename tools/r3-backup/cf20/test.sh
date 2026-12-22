@@ -51,11 +51,23 @@ mkdir outer inner
 mount -t ext4 -o loop,ro,noload,nodev,nosuid,noexec,offset=1074790400,sizelimit=268435456 combined.img outer
 trap 'umount outer' EXIT
 cmp disk outer/disk
-printf ' fixture ' | cryptsetup open --readonly --type luks2 --key-file - outer/disk "$name"
-trap 'cryptsetup close "$name"; umount outer' EXIT
+# Exercise closed ciphertext round trip with the primary filesystem offline.
+mkdir replica returned
+sha256sum <outer/disk > cipher.pin
+cp --reflink=never outer/disk replica/full
+sync replica/full
+umount outer
+trap - EXIT
+! mountpoint -q outer || exit 1
+sha256sum -c cipher.pin <replica/full
+cp --reflink=never replica/full returned/full
+sync returned/full
+sha256sum -c cipher.pin <returned/full
+printf ' fixture ' | cryptsetup open --readonly --type luks2 --key-file - returned/full "$name"
+trap 'cryptsetup close "$name"' EXIT
 test "$(blockdev --getro "/dev/mapper/$name")" = 1
 mount -t ext4 -o ro,noload,nodev,nosuid,noexec "/dev/mapper/$name" inner
-trap 'umount inner; cryptsetup close "$name"; umount outer' EXIT
+trap 'umount inner; cryptsetup close "$name"' EXIT
 python3 -IB "$SRC/whole_lab.py"
 sgdisk -v restored.img | grep 'No problems found'
 cmp internal.img restored.img
@@ -64,7 +76,7 @@ e2fsck -fn volume
 debugfs -R 'cat /etc/azazel/demo' volume | cmp - files/etc/azazel/demo
 umount inner
 cryptsetup close "$name"
-umount outer
+echo CF20-REPLICA-ROUNDTRIP-PASS
 trap - EXIT
 sha256sum -c initial
 echo CF20-WHOLE-DISK-PASS
