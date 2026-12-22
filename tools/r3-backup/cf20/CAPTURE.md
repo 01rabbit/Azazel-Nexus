@@ -1,0 +1,7 @@
+# Capture writer review (no field activation)
+
+Separate from rescue init. No automatic run, mount, formatting of devices, overwrite, or production signing. Follow FULL-RECOVERY.md. An offline supervisor must authenticate the current external generation inventory, freeze identities, verify D6, power, sole private namespace, absence of automount and other writers, header/key custody, separate replica/restore budgets and the approved raw length before calling capture in a dedicated process. Linux dev_t numbers are session checks only, never physical authorization. Only a pre-mounted private USB ext4 partition 2 with nodev,nosuid,noexec and a distinct cold read-only whole disk are supported. Keys are new high entropy 32-byte values provided by the supervisor.
+
+The writer counts, bounds and repeats compression in identical input mode. It formats only a new fully allocated LUKS2 file, checks mapping capacity, streams, closes, re-reads and emits unsigned.txt in pending-N. Failure leaves that name unavailable. AWAITING_SIGNATURE is not acceptance. Independently verify raw and ciphertext and escrow the header before external signing. Never promote partial data. Use signed pins and expected generation for replica verification and isolated restore.
+
+CI uses synthetic files to exercise the write engine, separate process restoration and byte comparison. It does not exercise physical authorization, real USB faults, or independent physical loss. No changes to the pinned rescue image.
