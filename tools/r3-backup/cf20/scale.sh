@@ -74,6 +74,32 @@ cleanup() {
   for l in "${loops[@]}"; do losetup -d "$l"; done
 }
 trap cleanup EXIT
+
+# Only retry EBUSY for known mounts in this disposable namespace.
+# No lazy/forced detach: keep the gate closed if references persist.
+release_fixture() {
+  python3 -IB - "$PWD/$1" <<'PY'
+import ctypes
+import errno
+import os
+import sys
+import time
+
+path = os.fsencode(sys.argv[1])
+if os.path.basename(path) not in (b"nested", b"check"):
+    raise ValueError("unexpected fixture")
+unmount = ctypes.CDLL(None, use_errno=True).umount2
+unmount.argtypes = [ctypes.c_char_p, ctypes.c_int]
+unmount.restype = ctypes.c_int
+for attempt in range(21):
+    if unmount(path, 0) == 0:
+        break
+    code = ctypes.get_errno()
+    if code != errno.EBUSY or attempt == 20:
+        raise OSError(code, os.strerror(code))
+    time.sleep(0.25)
+PY
+}
 attach() {
   local f=$1; shift
   dev=$(losetup -f --show "$@" "$f")
@@ -238,15 +264,15 @@ attach restored.img -r --offset $((501217280*512)) --sizelimit 1073741824
 unlock protect "$dev" --readonly
 mount -o ro,noload,nodev,nosuid,noexec "$mapped" check
 cmp protected/marker check/marker
-umount check
+release_fixture check
 cryptsetup close "$map"
 attach restored.img -r --offset $((657408*512)) --sizelimit 247696719872
 mount -o ro,noload,nodev,nosuid,noexec "$dev" check
 mkdir nested
 mount -o loop,ro,noload,nosuid,nodev,noexec check/data.loop nested
 cmp data/marker nested/marker
-umount nested
-umount check
+release_fixture nested
+release_fixture check
 echo CF20-RESTORED-DATA-PROTECTED-PASS
 cp /usr/share/OVMF/OVMF_VARS_4M.ms.fd vars.fd
 timeout 160 qemu-system-x86_64 -machine q35,smm=on,accel=tcg -cpu max -m 2048 -nic none \
