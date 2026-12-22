@@ -57,6 +57,8 @@ def gates():
         mounts.write_text("1 0 8:1 / /x" if fault == "mounted" else "")
         swaps = sysroot/"swaps"
         swaps.write_text("header\n1" if fault == "swap" else "header\n")
+        alias = sysroot/"alias"
+        alias.symlink_to(dest, target_is_directory=True)
         def fakepath(path):
             return {"/sys/dev/block/8:0":disk, "/sys/dev/block/8:18":out,
                     "/proc/self/mountinfo":mounts,"/proc/swaps":swaps}.get(str(path), Path(path))
@@ -77,9 +79,11 @@ def gates():
                     (Path,"is_mount",lambda p: fault != "unmounted"),
                     (w,"command",mount),(os,"fstat",lambda fd: SimpleNamespace(st_rdev=a))]:
                 stack.enter_context(patch.object(obj,name,value))
+            if fault == "non-root":
+                stack.enter_context(patch.object(os, "geteuid", return_value=65534))
             engine = stack.enter_context(patch.object(w,"_generation"))
             def call():
-                w.capture(source, dest, source_id=a, store_id=b,
+                w.capture(source, alias if fault == "symlink" else dest, source_id=a, store_id=b,
                           raw=512 if fault == "length" else 32*w.M,
                           generation="4", key=bytes(32), ceiling=32*w.M, reserve=w.M)
             if fault:
@@ -95,7 +99,7 @@ def gates():
     for fault in ("", "bus", "same-parent", "part", "src-part", "8:0", "8:1",
                   "held", "child-held", "stack", "dst-stack", "mounted", "swap",
                   "private", "fs", "bind", "rw", "nodev", "nosuid", "noexec",
-                  "unmounted", "length"):
+                  "unmounted", "length", "symlink", "non-root"):
         attempt(fault)
     print("CAPTURE-GATES-PASS")
 
