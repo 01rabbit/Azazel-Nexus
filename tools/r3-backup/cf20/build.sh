@@ -14,7 +14,8 @@ kernel=tree/boot/vmlinuz-$release
 for f in "$shim" "$grub" "$kernel"; do test -s "$f"; sbverify --list "$f" | grep -F 'signature 1'; done
 mkdir -p root/usr/lib root/{bin,sbin,etc,dev,proc,sys,tmp,run,usr/bin,vault,capture,stage,lib/modules}
 mknod root/dev/console c 5 1
-cp "$SRC/init" "$SRC/restore.py" root/
+ln -s busybox root/bin/head
+cp "$SRC/vault_stream.py" "$SRC/init" "$SRC/restore.py" root/
 chmod 755 root/init
 cp /bin/busybox root/bin/
 for cmd in mount umount grep cat wc od tail tr cut readlink stty stat sleep sha256sum poweroff; do ln -s busybox root/bin/$cmd; done
@@ -24,7 +25,7 @@ copybin() {
     cp --parents -L "$lib" root/
   done
 }
-for cmd in modprobe blockdev losetup cryptsetup; do copybin "$(command -v "$cmd")" "sbin/$cmd"; done
+for cmd in modprobe blockdev losetup cryptsetup zstd openssl; do copybin "$(command -v "$cmd")" "sbin/$cmd"; done
 copybin /usr/bin/python3 usr/bin/python3
 py=$(/usr/bin/python3 -c 'import sys;print("python%d.%d"%sys.version_info[:2])')
 cp -a "/usr/lib/$py" root/usr/lib/

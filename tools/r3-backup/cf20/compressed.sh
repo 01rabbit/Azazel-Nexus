@@ -22,6 +22,11 @@ for kind in mixed random; do
   if [[ $kind == mixed ]]; then packed=$z; else ((z >= 67108864)); fi
 done
 
+helper="$SRC/vault_stream.py"
+cat "$raw" | python3 -IB "$helper" count 2>counted
+read -r packed streamhash <counted
+rawpin=$(sha256sum <"$raw" | cut -d' ' -f1)
+rawbytes=$(stat -c %s "$raw")
 # Exact-size envelope, rounded up. Verify actual header offset before writing.
 m=1048576
 size=$(( ((packed + m - 1)/m + 16)*m ))
@@ -38,50 +43,49 @@ cryptsetup open --type luks2 --key-file authority/key "$vault" "$map"
 trap 'cryptsetup close "$map"' EXIT
 dev=/dev/mapper/$map
 (( $(blockdev --getsize64 "$dev") >= packed ))
-zstd -q -3 -T1 -c <"$raw" | dd of="$dev" bs=1M conv=fsync status=none
+cat "$raw" | python3 -IB "$helper" capture 2>actual | dd of="$dev" bs=1M conv=fsync status=none
+cmp counted actual
 cryptsetup close "$map"
 trap - EXIT
 hash() { sha256sum <"$1" | cut -d' ' -f1; }
-statement() {
-  printf 'fixture/v1 B1 zstd %s %s %s %s %s\n' "$size" "$packed" 67108864 "$rawpin" "$(hash "$1")"
-}
-rawpin=$(hash "$raw")
+[[ $(hash "$raw") == "$rawpin" ]]
+printf 'r3-full/v1 1 zstd-3-T1 %s %s %s %s %s %s\n' "$size" "$packed" "$rawbytes" "$rawpin" "$(hash "$vault")" "$streamhash" >authority/doc
 openssl genpkey -algorithm ED25519 -out authority/issuer
 openssl pkey -in authority/issuer -pubout -out authority/pub
-statement "$vault" >authority/doc
 openssl pkeyutl -sign -rawin -inkey authority/issuer -in authority/doc -out authority/sig
-verify() {
-  [[ $(stat -c %s "$1") == "$size" ]] || return 1
-  statement "$1" >check
-  cmp -s authority/doc check || return 1
-  openssl pkeyutl -verify -pubin -inkey authority/pub -rawin -in check -sigfile authority/sig
-}
+unlink authority/issuer
+pubpin=$(hash authority/pub)
+docpin=$(hash authority/doc)
 cp --reflink=never "$vault" mac/full
 sync mac/full
-verify mac/full
+python3 -IB "$helper" verify "$pubpin" "$docpin" mac/full
 unlink "$vault"
-# Restore uses only the replica and external lab authority.
+unset packed size rawpin rawbytes streamhash
 cp --reflink=never mac/full work/full
 sync work/full
-verify work/full
+verify() { env -i PATH=/usr/bin:/usr/sbin:/bin:/sbin python3 -IB "$helper" verify "$1" "$2" "$3"; }
+verify "$pubpin" "$docpin" work/full
+if verify "$docpin" "$docpin" work/full 2>/dev/null; then exit 1; fi
+if verify "$pubpin" "$pubpin" work/full 2>/dev/null; then exit 1; fi
+cp authority/doc saved
+printf X >>authority/doc
+if verify "$pubpin" "$(hash authority/doc)" work/full 2>/dev/null; then exit 1; fi
+mv saved authority/doc
 cp --reflink=never work/full corrupted
 printf '\000' | dd of=corrupted conv=notrunc status=none
-if verify corrupted; then exit 1; fi
-truncate -s "$((size-1))" corrupted
-if verify corrupted; then exit 1; fi
+if verify "$pubpin" "$docpin" corrupted 2>/dev/null; then exit 1; fi
+truncate -s -1 corrupted
+if verify "$pubpin" "$docpin" corrupted 2>/dev/null; then exit 1; fi
 cryptsetup open --readonly --type luks2 --key-file authority/key work/full "$map"
 trap 'cryptsetup close "$map"' EXIT
-[[ $(blockdev --getro "$dev") == 1 ]]
-decode() {
-  head -c "$1" "$dev" | zstd -q -d -M64MB -c | head -c 67108865
-}
-if decode "$((packed-1))" >/dev/null 2>&1; then exit 1; fi
-( set -C; decode "$packed" >work/partial )
-[[ $(stat -c %s work/partial) == 67108864 && $(hash work/partial) == "$rawpin" ]]
-ln work/partial work/restored
+restore() { env -i PATH=/usr/bin:/usr/sbin:/bin:/sbin python3 -IB "$helper" restore "$pubpin" "$docpin" work/full "$1"; }
+if restore /dev/null 2>/dev/null; then exit 1; fi
+test ! -e isolated
+restore "$dev"
+if restore "$dev" 2>/dev/null; then exit 1; fi
 cryptsetup close "$map"
 trap - EXIT
-cmp "$raw" work/restored
-sgdisk -v work/restored | grep 'No problems found'
-echo "SYNTHETIC closed=$size"
+cmp "$raw" isolated/verified.raw
+sgdisk -v isolated/verified.raw | grep 'No problems found'
+echo CF20-MANIFEST-ONLY-PASS
 echo CF20-COMPRESSED-REPLICA-PASS
