@@ -1,0 +1,30 @@
+name: CF20 offline rescue candidate
+on:
+  push:
+    branches: ['review/cf20-rescue-image']
+permissions:
+  contents: read
+jobs:
+  image:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - run: sudo apt-get update -qq && sudo apt-get install -y cryptsetup qemu-system-x86 ovmf sbsigntool gdisk dosfstools mtools busybox-static cpio python3-cryptography python3-pytest
+      - name: Replica verification
+        run: PYTHONPATH=src:tools/r3-backup /usr/bin/python3 -B -m pytest -q tools/r3-backup/test_replica.py -o addopts=
+      - name: Build and boot frozen ESP with disposable storage
+        run: |
+          mkdir -m700 result
+          sudo env SRC="$PWD/tools/r3-backup/cf20" OUT="$PWD/result" GITHUB_SHA="$GITHUB_SHA" GITHUB_RUN_ID="$GITHUB_RUN_ID" GITHUB_ACTIONS="$GITHUB_ACTIONS" RUNNER_ENVIRONMENT="$RUNNER_ENVIRONMENT" unshare --mount --propagation private bash -se <<'LAB'
+          cd "$(mktemp -d /mnt/cf20.XXXXXXXX)"
+          bash "$SRC/build.sh"
+          unshare --net bash "$SRC/test.sh"
+          unshare --net bash "$SRC/scale.sh"
+          sha256sum -c components.sha256
+          install -m644 cf20-rescue.img.gz components.sha256 packages.sha256 statement.txt test-public.pem test.sig "$OUT/"
+          cat statement.txt
+          head -2 components.sha256
+          LAB
