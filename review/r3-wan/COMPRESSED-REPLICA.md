@@ -1,5 +1,7 @@
 # Whole-disk replica feasibility only
 
+全域圧縮方式採用時の取得・復旧は [FULL-RECOVERY](FULL-RECOVERY.md) に従う。正式な測定もD6対象。承認前は停止。
+
 No field approval. Keep CF20-EXCEPTION requirements and generation rules. This alternative requires separately accepting a variable-length encrypted container in place of the fixed full-disk reservation. Keep the separate protected/data and POST sets. No omissions, trimming, free-space clearing, resize of the original, or dependence on sparse allocation.
 
 1. Before capture, independently verify source identity and cold read-only evidence, recovery kit, separately held keys and header backup. Use a private byte inventory. No values, signatures, keys or data on the public service.
