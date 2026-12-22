@@ -21,6 +21,85 @@ def reject(fn):
     raise RuntimeError("accepted negative control")
 
 
+def gates():
+    from types import SimpleNamespace
+    from contextlib import ExitStack
+    import stat
+    source = Path("source").absolute()
+    dest = Path("primary").absolute()
+    a, b = os.makedev(8, 0), os.makedev(8, 18)
+    realstat = Path.lstat
+    def attempt(fault):
+        sysroot = Path(tempfile.mkdtemp(dir=".")).absolute()
+        disk = sysroot/"sda"
+        part = disk/"sda1"
+        usb = sysroot/("ata" if fault == "bus" else "usb1")/"sdb"
+        if fault == "same-parent":
+            usb = disk
+        for node, number in [(disk, "8:0"), (part, "8:1"), (usb, "8:16")]:
+            if node.exists():
+                continue
+            (node/"holders").mkdir(parents=True)
+            (node/"slaves").mkdir()
+            (node/"dev").write_text(number)
+            (node/"ro").write_text("0" if fault == number else "1")
+        (part/"partition").write_text("1")
+        out = usb/"sdb2"
+        out.mkdir()
+        (out/"partition").write_text("1" if fault == "part" else "2")
+        if fault == "src-part":
+            (disk/"partition").touch()
+        for test, node in [("held", disk/"holders"), ("child-held", part/"holders"),
+                           ("stack", disk/"slaves"), ("dst-stack", usb/"slaves")]:
+            if fault == test:
+                (node/"holder").touch()
+        mounts = sysroot/"mounts"
+        mounts.write_text("1 0 8:1 / /x" if fault == "mounted" else "")
+        swaps = sysroot/"swaps"
+        swaps.write_text("header\n1" if fault == "swap" else "header\n")
+        def fakepath(path):
+            return {"/sys/dev/block/8:0":disk, "/sys/dev/block/8:18":out,
+                    "/proc/self/mountinfo":mounts,"/proc/swaps":swaps}.get(str(path), Path(path))
+        def info(path):
+            if path == source:
+                return SimpleNamespace(st_mode=stat.S_IFBLK, st_rdev=a)
+            if path == dest:
+                return SimpleNamespace(st_mode=stat.S_IFDIR | (0o755 if fault == "private" else 0o700),
+                                       st_uid=0, st_dev=b)
+            return realstat(path)
+        def mount(*args):
+            opts = [o for o in ("rw","nodev","nosuid","noexec") if o != fault]
+            return {"FSTYPE":b"xfs" if fault == "fs" else b"ext4",
+                    "FSROOT":b"/other" if fault == "bind" else b"/",
+                    "OPTIONS":",".join(opts).encode()}[args[3]]
+        with ExitStack() as stack:
+            for obj, name, value in [(w,"Path",fakepath),(Path,"lstat",info),
+                    (Path,"is_mount",lambda p: fault != "unmounted"),
+                    (w,"command",mount),(os,"fstat",lambda fd: SimpleNamespace(st_rdev=a))]:
+                stack.enter_context(patch.object(obj,name,value))
+            engine = stack.enter_context(patch.object(w,"_generation"))
+            def call():
+                w.capture(source, dest, source_id=a, store_id=b,
+                          raw=512 if fault == "length" else 32*w.M,
+                          generation="4", key=bytes(32), ceiling=32*w.M, reserve=w.M)
+            if fault:
+                try:
+                    call()
+                except ValueError:
+                    engine.assert_not_called()
+                else:
+                    raise AssertionError(fault)
+            else:
+                call()
+                engine.assert_called_once()
+    for fault in ("", "bus", "same-parent", "part", "src-part", "8:0", "8:1",
+                  "held", "child-held", "stack", "dst-stack", "mounted", "swap",
+                  "private", "fs", "bind", "rw", "nodev", "nosuid", "noexec",
+                  "unmounted", "length"):
+        attempt(fault)
+    print("CAPTURE-GATES-PASS")
+
+
 def lab():
     raw = 32*w.M
     key = os.urandom(32)
@@ -30,6 +109,7 @@ def lab():
         out.write(os.urandom(512))
     dst = Path("primary").absolute()
     dst.mkdir(mode=0o700)
+    gates()
     store = dst.stat().st_dev
     reject(lambda: w.capture(Path("source").absolute(), dst, source_id=store,
                             store_id=store, raw=raw, generation="1", key=key,
@@ -43,6 +123,7 @@ def lab():
         with patch.object(w, "_scan", side_effect=["a"*64,"b"*64]):
             reject(lambda: write("2"))
         assert not (dst/"pending-2/unsigned.txt").exists()
+        assert all((dst/f"pending-{i}/FAILED").is_file() for i in (1,2))
         write("3")
         reject(lambda: write("3"))
     folder = dst/"pending-3"

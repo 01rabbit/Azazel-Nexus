@@ -144,8 +144,16 @@ def _generation(source, dst, store_id, raw, generation, key, ceiling, reserve):
         try:
             check(os.fstat(fd).st_dev == store_id and private(os.fstat(fd)))
             os.fchdir(fd)
-            _write(source, raw, generation, key, ceiling, reserve)
-            os.fsync(fd)
+            try:
+                _write(source, raw, generation, key, ceiling, reserve)
+                os.fsync(fd)
+            except BaseException:
+                try:
+                    _put("FAILED", b"quarantine\n")
+                    os.fsync(fd)
+                except OSError:
+                    pass  # A full or disconnected volume may not accept a marker.
+                raise
         finally:
             os.fchdir(old)
             os.close(fd)
