@@ -1,0 +1,96 @@
+#!/bin/busybox sh
+set -eu
+export PATH=/bin:/sbin:/usr/bin:/usr/sbin
+/bin/busybox mount -t proc proc /proc
+/bin/busybox mount -t sysfs sysfs /sys
+/bin/busybox mount -t devtmpfs devtmpfs /dev
+exec </dev/tty1 >/dev/tty1 2>&1
+log() {
+    echo "$1"
+    echo "<3>$1" >/dev/kmsg
+}
+stop() {
+    trap - EXIT
+    log CF20-HALT
+    /bin/busybox poweroff -f
+    while :; do /bin/busybox sleep 60; done
+}
+trap stop EXIT
+if [ -c /dev/ttyS0 ]; then exec 2>/dev/ttyS0; fi
+mount -t tmpfs -o nodev,nosuid,noexec,mode=0700 tmpfs /run
+mount -t tmpfs -o nodev,nosuid,noexec,mode=0700,size=1G tmpfs /stage
+mount -t efivarfs -o ro none /sys/firmware/efi/efivars
+mount -t securityfs none /sys/kernel/security
+flag() {
+    tail -c 1 "/sys/firmware/efi/efivars/$1-8be4df61-93ca-11d2-aa0d-00e098032b8c" | od -An -tu1 | tr -d '[:space:]'
+}
+test "$(flag SecureBoot)" = 1
+test "$(flag SetupMode)" = 0
+grep -Eq '\[(integrity|confidentiality)\]' /sys/kernel/security/lockdown
+log CF20-SECURE-BOOT
+for m in ahci sd_mod nvme xhci_pci usb_storage uas usbhid hid_generic atkbd i8042 virtio_blk loop dm_mod dm_crypt xts aesni_intel ext4; do
+    /sbin/modprobe "$m" || echo "module unavailable: $m"
+done
+sleep 5
+test "$(wc -l </proc/swaps)" -eq 1
+if grep -Eq ' (ext4|vfat|ntfs|xfs|btrfs) ' /proc/mounts; then exit 1; fi
+for dev in /sys/class/block/sd* /sys/class/block/nvme*n* /sys/class/block/vd* /sys/class/block/mmcblk*; do
+    test -e "$dev" || continue
+    n=${dev##*/}
+    case "$n" in
+        sd[a-z]) log "CF20-BEFORE-$n-$(blockdev --getro "/dev/$n")";;
+    esac
+    blockdev --setro "/dev/$n"
+    test "$(blockdev --getro "/dev/$n")" = 1 || { log CF20-RO-FAILED; exit 1; }
+    case "$n" in
+        sd[a-z]2)
+            case "$(readlink -f "$dev")" in
+                */usb*/*) log "CF20-PART-$n";;
+            esac
+            ;;
+    esac
+    echo "$n  sectors(512B)=$(cat "$dev/size")  RO"
+done
+echo 'CF-20 offline recovery / C-double-prime / RAM only'
+echo 'Choose verified USB ext4 partition 2, e.g. sdb2. Enter to shut down.'
+log CF20-SELECT
+read -r name
+case "$name" in sd[a-z]2) ;; *) exit 1;; esac
+sys=$(readlink -f "/sys/class/block/$name")
+case "$sys" in */usb*/*) ;; *) exit 1;; esac
+test "$(blockdev --getro "/dev/$name")" = 1
+test "$(cat "$sys/partition")" = 2
+mount -t ext4 -o ro,noload,nodev,nosuid,noexec "/dev/$name" /vault
+test -f /vault/disk && test ! -L /vault/disk || exit 1
+test "$(stat -c %h /vault/disk)" = 1
+echo 'Enter the approved whole LUKS file SHA-256 from the offline record'
+log CF20-PIN
+read -r pin
+test "${#pin}" = 64
+case "$pin" in *[!0-9a-f]*) exit 1;; esac
+if [ "$(sha256sum /vault/disk | cut -d' ' -f1)" != "$pin" ]; then
+    log CF20-PIN-REJECT
+    exit 1
+fi
+log CF20-CIPHERTEXT-VERIFIED
+loop=$(losetup -f)
+losetup -r "$loop" /vault/disk
+test "$(blockdev --getro "$loop")" = 1
+echo 'Enter LUKS passphrase (US keyboard)'
+stty -echo
+log CF20-UNLOCK
+IFS= read -r secret
+stty echo
+printf '%s' "$secret" | cryptsetup open --type luks2 --readonly --disable-locks --key-file - "$loop" rescue
+unset secret
+log CF20-LUKS-OPEN
+test "$(blockdev --getro /dev/mapper/rescue)" = 1
+mount -t ext4 -o ro,noload,nodev,nosuid,noexec /dev/mapper/rescue /capture
+/usr/bin/python3 -IB /restore.py
+umount /capture
+cryptsetup close rescue
+losetup -d "$loop"
+umount /vault
+log CF20-RAM-RESTORE-PASS
+echo 'Media detached. Press Enter to discard RAM and power off.'
+read -r done

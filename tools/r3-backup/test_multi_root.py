@@ -24,6 +24,10 @@ def ipc(path):
 
 
 def populate(pair):
+    for key in m.REQUIRED_R:
+        f = pair.runtime.source / key
+        f.parent.mkdir(parents=True, exist_ok=True)
+        f.write_bytes(b"x")
     for key in m.SOCKETS:
         ipc(pair.state.source / key)
     for name in m.PROTECTED:
@@ -61,7 +65,7 @@ def shape(pair):
         rows = r.inventory(box.source, box.exclusions)
         remaining = files - sum(stat.S_ISREG(x["mode"]) for x in rows.values())
         in_base = 2948 - sum(k == m.VENV or k.startswith(m.VENV + "/") for k in rows)
-        payload, extra = divmod(size - 9, remaining)
+        payload, extra = divmod(size - 9 - (len(m.REQUIRED_R) if runtime else 0), remaining)
         for i in range(remaining):
             folder = base if not runtime or i < in_base else other
             with (folder / ("f%04d" % i)).open("wb") as dest:

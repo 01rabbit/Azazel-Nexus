@@ -1,0 +1,170 @@
+name: R3 synthetic LUKS2 rehearsal
+on:
+  push:
+    branches: ['review/r3-cdoubleprime-recovery', 'review/cf20-rescue-image']
+permissions:
+  contents: read
+jobs:
+  isolated:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Validate the entire shell before allocating storage
+        run: |
+          python3 - <<'PY'
+          import pathlib, subprocess, textwrap
+          raw = pathlib.Path(".github/workflows/r3-luks-review.yml").read_text()
+          block = raw.split("bash -se <<" + "'LAB'\n", 1)[1]
+          body, end = block.split("\n          LAB\n")
+          assert not end.strip()
+          subprocess.run(["bash", "-n"], input=textwrap.dedent(body), text=True, check=True)
+          PY
+      - run: sudo apt-get update -qq && sudo apt-get install -y cryptsetup acl zstd python3-pytest python3-cryptography qemu-system-x86 ovmf grub-efi-amd64-bin grub-common dosfstools gdisk mtools busybox-static cpio
+      - name: Stage a disposable generic kernel
+        run: |
+          pkg=$(apt-cache depends linux-image-virtual | awk '/Depends: linux-image-[0-9].*generic$/ {print $2; exit}')
+          test -n "$pkg"
+          cd "$RUNNER_TEMP"
+          apt-get download "$pkg"
+          dpkg-deb -x "$pkg"_*.deb kernel
+          cp kernel/boot/vmlinuz-* "$RUNNER_TEMP/rescue-kernel"
+      - name: Existing synthetic regression tests
+        run: |
+          /usr/bin/python3 -B -m unittest discover -s review/r3-wan -v
+          export PYTHONPATH="$PWD/src:$PWD/tools/r3-backup"
+          /usr/bin/python3 -B -m pytest -q tools/r3-backup --disable-warnings
+      - name: Disposable runner only, private mounts and no network
+        run: |
+          sudo env KERNEL="$RUNNER_TEMP/rescue-kernel" GITHUB_ACTIONS="$GITHUB_ACTIONS" RUNNER_ENVIRONMENT="$RUNNER_ENVIRONMENT" unshare --net --mount --propagation private bash -se <<'LAB'
+          set -Eeuo pipefail
+          trap 'echo "failed at line $LINENO" >&2' ERR
+          umask 077
+          ulimit -c 0
+          tools="$PWD/tools/r3-backup"
+          work=$(mktemp -d /mnt/r3.XXXXXXXX)
+          cd "$work"
+          mkdir volume stage keys
+          name=r3-${work##*.}
+          dev=/dev/mapper/$name
+          test ! -e "$dev"
+          loop=
+          opened=0
+          close_all() {
+            if mountpoint -q volume; then umount volume || return 1; fi
+            if ((opened)); then cryptsetup close "$name" || return 1; opened=0; fi
+            if [[ -n $loop ]]; then losetup -d "$loop" || return 1; loop=; fi
+          }
+          trap 'close_all; if mountpoint -q vault; then umount vault; fi' EXIT
+          mount -t tmpfs -o size=1M,mode=0700,noswap,nodev,noexec,nosuid tmpfs keys
+          mount -t tmpfs -o size=256M,mode=0700,noswap,nodev,noexec,nosuid tmpfs stage
+          mkdir keys/enrollment
+          source "$tools/rescue_fixture.sh"
+          head -c 64 /dev/urandom >keys/random
+          python3 -c 'import os; f=os.open("vault/disk", os.O_CREAT|os.O_EXCL|os.O_RDWR, 0o600); os.posix_fallocate(f,0,4<<30); os.fsync(f)'
+          printf 1 >keys/enrollment/epoch
+          echo allocated
+          identity=$(stat -c '%d:%i' vault/disk)
+          test "$(stat -c '%h:%u:%a' vault/disk)" = 1:0:600
+          test "$(stat -c %b vault/disk)" -ge 8388608
+          /usr/bin/python3 -B "$tools/lab_fixture.py" reserve
+          echo checked
+          attach() {
+            loop=$(losetup --find --show "$@" "$work/vault/disk")
+            test "$(losetup -n -O BACK-FILE "$loop")" = "$work/vault/disk"
+            test "$(stat -c '%d:%i' vault/disk)" = "$identity"
+            python3 - "$loop" <<'PY'
+          import fcntl, os, struct, sys
+          fd = os.open(sys.argv[1], os.O_RDONLY)
+          status = fcntl.ioctl(fd, 0x4C05, bytes(232))  # LOOP_GET_STATUS64
+          dev, inode, _, offset, limit = struct.unpack_from("=5Q", status)
+          s = os.stat("vault/disk")
+          if (dev, inode, offset, limit) != (s.st_dev, s.st_ino, 0, 0):
+              raise SystemExit("backing mismatch")
+          PY
+            test "$(blockdev --getsize64 "$loop")" = 4294967296
+          }
+          attach
+          test "$(blockdev --getro "$loop")" = 0
+          /usr/bin/python3 -B "$tools/lab_fixture.py" preformat
+          cryptsetup luksFormat --type luks2 --batch-mode --key-file keys/random "$loop"
+          cryptsetup isLuks --type luks2 "$loop"
+          cryptsetup open --key-file keys/random "$loop" "$name"
+          opened=1
+          mkfs.ext4 -q "$dev"
+          mount -o nodev,nosuid,noexec "$dev" volume
+          chmod 0700 volume
+          /usr/bin/python3 -B "$tools/lab_fixture.py" enroll
+          /usr/bin/python3 -B "$tools/lab_fixture.py" seed
+          for d in etc/azazel/commissioning var/lib/azazel/secrets; do mount --bind "source/$d" "source/$d"; done
+          /usr/bin/python3 -B "$tools/lab_fixture.py" capture
+          sync -f volume
+          test ! -e source/opt/sample/bad
+          close_all
+          reopen() {
+            attach --read-only
+            cryptsetup open --readonly --key-file keys/random "$loop" "$name"
+            opened=1
+            test "$(blockdev --getro "$loop")" = 1
+            test "$(blockdev --getro "$dev")" = 1
+            LC_ALL=C dumpe2fs -h "$dev" | grep -E '^Filesystem state: +clean$'
+            mount -o ro,noload,nodev,nosuid,noexec "$dev" volume
+          }
+          umount vault
+          bootcheck
+          mountvault ro,noload
+          reopen
+          if touch volume/must-not-write 2>/dev/null; then exit 1; fi
+          /usr/bin/python3 -B "$tools/lab_fixture.py" restore good
+          close_all
+          umount stage
+          # Disposable approval ceremony outside the transfer program.
+          openssl genpkey -algorithm ED25519 -out keys/test-approver
+          openssl pkey -in keys/test-approver -pubout -out keys/test-public
+          mkdir -m700 /run/r3-authority
+          mount -t tmpfs -o mode=0700,nodev,noexec,nosuid tmpfs /run/r3-authority
+          sha256sum keys/test-public | cut -d' ' -f1 >/run/r3-authority/public.sha256
+          mount -o remount,ro /run/r3-authority
+          openssl dgst -sha256 -binary vault/disk >keys/approved-digest
+          openssl pkeyutl -sign -rawin -inkey keys/test-approver -in keys/approved-digest -out keys/test-signature
+          unlink keys/test-approver
+          check_pin() {
+            openssl pkeyutl -verify -rawin -pubin -inkey keys/test-public -sigfile keys/test-signature -in "$1"
+          }
+          head -c32 /dev/urandom >keys/invalid
+          if check_pin keys/invalid; then exit 1; fi
+          check_pin keys/approved-digest
+          /usr/bin/python3 -B "$tools/replica_lab.py" export keys/test-public keys/test-signature
+          umount vault
+          mv synthetic.img offline-original.img
+          mkdir keys/new
+          mv keys/enrollment keys/previous
+          mv keys/new keys/enrollment
+          printf 2 >keys/enrollment/epoch
+          touch replacement
+          check_pin keys/approved-digest
+          /usr/bin/python3 -B "$tools/replica_lab.py" recover keys/test-public keys/test-signature
+          identity=$(stat -c '%d:%i' vault/disk)
+          /usr/bin/python3 -B "$tools/lab_fixture.py" reserve
+          reopen
+          /usr/bin/python3 -B "$tools/lab_fixture.py" enroll
+          mount -t tmpfs -o size=256M,mode=0700,noswap,nodev,noexec,nosuid tmpfs stage
+          /usr/bin/python3 -B "$tools/lab_fixture.py" restore good
+          echo "REPLICA R ONLY VERIFIED"
+          close_all
+          umount stage
+          mount -t tmpfs -o size=256M,mode=0700,noswap,nodev,noexec,nosuid tmpfs stage
+          attach
+          cryptsetup open --key-file keys/random "$loop" "$name"
+          opened=1
+          mount -o nodev,nosuid,noexec "$dev" volume
+          printf X >> volume/capture/S.tar
+          close_all
+          reopen
+          /usr/bin/python3 -B "$tools/lab_fixture.py" restore bad
+          close_all
+          umount stage keys
+          echo "LUKS2 rehearsal complete"
+          LAB
