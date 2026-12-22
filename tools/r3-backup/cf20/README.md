@@ -113,3 +113,11 @@ compressed and uncompressed image SHA-256 and entire ESP SHA-256. Record
 the approved statement and verifier independently of the disk. Never
 transfer approval to another build even if the source commit is unchanged.
 This build is not reproducible. A test signature grants no field approval.
+
+## Rescue revision pairing
+
+Use the bundled [procedure](FULL-RECOVERY.md) from this exact tree. The
+expected generation is supplied independently along with both pins. Fail
+closed on missing or stale records. QEMU requires CF20-CODEC-READY for the
+rescue initramfs, including the scaled USB boot. The separate restored
+OS fixture in scale.sh tests its own minimal PID 1, not the rescue codec.

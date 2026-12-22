@@ -22,12 +22,13 @@ def file_hash(path):
         return hashlib.file_digest(f, "sha256").hexdigest()
 
 
-def parse(data):
+def parse(data, expected_generation):
     fields = data.decode("ascii").split()
     require(len(fields) == 9 and data == (" ".join(fields) + "\n").encode())
     purpose, generation, codec, closed, packed, raw, raw_hash, cipher_hash, stream_hash = fields
     require(purpose == PURPOSE and codec == "zstd-3-T1")
     require(re.fullmatch("[1-9][0-9]{0,17}", generation))
+    require(generation == expected_generation)
     for item in (closed, packed, raw):
         require(re.fullmatch("[1-9][0-9]{0,17}", item))
     for item in (raw_hash, cipher_hash, stream_hash):
@@ -36,7 +37,7 @@ def parse(data):
     return int(packed), int(raw), raw_hash, cipher_hash, int(closed), stream_hash
 
 
-def verified(pub_pin, record_pin, vault):
+def verified(pub_pin, record_pin, generation, vault):
     # Pins must come from a separately trusted current-generation inventory.
     for name, limit in (("authority/doc", 1024), ("authority/pub", 4096),
                         ("authority/sig", 64)):
@@ -48,7 +49,7 @@ def verified(pub_pin, record_pin, vault):
     subprocess.run(["openssl", "pkeyutl", "-verify", "-pubin", "-rawin",
                     "-inkey", "authority/pub", "-in", "authority/doc",
                     "-sigfile", "authority/sig"], check=True, stdout=subprocess.DEVNULL)
-    fields = parse(data)
+    fields = parse(data, generation)
     require(os.lstat(vault).st_size == fields[4] and file_hash(vault) == fields[3])
     return fields
 
@@ -120,10 +121,10 @@ def main(args):
             require(proc.wait() == 0)
         sys.stdout.buffer.flush()
         print(*result, file=sys.stderr)
-    elif len(args) == 4 and args[0] == "verify":
+    elif len(args) == 5 and args[0] == "verify":
         verified(*args[1:])
-    elif len(args) == 5 and args[0] == "restore":
-        decode(args[4], verified(*args[1:4]))
+    elif len(args) == 6 and args[0] == "restore":
+        decode(args[5], verified(*args[1:5]))
     else:
         raise ValueError("unsupported")
 

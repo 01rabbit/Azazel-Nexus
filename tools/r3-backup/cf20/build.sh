@@ -88,4 +88,10 @@ printf altered >changed
 cp --sparse=always cf20-rescue.img broken.img
 mcopy -o -i broken.img@@1048576 changed ::/cf20-rescue-initrd
 if cmp -s broken.img cf20-rescue.img; then exit 1; fi
+# Verify only regular fixture files. No physical target.
+dd if=cf20-rescue.img bs=1M skip=1 count=1024 status=none | cmp - esp
+for item in EFI/BOOT/BOOTX64.EFI EFI/BOOT/grubx64.efi cf20-rescue-kernel cf20-rescue-initrd boot/grub/grub.cfg; do
+  mdir -i esp "::/$item" >/dev/null
+done
+echo CF20-ESP-ROUNDTRIP-PASS
 echo CF20-IMAGE-CHECKED

@@ -46,6 +46,7 @@ def send(value):
         time.sleep(0.12)
 try:
     wait("CF20-SECURE-BOOT")
+    wait("CF20-CODEC-READY")
     if mode == "control":
         wait("CF20-RO-FAILED")
         assert vm.wait(timeout=25) == 0

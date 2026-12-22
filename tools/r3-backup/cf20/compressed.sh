@@ -58,13 +58,15 @@ pubpin=$(hash authority/pub)
 docpin=$(hash authority/doc)
 cp --reflink=never "$vault" mac/full
 sync mac/full
-python3 -IB "$helper" verify "$pubpin" "$docpin" mac/full
+python3 -IB "$helper" verify "$pubpin" "$docpin" 1 mac/full
 unlink "$vault"
 unset packed size rawpin rawbytes streamhash
 cp --reflink=never mac/full work/full
 sync work/full
-verify() { env -i PATH=/usr/bin:/usr/sbin:/bin:/sbin python3 -IB "$helper" verify "$1" "$2" "$3"; }
+verify() { env -i PATH=/usr/bin:/usr/sbin:/bin:/sbin python3 -IB "$helper" verify "$1" "$2" 1 "$3"; }
 verify "$pubpin" "$docpin" work/full
+if python3 -IB "$helper" verify "$pubpin" "$docpin" 2 work/full 2>/dev/null; then exit 1; fi
+echo CF20-GENERATION-REJECTION-PASS
 if verify "$docpin" "$docpin" work/full 2>/dev/null; then exit 1; fi
 if verify "$pubpin" "$pubpin" work/full 2>/dev/null; then exit 1; fi
 cp authority/doc saved
@@ -78,7 +80,7 @@ truncate -s -1 corrupted
 if verify "$pubpin" "$docpin" corrupted 2>/dev/null; then exit 1; fi
 cryptsetup open --readonly --type luks2 --key-file authority/key work/full "$map"
 trap 'cryptsetup close "$map"' EXIT
-restore() { env -i PATH=/usr/bin:/usr/sbin:/bin:/sbin python3 -IB "$helper" restore "$pubpin" "$docpin" work/full "$1"; }
+restore() { env -i PATH=/usr/bin:/usr/sbin:/bin:/sbin python3 -IB "$helper" restore "$pubpin" "$docpin" 1 work/full "$1"; }
 if restore /dev/null 2>/dev/null; then exit 1; fi
 test ! -e isolated
 restore "$dev"
