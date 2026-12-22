@@ -23,8 +23,11 @@ def positive(n):
     check(type(n) is int and 0 < n < 1 << 63)
 
 
-def assess(plan):
-    """Before capture, account for one retained baseline and first POST set."""
+def assess(plan, *, post_sets=1):
+    """Before capture, account for one baseline and retained POST sets."""
+    positive(post_sets)
+    if post_sets > 2:
+        return "HOLD_RETENTION"
     exact(plan, ("source", "primary", "replica", "scratch", "space",
                  "restore_bytes", "return_bytes", "raw_bytes", "payload_bytes"))
     names = [plan[k] for k in ("source", "primary", "replica", "scratch")]
@@ -54,7 +57,7 @@ def assess(plan):
 
     if not fits(0):
         return "HOLD_PRE"
-    if not fits(ADDED):
+    if not fits(ADDED * post_sets):
         return "HOLD_POST"
     return "SPACE_ONLY"
 
