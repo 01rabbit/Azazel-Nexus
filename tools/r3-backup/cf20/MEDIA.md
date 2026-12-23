@@ -75,7 +75,11 @@ physical free space, firmware trust or the private owner's signature.
 
 ## MR-1 fixed operator matrix (option 2, review only, not approved)
 
-Never paste the matrix as a script. Two people independently check each row.
+Never paste the matrix as a script. One operator may use two passes. Record a private independent plan first,
+then check each command and actual output against that frozen plan before
+continuing. Require a second calculation of LAST from the last usable LBA
+rounded down to a complete aligned span. This detects transcription mistakes,
+but is not independent human review. Stop on uncertainty.
 Do not execute without owner approval for the manual method and later separate
 device-specific consent. Any mismatch, missing command or incomplete observation
 stops the entire session. Keep the transcript private and in RAM.
@@ -108,7 +112,15 @@ change their partition metadata. Retain the whole-device binding from step 1.
    For parent and every child X use `ls -A "/sys/class/block/$(basename "$(readlink -e "$X")")/holders"`,
    `lsof -nP "$X"`, `fuser -v "$X"`, `wipefs -n "$X"`.
    Require no consumers, no tool errors or warnings and only expected signatures.
-   Also require independent host exclusion evidence. Stop here for review.
+   Also require independent host exclusion evidence. Before consent, in the offline guest only, rehearse on a fresh sparse
+   regular file in a new private directory on the guest system volume with
+   sufficient real free space and sparse support. Never use the USB volume.
+   Require the file not to exist and use a new directory from mktemp -d.
+   Run `truncate -s "$(( (LAST-2099200+1)*512 ))" trial.fs`,
+   `mkfs.ext4 -b4096 -m0 -E nodiscard,root_owner=0:0,lazy_itable_init=0,lazy_journal_init=0 trial.fs`,
+   `dumpe2fs -h trial.fs`. Require the exact feature list from F and
+   adequate capacity. Never update F to make this pass. This is a one-time
+   preflight per plan, not part of the repeated checks. Stop here for review.
 3. After GPT creation and before each child mutation run `sgdisk -v "$D"`,
    `sfdisk -J "$D"` and resolve both children. For each X use
    `cat "/sys/class/block/$(basename "$(readlink -e "$X")")"/{partition,start,size,dev}`.
@@ -138,4 +150,8 @@ Require all provisioning gate 4 conditions. Compare feature tokens in order with
 `cat "$F"`. Never regenerate F locally. Use
 `mount -o ro,noload,nodev,nosuid,noexec "$Q" "$M"`, `ls -A "$M"`,
 `ls -A "$M/lost+found"`, `stat -f -c '%a %S' "$M"` (multiply both integers),
-`umount "$M"`. Repeat on fresh read-only connection as above. No repairs.
+`umount "$M"`. On reconnect, assume USB redirection provides no write protection.
+Keep host exclusion and guest automount suppression in force. Immediately
+after gate 1 identity verification, before mounting, probing filesystems
+or checking them, run `blockdev --setro "$X"` for D, P and Q and check
+`blockdev --getro "$X"` returns 1 for each. Repeat verification only. No repairs.
