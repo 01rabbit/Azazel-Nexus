@@ -21,7 +21,7 @@ cmp inspect.gz initrd
 for entry in init capture_console.py capture_writer.py; do
   gzip -dc inspect.gz | cpio -i --to-stdout "$entry" | cmp - "root/$entry"
 done
-mkfs.ext4 -q -F -b4096 reference.fs 65536
+
 features(){ dumpe2fs -h "$1" | grep '^Filesystem features:'; }
 # Old table and two stale filesystem signatures
 sgdisk -o -n 1:2048:+32M -n 2:67584:+64M combined.img
@@ -62,6 +62,14 @@ udevadm settle --timeout=30
 guard
 if layout 2>/dev/null; then exit 1; fi
 if seq=invalid guard; then exit 1; fi
+for child in "$a" "$b"; do
+  guard
+  mkfs.ext2 -q -F "$child"
+  [[ $(blkid -p -s TYPE -o value "$child") == ext2 ]]
+  guard
+  wipefs -a "$child"
+  [[ -z $(wipefs -n --noheadings "$child") ]]
+done
 guard
 wipefs -a "$dev"
 guard
@@ -97,7 +105,8 @@ verify(){
   grep -E '^Filesystem state: +clean$' header
   grep -E '^Reserved block count: +0$' header
   grep -E '^Block size: +4096$' header
-  cmp <(features "$b") <(features reference.fs)
+  features "$b" | tee observed
+  awk '{$1=$2="";sub(/^  /,"");print}' observed | cmp - "$SRC/ext4.profile"
   debugfs -R 'stat <2>' "$b" >inode
   grep -E 'Type: directory +Mode: +0700' inode
   grep -E 'User: +0 +Group: +0 ' inode
