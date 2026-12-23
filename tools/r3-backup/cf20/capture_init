@@ -1,0 +1,57 @@
+#!/bin/busybox sh
+set -eu
+export PATH=/bin:/sbin:/usr/bin:/usr/sbin
+/bin/busybox mount -t proc proc /proc
+/bin/busybox mount -t sysfs sysfs /sys
+/bin/busybox mount -t devtmpfs devtmpfs /dev
+exec </dev/tty1 >/dev/tty1 2>&1
+log() {
+    echo "$1"
+    echo "<3>$1" >/dev/kmsg
+}
+stop() {
+    trap - EXIT
+    log CF20-HALT
+    /bin/busybox poweroff -f
+    while :; do /bin/busybox sleep 60; done
+}
+trap stop EXIT
+if [ -c /dev/ttyS0 ]; then exec 2>/dev/ttyS0; fi
+mount -t tmpfs -o nodev,nosuid,noexec,mode=0700 tmpfs /run
+mount -t tmpfs -o nodev,nosuid,noexec,mode=0700,size=1G tmpfs /stage
+mount -t efivarfs -o ro none /sys/firmware/efi/efivars
+mount -t securityfs none /sys/kernel/security
+flag() {
+    tail -c 1 "/sys/firmware/efi/efivars/$1-8be4df61-93ca-11d2-aa0d-00e098032b8c" | od -An -tu1 | tr -d '[:space:]'
+}
+test "$(flag SecureBoot)" = 1
+test "$(flag SetupMode)" = 0
+grep -Eq '\[(integrity|confidentiality)\]' /sys/kernel/security/lockdown
+log CF20-SECURE-BOOT
+/usr/bin/python3 -IB /vault_stream.py probe
+log CF20-CODEC-READY
+for m in ahci sd_mod nvme xhci_pci usb_storage uas usbhid hid_generic atkbd i8042 virtio_blk loop dm_mod dm_crypt xts aesni_intel ext4; do
+    /sbin/modprobe "$m" || echo "module unavailable: $m"
+done
+sleep 5
+test "$(wc -l </proc/swaps)" -eq 1
+if grep -Eq ' (ext4|vfat|ntfs|xfs|btrfs) ' /proc/mounts; then exit 1; fi
+for dev in /sys/class/block/sd* /sys/class/block/nvme*n* /sys/class/block/vd* /sys/class/block/mmcblk*; do
+    test -e "$dev" || continue
+    n=${dev##*/}
+    case "$n" in
+        sd[a-z]) log "CF20-BEFORE-$n-$(blockdev --getro "/dev/$n")";;
+    esac
+    blockdev --setro "/dev/$n"
+    test "$(blockdev --getro "/dev/$n")" = 1 || { log CF20-RO-FAILED; exit 1; }
+    case "$n" in
+        sd[a-z]2)
+            case "$(readlink -f "$dev")" in
+                */usb*/*) log "CF20-PART-$n";;
+            esac
+            ;;
+    esac
+    echo "$n  sectors(512B)=$(cat "$dev/size")  RO"
+done
+echo 'Offline acquisition only. Confirm approved D6 identity, budget and independent key custody. Enter to abort.'
+/usr/bin/python3 -IB /capture_console.py

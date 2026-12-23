@@ -14,3 +14,17 @@ jobs:
           persist-credentials: false
       - run: sudo apt-get update -qq && sudo apt-get install -y cryptsetup zstd
       - run: sudo env GITHUB_ACTIONS="$GITHUB_ACTIONS" RUNNER_ENVIRONMENT="$RUNNER_ENVIRONMENT" unshare --net --mount --propagation private /usr/bin/python3 -IB tools/r3-backup/cf20/capture_lab.py
+  capture:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - run: sudo apt-get update -qq && sudo apt-get install -y cryptsetup qemu-system-x86 ovmf sbsigntool gdisk dosfstools mtools busybox-static cpio zstd
+      - run: |
+          sudo env SRC="$PWD/tools/r3-backup/cf20" GITHUB_SHA="$GITHUB_SHA" GITHUB_RUN_ID="$GITHUB_RUN_ID" GITHUB_ACTIONS="$GITHUB_ACTIONS" RUNNER_ENVIRONMENT="$RUNNER_ENVIRONMENT" unshare --mount --propagation private bash -se <<'LAB'
+          cd "$(mktemp -d /mnt/cf20.XXXXXXXX)"
+          bash "$SRC/build_capture.sh"
+          unshare --net bash "$SRC/test_capture.sh"
+          LAB
