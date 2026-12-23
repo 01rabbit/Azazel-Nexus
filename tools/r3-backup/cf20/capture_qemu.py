@@ -11,7 +11,7 @@ assert mode in ("deny","acquire")
 log = Path(mode + ".log")
 log.touch()
 sock = Path(mode + ".sock")
-cmd = """qemu-system-x86_64 -machine q35,smm=on,accel=tcg -cpu max -m 2048 -nic none
+cmd = """qemu-system-x86_64 -machine q35,smm=on,accel=tcg -cpu max -m 2048 -nic none -device virtio-rng-pci
 -global driver=cfi.pflash01,property=secure,value=on
 -drive if=pflash,format=raw,readonly=on,file=/usr/share/OVMF/OVMF_CODE_4M.secboot.fd
 -drive if=pflash,format=raw,file=vars.fd -device qemu-xhci
@@ -26,7 +26,7 @@ if mode == "scale":
     cmd = [arg.replace("combined.img", "usb.img").replace("internal.img", "source.img") for arg in cmd]
 vm = subprocess.Popen(cmd, stdin=subprocess.DEVNULL)
 def wait(token):
-    end = time.monotonic()+(900 if mode == "scale" else 650)
+    end = time.monotonic()+(900 if mode == "scale" else (650 if token=="CAP-CLOSED-UNSIGNED" else 80))
     while time.monotonic()<end and vm.poll() is None:
         data = log.read_text(errors="ignore")
         if token in data:

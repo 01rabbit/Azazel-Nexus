@@ -9,8 +9,7 @@ from capture_writer import check, command, capture, private, M
 
 def event(name):
     print(name, flush=True)
-    with open("/dev/kmsg", "w") as f:
-        f.write("<3>" + name)
+    print(name, file=sys.stderr, flush=True)
 
 
 def answer(name):
@@ -109,5 +108,5 @@ if __name__ == "__main__":
     try:
         main()
     except Exception as exc:
-        event("CAP-STOP-" + type(exc).__name__)
+        event("CAP-STOP-" + type(exc).__name__ + "-" + str(exc.__traceback__.tb_next.tb_lineno if exc.__traceback__.tb_next else 0))
         raise SystemExit(1)

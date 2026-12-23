@@ -39,7 +39,7 @@ mkdir -p root/lib/modules/"$release"
 # Debian/Ubuntu may place modules in either merged-usr layout.
 if [[ ! -e tree/lib/modules ]]; then mkdir -p tree/lib; ln -s ../usr/lib/modules tree/lib/modules; fi
 depmod -b tree "$release"
-for m in ahci sd_mod nvme xhci_pci usb_storage uas usbhid hid_generic atkbd i8042 virtio_blk loop dm_mod dm_crypt xts aesni_intel ext4 crc32c_generic crc32c_intel hid_generic hid_multitouch; do
+for m in virtio_pci virtio_rng ahci sd_mod nvme xhci_pci usb_storage uas usbhid hid_generic atkbd i8042 virtio_blk loop dm_mod dm_crypt xts aesni_intel ext4 crc32c_generic crc32c_intel hid_generic hid_multitouch; do
   modprobe -d "$PWD/tree" -S "$release" --show-depends "$m" >deps || { echo "unavailable module $m"; continue; }
   while read -r action path args; do
     [[ $action == insmod ]] || continue

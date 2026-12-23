@@ -30,7 +30,7 @@ grep -Eq '\[(integrity|confidentiality)\]' /sys/kernel/security/lockdown
 log CF20-SECURE-BOOT
 /usr/bin/python3 -IB /vault_stream.py probe
 log CF20-CODEC-READY
-for m in ahci sd_mod nvme xhci_pci usb_storage uas usbhid hid_generic atkbd i8042 virtio_blk loop dm_mod dm_crypt xts aesni_intel ext4; do
+for m in virtio_pci virtio_rng ahci sd_mod nvme xhci_pci usb_storage uas usbhid hid_generic atkbd i8042 virtio_blk loop dm_mod dm_crypt xts aesni_intel ext4; do
     /sbin/modprobe "$m" || echo "module unavailable: $m"
 done
 sleep 5
@@ -54,4 +54,5 @@ for dev in /sys/class/block/sd* /sys/class/block/nvme*n* /sys/class/block/vd* /s
     echo "$n  sectors(512B)=$(cat "$dev/size")  RO"
 done
 echo 'Offline acquisition only. Confirm approved D6 identity, budget and independent key custody. Enter to abort.'
+log CAP-LAUNCH
 /usr/bin/python3 -IB /capture_console.py
