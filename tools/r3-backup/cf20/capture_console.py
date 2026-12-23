@@ -35,6 +35,7 @@ def check_source(src, size):
 
 def main():
     os.umask(0o077)
+    check(len(os.getrandom(1, os.GRND_NONBLOCK)) == 1)
     source = answer("INTERNAL")
     check(re.fullmatch(r"sd[a-z]|nvme[0-9]+n[0-9]+", source))
     src = "/dev/" + source
@@ -86,6 +87,8 @@ def main():
     check((identity(src),identity(disk),os.stat(store).st_rdev)==pinned)
     volume()
     check(ro(esp) and ro(store) and ro(disk))
+    check(command("sha256sum",esp).decode().split()[0] == pin)
+    check((identity(src),identity(disk),os.stat(store).st_rdev)==pinned)
     try:
         command("blockdev","--setrw",disk)
         command("blockdev","--setro",esp)

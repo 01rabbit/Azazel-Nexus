@@ -7,7 +7,7 @@ import sys
 import time
 
 mode = sys.argv[1]
-assert mode in ("deny","acquire")
+assert mode in ("deny","acquire","size","uuid","pin","key")
 log = Path(mode + ".log")
 log.touch()
 sock = Path(mode + ".sock")
@@ -26,7 +26,7 @@ if mode == "scale":
     cmd = [arg.replace("combined.img", "usb.img").replace("internal.img", "source.img") for arg in cmd]
 vm = subprocess.Popen(cmd, stdin=subprocess.DEVNULL)
 def wait(token):
-    end = time.monotonic()+(900 if mode == "scale" else (650 if token=="CAP-CLOSED-UNSIGNED" else 80))
+    end = time.monotonic()+(900 if mode == "scale" else (650 if token=="CAP-CLOSED-UNSIGNED" else 160))
     while time.monotonic()<end and vm.poll() is None:
         data = log.read_text(errors="ignore")
         if token in data:
@@ -44,6 +44,15 @@ def send(value):
         if key == " ": key = "spc"
         client.sendall(("sendkey "+key+" 40\n").encode())
         time.sleep(0.12)
+def reject_at(stage, value):
+    if mode == stage:
+        send(value)
+        wait("CAP-STOP-ValueError")
+        assert vm.wait(timeout=30) == 0
+        assert "CAP-TYPE-CAPTURE-TO-WRITE" not in log.read_text(errors="ignore")
+        print("DENIED-"+stage)
+        sys.exit(0)
+
 try:
     wait("CF20-SECURE-BOOT")
     wait("CF20-CODEC-READY")
@@ -56,12 +65,15 @@ try:
     usb = parts.pop()
     send("sdb" if usb == "sda" else "sda")
     wait("CAP-SOURCE-BYTES")
+    reject_at("size","512")
     send(str(Path("internal.img").stat().st_size))
     wait("CAP-USB")
     send(usb)
     wait("CAP-STORE-UUID")
+    reject_at("uuid","0"*32)
     send(Path("uuid").read_text().strip().replace("-",""))
     wait("CAP-ESP-SHA256")
+    reject_at("pin","0"*64)
     send(Path("esp.pin").read_text().strip())
     wait("CAP-GENERATION")
     send("1")
@@ -73,6 +85,7 @@ try:
     wait("CAP-NEW-KEY-HEX")
     send(key)
     wait("CAP-CONFIRM-KEY")
+    reject_at("key","0"*64)
     send(key)
     wait("CAP-TYPE-CAPTURE-TO-WRITE")
     send("capture" if mode == "acquire" else "cancel")

@@ -24,10 +24,10 @@ sha256sum combined.img internal.img cf20-rescue.img >initial
 blkid -p -s UUID -o value fixture.fs >uuid
 sha256sum <esp | cut -d' ' -f1 >esp.pin
 head -c32 /dev/urandom >key
-for mode in deny acquire; do
+for mode in size uuid pin key deny acquire; do
   cp /usr/share/OVMF/OVMF_VARS_4M.ms.fd vars.fd
   python3 -IB "$SRC/capture_qemu.py" "$mode"
-  if [[ $mode == deny ]]; then sha256sum -c initial; fi
+  if [[ $mode != acquire ]]; then sha256sum -c initial; fi
 done
 sha256sum -c cold.sha256
 dd if=combined.img bs=1M skip=1 count=1024 status=none | cmp - esp
