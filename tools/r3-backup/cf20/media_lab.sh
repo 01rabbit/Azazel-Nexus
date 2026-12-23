@@ -43,6 +43,7 @@ guard(){
 }
 layout(){
   guard || return 1
+  [[ $(find "$(readlink -f "$sys")" -mindepth 2 -maxdepth 2 -name partition | wc -l) == 2 ]] || return 1
   sgdisk -v "$dev" | grep -q 'No problems found' || return 1
   sfdisk -J "$dev" | python3 -c '
 import sys,json,pathlib
@@ -88,9 +89,11 @@ verify(){
   layout
   for d in "$a" "$b" "$dev"; do [[ $(blockdev --getro "$d") == 1 ]]; done
   cmp esp "$a"
+  [[ $(sha256sum <esp) == "$(sha256sum <"$a")" ]]
   fsck.fat -n "$a"
   [[ $(blkid -p -s TYPE -o value "$b") == ext4 ]]
   dumpe2fs -h "$b" >header
+  if grep -w needs_recovery header; then exit 1; fi
   grep -E '^Filesystem state: +clean$' header
   grep -E '^Reserved block count: +0$' header
   grep -E '^Block size: +4096$' header
@@ -102,6 +105,7 @@ verify(){
   blkid -p -s UUID -o value "$b" | cmp - uuid
   mount -o ro,noload,nodev,nosuid,noexec "$b" container
   python3 -c 'import os;s=os.statvfs("container");assert s.f_bavail*s.f_frsize>=160*1024**2'
+  [[ $(ls -A container) == lost+found && -d container/lost+found && -z $(ls -A container/lost+found) ]]
   umount container
 }
 blkid -p -s UUID -o value "$b" >uuid
@@ -119,6 +123,7 @@ losetup -d "$dev"
 trap - EXIT
 sha256sum -c freeze
 echo MP-COLD-READBACK-PASS
+if [[ $(uname -m) == aarch64 ]]; then exit 0; fi
 sgdisk -v combined.img | grep 'No problems found'
 dd if=combined.img bs=1M skip=1 count=1024 status=none | cmp - esp
 sha256sum combined.img internal.img cf20-rescue.img >initial

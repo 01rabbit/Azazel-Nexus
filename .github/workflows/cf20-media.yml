@@ -19,3 +19,25 @@ jobs:
           bash "$SRC/build_capture.sh"
           unshare --net bash "$SRC/media_lab.sh"
           LAB
+  arm-prep:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - run: sudo apt-get update -qq && sudo apt-get install -y gdisk dosfstools mtools busybox-static cpio zstd
+      - run: |
+          sudo env SRC="$PWD/tools/r3-backup/cf20" GITHUB_SHA="$GITHUB_SHA" GITHUB_RUN_ID="$GITHUB_RUN_ID" GITHUB_ACTIONS="$GITHUB_ACTIONS" RUNNER_ENVIRONMENT="$RUNNER_ENVIRONMENT" unshare --mount --propagation private bash -se <<'LAB'
+          cd "$(mktemp -d /mnt/cf20.XXXXXXXX)"
+          test "$(uname -m)" = aarch64
+          mkdir root
+          cp "$SRC/capture_init" root/init
+          cp "$SRC/capture_console.py" "$SRC/capture_writer.py" root/
+          (cd root && find . -print0 | cpio --null -o -H newc | gzip -1) >initrd
+          truncate -s 1G esp
+          mkfs.fat -F32 esp
+          mcopy -i esp initrd ::/cf20-rescue-initrd
+          sha256sum esp initrd >components.sha256
+          unshare --net bash "$SRC/media_lab.sh"
+          LAB
