@@ -72,3 +72,70 @@ ARM64 CI tests synthetic nonbootable FAT contents through cold readback only.
 x86_64 CI uses a synthetic loop disk for preparation and QEMU USB for boot and capture.
 It cannot attest macOS exclusivity, actual bridge identity, power-loss behavior,
 physical free space, firmware trust or the private owner's signature.
+
+## MR-1 fixed operator matrix (option 2, review only, not approved)
+
+Never paste the matrix as a script. Two people independently check each row.
+Do not execute without owner approval for the manual method and later separate
+device-specific consent. Any mismatch, missing command or incomplete observation
+stops the entire session. Keep the transcript private and in RAM.
+Use a root Bash session with set -euo pipefail and LC_ALL=C. Variables are labels
+for independently checked inputs, never guessed or auto-selected. D is a stable
+whole USB by-id path. P and Q are its partition by-id links, freshly resolved
+after reread. E is authenticated esp.bin on immutable input. F is the pinned
+ext4.profile from the successful x86_64 job. M is a new empty tmpfs-backed
+mountpoint. Use the same tool versions. No -F override on physical media.
+
+### Read-only planning and repeated manual gates
+
+Run these checks before **each** mutation and after any topology event.
+Resolve all links again. Only the identified device and expected children may
+change their partition metadata. Retain the whole-device binding from step 1.
+
+1. `readlink -e "$D"`, `udevadm info --query=property --name="$D"`,
+   `udevadm info --query=path --name="$D"`, `blockdev --getdiskseq "$D"`,
+   `blockdev --getss "$D"`, `blockdev --getsz "$D"`,
+   `lsblk -bp -o NAME,TYPE,TRAN,MAJ:MIN,PKNAME,SIZE,LOG-SEC,FSTYPE,MOUNTPOINTS`.
+   Require unique USB serial and unchanged topology, dev_t, diskseq and capacity.
+   N is whole 512-byte sector count. Require `stat -c %s "$E"` = 1073741824.
+   Calculate `printf '%s\n' "$(( (N-33)/2048*2048-1 ))"` as inclusive LAST.
+   Stop unless LAST exceeds 2099200 with sufficient space.
+2. MR-2 manual only. Require no active multipathd including socket activation,
+   no automount/assembly services, no hidden namespaces or inaccessible processes.
+   Check `systemctl list-units --all`, `lsns -t mnt`, `cat /proc/swaps`,
+   `lsblk -s -p`, `findmnt -A`. For each namespace representative PID use
+   `nsenter -t "$PID" -m -- findmnt -A -o MAJ:MIN,SOURCE,TARGET`.
+   For parent and every child X use `ls -A "/sys/class/block/$(basename "$(readlink -e "$X")")/holders"`,
+   `lsof -nP "$X"`, `fuser -v "$X"`, `wipefs -n "$X"`.
+   Require no consumers, no tool errors or warnings and only expected signatures.
+   Also require independent host exclusion evidence. Stop here for review.
+3. After GPT creation and before each child mutation run `sgdisk -v "$D"`,
+   `sfdisk -J "$D"` and resolve both children. For each X use
+   `cat "/sys/class/block/$(basename "$(readlink -e "$X")")"/{partition,start,size,dev}`.
+   Require only ESP (1,2048,2097152) and Linux filesystem
+   (2,2099200,LAST-2099200+1), with matching parent, types, ranges and dev_t.
+
+### Locked write checklist (requires separate authorization)
+
+Repeat gates 1–2 for each command and gate 3 once the new GPT exists.
+For old children X one at a time, then D, use `wipefs -a "$X"` with X rebound
+to the verified parent last. Confirm empty probes after each. Then
+`sgdisk -o -n 1:2048:2099199 -t 1:ef00 -n "2:2099200:$LAST" -t 2:8300 "$D"`,
+`blockdev --rereadpt "$D"`, `udevadm settle --timeout=30`. Require gate 3.
+For X in P then Q use `wipefs -a "$X"`, `wipefs -n "$X"` and require empty.
+Use `dd if="$E" of="$P" bs=1M conv=fsync status=none`,
+`mkfs.ext4 -b4096 -m0 -E nodiscard,root_owner=0:0,lazy_itable_init=0,lazy_journal_init=0 "$Q"`,
+`debugfs -w -R 'set_inode_field / mode 040700' "$Q"`, then `sync`.
+For X in P,Q,D in order use `blockdev --flushbufs "$X"`, `blockdev --setro "$X"`.
+
+### Verification and independent recheck
+
+Require `blockdev --getro "$X"` = 1 on all three. Repeat gates 1–3.
+Use `cmp "$E" "$P"`, `sha256sum "$P"`, `fsck.fat -n "$P"`,
+`blkid -p -s TYPE -o value "$Q"`, `blkid -p -s UUID -o value "$Q"`,
+`dumpe2fs -h "$Q"`, `debugfs -R 'stat <2>' "$Q"`, `e2fsck -fn "$Q"`.
+Require all provisioning gate 4 conditions. Compare feature tokens in order with
+`cat "$F"`. Never regenerate F locally. Use
+`mount -o ro,noload,nodev,nosuid,noexec "$Q" "$M"`, `ls -A "$M"`,
+`ls -A "$M/lost+found"`, `stat -f -c '%a %S' "$M"` (multiply both integers),
+`umount "$M"`. Repeat on fresh read-only connection as above. No repairs.
