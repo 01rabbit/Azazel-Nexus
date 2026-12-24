@@ -185,6 +185,7 @@ cp --reflink=never incoming/full.luks returned
 python3 -IB "$SRC/vault_stream.py" verify "$pub" "$doc" 1 returned
 cryptsetup open --readonly --type luks2 --key-file key returned "$name"
 trap 'cryptsetup close "$name"' EXIT
+python3 -IB "$SRC/stream_check_lab.py" "$pub" "$doc" 1 returned "/dev/mapper/$name"
 python3 -IB "$SRC/vault_stream.py" restore "$pub" "$doc" 1 returned "/dev/mapper/$name"
 cryptsetup close "$name"
 trap - EXIT
