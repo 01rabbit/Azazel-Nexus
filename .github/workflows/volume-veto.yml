@@ -1,0 +1,16 @@
+name: Synthetic volume veto
+on:
+  push:
+    branches: [review/cf20-media-prep]
+    paths: ['tools/r3-backup/cf20/volume_veto.*', '.github/workflows/volume-veto.yml']
+permissions:
+  contents: read
+jobs:
+  synthetic:
+    runs-on: macos-15
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - run: bash tools/r3-backup/cf20/volume_veto.sh
