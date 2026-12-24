@@ -26,12 +26,14 @@ attach() {
   hdiutil attach -plist -noautoopen -nobrowse "$1.dmg" >"$1.plist"
   plutil -extract system-entities.0.dev-entry raw -o - "$1.plist" >"$1.dev"
   [[ $(cat "$1.dev") =~ ^/dev/disk[0-9]+$ ]]
+  plutil -extract system-entities.1.dev-entry raw -o - "$1.plist" >"$1.vol"
+  [[ $(cat "$1.vol") == "$(cat "$1.dev")s1" ]]
 }
 info() {
-  diskutil info -plist "$(cat "$1.dev")" | plutil -extract "$2" raw -o - -
+  diskutil info -plist "$(cat "$1.vol")" | plutil -extract "$2" raw -o - -
 }
 for f in a b; do
-  hdiutil create -size 40m -layout NONE -fs HFS+ -volname "Trial-$f" -format UDRW "$f.dmg" >/dev/null
+  hdiutil create -size 128m -layout MBRSPUD -fs JHFS+ -volname "Trial-$f" -format UDRW "$f.dmg" >/dev/null
   attach "$f"
   info "$f" VolumeUUID >"$f.uuid"
   detach "$(cat "$f.dev")"
@@ -45,12 +47,13 @@ sleep 2
 grep -qx REGISTERED events
 attach b
 [[ $(info b Mounted) == true ]]
+kill -0 "$pid"
 attach a
 sleep 2
 grep -qx VETO events
 [[ $(info a Mounted) == false ]]
 info a VolumeUUID | cmp - a.uuid
-if diskutil mount "$(cat a.dev)" >/dev/null 2>&1; then exit 1; fi
+if diskutil mount "$(cat a.vol)" >/dev/null 2>&1; then exit 1; fi
 [[ $(info a Mounted) == false && $(grep -cx VETO events) -ge 2 ]]
 [[ $(info b Mounted) == true ]]
 kill -0 "$pid"
