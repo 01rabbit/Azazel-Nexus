@@ -60,7 +60,7 @@ static enum Decision decide(const Key *k, uint64_t entry, int known) {
     return k->location==target.location && entry==original ? DENY : REVOKE;
 }
 
-static void revoke(void) {
+static void invalidate_session(void) {
     if (!invalid) puts("REVOKED");
     invalid = 1;
 }
@@ -82,7 +82,7 @@ static DADissenterRef approve(DADiskRef disk, void *ctx) {
     if (!known && !usb && id!=original) return NULL;
     enum Decision action = decide(&k,id,known);
     if (action==OTHER) return NULL;
-    if (action==REVOKE) revoke();
+    if (action==REVOKE) invalidate_session();
     puts("VETO");
     return refuse();
 }
@@ -93,12 +93,12 @@ static DADissenterRef retain(DADiskRef disk, void *ctx) {
 }
 
 static void claimed(DADiskRef disk, DADissenterRef error, void *ctx) {
-    if (error || !CFEqual(disk,ctx)) revoke();
+    if (error || !CFEqual(disk,ctx)) invalidate_session();
     else held = 1;
 }
 
 static void disappeared(DADiskRef disk, void *ctx) {
-    if (CFEqual(disk,ctx)) revoke();
+    if (CFEqual(disk,ctx)) invalidate_session();
 }
 
 static int test(void) {
@@ -148,7 +148,7 @@ int main(int argc,char **argv) {
         Key k={0};
         uint64_t id=0;
         if (!read_key(disk,&k,&id) || decide(&k,id,1)!=DENY ||
-            (held && !DADiskIsClaimed(disk))) { revoke(); continue; }
+            (held && !DADiskIsClaimed(disk))) { invalidate_session(); continue; }
         if (request && !pending) {
             pending=1;
             DADiskClaim(disk,kDADiskClaimOptionDefault,retain,NULL,claimed,(void *)disk);
