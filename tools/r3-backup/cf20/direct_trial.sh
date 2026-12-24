@@ -57,3 +57,4 @@ if [[ $(uname -m) == x86_64 ]]; then compose; else compose --sparse; fi
 if compose >failure 2>&1; then exit 1; fi
 head -1 verified.txt | shasum -a 256 -c -
 echo DIRECT-NEGATIVE-PASS
+python3 -IB "$SRC/direct_transfer.py"

@@ -13,6 +13,8 @@ sha256sum internal.img >cold.sha256
 
 export LC_ALL=C
 bash "$SRC/direct_trial.sh"
+mv combined.img source.img
+mv trial.disk combined.img
 sha256sum -c components.sha256
 mcopy -i esp ::/cf20-rescue-initrd inspect.gz
 cmp inspect.gz initrd

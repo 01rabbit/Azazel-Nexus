@@ -53,13 +53,14 @@ jobs:
         run: |
           set -euo pipefail
           export HOMEBREW_NO_AUTO_UPDATE=1
-          brew install e2fsprogs openssl@3
+          brew list e2fsprogs >/dev/null 2>&1 || brew install e2fsprogs
+          brew list openssl@3 >/dev/null 2>&1 || brew install openssl@3
           export PATH="$(brew --prefix e2fsprogs)/sbin:$(brew --prefix e2fsprogs)/bin:$(brew --prefix openssl@3)/bin:$PATH"
           export SRC="$PWD/tools/r3-backup/cf20"
           cd "$(mktemp -d)"
-          mkfile -n 1g esp
+          python3 -c 'open("esp","xb").truncate(1<<30)'
           printf 'fixture' | dd of=esp conv=notrunc
           bash "$SRC/direct_trial.sh"
-          dd if=combined.img bs=1m skip=1 count=1024 | cmp - esp
-          dd if=combined.img bs=1m skip=1025 count=256 | cmp - store.fs
+          dd if=trial.disk bs=1m skip=1 count=1024 | cmp - esp
+          dd if=trial.disk bs=1m skip=1025 count=256 | cmp - store.fs
           echo MAC-EXTENTS-PASS
