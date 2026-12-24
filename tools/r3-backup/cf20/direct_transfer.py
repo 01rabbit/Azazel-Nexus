@@ -24,6 +24,10 @@ def digest(src):
 def transfer(src, target, count, pinned, identity, *, raw=False):
     """Caller pins the approved image and holds exclusive custody until verification."""
     require(count > 0 and count % 512 == 0)
+    if raw:
+        require(sys.platform=="darwin" and stat.S_ISCHR(os.fstat(target.fileno()).st_mode))
+    else:
+        require(stat.S_ISREG(os.fstat(target.fileno()).st_mode))
     require(src.seek(0, 2) == count and (raw or target.seek(0, 2) == count))
     require(digest(src) == pinned)
     src.seek(0)
@@ -36,6 +40,7 @@ def transfer(src, target, count, pinned, identity, *, raw=False):
     target.flush()
     os.fsync(target.fileno())
     if raw:
+        require(identity() and fcntl.fcntl(target.fileno(),51)==0)
         require(identity())
         target.seek(0)
         h=hashlib.sha256()

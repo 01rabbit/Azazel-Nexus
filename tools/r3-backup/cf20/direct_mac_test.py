@@ -29,22 +29,74 @@ def reject(fn,*args):
 for bad in (replace(a,node="/dev/rdisk77s1"),replace(a,sector=4096),
             replace(a,hardware="0"*64), replace(a,node="/dev/disk77")):
     reject(m["validate"],bad)
-with TemporaryFile() as source, TemporaryFile() as disk:
+import sys, os, stat, fcntl, struct
+from types import SimpleNamespace
+with TemporaryFile() as source, TemporaryFile(buffering=0) as disk:
     source.write(b"H"+bytes(size-2)+b"T")
     source.flush()
     source.seek(0)
     pin=hashlib.sha256(source.read()).hexdigest()
     disk.write(b"x"*size)
-    state=[obs]
-    def mockbind(fp,expected,observe,writable):
-        return lambda:m["safe"](expected,observe())
-    with patch.dict(m["place"].__globals__,{"bind":mockbind}), patch("fcntl.fcntl",return_value=0):
-        m["place"](source,disk,a,lambda:state[0],pin,transfer)
-        state[0]=replace(obs,binding=b)
-        reject(m["confirm"],disk,a,a,lambda:obs,pin)
-        reject(m["confirm"],disk,a,replace(b,hardware="2"*64),lambda:state[0],pin)
-        m["confirm"](disk,a,b,lambda:state[0],pin)
-        disk.seek(0)
-        disk.write(b"!")
-        reject(m["confirm"],disk,a,b,lambda:state[0],pin)
+    state=obs
+    flags=os.O_RDWR
+    sector=512
+    blocks=size//512
+    fail=None
+    calls=[]
+    original=os.fstat
+    def node(mode=stat.S_IFCHR,ino=99,rdev=14):
+        return SimpleNamespace(st_mode=mode,st_dev=7,st_ino=ino,st_rdev=rdev)
+    current=seen=node()
+    def control(fd,op,*args):
+        calls.append(op)
+        if op==fcntl.F_GETFL:
+            return flags
+        assert op in (48,51)
+        return -1 if op==fail else 0
+    def geometry(fd,op,*args):
+        if op==0x40046418:
+            return struct.pack("=I",sector)
+        assert op==0x40086419
+        return struct.pack("=Q",blocks)
+    def observe():
+        return state
+    def start():
+        return m["bind"](disk,a,observe,True)
+    with patch.object(sys,"platform","darwin"):
+        try:
+            transfer(source,disk,size,pin,lambda:True,raw=True)
+        except ValueError:
+            pass
+        else:
+            raise RuntimeError("regular raw target accepted")
+        with patch("os.lstat",side_effect=lambda path:current), patch("os.fstat",side_effect=lambda fd:seen if fd==disk.fileno() else original(fd)), patch("fcntl.ioctl",side_effect=geometry), patch("fcntl.fcntl",side_effect=control):
+            for seen in (node(stat.S_IFREG),node(ino=88),node(rdev=15)):
+                reject(start)
+            seen=node()
+            flags=os.O_RDONLY
+            reject(start)
+            flags=os.O_RDWR
+            sector=4096
+            reject(start)
+            sector=512
+            blocks-=1
+            reject(start)
+            blocks+=1
+            fail=48
+            reject(start)
+            fail=51
+            reject(m["place"],source,disk,a,observe,pin,transfer)
+            fail=None
+            calls.clear()
+            assert m["place"](source,disk,a,observe,pin,transfer)=="PROVISIONAL"
+            assert calls==[fcntl.F_GETFL,48,51]
+            state=replace(obs,binding=b)
+            current=seen=node(rdev=15)
+            flags=os.O_RDONLY
+            reject(m["confirm"],disk,a,a,observe,pin)
+            reject(m["confirm"],disk,a,replace(b,hardware="2"*64),observe,pin)
+            m["confirm"](disk,a,b,observe,pin)
+            disk.seek(0)
+            disk.write(b"!")
+            reject(m["confirm"],disk,a,b,observe,pin)
 print("SIMULATED-CUSTODY-PASS")

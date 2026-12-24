@@ -86,8 +86,8 @@ def place(source, fp, expected, observe, pin, transfer):
     live=bind(fp,expected,observe,True)
     transfer(source,fp,expected.length,pin,live,raw=True)
     check(live())
-    check(fcntl.fcntl(fp.fileno(),51)==0)  # F_FULLFSYNC or fail
     check(live())
+    return "PROVISIONAL"
     # Still provisional. Require independent new read-only session.
 
 
