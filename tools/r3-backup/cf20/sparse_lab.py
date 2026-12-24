@@ -25,15 +25,16 @@ def digest(fp):
 
 
 def probe(dest, reserve):
-    require(shutil.disk_usage(dest).free >= reserve + 8 * STEP)
+    # APFS may fully allocate small sparse files. Probe above that boundary.
+    require(shutil.disk_usage(dest).free >= reserve + 64 * STEP)
     with (dest / "sparse.test").open("xb") as f:
-        f.truncate(8 * STEP)
+        f.truncate(64 * STEP)
         f.seek(STEP)
         f.write(b"x")
         f.flush()
         os.fsync(f.fileno())
         allocated = os.fstat(f.fileno()).st_blocks * 512
-        if allocated >= STEP:
+        if allocated >= 2 * STEP:
             raise ValueError("sparse allocation probe failed: %d" % allocated)
 
 
@@ -203,7 +204,7 @@ def trial():
     with TemporaryDirectory() as td:
         root = Path(td)
         image = root / "backing"
-        length = STEP * 32 + 512
+        length = STEP * 64 + 512
         with image.open("xb") as f:
             f.seek(STEP)
             f.write(b"x")
