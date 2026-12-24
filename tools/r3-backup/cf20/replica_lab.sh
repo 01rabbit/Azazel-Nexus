@@ -41,3 +41,5 @@ mke2fs -q -F -t ext4 -d sample store 32M
 reject "$pin" 2000000 512
 test -f incoming/partial
 echo EXT4-REPLICA-LAB-PASS
+
+python3 -IB "$SRC/sparse_lab.py" trial

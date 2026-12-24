@@ -1,71 +1,111 @@
-"""Fingerprint sparse lab images, including the position and size of holes."""
-import errno
+"""Sparse replica rehearsal. Never skip a read. No device opens or activation."""
 import hashlib
 import os
-import stat
-import struct
-import sys
 from pathlib import Path
+import shutil
+import stat
+import sys
+from tempfile import TemporaryDirectory
+
+STEP = 1 << 20
 
 
-def fingerprint(path):
-    h = hashlib.sha256(b"cf20-sparse-v1\0")
-    with path.open("rb", buffering=0) as f:
-        before = os.fstat(f.fileno())
-        if not stat.S_ISREG(before.st_mode):
-            raise ValueError("regular lab files only")
-        size = before.st_size
-        h.update(struct.pack(">Q", size))
-        pos = 0
-        while pos < size:
+def require(ok):
+    if not ok:
+        raise ValueError("replica quarantined")
+
+
+def snapshot(fp):
+    s = os.fstat(fp.fileno())
+    return s.st_dev, s.st_ino, s.st_size, s.st_mtime_ns, s.st_ctime_ns
+
+
+def sparse(source, dest, offset, length, budget, reserve, live, pin):
+    before = snapshot(source)
+    require(stat.S_ISREG(os.fstat(source.fileno()).st_mode))
+    require(0 <= offset and 0 < length <= before[2] - offset)
+    require(offset % 512 == length % 512 == 0 and budget > 0 and reserve > 0)
+    dest.mkdir(mode=0o700)
+    target = dest / "pending.ext4"
+    source.seek(offset)
+    left, spent = length, 0
+    h = hashlib.sha256()
+    zero = bytes(STEP)
+    with target.open("xb", buffering=0) as out:
+        while left:
+            require(live() is True)
+            n = min(STEP, left)
+            data = source.read(n)
+            require(len(data) == n and live() is True)
+            h.update(data)
+            left -= n
+            if data == zero[:n]:
+                out.seek(n, os.SEEK_CUR)
+                continue
+            spent += n
+            require(spent <= budget and shutil.disk_usage(dest).free >= reserve + n)
+            require(out.write(data) == n)
+        out.truncate(length)
+        os.fsync(out.fileno())
+    s = target.stat()
+    require(s.st_size == length and s.st_blocks * 512 <= budget)
+    require(shutil.disk_usage(dest).free >= reserve)
+    require(snapshot(source) == before and h.hexdigest() == pin)
+    with target.open("rb", buffering=0) as check:
+        if sys.platform == "darwin":
+            import fcntl
+            require(fcntl.fcntl(check.fileno(), 48, 1) == 0)
+        require(hashlib.file_digest(check, "sha256").hexdigest() == pin)
+    require(live() is True and snapshot(source) == before)
+    # A verified container still needs independent signed payload verification.
+    return target
+
+
+def trial():
+    with TemporaryDirectory() as td:
+        root = Path(td)
+        image = root / "backing"
+        length = STEP * 32 + 512
+        with image.open("xb") as f:
+            f.seek(STEP)
+            f.write(b"x")
+            f.truncate(length)
+        with image.open("rb") as f:
+            pin = hashlib.file_digest(f, "sha256").hexdigest()
+            live = lambda: True
+            seq = iter([True, False])
+            for i, (limit, margin, ok, expected) in enumerate([
+                    (512, STEP, live, pin), (STEP, 1 << 62, live, pin),
+                    (STEP, STEP, lambda: next(seq), pin), (STEP, STEP, live, "0"*64)]):
+                try:
+                    sparse(f, root/str(i), 0, length, limit, margin, ok, expected)
+                except ValueError:
+                    continue
+                raise RuntimeError("negative test accepted")
+            p = sparse(f, root/"ok", 0, length, 2*STEP, STEP, live, pin)
+            require(p.stat().st_blocks * 512 < length // 4)
             try:
-                start = f.seek(pos, os.SEEK_DATA)
-            except OSError as exc:
-                if exc.errno != errno.ENXIO:
-                    raise
-                break
-            end = f.seek(start, os.SEEK_HOLE)
-            if not pos <= start < end <= size:
-                raise ValueError("invalid extent")
-            h.update(struct.pack(">QQ", start, end))
-            f.seek(start)
-            remaining = end - start
-            while remaining:
-                chunk = f.read(min(remaining, 1 << 20))
-                if not chunk:
-                    raise EOFError
-                h.update(chunk)
-                remaining -= len(chunk)
-            pos = end
-        after = os.fstat(f.fileno())
-        if (after.st_size, after.st_mtime_ns, after.st_ctime_ns) != (
-                size, before.st_mtime_ns, before.st_ctime_ns):
-            raise ValueError("concurrent change")
-    return h.hexdigest()
-
-
-def control():
-    path = Path("sparse-control")
-    with path.open("xb") as f:
-        f.write(b"A")
-        f.truncate(16 << 20)
-    original = path.stat()
-    prior = fingerprint(path)
-    for offset in (0, 8 << 20, original.st_size - 1):
-        with path.open("r+b") as f:
-            f.seek(offset)
-            f.write(b"B")
-        os.utime(path, ns=(original.st_atime_ns, original.st_mtime_ns))
-        current = fingerprint(path)
-        if current == prior or path.stat().st_size != original.st_size:
-            raise ValueError("undetected mutation")
-        prior = current
-    print("CF20-SPARSE-CONTROL-PASS")
+                sparse(f, root/"ok", 0, length, 2*STEP, STEP, live, pin)
+            except FileExistsError:
+                pass
+            else:
+                raise RuntimeError("destination reused")
+    print("SPARSE-REPLICA-PASS")
 
 
 if __name__ == "__main__":
-    if sys.argv[1:] == ["control"]:
-        control()
+    require(os.environ.get("RUNNER_ENVIRONMENT") == "github-hosted")
+    os.umask(0o077)
+    if sys.argv[1:] == ["trial"]:
+        trial()
+    elif sys.argv[1:] == ["capture"]:
+        size = 256 * STEP
+        with open("combined.img", "rb") as f:
+            f.seek(1025 * STEP)
+            h = hashlib.sha256()
+            for _ in range(256):
+                h.update(f.read(STEP))
+            sparse(f, Path("independent"), 1025*STEP, size, size//2,
+                   64*STEP, lambda: True, h.hexdigest())
     else:
-        for name in ("usb.img", "source.img"):
-            print(name, fingerprint(Path(name)))
+        raise ValueError("unknown rehearsal")

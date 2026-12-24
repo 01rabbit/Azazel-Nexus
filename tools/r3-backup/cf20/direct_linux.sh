@@ -144,6 +144,9 @@ openssl pkey -in issuer -pubout -out authority/pub
 openssl pkeyutl -sign -rawin -inkey issuer -in authority/doc -out authority/sig
 pub=$(sha256sum <authority/pub | cut -d' ' -f1)
 doc=$(sha256sum <authority/doc | cut -d' ' -f1)
+python3 -IB "$SRC/vault_stream.py" verify "$pub" "$doc" 1 copy
+python3 -IB "$SRC/sparse_lab.py" capture
+sha256sum independent/pending.ext4 >sparse.pin
 reader=$(losetup --read-only --show --find --offset 1074790400 --sizelimit 268435456 combined.img)
 trap 'losetup -d "$reader"' EXIT
 python3 -IB "$SRC/replica_lab.py" "$(command -v debugfs)" "$reader" "$doc" 268435456 67108864 1 loop
@@ -152,6 +155,18 @@ trap - EXIT
 cmp copy incoming/full.luks
 cmp authority/doc incoming/unsigned.txt
 echo CAP-EXT4-EXPORT-PASS
+mv incoming control
+reader=$(losetup --read-only --show --find independent/pending.ext4)
+trap 'losetup -d "$reader"' EXIT
+[[ $(blockdev --getro "$reader") == 1 ]]
+[[ $(blockdev --getsize64 "$reader") == 268435456 ]]
+python3 -IB "$SRC/replica_lab.py" "$(command -v debugfs)" "$reader" "$doc" 268435456 67108864 1 sparse
+losetup -d "$reader"
+trap - EXIT
+sha256sum -c sparse.pin
+cmp incoming/full.luks control/full.luks
+python3 -IB "$SRC/vault_stream.py" verify "$pub" "$doc" 1 incoming/full.luks
+echo SPARSE-EXT4-EXPORT-PASS
 cp --reflink=never incoming/full.luks returned
 python3 -IB "$SRC/vault_stream.py" verify "$pub" "$doc" 1 returned
 name="r3-capture-${PWD##*.}"

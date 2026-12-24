@@ -43,7 +43,7 @@ def extract(tool, image, item, limit, out, generation):
                 child.kill()
 
 
-def import_copy(tool, image, pin, capacity, raw_size, destination, generation, loop=False):
+def import_copy(tool, image, pin, capacity, raw_size, destination, generation, loop=None):
     require(re.fullmatch("[1-9][0-9]{0,17}", generation))
     binary = Path(tool).resolve(strict=True)
     tool_hash = file_hash(binary)
@@ -63,9 +63,10 @@ def import_copy(tool, image, pin, capacity, raw_size, destination, generation, l
             dev = f"{os.major(info.st_rdev)}:{os.minor(info.st_rdev)}"
             root = Path("/sys/dev/block") / dev
             require((root / "ro").read_text().strip() == "1")
-            require((root / "loop/backing_file").read_text().strip() == str(Path.cwd()/"combined.img"))
-            require(int((root / "loop/offset").read_text()) == 1025 << 20)
-            require(int((root / "loop/sizelimit").read_text()) == capacity == 256 << 20)
+            require((root / "loop/backing_file").read_text().strip() == str(Path.cwd()/("combined.img" if loop=="loop" else "independent/pending.ext4")))
+            require(int((root / "loop/offset").read_text()) == ((1025 << 20) if loop=="loop" else 0))
+            require(int((root / "loop/sizelimit").read_text()) == (capacity if loop=="loop" else 0))
+            require(int((root / "size").read_text())*512 == capacity == 256 << 20)
             require(all(row.split()[2] != dev for row in Path("/proc/self/mountinfo").read_text().splitlines()))
         validate_loop()
     else:
@@ -114,5 +115,5 @@ if __name__ == "__main__":
     require(os.environ.get("RUNNER_ENVIRONMENT") == "github-hosted")
     os.umask(0o077)
     tool, image, pin, cap, raw, generation, mode = sys.argv[1:]
-    require(mode in ("image", "loop"))
-    import_copy(tool, image, pin, int(cap), int(raw), Path("incoming"), generation, mode=="loop")
+    require(mode in ("image", "loop", "sparse"))
+    import_copy(tool, image, pin, int(cap), int(raw), Path("incoming"), generation, None if mode=="image" else mode)
