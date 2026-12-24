@@ -104,8 +104,9 @@ def main():
         command("blockdev","--setro",disk)
         command("blockdev","--setro",store)
     check(all(ro(d) for d in (src,esp,disk,store)))
+    check(type(receipt) is tuple and len(receipt) == 2)
     document, raw_hash = receipt
-    check(all(re.fullmatch("[a-f0-9]{64}", value) for value in receipt))
+    check(all(type(value) is str and re.fullmatch("[a-f0-9]{64}", value) for value in receipt))
     event("CAP-DOCUMENT-" + document)
     event("CAP-RAW-" + raw_hash)
     event("CAP-CLOSED-UNSIGNED")

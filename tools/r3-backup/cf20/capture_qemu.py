@@ -103,6 +103,8 @@ try:
                 print(value, file=out)
         else:
             assert not found
+    if mode != "acquire":
+        print("DENIED-"+mode)
 except Exception:
     print(log.read_text(errors="ignore")[-1800:])
     raise

@@ -127,7 +127,7 @@ def capture(source_path, storage, *, source_id, store_id, raw, generation, key,
     with open(src, "rb", buffering=0) as source:
         check(os.fstat(source.fileno()).st_rdev == source_id)
         check(source.seek(0, os.SEEK_END) == raw)
-        _generation(source, dst, store_id, raw, generation, key, ceiling, reserve)
+        return _generation(source, dst, store_id, raw, generation, key, ceiling, reserve)
 
 
 def _generation(source, dst, store_id, raw, generation, key, ceiling, reserve):
