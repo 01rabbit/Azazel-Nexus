@@ -18,6 +18,8 @@ jobs:
           export SRC="$PWD/tools/r3-backup/cf20"
           cd "$(mktemp -d)"
           bash "$SRC/direct_fixture.sh"
+          export PATH="/usr/sbin:$PATH"
+          bash "$SRC/replica_lab.sh"
   capture:
     needs: fixture
     env:
@@ -85,3 +87,6 @@ jobs:
           dd if=trial.disk bs=1m skip=1 count=1024 | cmp - esp
           dd if=trial.disk bs=1m skip=1025 count=256 | cmp - store.fs
           echo MAC-EXTENTS-PASS
+          brew list e2fsprogs >/dev/null 2>&1 || brew install e2fsprogs
+          export PATH="$(brew --prefix e2fsprogs)/sbin:$PATH"
+          bash "$SRC/replica_lab.sh"

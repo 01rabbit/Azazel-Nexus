@@ -144,7 +144,12 @@ openssl pkey -in issuer -pubout -out authority/pub
 openssl pkeyutl -sign -rawin -inkey issuer -in authority/doc -out authority/sig
 pub=$(sha256sum <authority/pub | cut -d' ' -f1)
 doc=$(sha256sum <authority/doc | cut -d' ' -f1)
-cp --reflink=never copy returned
+dd if=combined.img of=reader.ext4 bs=1M skip=1025 count=256 status=none
+python3 -IB "$SRC/replica_lab.py" "$(command -v debugfs)" "$PWD/reader.ext4" "$doc" 268435456 67108864
+cmp copy incoming/full.luks
+cmp authority/doc incoming/unsigned.txt
+echo CAP-EXT4-EXPORT-PASS
+cp --reflink=never incoming/full.luks returned
 python3 -IB "$SRC/vault_stream.py" verify "$pub" "$doc" 1 returned
 name="r3-capture-${PWD##*.}"
 cryptsetup open --readonly --type luks2 --key-file key returned "$name"
