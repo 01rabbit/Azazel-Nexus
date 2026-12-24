@@ -3,6 +3,16 @@ set -euo pipefail
 umask 077
 [[ $GITHUB_ACTIONS == true && $RUNNER_ENVIRONMENT == github-hosted && $# == 0 ]] || exit 1
 export LC_ALL=C
+python3 -IB - <<'PY'
+import base64,json,zlib,os
+data=json.loads(zlib.decompress(base64.b64decode(os.environ["BLANK"])))
+for name in ("store.txt","store.sig","store-public.pem","empty.gz"):
+    with open(name,"xb") as f: f.write(base64.b64decode(data[name]))
+PY
+ssl=/usr/bin/openssl
+if [[ $(uname -s) == Darwin ]]; then ssl="$(brew --prefix openssl@3)/bin/openssl"; fi
+storekey=$("$ssl" pkey -pubin -in store-public.pem -outform DER | xxd -p | tr -d '\n' | cut -c25-)
+storepin=$(shasum -a 256 store.txt | cut -d' ' -f1)
 cp esp esp.bin
 for f in acquisition.zip statement.txt provenance.txt; do
   if [[ ! -e $f ]]; then printf fixture >"$f"; fi
@@ -27,7 +37,7 @@ keyhex=$(openssl pkey -pubin -in owner-public.pem -outform DER | xxd -p | tr -d 
 openssl pkeyutl -sign -rawin -inkey test.key -in owner-statement.txt -out owner-statement.sig
 pin=$(shasum -a 256 owner-statement.txt | cut -d' ' -f1)
 compose(){
-  python3 -IB "$SRC/direct_media.py" --size 1344274432 --sector 512 --limit 96 --reserve 8 --key "$keyhex" --source "$GITHUB_SHA" --statement "$pin" "$@"
+  python3 -IB "$SRC/direct_media.py" --size 1344274432 --sector 512 --limit 96 --reserve 8 --openssl "$ssl" --store-key "$storekey" --store-pin "$storepin" --key "$keyhex" --source "$GITHUB_SHA" --statement "$pin" "$@"
 }
 reject(){
   if compose "$@" >failure 2>&1; then exit 1; fi
@@ -39,6 +49,14 @@ test -L combined.img
 mv combined.img denied-link
 reject --sector 4096
 reject --limit 300
+reject --limit 95
+reject --store-key "$(printf '%064d' 0)"
+reject --store-pin "$(printf '%064d' 0)"
+reject --openssl /usr/bin/false
+cp empty.gz valid.gz
+printf x >>empty.gz
+reject
+mv valid.gz empty.gz
 reject --statement "$(printf '%064d' 0)"
 reject --key "$(printf '%064d' 0)"
 reject --source "$(printf '%040d' 0)"

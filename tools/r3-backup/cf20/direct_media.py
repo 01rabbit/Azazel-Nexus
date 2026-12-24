@@ -1,5 +1,7 @@
 """Offline media composer. CLI permits only a fresh regular file in a private directory."""
 import argparse
+import shutil
+import gzip
 import hashlib
 import os
 from pathlib import Path
@@ -51,9 +53,12 @@ def tables(size, end):
         entries + header(n-1,1,n-33)).rjust(size-end,b"\0")
 
 
-def run(*args):
-    return subprocess.run(args,check=True,stdout=subprocess.PIPE,
-                          env=dict(os.environ,LC_ALL="C")).stdout
+ENV={"LC_ALL":"C","PATH":"/usr/bin:/usr/sbin:/bin:/sbin","OPENSSL_CONF":"/dev/null"}
+SSL="/usr/bin/openssl"
+
+def run(tool,*args):
+    exe=SSL if tool=="openssl" else "/usr/sbin/"+tool
+    return subprocess.run([exe,*args],check=True,stdout=subprocess.PIPE,env=ENV).stdout
 
 
 def authenticate(key, statement, source):
@@ -92,7 +97,7 @@ def prepare(length, budget):
     path="store.fs"
     with fresh(path) as fp:
         fp.truncate(length)
-    run("mke2fs","-q","-t","ext4","-F","-b","4096","-m","0",
+    run("mke2fs","-q","-t","ext4","-F","-b","4096","-m","0","-I","256","-i","16384",
         "-O","^metadata_csum_seed,^orphan_file",
         "-E","nodiscard,root_owner=0:0,lazy_itable_init=0,lazy_journal_init=0",path)
     run("debugfs","-w","-R","set_inode_field / mode 040700",path)
@@ -104,6 +109,10 @@ def prepare(length, budget):
     require(fields["Block size"]=="4096" and fields["Reserved block count"]=="0" and
             int(fields["Block count"])*4096==length==os.stat(path).st_size,"filesystem geometry")
     require(int(fields["Free blocks"])*4096>=budget,"preliminary capacity")
+    require(fields["Inode size"]=="256" and
+            length//16384 <= int(fields["Inode count"])*2 and
+            int(fields["Inode count"]) <= 2*(length//16384),"inode geometry")
+    require("Journal inode" in fields and fields["Journal inode"]=="8","journal")
     inode=run("debugfs","-R","stat <2>",path).decode()
     require(re.search(r"Type:\s+directory\s+Mode:\s+0700",inode) and
             re.search(r"User:\s+0\s+Group:\s+0\b",inode),"owner/mode")
@@ -183,13 +192,71 @@ def verify_ranges(fp, size, end, pin, store_hash):
         require(h.hexdigest()==expected,"extent mismatch")
 
 
+def export_store(size,sector,limit,reserve):
+    require(os.uname().sysname=="Linux","Linux builder only")
+    for tool in ("mke2fs","debugfs","dumpe2fs"):
+        result=subprocess.run(["/usr/sbin/"+tool,"-V"],capture_output=True,env=ENV,check=True)
+        require(re.search(rb"\b1\.47\.0\b",result.stdout+result.stderr),"e2fsprogs version")
+    length=plan(size,sector)-START
+    require(limit>16 and reserve>0 and (limit+reserve)*M<=length,"store budget")
+    store=prepare(length,(limit+reserve)*M)
+    with fresh("empty.gz") as raw, gzip.GzipFile(fileobj=raw,mode="wb",mtime=0) as packed:
+        with open("store.fs","rb") as src:
+            shutil.copyfileobj(src,packed,4*M)
+    with fresh("store.txt") as fp:
+        fp.write((f"cf20-empty-store/v1\n{size}\n{sector}\n{length}\n{limit}\n{reserve}\n{store}\n"
+                  f"{digest('store.fs')}\n{digest('empty.gz')}\n"
+                  f"{digest(Path(__file__).with_name('ext4.profile'))}\n").encode())
+
+
+def unpack(args,end):
+    for f in ("store.txt","store.sig","store-public.pem","empty.gz"):
+        require(stat.S_ISREG(os.lstat(f).st_mode),"store inputs")
+    require(re.fullmatch("[a-f0-9]{64}",args.store_key) and
+            regular_hash("store.txt")==args.store_pin,"store pins")
+    key=run("openssl","pkey","-pubin","-in","store-public.pem","-outform","DER")
+    require(key.hex()=="302a300506032b6570032100"+args.store_key,"store key")
+    run("openssl","pkeyutl","-verify","-rawin","-pubin","-inkey","store-public.pem",
+        "-in","store.txt","-sigfile","store.sig")
+    lines=Path("store.txt").read_text("ascii").splitlines()
+    length=end-START
+    require(len(lines)==10 and lines[:6]==["cf20-empty-store/v1",str(args.size),
+            str(args.sector),str(length),str(args.limit),str(args.reserve)],"store geometry")
+    require(lines[9]==digest(Path(__file__).with_name("ext4.profile")) and
+            lines[8]==digest("empty.gz"),"store profile or archive")
+    store=uuid.UUID(lines[6])
+    with fresh("store.fs") as dst, gzip.open("empty.gz","rb") as src:
+        remaining=length
+        while remaining:
+            data=src.read(min(remaining,M))
+            require(data,"short store")
+            if data.strip(b"\0"):
+                require(dst.write(data)==len(data),"short store write")
+            else:
+                dst.seek(len(data),1)
+            remaining-=len(data)
+        require(not src.read(1),"oversize store")
+        dst.truncate(length)
+        dst.seek(1024)
+        sb=dst.read(1024)
+        require(sb[56:58]==b"\x53\xef" and sb[104:120]==store.bytes and
+                int.from_bytes(sb[88:90],"little")==256,"ext4 identity")
+    require(digest("store.fs")==lines[7],"store digest")
+    return store
+
+
 def main():
+    global SSL
     p=argparse.ArgumentParser()
     p.add_argument("--sparse",action="store_true")
     for name in ("size","sector","limit","reserve"):
         p.add_argument("--"+name,type=int,required=True)
+    p.add_argument("--builder",action="store_true")
+    p.add_argument("--openssl",default="/usr/bin/openssl")
+    p.add_argument("--store-key")
+    p.add_argument("--store-pin")
     for name in ("key","statement","source"):
-        p.add_argument("--"+name,required=True)
+        p.add_argument("--"+name)
     args=p.parse_args()
     os.umask(0o077)
     cwd=os.stat(".")
@@ -199,19 +266,34 @@ def main():
     budget=(args.limit+args.reserve)*M
     require(budget<=end-START,"capacity")
     require(not os.path.lexists("combined.img"),"output exists")
+    if args.builder:
+        export_store(args.size,args.sector,args.limit,args.reserve)
+        return
+    require(all((args.key,args.statement,args.source,args.store_key,args.store_pin)),"pins required")
+    require(args.openssl in ("/usr/bin/openssl","/opt/homebrew/opt/openssl@3/bin/openssl",
+            "/usr/local/opt/openssl@3/bin/openssl"),"OpenSSL location")
+    SSL=args.openssl
+    require(run("openssl","version").startswith(b"OpenSSL 3."),"OpenSSL 3 required")
     pin=authenticate(args.key,args.statement,args.source)
     fs=os.statvfs(".")
     # Estimate allocation for the default inode tables, journal and extent slack.
     need=(end-START)//32+ESP+512*M
     require(fs.f_bavail*fs.f_frsize >= need+(need if args.sparse else args.size),"scratch capacity")
-    store=prepare(end-START,budget)
+    store=unpack(args,end)
     store_hash=regular_hash("store.fs")
     with fresh("combined.img") as dst:
         expected=stream(dst,args.size,end,pin,args.sparse)
         verify_ranges(dst,args.size,end,pin,store_hash)
     require(digest("combined.img")==expected,"readback")
     with fresh("verified.txt") as record:
-        record.write(f"{expected}  combined.img\n{store}\n".encode())
+        with open("combined.img","rb") as image:
+            image.seek(512+56)
+            disk_guid=uuid.UUID(bytes_le=image.read(16))
+            ids=[]
+            for offset in (1040,1168):
+                image.seek(offset)
+                ids.append(uuid.UUID(bytes_le=image.read(16)))
+        record.write(f"{expected}  combined.img\n{disk_guid} {ids[0]} {ids[1]}\n{store}\n".encode())
     print("DIRECT-IMAGE-READBACK-PASS")
 
 

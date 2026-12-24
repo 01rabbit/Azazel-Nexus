@@ -64,6 +64,13 @@ def lab():
                 require(digest(target) == before)
             else:
                 raise AssertionError("negative control")
+        calls=iter((True,False))
+        try:
+            transfer(src,target,count,pinned,lambda:next(calls))
+        except ValueError:
+            require(target.tell()==BLOCK and digest(target)!=pinned)
+        else:
+            raise AssertionError("lost custody")
         transfer(src,target,count,pinned,same)
     with open("trial.disk","rb") as cold:
         require(same() and digest(cold)==pinned)
