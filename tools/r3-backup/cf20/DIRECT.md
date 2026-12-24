@@ -61,3 +61,39 @@ with mocks and never opens a device. A successful place is provisional.
 confirm requires a new read-only session with a changed registry entry,
 the same hardware and capacity, and a full digest. It does not replace
 independent post-placement GPT, filesystem or boot checks.
+
+## Replica custody and release sequence (review only)
+
+* claim_lab and claim_lab_loss exercise disposable disk images only.
+  A DA claim arbitrates cooperating clients. It cannot prevent privileged writes.
+  UUID veto covers the original volume only. A new registry entry invalidates
+  the entire lease. Require a hardware-bound pre-attachment guard, continuous
+  supervision and a separate read-only rebind. Keep the guard until physical
+  removal. Uncertain identity, guard death, an unexpected mount or repair,
+  loss of claim, sleep or link loss invalidates the session. No automatic retry.
+* sparse_lab.from_descriptor expects a pre-opened read-only descriptor under
+  that supervisor. No device path entry point exists. Retain verified.txt
+  separately with its authenticated digest before acquisition. Reconstruct
+  both GPT copies and compare the ext4 UUID. Two matching reads prove copying
+  consistency only. Independently authenticate the capture record and generation
+  as in FULL-RECOVERY.md. CAP-CLOSED-UNSIGNED alone cannot establish provenance.
+* Use private non-synced storage. Before capture, count actual free space,
+  APFS allocation and snapshot retention. Do not count purgeable space or
+  planned deletions. Obtain owner agreement on backup exclusions and key and
+  header custody. A partial or pending file is never evidence of acceptance.
+* Keep the sparse container read-only through handoff. No raw mapping into UTM.
+  Verify that the guest sees a read-only volume of the correct length and
+  compare whole-container hashes before and after the guest. Avoid an import
+  that expands holes or creates another full local copy. Confirm host free
+  space throughout. Export only the closed vault to an isolated recovery
+  workspace with capacity for the vault plus the original length, temporary
+  overhead and reserve. The guest test uses Linux loop devices. It does not
+  attest UTM, APFS snapshot policy or a private transfer route.
+* Require independent current manifest pins, signatures, key and header
+  recovery, and an offline restore without access to the primary medium.
+  Compare the resulting bytes before testing a separate boot copy.
+  No rollback of advancing state. Record exception decisions privately.
+* Complete R3 before crediting candidate uptime. Plan R4 and track R5 net
+  runtime with restart checks, audit continuity and readiness evidence.
+  Reassess the date if 48 active hours plus downtime and review do not fit.
+  No authorization for deployment, release or tags follows from lab success.
