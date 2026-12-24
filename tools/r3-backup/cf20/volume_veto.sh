@@ -1,7 +1,7 @@
 #!/bin/bash
 set -euo pipefail
 umask 077
-[[ $# == 0 && $(uname -s) == Darwin ]]
+[[ $# == 0 && $(uname -s) == Darwin ]] || exit 1
 src=$(cd "$(dirname "$0")" && pwd)
 cd "$(mktemp -d "${TMPDIR:-/tmp}/veto.XXXXXXXX")"
 clang -Wall -Werror "$src/volume_veto.c" -framework DiskArbitration -framework CoreFoundation -o guard
@@ -43,9 +43,20 @@ PY
 info() {
   diskutil info -plist "$(cat "$1.vol")" | plutil -extract "$2" raw -o - -
 }
+verify_mount() {
+  local node state
+  node=$(cat "$1.vol") || exit 1
+  state=$(LC_ALL=C diskutil info "$node" | awk '
+    $1=="Mounted:" {count++; value=$2}
+    END {if(count!=1 || (value!="Yes" && value!="No")) exit 1; print value}
+  ') || exit 1
+  [ "$state" = "$2" ] || exit 1
+  echo "Verified trial $1 mounted=$state"
+}
 for f in a b; do
   hdiutil create -size 128m -layout MBRSPUD -fs JHFS+ -volname "Trial-$f" "$f.dmg" >/dev/null
   attach "$f"
+  verify_mount "$f" Yes
   info "$f" VolumeUUID >"$f.uuid"
   detach "$(cat "$f.dev")"
   : >"$f.dev"
@@ -57,11 +68,11 @@ pid=$!
 sleep 2
 grep -qx REGISTERED events
 attach b
-[[ $(info b Mounted) == true ]]
+verify_mount b Yes
 kill -0 "$pid"
 if hdiutil attach -plist -noautoopen -nobrowse a.dmg >a.plist; then
   nodes a
-  [[ $(info a Mounted) == false ]]
+  verify_mount a No
   detach "$(cat a.dev)"
   : >a.dev
 else
@@ -75,11 +86,13 @@ echo AUTO-VETO-PASS
 kill -0 "$pid"
 attach a -nomount
 before=$(grep -cx VETO events)
-[[ $(info a Mounted) == false ]]
+verify_mount a No
 info a VolumeUUID | cmp - a.uuid
 if diskutil mount "$(cat a.vol)" >/dev/null 2>&1; then exit 1; fi
-[[ $(info a Mounted) == false && $(grep -cx VETO events) -gt $before ]]
-[[ $(info b Mounted) == true ]]
+verify_mount a No
+after=$(grep -cx VETO events) || exit 1
+[ "$after" -gt "$before" ] || exit 1
+verify_mount b Yes
 kill -0 "$pid"
 detach "$(cat a.dev)"
 : >a.dev
