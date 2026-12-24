@@ -23,7 +23,12 @@ cleanup() {
 }
 trap cleanup EXIT
 attach() {
-  hdiutil attach -plist -noautoopen -nobrowse "$1.dmg" >"$1.plist"
+  local f=$1
+  shift
+  hdiutil attach -plist -noautoopen -nobrowse "$@" "$f.dmg" >"$f.plist"
+  nodes "$f"
+}
+nodes() {
   plutil -extract system-entities.0.dev-entry raw -o - "$1.plist" >"$1.dev"
   [[ $(cat "$1.dev") =~ ^/dev/disk[0-9]+$ ]]
   plutil -extract system-entities.1.dev-entry raw -o - "$1.plist" >"$1.vol"
@@ -48,16 +53,30 @@ grep -qx REGISTERED events
 attach b
 [[ $(info b Mounted) == true ]]
 kill -0 "$pid"
-attach a
-sleep 2
+if hdiutil attach -plist -noautoopen -nobrowse a.dmg >a.plist; then
+  nodes a
+  [[ $(info a Mounted) == false ]]
+  detach "$(cat a.dev)"
+  : >a.dev
+else
+  hdiutil info -plist | python3 -c '
+import plistlib,sys,os
+if any(os.path.realpath(i["image-path"])==os.path.realpath("a.dmg") for i in plistlib.load(sys.stdin.buffer)["images"]): sys.exit(1)'
+fi
 grep -qx VETO events
+shasum -a 256 -c pin
+echo AUTO-VETO-PASS
+kill -0 "$pid"
+attach a -nomount
+before=$(grep -cx VETO events)
 [[ $(info a Mounted) == false ]]
 info a VolumeUUID | cmp - a.uuid
 if diskutil mount "$(cat a.vol)" >/dev/null 2>&1; then exit 1; fi
-[[ $(info a Mounted) == false && $(grep -cx VETO events) -ge 2 ]]
+[[ $(info a Mounted) == false && $(grep -cx VETO events) -gt $before ]]
 [[ $(info b Mounted) == true ]]
 kill -0 "$pid"
 detach "$(cat a.dev)"
 : >a.dev
 shasum -a 256 -c pin
+if grep -qx ERROR events; then exit 1; fi
 echo TARGET-ONLY-PASS
