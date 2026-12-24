@@ -125,7 +125,6 @@ def _copy(source, dest, offset, length, budget, reserve, live, pin):
             spent += n
             require(spent <= budget and shutil.disk_usage(dest).free >= reserve + n)
             require(out.write(data) == n)
-        out.truncate(length)
         os.fsync(out.fileno())
     s = target.stat()
     require(s.st_size == length and s.st_blocks * 512 <= budget)

@@ -139,18 +139,18 @@ cp --reflink=never outer/pending-1/full.luks copy
 sync copy
 umount outer
 trap - EXIT
-openssl genpkey -algorithm ED25519 -out issuer
-openssl pkey -in issuer -pubout -out authority/pub
-openssl pkeyutl -sign -rawin -inkey issuer -in authority/doc -out authority/sig
-pub=$(sha256sum <authority/pub | cut -d' ' -f1)
 doc=$(sha256sum <authority/doc | cut -d' ' -f1)
-python3 -IB "$SRC/vault_stream.py" verify "$pub" "$doc" 1 copy
-python3 -IB "$SRC/sparse_lab.py" capture
-sha256sum independent/pending.ext4 >sparse.pin
 test "$(cat DOCUMENT.receipt)" = "$doc"
 test "$(cat RAW.receipt)" = "$(sha256sum <internal.img | cut -d' ' -f1)"
 test "$(cat RAW.receipt)" = "$(cut -d' ' -f7 authority/doc)"
 echo CAP-CONSOLE-RECEIPT-PASS
+openssl genpkey -algorithm ED25519 -out issuer
+openssl pkey -in issuer -pubout -out authority/pub
+openssl pkeyutl -sign -rawin -inkey issuer -in authority/doc -out authority/sig
+pub=$(sha256sum <authority/pub | cut -d' ' -f1)
+python3 -IB "$SRC/vault_stream.py" verify "$pub" "$doc" 1 copy
+python3 -IB "$SRC/sparse_lab.py" capture
+sha256sum independent/pending.ext4 >sparse.pin
 reader=$(losetup --read-only --show --find --offset 1074790400 --sizelimit 268435456 combined.img)
 trap 'losetup -d "$reader"' EXIT
 python3 -IB "$SRC/replica_lab.py" "$(command -v debugfs)" "$reader" "$doc" 268435456 67108864 1 loop
