@@ -128,6 +128,13 @@ change their partition metadata. Retain the whole-device binding from step 1.
    from the trusted script directory with pipefail:
    `sfdisk -J "$(readlink -e "$D")" | python3 -IB check_media_layout.py "$D"`.
    Require GPT-KERNEL-MATCH and zero exit. This does not replace identity checks.
+   Explicitly match dev_t (major:minor) for the parent and both children
+   manually. The checker does not verify dev_t or persistent USB identity.
+   At every handoff, ejection and reconnection require the same unique
+   hardware identifier privately. A label is insufficient. No host release
+   or reconnect without separate approval covering incidental sync, journal
+   and repair writes. Any host mount veto must be reviewed, target-specific
+   and tested before use. It cannot guarantee zero writes.
    Require only ESP (1,2048,2097152) and Linux filesystem
    (2,2099200,LAST-2099200+1), with matching parent, types, ranges and dev_t.
 

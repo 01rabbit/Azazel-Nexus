@@ -69,6 +69,26 @@ blockdev --rereadpt "$dev"
 udevadm settle --timeout=30
 layout
 sfdisk -J "$dev" >valid.json
+# MV-1: retain the real valid GPT. Only simulate stale kernel information.
+python3 -IB - "$SRC/check_media_layout.py" <<'PY'
+import json, runpy, sys
+check = runpy.run_path(sys.argv[1])["check"]
+with open("valid.json") as stream:
+    table = json.load(stream)["partitiontable"]
+disk = table["device"]
+good = {1: (disk+"p1", 2048, 2097152), 2: (disk+"p2", 2099200, 524288)}
+check(table, disk, 1282*2048, good)
+for i in (1, 2):
+    for field in (1, 2):
+        stale = list(good[i])
+        stale[field] -= 1
+        try:
+            check(table, disk, 1282*2048, {**good, i: tuple(stale)})
+        except ValueError:
+            print("MV-1 STALE-KERNEL-STOP", i, field)
+        else:
+            raise SystemExit("stale partition accepted")
+PY
 for key in start size; do
   python3 -c 'import json,sys;t=json.load(open("valid.json"));t["partitiontable"]["partitions"][1][sys.argv[1]]+=1;print(json.dumps(t))' "$key" >bad.json
   if python3 -IB "$SRC/check_media_layout.py" "$dev" <bad.json; then exit 1; fi
