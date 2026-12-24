@@ -76,6 +76,7 @@ def authenticate(key, statement, source):
     for line,name in zip(lines[4:],names):
         require(re.fullmatch("[a-f0-9]{64}  "+re.escape(name),line),"manifest format")
     require(os.stat("esp.bin").st_size==ESP and digest("esp.bin")==lines[-1][:64],"ESP mismatch")
+    verify_source(lines,lines[-1][:64])
     return lines[-1][:64]
 
 
@@ -89,7 +90,7 @@ def digest(path):
 
 def prepare(length, budget):
     path="store.fs"
-    with open(path,"xb") as fp:
+    with fresh(path) as fp:
         fp.truncate(length)
     run("mke2fs","-q","-t","ext4","-F","-b","4096","-m","0",
         "-O","^metadata_csum_seed,^orphan_file",
@@ -109,14 +110,20 @@ def prepare(length, budget):
     return uuid.UUID(fields["Filesystem UUID"])
 
 
-def stream(out, size, end, esp_hash):
+def stream(out, size, end, esp_hash, sparse=False):
+    target=os.fstat(out.fileno())
+    require(stat.S_ISREG(target.st_mode) and out.tell()==0 and not target.st_size,"fresh regular file only")
+    require(end==plan(size,512),"invalid end")
     front,back=tables(size,end)
     total=0
     checksum=hashlib.sha256()
 
     def emit(data):
         nonlocal total
-        require(out.write(data)==len(data),"short write")
+        if sparse and not data.strip(b"\x00"):
+            out.seek(len(data),1)
+        else:
+            require(out.write(data)==len(data),"short write")
         checksum.update(data)
         total+=len(data)
 
@@ -137,8 +144,48 @@ def stream(out, size, end, esp_hash):
     return checksum.hexdigest()
 
 
+def regular_hash(path):
+    require(stat.S_ISREG(os.lstat(path).st_mode),"regular file required")
+    return digest(path)
+
+
+def verify_source(lines, pin):
+    for line in lines[4:-1]:
+        require(regular_hash(line[66:])==line[:64],"signed component mismatch")
+    with open("acquisition.img","rb") as fp:
+        fp.seek(M)
+        h=hashlib.sha256()
+        for _ in range(256):
+            chunk=fp.read(4*M)
+            require(len(chunk)==4*M,"truncated acquisition image")
+            h.update(chunk)
+        require(h.hexdigest()==pin,"acquisition extent mismatch")
+
+
+def fresh(name):
+    require(name in ("store.fs","combined.img","verified.txt"),"unknown output")
+    fd=os.open(name,os.O_EXCL|os.O_CREAT|os.O_RDWR|os.O_NOFOLLOW,0o600)
+    fp=os.fdopen(fd,"w+b")
+    require(stat.S_ISREG(os.fstat(fd).st_mode),"regular output only")
+    return fp
+
+
+def verify_ranges(fp, size, end, pin, store_hash):
+    require(fp.seek(0,2)==size,"wrong length")
+    for pos,length,expected in ((M,ESP,pin),(START,end-START,store_hash)):
+        fp.seek(pos)
+        h=hashlib.sha256()
+        while length:
+            chunk=fp.read(min(4*M,length))
+            require(chunk,"short extent")
+            h.update(chunk)
+            length-=len(chunk)
+        require(h.hexdigest()==expected,"extent mismatch")
+
+
 def main():
     p=argparse.ArgumentParser()
+    p.add_argument("--sparse",action="store_true")
     for name in ("size","sector","limit","reserve"):
         p.add_argument("--"+name,type=int,required=True)
     for name in ("key","statement","source"):
@@ -153,12 +200,18 @@ def main():
     require(budget<=end-START,"capacity")
     require(not os.path.lexists("combined.img"),"output exists")
     pin=authenticate(args.key,args.statement,args.source)
+    fs=os.statvfs(".")
+    # Estimate allocation for the default inode tables, journal and extent slack.
+    need=(end-START)//32+ESP+512*M
+    require(fs.f_bavail*fs.f_frsize >= need+(need if args.sparse else args.size),"scratch capacity")
     store=prepare(end-START,budget)
-    with open("combined.img","xb") as dst:
-        expected=stream(dst,args.size,end,pin)
+    store_hash=regular_hash("store.fs")
+    with fresh("combined.img") as dst:
+        expected=stream(dst,args.size,end,pin,args.sparse)
+        verify_ranges(dst,args.size,end,pin,store_hash)
     require(digest("combined.img")==expected,"readback")
-    with open("verified.txt","x") as record:
-        record.write(f"{expected}  combined.img\n{store}\n")
+    with fresh("verified.txt") as record:
+        record.write(f"{expected}  combined.img\n{store}\n".encode())
     print("DIRECT-IMAGE-READBACK-PASS")
 
 
