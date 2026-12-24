@@ -84,6 +84,7 @@ with TemporaryFile() as source, TemporaryFile(buffering=0) as disk:
             blocks+=1
             fail=48
             reject(start)
+            fail=None
             for invalid in (replace(obs,guard_healthy=False), replace(obs,binding=b),
                             replace(obs,exclusive=False), replace(obs,unique=False),
                             replace(obs,unmounted=False), None):

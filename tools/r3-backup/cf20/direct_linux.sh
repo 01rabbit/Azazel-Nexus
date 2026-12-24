@@ -144,8 +144,11 @@ openssl pkey -in issuer -pubout -out authority/pub
 openssl pkeyutl -sign -rawin -inkey issuer -in authority/doc -out authority/sig
 pub=$(sha256sum <authority/pub | cut -d' ' -f1)
 doc=$(sha256sum <authority/doc | cut -d' ' -f1)
-dd if=combined.img of=reader.ext4 bs=1M skip=1025 count=256 status=none
-python3 -IB "$SRC/replica_lab.py" "$(command -v debugfs)" "$PWD/reader.ext4" "$doc" 268435456 67108864
+reader=$(losetup --read-only --show --find --offset 1074790400 --sizelimit 268435456 combined.img)
+trap 'losetup -d "$reader"' EXIT
+python3 -IB "$SRC/replica_lab.py" "$(command -v debugfs)" "$reader" "$doc" 268435456 67108864 1 loop
+losetup -d "$reader"
+trap - EXIT
 cmp copy incoming/full.luks
 cmp authority/doc incoming/unsigned.txt
 echo CAP-EXT4-EXPORT-PASS

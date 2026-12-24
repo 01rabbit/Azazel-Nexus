@@ -17,7 +17,7 @@ h=sha256(b).hexdigest()
 PY
 pin=$(shasum -a 256 sample/pending-1/unsigned.txt | cut -d' ' -f1)
 test_import(){
-  python3 -IB "$SRC/replica_lab.py" "$(command -v debugfs)" "$PWD/store" "$@"
+  python3 -IB "$SRC/replica_lab.py" "$(command -v debugfs)" "$PWD/store" "$@" 1 image
 }
 reject(){
   if test_import "$@" >failure 2>&1; then exit 1; fi
@@ -25,6 +25,7 @@ reject(){
 }
 mke2fs -q -F -t ext4 -d sample store 32M
 shasum -a 256 store >freeze
+if python3 -IB "$SRC/replica_lab.py" "$(command -v debugfs)" "$PWD/store" "$pin" 2000000 512 2 image >failure 2>&1; then exit 1; fi
 reject bad 2000000 512
 reject "$pin" 2000000 1024
 reject "$pin" 1000000 512

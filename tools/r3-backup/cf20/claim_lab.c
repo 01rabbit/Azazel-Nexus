@@ -65,16 +65,23 @@ int main(int argc, char **argv) {
     DASessionRef session = DASessionCreate(NULL);
     if (!session) return 2;
     DADiskRef disk = DADiskCreateFromBSDName(NULL,session,argv[2]);
-    if (!disk) return 2;
+    if (!disk) { fprintf(stderr,"no disk\n"); return 2; }
     CFDictionaryRef desc = DADiskCopyDescription(disk);
-    if (!desc) return 2;
+    if (!desc) { fprintf(stderr,"no description\n"); return 2; }
     CFTypeRef proto = CFDictionaryGetValue(desc,kDADiskDescriptionDeviceProtocolKey);
-    if (!proto || !CFEqual(proto,CFSTR("Disk Image")) ||
-        CFDictionaryGetValue(desc,kDADiskDescriptionMediaWholeKey) != kCFBooleanTrue)
+    CFTypeRef model = CFDictionaryGetValue(desc,kDADiskDescriptionDeviceModelKey);
+    if (CFDictionaryGetValue(desc,kDADiskDescriptionMediaWholeKey) != kCFBooleanTrue)
         return 2;
+    if (!(proto && CFEqual(proto,CFSTR("Disk Image"))) &&
+        !(model && CFEqual(model,CFSTR("Disk Image")))) {
+        fprintf(stderr,"unsupported virtual protocol/model\n");
+        if (proto) CFShow(proto);
+        if (model) CFShow(model);
+        return 2;
+    }
     CFRelease(desc);
     pinned = identity(disk);
-    if (!pinned || !match(disk)) return 2;
+    if (!pinned) { fprintf(stderr,"no registry identity\n"); return 2; }
     int probe = !strcmp(argv[1],"probe");
     if (!probe) DARegisterDiskMountApprovalCallback(session,NULL,veto,NULL);
     DARegisterDiskDisappearedCallback(session,NULL,gone,(void *)disk);
