@@ -45,16 +45,7 @@ layout(){
   guard || return 1
   [[ $(find "$(readlink -f "$sys")" -mindepth 2 -maxdepth 2 -name partition | wc -l) == 2 ]] || return 1
   sgdisk -v "$dev" | grep -q 'No problems found' || return 1
-  sfdisk -J "$dev" | python3 -c '
-import sys,json,pathlib
-t=json.load(sys.stdin)["partitiontable"]
-assert t["label"]=="gpt" and t["sectorsize"]==512
-assert len(t["partitions"])==2
-for i,(p,expect,kind) in enumerate(zip(t["partitions"],[(2048,2097152),(2099200,524288)],["C12A7328-F81F-11D2-BA4B-00A0C93EC93B","0FC63DAF-8483-4772-8E79-3D69D8477DE4"]),1):
-    path=pathlib.Path("/sys/class/block",pathlib.Path(t["device"]).name+"p"+str(i))
-    assert p["type"].upper()==kind and (p["start"],p["size"])==expect
-    assert tuple(int((path/n).read_text()) for n in ("start","size"))==expect
-' || return 1
+  sfdisk -J "$dev" | python3 -IB "$SRC/check_media_layout.py" "$dev" || return 1
 }
 attach
 trap 'if guard; then losetup -d "$dev"; fi' EXIT
@@ -76,6 +67,12 @@ guard
 sgdisk -o -n 1:2048:+1G -t 1:ef00 -n 2:2099200:+256M -t 2:8300 "$dev"
 blockdev --rereadpt "$dev"
 udevadm settle --timeout=30
+layout
+sfdisk -J "$dev" >valid.json
+for key in start size; do
+  python3 -c 'import json,sys;t=json.load(open("valid.json"));t["partitiontable"]["partitions"][1][sys.argv[1]]+=1;print(json.dumps(t))' "$key" >bad.json
+  if python3 -IB "$SRC/check_media_layout.py" "$dev" <bad.json; then exit 1; fi
+done
 layout
 mkfs.ext2 -q -F "$a"
 layout

@@ -124,6 +124,10 @@ change their partition metadata. Retain the whole-device binding from step 1.
 3. After GPT creation and before each child mutation run `sgdisk -v "$D"`,
    `sfdisk -J "$D"` and resolve both children. For each X use
    `cat "/sys/class/block/$(basename "$(readlink -e "$X")")"/{partition,start,size,dev}`.
+   Mandatory additional read-only check at each gate 3, including reconnect,
+   from the trusted script directory with pipefail:
+   `sfdisk -J "$(readlink -e "$D")" | python3 -IB check_media_layout.py "$D"`.
+   Require GPT-KERNEL-MATCH and zero exit. This does not replace identity checks.
    Require only ESP (1,2048,2097152) and Linux filesystem
    (2,2099200,LAST-2099200+1), with matching parent, types, ranges and dev_t.
 
