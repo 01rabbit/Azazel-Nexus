@@ -71,6 +71,21 @@ cp valid.sig owner-statement.sig
 printf x >>esp.bin
 reject
 cp esp esp.bin
+# A late failure must leave no completion record. Retry only in a new workspace.
+mkdir -m700 interrupted
+(
+  cd interrupted
+  for f in acquisition.zip statement.txt provenance.txt acquisition.img esp.bin owner-public.pem owner-statement.txt owner-statement.sig store.txt store-public.pem store.sig empty.gz; do
+    ln "../$f" "$f"
+  done
+  mkdir verified.txt
+  if compose --sparse >failure 2>&1; then exit 1; fi
+  test -s store.fs
+  test -s combined.img
+  test -d verified.txt
+  grep -q FileExistsError failure
+  echo LATE-STOP-PASS
+)
 if [[ $(uname -m) == x86_64 ]]; then compose; else compose --sparse; fi
 if compose >failure 2>&1; then exit 1; fi
 head -1 verified.txt | shasum -a 256 -c -

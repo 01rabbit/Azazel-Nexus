@@ -9,10 +9,13 @@ macOS Disk Arbitration. Never direct test scripts at a real host or live storage
    direct_media.py --builder requires --size (whole disk bytes), --sector
    (512), --limit and --reserve (MiB). Use local private measurements only.
    Require space for the estimated inode tables and journal plus compressed
-   output. Check actual space again before transfer. Store.txt (store.txt on
-   disk) pins geometry, budget, UUID, raw and compressed SHA-256 and profile.
-   Independently inspect before signing with a separately authorized Ed25519
-   credential. Never repurpose a release or ESP signing key. The disposable
+   output. Check actual space again before transfer. store.txt pins geometry, budget, UUID, raw and compressed SHA-256 and profile plus e2fsprogs version.
+   Proposed custody, subject to owner approval: the owner keeps a separate
+   passphrase-protected Ed25519 credential on the management Mac, never on
+   the builder. Compare store.txt and compressed hashes via an independent
+   channel with the private builder record, including the profile, tool
+   version, geometry and successful e2fsck checks. The owner signs the exact
+   store.txt bytes on the Mac and keeps a separate public pin record. Never repurpose a release or ESP signing key. The disposable
    key in direct_fixture.sh belongs exclusively to synthetic CI.
 2. Transfer empty.gz, store.txt, detached store.sig and store-public.pem
    privately. Pin the store public key and statement hash independently.
@@ -25,13 +28,15 @@ macOS Disk Arbitration. Never direct test scripts at a real host or live storage
 3. Use the same geometry and budgets. Supply --sparse, --key, --statement,
    --source, --store-key, --store-pin via independent records. Use an absolute
    --openssl path on the allowlist for OpenSSL 3. The Mac composer needs no
-   local ext4 tools. Confirm all hashes and private IDs in verified.txt.
+   local ext4 tools. Confirm the resolved OpenSSL binary SHA-256 recorded on line 3 against
+   the private tool inventory. Confirm all hashes and private IDs in verified.txt.
    No output is authoritative on failed exit. A sparse file still requires
    processing its logical size. Free block count is preliminary; verify actual
    available blocks after mounting read-only under Linux before acquisition.
 4. direct_transfer.transfer streams every byte, never skipping source holes.
    Its CI adapter uses a fresh regular file with nonzero markers, exercises
-   disconnect, size, identity and pin failures, and checks the reopened copy.
+   disconnect, size, identity and pin failures, and checks the reopened copy. macOS requires F_NOCACHE on that descriptor.
+   This tests the file adapter and cannot attest a physical device cache.
    Direct physical use requires separate authorization and a reviewed device
    adapter with independent identity and geometry binding, exclusive host
    ownership and mount veto covering the new layout. Never rely on cached

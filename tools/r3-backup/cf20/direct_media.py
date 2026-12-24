@@ -206,7 +206,7 @@ def export_store(size,sector,limit,reserve):
     with fresh("store.txt") as fp:
         fp.write((f"cf20-empty-store/v1\n{size}\n{sector}\n{length}\n{limit}\n{reserve}\n{store}\n"
                   f"{digest('store.fs')}\n{digest('empty.gz')}\n"
-                  f"{digest(Path(__file__).with_name('ext4.profile'))}\n").encode())
+                  f"{digest(Path(__file__).with_name('ext4.profile'))}\ne2fsprogs 1.47.0\n").encode())
 
 
 def unpack(args,end):
@@ -220,7 +220,7 @@ def unpack(args,end):
         "-in","store.txt","-sigfile","store.sig")
     lines=Path("store.txt").read_text("ascii").splitlines()
     length=end-START
-    require(len(lines)==10 and lines[:6]==["cf20-empty-store/v1",str(args.size),
+    require(len(lines)==11 and lines[10]=="e2fsprogs 1.47.0" and lines[:6]==["cf20-empty-store/v1",str(args.size),
             str(args.sector),str(length),str(args.limit),str(args.reserve)],"store geometry")
     require(lines[9]==digest(Path(__file__).with_name("ext4.profile")) and
             lines[8]==digest("empty.gz"),"store profile or archive")
@@ -272,7 +272,8 @@ def main():
     require(all((args.key,args.statement,args.source,args.store_key,args.store_pin)),"pins required")
     require(args.openssl in ("/usr/bin/openssl","/opt/homebrew/opt/openssl@3/bin/openssl",
             "/usr/local/opt/openssl@3/bin/openssl"),"OpenSSL location")
-    SSL=args.openssl
+    SSL=str(Path(args.openssl).resolve(strict=True))
+    tool_hash=regular_hash(SSL)
     require(run("openssl","version").startswith(b"OpenSSL 3."),"OpenSSL 3 required")
     pin=authenticate(args.key,args.statement,args.source)
     fs=os.statvfs(".")
@@ -293,7 +294,8 @@ def main():
             for offset in (1040,1168):
                 image.seek(offset)
                 ids.append(uuid.UUID(bytes_le=image.read(16)))
-        record.write(f"{expected}  combined.img\n{disk_guid} {ids[0]} {ids[1]}\n{store}\n".encode())
+        require(regular_hash(SSL)==tool_hash,"changed openssl")
+        record.write(f"{expected}  combined.img\n{disk_guid} {ids[0]} {ids[1]}\n{tool_hash}\n{store}\n".encode())
     print("DIRECT-IMAGE-READBACK-PASS")
 
 

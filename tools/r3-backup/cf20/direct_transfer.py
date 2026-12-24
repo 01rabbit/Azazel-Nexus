@@ -1,5 +1,6 @@
 """Sequential direct placement. Only the disposable file adapter is connected."""
 import hashlib
+import fcntl
 import os
 import stat
 import sys
@@ -72,7 +73,11 @@ def lab():
         else:
             raise AssertionError("lost custody")
         transfer(src,target,count,pinned,same)
-    with open("trial.disk","rb") as cold:
+    with open("trial.disk","rb",buffering=0) as cold:
+        if sys.platform=="darwin":
+            # Darwin sys/fcntl.h: F_NOCACHE is 48.
+            require(fcntl.fcntl(cold.fileno(),48,1)==0)
+            print("MAC-NOCACHE-ENABLED")
         require(same() and digest(cold)==pinned)
     print("DIRECT-TRANSFER-PASS")
 
