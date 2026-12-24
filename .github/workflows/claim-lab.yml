@@ -2,7 +2,7 @@ name: macOS claim rehearsal
 on:
   push:
     branches: [review/cf20-mac-direct]
-    paths: ['tools/r3-backup/cf20/claim_lab.*', '.github/workflows/claim-lab.yml']
+    paths: ['tools/r3-backup/cf20/claim_lab*', '.github/workflows/claim-lab.yml']
 permissions:
   contents: read
 jobs:
@@ -13,4 +13,6 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           persist-credentials: false
-      - run: bash tools/r3-backup/cf20/claim_lab.sh
+      - run: bash tools/r3-backup/cf20/claim_lab_loss.sh
+      - if: ${{ !cancelled() }}
+        run: bash tools/r3-backup/cf20/claim_lab.sh

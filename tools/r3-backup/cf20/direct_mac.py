@@ -68,11 +68,18 @@ def bind(fp, expected, observe, writable):
     check(isinstance(fp,io.FileIO))
     fd=fp.fileno()
     check(fcntl.fcntl(fd,fcntl.F_GETFL) & os.O_ACCMODE == (os.O_RDWR if writable else os.O_RDONLY))
+    revoked = False
     def live():
+        nonlocal revoked
+        if revoked:
+            return False
+        revoked = True
         current=os.lstat(expected.node)
         st=os.fstat(fd)
-        return (stat.S_ISCHR(st.st_mode) and os.path.samestat(current,st)
-                and st.st_rdev==expected.device_number and safe(expected,observe()))
+        if (stat.S_ISCHR(st.st_mode) and os.path.samestat(current,st)
+                and st.st_rdev==expected.device_number and safe(expected,observe())):
+            revoked = False
+        return not revoked
     check(live())
     check(geometry(fd)==(expected.sector, expected.length))
     check(fcntl.fcntl(fd,48,1)==0)  # F_NOCACHE
@@ -85,7 +92,6 @@ def place(source, fp, expected, observe, pin, transfer):
     check(re.fullmatch("[a-f0-9]{64}",pin))
     live=bind(fp,expected,observe,True)
     transfer(source,fp,expected.length,pin,live,raw=True)
-    check(live())
     check(live())
     return "PROVISIONAL"
     # Still provisional. Require independent new read-only session.

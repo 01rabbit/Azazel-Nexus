@@ -84,6 +84,15 @@ with TemporaryFile() as source, TemporaryFile(buffering=0) as disk:
             blocks+=1
             fail=48
             reject(start)
+            for invalid in (replace(obs,guard_healthy=False), replace(obs,binding=b),
+                            replace(obs,exclusive=False), replace(obs,unique=False),
+                            replace(obs,unmounted=False), None):
+                lease=start()
+                state=invalid
+                assert not lease()
+                state=obs
+                assert not lease()
+            print("STALE-LEASE-REJECTED")
             fail=51
             reject(m["place"],source,disk,a,observe,pin,transfer)
             fail=None
