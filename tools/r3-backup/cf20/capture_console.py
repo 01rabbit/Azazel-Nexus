@@ -96,7 +96,7 @@ def main():
         check(ro(esp) and not ro(store) and ro(src))
         command("mount","-t","ext4","-o","rw,nodev,nosuid,noexec",store,"/vault")
         try:
-            capture(src,"/vault",source_id=pinned[0][1],store_id=pinned[2],raw=size,
+            receipt = capture(src,"/vault",source_id=pinned[0][1],store_id=pinned[2],raw=size,
                     generation=generation,key=bytes.fromhex(secret),ceiling=budget*M,reserve=reserve*M)
         finally:
             command("umount","/vault")
@@ -104,6 +104,10 @@ def main():
         command("blockdev","--setro",disk)
         command("blockdev","--setro",store)
     check(all(ro(d) for d in (src,esp,disk,store)))
+    document, raw_hash = receipt
+    check(all(re.fullmatch("[a-f0-9]{64}", value) for value in receipt))
+    event("CAP-DOCUMENT-" + document)
+    event("CAP-RAW-" + raw_hash)
     event("CAP-CLOSED-UNSIGNED")
 
 

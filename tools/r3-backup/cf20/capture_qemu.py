@@ -49,6 +49,15 @@ def reject_at(stage, value):
         send(value)
         wait("CAP-STOP-ValueError")
         assert vm.wait(timeout=30) == 0
+    report = log.read_text(errors="ignore")
+    for label in ("DOCUMENT", "RAW"):
+        found = set(re.findall("CAP-" + label + "-([a-f0-9]{64})", report))
+        if mode == "acquire":
+            value, = found
+            with Path(label+".receipt").open("x") as out:
+                print(value, file=out)
+        else:
+            assert not found
         assert "CAP-TYPE-CAPTURE-TO-WRITE" not in log.read_text(errors="ignore")
         print("DENIED-"+stage)
         sys.exit(0)

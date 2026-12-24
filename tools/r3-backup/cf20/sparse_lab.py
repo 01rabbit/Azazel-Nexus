@@ -27,11 +27,14 @@ def digest(fp):
 def probe(dest, reserve):
     require(shutil.disk_usage(dest).free >= reserve + 8 * STEP)
     with (dest / "sparse.test").open("xb") as f:
-        f.seek(8 * STEP - 1)
+        f.truncate(8 * STEP)
+        f.seek(STEP)
         f.write(b"x")
         f.flush()
         os.fsync(f.fileno())
-        require(os.fstat(f.fileno()).st_blocks * 512 < STEP)
+        allocated = os.fstat(f.fileno()).st_blocks * 512
+        if allocated >= STEP:
+            raise ValueError("sparse allocation probe failed: %d" % allocated)
 
 
 def extent(f, inventory=None, size=None):
@@ -108,6 +111,7 @@ def _copy(source, dest, offset, length, budget, reserve, live, pin):
     h = hashlib.sha256()
     zero = bytes(STEP)
     with target.open("xb", buffering=0) as out:
+        out.truncate(length)
         while left:
             require(live() is True)
             n = min(STEP, left)

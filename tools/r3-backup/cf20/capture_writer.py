@@ -88,6 +88,7 @@ def _write(source, raw, generation, key, ceiling, reserve):
     _put("unsigned.txt", doc.encode("ascii"))
     # Not committed, trusted or eligible for restoration until independently signed.
     _put("AWAITING_SIGNATURE", b"unverified\n")
+    return hashlib.sha256(doc.encode("ascii")).hexdigest(), before
 
 
 def capture(source_path, storage, *, source_id, store_id, raw, generation, key,
@@ -145,8 +146,9 @@ def _generation(source, dst, store_id, raw, generation, key, ceiling, reserve):
             check(os.fstat(fd).st_dev == store_id and private(os.fstat(fd)))
             os.fchdir(fd)
             try:
-                _write(source, raw, generation, key, ceiling, reserve)
+                receipt = _write(source, raw, generation, key, ceiling, reserve)
                 os.fsync(fd)
+                return receipt
             except BaseException:
                 try:
                     _put("FAILED", b"quarantine\n")
