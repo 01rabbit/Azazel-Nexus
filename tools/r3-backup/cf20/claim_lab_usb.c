@@ -135,8 +135,11 @@ static int test(void) {
     if (decide(&k,11,1)!=OTHER || decide(&k,10,1)!=REVOKE) return 1;
     k.location--;
     if (decide(&k,11,1)!=REVOKE) return 1;
-    FILE *fp = tmpfile();
-    if (!fp || fchmod(fileno(fp),0600)) return 1;
+    char fixture[] = "private-pin.XXXXXX";
+    int fd = mkstemp(fixture);
+    if (fd<0) return 1;
+    FILE *fp = fdopen(fd,"w+");
+    if (!fp || fchmod(fd,0600)) return 1;
     fputs("fixture\n1\n2\n3\n",fp);
     rewind(fp);
     if (!inventory(fp,&target)) return 1;
@@ -145,6 +148,7 @@ static int test(void) {
     rewind(fp);
     if (fchmod(fileno(fp),0644) || inventory(fp,&target)) return 1;
     fclose(fp);
+    if (unlink(fixture)) return 1;
     puts("PRIVATE-PIN-PASS");
     puts("USB-POLICY-PASS");
     return 0;
