@@ -13,6 +13,9 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           persist-credentials: false
+      - run: |
+          clang -Wall -Werror tools/r3-backup/cf20/claim_lab_usb.c -framework CoreFoundation -framework DiskArbitration -framework IOKit -o "$RUNNER_TEMP/observer"
+          "$RUNNER_TEMP/observer" test
       - run: bash tools/r3-backup/cf20/claim_lab_loss.sh
       - if: ${{ !cancelled() }}
         run: bash tools/r3-backup/cf20/claim_lab.sh
