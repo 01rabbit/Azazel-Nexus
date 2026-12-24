@@ -172,7 +172,7 @@ def verify_source(lines, pin):
 
 
 def fresh(name):
-    require(name in ("store.fs","combined.img","verified.txt"),"unknown output")
+    require(name in ("store.fs","combined.img","verified.txt","empty.gz","store.txt"),"unknown output")
     fd=os.open(name,os.O_EXCL|os.O_CREAT|os.O_RDWR|os.O_NOFOLLOW,0o600)
     fp=os.fdopen(fd,"w+b")
     require(stat.S_ISREG(os.fstat(fd).st_mode),"regular output only")

@@ -1,0 +1,46 @@
+# Direct media preparation • review branch
+
+Physical media is disabled. Only the isolated, disposable test adapter is wired.
+The image CLI accepts no destination argument. Never attach generated files to
+macOS Disk Arbitration. Never direct test scripts at a real host or live storage.
+
+1. Build an empty filesystem in a new private Linux directory on a trusted
+   offline Ubuntu 24.04 builder, e2fsprogs 1.47.0. No USB passthrough.
+   direct_media.py --builder requires --size (whole disk bytes), --sector
+   (512), --limit and --reserve (MiB). Use local private measurements only.
+   Require space for the estimated inode tables and journal plus compressed
+   output. Check actual space again before transfer. Store.txt (store.txt on
+   disk) pins geometry, budget, UUID, raw and compressed SHA-256 and profile.
+   Independently inspect before signing with a separately authorized Ed25519
+   credential. Never repurpose a release or ESP signing key. The disposable
+   key in direct_fixture.sh belongs exclusively to synthetic CI.
+2. Transfer empty.gz, store.txt, detached store.sig and store-public.pem
+   privately. Pin the store public key and statement hash independently.
+   Do not move the full sparse store.fs. Keep Mac scratch offline and private
+   (0700, new, outside sync, never a backup destination). Bring all five
+   approved acquisition inputs and the owner statement, signature and public
+   key. Require prior inspection of acquisition init, console and writer as
+   in direct_linux.sh. A rescue build or a build-time signature cannot stand in
+   for the acquisition owner statement. No production inputs in CI.
+3. Use the same geometry and budgets. Supply --sparse, --key, --statement,
+   --source, --store-key, --store-pin via independent records. Use an absolute
+   --openssl path on the allowlist for OpenSSL 3. The Mac composer needs no
+   local ext4 tools. Confirm all hashes and private IDs in verified.txt.
+   No output is authoritative on failed exit. A sparse file still requires
+   processing its logical size. Free block count is preliminary; verify actual
+   available blocks after mounting read-only under Linux before acquisition.
+4. direct_transfer.transfer streams every byte, never skipping source holes.
+   Its CI adapter uses a fresh regular file with nonzero markers, exercises
+   disconnect, size, identity and pin failures, and checks the reopened copy.
+   Direct physical use requires separate authorization and a reviewed device
+   adapter with independent identity and geometry binding, exclusive host
+   ownership and mount veto covering the new layout. Never rely on cached
+   readback. Require a full uncached comparison or safe detach and fresh
+   read-only verification, including media gates in MEDIA.md. No SSD commands
+   are provided by this rehearsal. No raw write approval is implied.
+5. On any failure quarantine the entire working directory, preserve private
+   evidence, never resume a partial transfer, and start with a fresh directory.
+   Remove only separately authorized disposable outputs after identifying
+   them and confirming no users. Never remove original signed inputs.
+   For recovery use the existing encrypted replica verification and cold
+   restore test. Physical extraction still requires an approved separate path.
