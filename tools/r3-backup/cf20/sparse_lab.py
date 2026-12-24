@@ -85,6 +85,7 @@ def from_descriptor(source, binding, observe, inventory, inventory_hash, dest, b
     require(live())
     offset, length = extent(source, inventory, binding.length)
     require(live())
+    require(length % STEP == 0)
     source.seek(offset)
     h = hashlib.sha256()
     for _ in range(length // STEP):

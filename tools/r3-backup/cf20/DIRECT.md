@@ -97,3 +97,8 @@ independent post-placement GPT, filesystem or boot checks.
   runtime with restart checks, audit continuity and readiness evidence.
   Reassess the date if 48 active hours plus downtime and review do not fit.
   No authorization for deployment, release or tags follows from lab success.
+
+Run vault_stream, capture_writer, replica_lab and restoration with Linux
+Python 3.11+ in the recovery procedure. The hosted Mac fixture separately
+uses a recent interpreter for replica_lab. Keep sparse.test as private probe
+evidence only. Never import the surrounding working directory as a replica.

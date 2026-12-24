@@ -157,10 +157,19 @@ cmp authority/doc incoming/unsigned.txt
 echo CAP-EXT4-EXPORT-PASS
 mv incoming control
 # No primary, control copy, original source, or signing key in recovery workspace.
-mkdir recovery
-mv independent authority key sparse.pin recovery/
-cd recovery
-test ! -e combined.img && test ! -e copy && test ! -e control
+primary=$PWD
+name="r3-capture-${primary##*.}"
+[[ $name =~ ^r3-capture-[a-zA-Z0-9]+$ ]]
+work=$(mktemp -d /mnt/replica.XXXXXXXX)
+mv independent authority key sparse.pin "$work/"
+cd "$work"
+# Private mount namespace. Even root cannot read through the old paths.
+mount -t tmpfs -o ro,size=1m,nodev,noexec,nosuid tmpfs "$primary"
+mountpoint -q "$primary"
+for item in combined.img source.img copy control issuer internal.img; do
+  test ! -e "$primary/$item"
+done
+echo PRIMARY-HIDDEN-PASS
 reader=$(losetup --read-only --show --find independent/pending.ext4)
 trap 'losetup -d "$reader"' EXIT
 [[ $(blockdev --getro "$reader") == 1 ]]
@@ -174,15 +183,15 @@ python3 -IB "$SRC/vault_stream.py" verify "$pub" "$doc" 1 incoming/full.luks
 echo SPARSE-EXT4-EXPORT-PASS
 cp --reflink=never incoming/full.luks returned
 python3 -IB "$SRC/vault_stream.py" verify "$pub" "$doc" 1 returned
-name="r3-capture-${PWD##*.}"
 cryptsetup open --readonly --type luks2 --key-file key returned "$name"
 trap 'cryptsetup close "$name"' EXIT
 python3 -IB "$SRC/vault_stream.py" restore "$pub" "$doc" 1 returned "/dev/mapper/$name"
 cryptsetup close "$name"
 trap - EXIT
 echo SPARSE-DETACHED-RESTORE-PASS
-cd ..
-cmp internal.img recovery/isolated/verified.raw
-sgdisk -v recovery/isolated/verified.raw | grep 'No problems found'
+umount "$primary"
+cd "$primary"
+cmp internal.img "$work/isolated/verified.raw"
+sgdisk -v "$work/isolated/verified.raw" | grep 'No problems found'
 sha256sum -c components.sha256
 echo CAP-GUEST-REPLICA-RESTORE-PASS
