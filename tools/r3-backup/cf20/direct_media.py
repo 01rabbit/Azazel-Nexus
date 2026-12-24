@@ -30,13 +30,15 @@ def plan(size, sector):
     return end
 
 
-def tables(size, end):
+def tables(size, end, ids=None):
     n = size//512
-    disk = uuid.uuid4().bytes_le
+    if ids is None:
+        ids = [uuid.uuid4() for _ in range(3)]
+    disk = ids[0].bytes_le
     entries = bytearray(128*128)
     for index, (a,b) in enumerate(((M,START),(START,end))):
         struct.pack_into("<16s16sQQQ72s", entries, index*128,
-                         uuid.UUID(TYPES[index]).bytes_le, uuid.uuid4().bytes_le,
+                         uuid.UUID(TYPES[index]).bytes_le, ids[index+1].bytes_le,
                          a//512,b//512-1,0,("EFI" if not index else "Vault").encode("utf-16le"))
 
     def header(at, other, offset):

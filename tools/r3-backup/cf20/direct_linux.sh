@@ -156,6 +156,11 @@ cmp copy incoming/full.luks
 cmp authority/doc incoming/unsigned.txt
 echo CAP-EXT4-EXPORT-PASS
 mv incoming control
+# No primary, control copy, original source, or signing key in recovery workspace.
+mkdir recovery
+mv independent authority key sparse.pin recovery/
+cd recovery
+test ! -e combined.img && test ! -e copy && test ! -e control
 reader=$(losetup --read-only --show --find independent/pending.ext4)
 trap 'losetup -d "$reader"' EXIT
 [[ $(blockdev --getro "$reader") == 1 ]]
@@ -164,7 +169,7 @@ python3 -IB "$SRC/replica_lab.py" "$(command -v debugfs)" "$reader" "$doc" 26843
 losetup -d "$reader"
 trap - EXIT
 sha256sum -c sparse.pin
-cmp incoming/full.luks control/full.luks
+test -s incoming/reader.txt
 python3 -IB "$SRC/vault_stream.py" verify "$pub" "$doc" 1 incoming/full.luks
 echo SPARSE-EXT4-EXPORT-PASS
 cp --reflink=never incoming/full.luks returned
@@ -175,7 +180,9 @@ trap 'cryptsetup close "$name"' EXIT
 python3 -IB "$SRC/vault_stream.py" restore "$pub" "$doc" 1 returned "/dev/mapper/$name"
 cryptsetup close "$name"
 trap - EXIT
-cmp internal.img isolated/verified.raw
-sgdisk -v isolated/verified.raw | grep 'No problems found'
+echo SPARSE-DETACHED-RESTORE-PASS
+cd ..
+cmp internal.img recovery/isolated/verified.raw
+sgdisk -v recovery/isolated/verified.raw | grep 'No problems found'
 sha256sum -c components.sha256
 echo CAP-GUEST-REPLICA-RESTORE-PASS

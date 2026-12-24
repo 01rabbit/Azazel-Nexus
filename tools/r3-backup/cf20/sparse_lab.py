@@ -15,6 +15,45 @@ def require(ok):
         raise ValueError("replica quarantined")
 
 
+def digest(fp):
+    h = hashlib.sha256()
+    while True:
+        block = fp.read(STEP)
+        if not block:
+            return h.hexdigest()
+        h.update(block)
+
+
+def probe(dest, reserve):
+    require(shutil.disk_usage(dest).free >= reserve + 8 * STEP)
+    with (dest / "sparse.test").open("xb") as f:
+        f.seek(8 * STEP - 1)
+        f.write(b"x")
+        f.flush()
+        os.fsync(f.fileno())
+        require(os.fstat(f.fileno()).st_blocks * 512 < STEP)
+
+
+def extent(f):
+    import uuid
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    from direct_media import plan, tables, START
+    size = snapshot(f)[2]
+    end = plan(size, 512)
+    # Use the separately retained pre-capture inventory, never the source GPT.
+    record = Path("verified.txt").read_text().splitlines()
+    ids = [uuid.UUID(x) for x in record[1].split()]
+    require(len(set(ids)) == len(ids) == 3 and all(x.int for x in ids))
+    front, tail = tables(size, end, ids)
+    f.seek(0)
+    require(f.read(len(front)) == front)
+    f.seek(end)
+    require(f.read(len(tail)) == tail)
+    f.seek(START + 1024 + 104)
+    require(f.read(16) == uuid.UUID(record[3]).bytes)
+    return START, end - START
+
+
 def snapshot(fp):
     s = os.fstat(fp.fileno())
     return s.st_dev, s.st_ino, s.st_size, s.st_mtime_ns, s.st_ctime_ns
@@ -26,6 +65,7 @@ def sparse(source, dest, offset, length, budget, reserve, live, pin):
     require(0 <= offset and 0 < length <= before[2] - offset)
     require(offset % 512 == length % 512 == 0 and budget > 0 and reserve > 0)
     dest.mkdir(mode=0o700)
+    probe(dest, reserve)
     target = dest / "pending.ext4"
     source.seek(offset)
     left, spent = length, 0
@@ -55,7 +95,7 @@ def sparse(source, dest, offset, length, budget, reserve, live, pin):
         if sys.platform == "darwin":
             import fcntl
             require(fcntl.fcntl(check.fileno(), 48, 1) == 0)
-        require(hashlib.file_digest(check, "sha256").hexdigest() == pin)
+        require(digest(check) == pin)
     require(live() is True and snapshot(source) == before)
     # A verified container still needs independent signed payload verification.
     return target
@@ -71,7 +111,7 @@ def trial():
             f.write(b"x")
             f.truncate(length)
         with image.open("rb") as f:
-            pin = hashlib.file_digest(f, "sha256").hexdigest()
+            pin = digest(f)
             live = lambda: True
             seq = iter([True, False])
             for i, (limit, margin, ok, expected) in enumerate([
@@ -99,13 +139,14 @@ if __name__ == "__main__":
     if sys.argv[1:] == ["trial"]:
         trial()
     elif sys.argv[1:] == ["capture"]:
-        size = 256 * STEP
         with open("combined.img", "rb") as f:
-            f.seek(1025 * STEP)
+            offset, size = extent(f)
+            f.seek(offset)
             h = hashlib.sha256()
-            for _ in range(256):
+            for _ in range(size // STEP):
                 h.update(f.read(STEP))
-            sparse(f, Path("independent"), 1025*STEP, size, size//2,
+            sparse(f, Path("independent"), offset, size, size//2,
                    64*STEP, lambda: True, h.hexdigest())
+            require(extent(f) == (offset, size))
     else:
         raise ValueError("unknown rehearsal")

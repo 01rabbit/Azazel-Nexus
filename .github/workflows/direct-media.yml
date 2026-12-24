@@ -87,6 +87,7 @@ jobs:
           dd if=trial.disk bs=1m skip=1 count=1024 | cmp - esp
           dd if=trial.disk bs=1m skip=1025 count=256 | cmp - store.fs
           echo MAC-EXTENTS-PASS
+          /usr/bin/python3 -IB "$SRC/sparse_lab.py" trial
           brew list e2fsprogs >/dev/null 2>&1 || brew install e2fsprogs
           export PATH="$(brew --prefix e2fsprogs)/sbin:$PATH"
           bash "$SRC/replica_lab.sh"
