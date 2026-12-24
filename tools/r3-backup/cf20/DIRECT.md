@@ -49,3 +49,15 @@ macOS Disk Arbitration. Never direct test scripts at a real host or live storage
    them and confirming no users. Never remove original signed inputs.
    For recovery use the existing encrypted replica verification and cold
    restore test. Physical extraction still requires an approved separate path.
+
+direct_mac.py provides a descriptor adapter only. It is deliberately not
+wired to a CLI. A trusted privileged supervisor must supply the already
+exclusively claimed unbuffered descriptor, the reviewed transfer function,
+out-of-band pin, and a fresh live monitor reading the private USB hardware
+binding, IOKit registry entry, mount state, and guard state. An unchecked
+boolean or cached observation is not evidence. No such real-device supervisor
+is enabled by this change. The test replaces the binding and flush calls
+with mocks and never opens a device. A successful place is provisional.
+confirm requires a new read-only session with a changed registry entry,
+the same hardware and capacity, and a full digest. It does not replace
+independent post-placement GPT, filesystem or boot checks.

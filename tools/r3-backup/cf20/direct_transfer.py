@@ -21,10 +21,10 @@ def digest(src):
     return h.hexdigest()
 
 
-def transfer(src, target, count, pinned, identity):
+def transfer(src, target, count, pinned, identity, *, raw=False):
     """Caller pins the approved image and holds exclusive custody until verification."""
     require(count > 0 and count % 512 == 0)
-    require(src.seek(0, 2) == count and target.seek(0, 2) == count)
+    require(src.seek(0, 2) == count and (raw or target.seek(0, 2) == count))
     require(digest(src) == pinned)
     src.seek(0)
     target.seek(0)
@@ -35,7 +35,19 @@ def transfer(src, target, count, pinned, identity):
         require(len(chunk) == n and target.write(chunk) == n)
     target.flush()
     os.fsync(target.fileno())
-    require(identity() and digest(target) == pinned and identity())
+    if raw:
+        require(identity())
+        target.seek(0)
+        h=hashlib.sha256()
+        for offset in range(0,count,BLOCK):
+            require(identity())
+            n=min(count-offset,BLOCK)
+            data=target.read(n)
+            require(len(data)==n)
+            h.update(data)
+        require(identity() and h.hexdigest()==pinned)
+    else:
+        require(identity() and digest(target) == pinned and identity())
 
 
 def lab():

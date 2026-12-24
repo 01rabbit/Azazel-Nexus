@@ -3,6 +3,7 @@ set -euo pipefail
 umask 077
 [[ $GITHUB_ACTIONS == true && $RUNNER_ENVIRONMENT == github-hosted && $# == 0 ]] || exit 1
 export LC_ALL=C
+python3 -IB "$SRC/direct_mac_test.py"
 python3 -IB - <<'PY'
 import base64,json,zlib,os
 data=json.loads(zlib.decompress(base64.b64decode(os.environ["BLANK"])))
