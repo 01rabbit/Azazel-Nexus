@@ -5,6 +5,8 @@
 #include <stdio.h>
 #include <string.h>
 #include <stdlib.h>
+#include <unistd.h>
+#include <sys/stat.h>
 
 typedef struct {
     char serial[256];
@@ -82,7 +84,10 @@ static DADissenterRef approve(DADiskRef disk, void *ctx) {
     if (!known && !usb && id!=original) return NULL;
     enum Decision action = decide(&k,id,known);
     if (action==OTHER) return NULL;
-    if (action==REVOKE) invalidate_session();
+    if (action==REVOKE) {
+        puts(known ? "IDENTITY-CHANGED" : "USB-IDENTITY-UNAVAILABLE");
+        invalidate_session();
+    }
     puts("VETO");
     return refuse();
 }
@@ -101,6 +106,23 @@ static void disappeared(DADiskRef disk, void *ctx) {
     if (CFEqual(disk,ctx)) invalidate_session();
 }
 
+// stdin: private regular file with serial, vendor, product, location in
+// that order, LF terminated. Numeric fields use unsigned decimal.
+static int inventory(FILE *fp, const Key *actual) {
+    struct stat st;
+    if (fstat(fileno(fp),&st) || !S_ISREG(st.st_mode) || st.st_uid!=geteuid() ||
+        (st.st_mode & 07777)!=0600 || st.st_nlink!=1 || st.st_size<=0 || st.st_size>512)
+        return 0;
+    char expected[513], supplied[513];
+    if (strpbrk(actual->serial,"\r\n") || !actual->serial[0]) return 0;
+    int n=snprintf(expected,sizeof expected,"%s\n%lld\n%lld\n%lld\n",actual->serial,
+                   (long long)actual->vendor,(long long)actual->product,
+                   (long long)actual->location);
+    return n>0 && (size_t)n<sizeof expected && n==st.st_size &&
+        fread(supplied,1,sizeof supplied,fp)==(size_t)n && feof(fp) && !ferror(fp) &&
+        !memcmp(expected,supplied,n);
+}
+
 static int test(void) {
     target=(Key){"fixture",1,2,3};
     original=10;
@@ -113,6 +135,17 @@ static int test(void) {
     if (decide(&k,11,1)!=OTHER || decide(&k,10,1)!=REVOKE) return 1;
     k.location--;
     if (decide(&k,11,1)!=REVOKE) return 1;
+    FILE *fp = tmpfile();
+    if (!fp || fchmod(fileno(fp),0600)) return 1;
+    fputs("fixture\n1\n2\n3\n",fp);
+    rewind(fp);
+    if (!inventory(fp,&target)) return 1;
+    rewind(fp);
+    if (inventory(fp,&k)) return 1;
+    rewind(fp);
+    if (fchmod(fileno(fp),0644) || inventory(fp,&target)) return 1;
+    fclose(fp);
+    puts("PRIVATE-PIN-PASS");
     puts("USB-POLICY-PASS");
     return 0;
 }
@@ -133,6 +166,7 @@ int main(int argc,char **argv) {
         CFDictionaryGetValue(d,kDADiskDescriptionDeviceInternalKey)!=kCFBooleanFalse ||
         !read_key(disk,&target,&original)) return 2;
     CFRelease(d);
+    if (!inventory(stdin,&target)) { fprintf(stderr,"PIN-REJECTED\n"); return 2; }
     setbuf(stdout,NULL);
     signal(SIGUSR1,signal_handler);
     signal(SIGTERM,signal_handler);
