@@ -14,6 +14,7 @@ jobs:
         with:
           persist-credentials: false
       - run: |
+          python3 -IB tools/r3-backup/cf20/placement_test.py
           clang -Wall -Werror tools/r3-backup/cf20/claim_lab_usb.c -framework CoreFoundation -framework DiskArbitration -framework IOKit -o "$RUNNER_TEMP/observer"
           "$RUNNER_TEMP/observer" test
       - run: bash tools/r3-backup/cf20/claim_lab_loss.sh

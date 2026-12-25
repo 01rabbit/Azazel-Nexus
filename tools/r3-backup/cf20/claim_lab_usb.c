@@ -7,6 +7,7 @@
 #include <stdlib.h>
 #include <unistd.h>
 #include <sys/stat.h>
+#include <sys/mount.h>
 
 typedef struct {
     char serial[256];
@@ -15,10 +16,11 @@ typedef struct {
 static Key target;
 static uint64_t original;
 static int invalid, held, pending;
-static volatile sig_atomic_t request, stop;
+static volatile sig_atomic_t request, stop, heartbeat;
 
 static void signal_handler(int sig) {
     if (sig == SIGUSR1) request = 1;
+    else if (sig == SIGUSR2) heartbeat = 1;
     else stop = 1;
 }
 
@@ -173,6 +175,7 @@ int main(int argc,char **argv) {
     if (!inventory(stdin,&target)) { fprintf(stderr,"PIN-REJECTED\n"); return 2; }
     setbuf(stdout,NULL);
     signal(SIGUSR1,signal_handler);
+    signal(SIGUSR2,signal_handler);
     signal(SIGTERM,signal_handler);
     signal(SIGINT,signal_handler);
     DARegisterDiskMountApprovalCallback(session,NULL,approve,NULL);
@@ -181,7 +184,8 @@ int main(int argc,char **argv) {
     puts("REGISTERED");
     int announced=0;
     while (!stop) {
-        CFRunLoopRunInMode(kCFRunLoopDefaultMode,0.1,true);
+        CFRunLoopRunInMode(kCFRunLoopDefaultMode,held ? 0.005 : 0.1,true);
+
         if (invalid) continue; // keep veto live, never reacquire
         Key k={0};
         uint64_t id=0;
@@ -190,6 +194,18 @@ int main(int argc,char **argv) {
         if (request && !pending) {
             pending=1;
             DADiskClaim(disk,kDADiskClaimOptionDefault,retain,NULL,claimed,(void *)disk);
+        }
+        if (held && heartbeat) {
+            heartbeat=0;
+            struct statfs *mounts=NULL;
+            int count=getmntinfo(&mounts,MNT_NOWAIT);
+            if (count<=0) { invalidate_session(); continue; }
+            size_t n=strlen(argv[2]);
+            for (int i=0;i<count;i++) {
+                const char *dev=mounts[i].f_mntfromname;
+                if (!strncmp(dev,argv[2],n) && (!dev[n] || dev[n]=='s')) invalidate_session();
+            }
+            if (!invalid) printf("LIVE %llu\n",(unsigned long long)original);
         }
         if (held && !announced) { puts("CLAIMED"); announced=1; }
     }
