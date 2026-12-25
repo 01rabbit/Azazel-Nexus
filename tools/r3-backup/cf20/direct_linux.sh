@@ -201,6 +201,24 @@ mkdir -m700 offline
   cmp incoming/full.luks ../incoming/full.luks
   cmp incoming/unsigned.txt ../authority/doc
 )
+python3 -IB - "$SRC" "$pub" "$doc" "$raw_pin" <<'PY'
+import sys
+from pathlib import Path
+sys.path.insert(0,sys.argv[1])
+import detached_check as check
+_,_,pub,doc,raw=sys.argv
+def forbidden():
+    raise RuntimeError("asked for key before receipt check")
+try:
+    check.run(pub,doc,"1","67108864","0"*64,forbidden)
+except ValueError:
+    assert not Path("detached-check").exists()
+else:
+    raise AssertionError("wrong receipt accepted")
+check.run(pub,doc,"1","67108864",raw,lambda:Path("key").read_bytes())
+assert Path("detached-check/verified.txt").read_text().split()[2:4]==[doc,raw]
+assert not Path("isolated").exists()
+PY
 cp --reflink=never incoming/full.luks returned
 python3 -IB "$SRC/vault_stream.py" verify "$pub" "$doc" 1 returned
 cryptsetup open --readonly --type luks2 --key-file key returned "$name"

@@ -168,3 +168,28 @@ Close the mapping after use, including after errors. SIGNED-STREAM-MATCH
 only establishes content integrity. Keep the original encrypted replica,
 signed evidence and separately protected recovery material. Boot and
 full restoration remain separate tests.
+
+### Single offline verification after owner signing
+
+Use only in a dedicated offline Linux recovery guest with the primary
+physically absent. Disable swap, core collection, clipboard integration and
+VM snapshots. Verify the root-owned code bundle and use trusted paths.
+After nonprivileged extraction, stage verified regular files in a fresh
+root-owned 0700 guest directory with 0700 incoming and authority subfolders.
+No signing key or original device is needed. Recheck the independent
+generation and pins. Run from that directory instead of manually opening
+a mapping for stream verification:
+
+    /usr/bin/python3 -IB "$SRC/detached_check.py" "$PUB_PIN" "$DOC" "$GEN" "$RAW_BYTES" "$RAW_HASH"
+
+The owner enters the acquisition unlock value only at the hidden guest
+prompt. Do not log it or transmit it. The tool authenticates the signed
+vault, creates a protected header copy, uses that copy to open the local
+vault read-only, verifies the compressed and expanded streams, closes the
+mapping and rechecks the signed vault. Keep the header and verification
+record under detached-check separately protected from the unlock value.
+Verify the header digest again after escrow. A guest-local header alone
+does not constitute independent custody. Accept only a zero exit and
+DETACHED-STREAM-MATCH. No boot or complete restore is claimed.
+On interruption isolate the workspace, check for a remaining mapping and
+close it before shutdown. Do not reuse partial results.
