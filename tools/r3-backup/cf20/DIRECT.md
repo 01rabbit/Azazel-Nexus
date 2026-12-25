@@ -129,3 +129,11 @@ only permits offline inspection. Keep the USB detached during independent
 verification, use read-only guest attachment without sparse expansion, and
 verify the separate receipt, generation, signed closed vault, header and
 decrypted full-length digest under FULL-RECOVERY.md before acceptance.
+
+Budget for actual APFS allocated blocks, including allocation overhead,
+not just the bytes written. Never extrapolate a fixed ratio from a small
+fixture. The first pass counts nonzero copy chunks as a lower bound on
+the transfer budget. Account separately for the allocation probe, additional
+generations, verifier workspace and possible snapshot retention. During
+copy, allocation can grow by more than the latest chunk. A failed check
+quarantines the new local copy and does not invalidate the primary.

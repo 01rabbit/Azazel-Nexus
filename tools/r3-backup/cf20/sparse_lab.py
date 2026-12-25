@@ -92,11 +92,17 @@ def from_descriptor(source, binding, observe, inventory, inventory_hash, dest, b
     require(length % STEP == 0)
     source.seek(offset)
     h = hashlib.sha256()
+    minimum = 0
+    zero = bytes(STEP)
     for _ in range(length // STEP):
         require(live())
         data = source.read(STEP)
         require(len(data) == STEP and live())
         h.update(data)
+        if data != zero:
+            minimum += STEP
+            require(minimum <= budget)
+    require(shutil.disk_usage(dest.parent).free >= reserve + minimum + 64*STEP)
     out = _copy(source, dest, offset, length, budget, reserve, live, h.hexdigest())
     require(live() and extent(source, inventory, binding.length) == (offset, length) and live())
     return out, h.hexdigest()
@@ -126,6 +132,8 @@ def _copy(source, dest, offset, length, budget, reserve, live, pin):
             spent += n
             require(spent <= budget and shutil.disk_usage(dest).free >= reserve + n)
             require(out.write(data) == n)
+            require(os.fstat(out.fileno()).st_blocks * 512 <= budget)
+            require(shutil.disk_usage(dest).free >= reserve)
         os.fsync(out.fileno())
     s = target.stat()
     require(s.st_size == length and s.st_blocks * 512 <= budget)
@@ -181,6 +189,13 @@ def trial_descriptor():
                     except ValueError:
                         continue
                     raise RuntimeError("unsafe input accepted")
+                try:
+                    from_descriptor(f, binding, lambda: True, record, pin,
+                                    root/"too-small", STEP-1, STEP)
+                except ValueError:
+                    require(not (root/"too-small").exists())
+                else:
+                    raise RuntimeError("insufficient budget reached copy")
                 out, result = attempt("rehearsal", lambda: True, pin)
                 require(out.stat().st_size == 256 * STEP and len(result) == 64)
         for address in (512, size-512, START+1024+104):
