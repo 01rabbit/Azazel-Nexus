@@ -64,6 +64,9 @@ with tempfile.TemporaryDirectory() as private:
             assert args[2].node=="/dev/rdisk12" and args[3]().binding==args[2]
             return "PROVISIONAL"
         def raw(path,flags):
+            if path=="combined.img":
+                assert flags==os.O_RDONLY|os.O_NOFOLLOW
+                return os.dup(src.fileno())
             assert path=="/dev/rdisk12" and flags==os.O_RDWR|os.O_NOFOLLOW
             return os.dup(src.fileno())
         with open("combined.img","r+b") as src, patch.object(sys,"platform","darwin"), patch.object(os,"geteuid",return_value=0), patch.dict(os.environ,{"SUDO_UID":"101","SUDO_GID":"20"}), patch.object(Path,"lstat",return_value=SimpleNamespace(st_uid=0,st_mode=0o700)), patch.object(os,"lstat",return_value=SimpleNamespace(st_mode=stat.S_IFCHR,st_rdev=17)), patch.object(os,"fstat",side_effect=attrs), patch.object(os,"open",side_effect=raw) as opened, patch.object(w,"locate",return_value="disk12"), patch.object(w.subprocess,"Popen",return_value=proc), patch.object(w,"response",side_effect=[b"REGISTERED",b"CLAIMED"]*2), patch.object(w,"pulse",side_effect=[10,11,12,12,12,12]), patch.object(w,"place",side_effect=pretend):
@@ -71,7 +74,7 @@ with tempfile.TemporaryDirectory() as private:
             reject(w.main,"place",signature)
             assert not opened.called
             w.main("place",signature)
-            assert opened.call_count==1
+            assert opened.call_count==2
     finally:
         os.chdir(saved)
 print("SUPERVISOR-MOCK-PASS")

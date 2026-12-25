@@ -94,6 +94,8 @@ def main(mode, manifest_pin):
     data=Path("placement.txt").read_bytes()
     check(hashlib.sha256(data).hexdigest()==manifest_pin)
     hardware,image,size=params(data)
+    if mode!="inspect":
+        check(int(image,16)>0 and int(hardware,16)>0)
     initial=mode!="confirm"
     label=hashlib.sha256(Path("volume.label").read_bytes().rstrip(b"\n")).hexdigest()
     check(label!=hashlib.sha256(b"").hexdigest())
@@ -133,9 +135,10 @@ def main(mode, manifest_pin):
         # No path for a device is accepted on the command line.
         if initial:
             check(Path("verified.txt").read_text().splitlines()[0]==image+"  combined.img")
-            with open("combined.img","rb",buffering=0) as source:
+            with os.fdopen(os.open("combined.img",os.O_RDONLY|os.O_NOFOLLOW),"rb",buffering=0) as source:
                 check(stat.S_ISREG(os.fstat(source.fileno()).st_mode))
                 check(os.fstat(source.fileno()).st_size==size)
+                check(locate(size,True,label)==name)
                 observe()
                 with os.fdopen(os.open(node,os.O_RDWR|os.O_NOFOLLOW),"r+b",buffering=0) as media:
                     check(place(source,media,expected,observe,image,transfer)=="PROVISIONAL")
@@ -153,6 +156,9 @@ def main(mode, manifest_pin):
 
 
 if __name__=="__main__":
-    # Review build. Do not enable physical I/O before independent rehearsal.
-    check(sys.argv[1:2]==["inspect"])
+    # Explicit mode and a separately retained pin. A claim never authorizes writing.
+    check(len(sys.argv)==3 and sys.flags.isolated and sys.dont_write_bytecode)
+    if sys.argv[1]=="place":
+        check(sys.stdin.isatty() and sys.stdout.isatty())
+        check(input("Confirm independently verified placement SHA-256: ")==sys.argv[2])
     main(*sys.argv[1:])
