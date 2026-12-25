@@ -25,7 +25,10 @@ def require(ok, reason):
 
 def plan(size, sector):
     require(sector == 512 and size % sector == 0 and size < 2**63, "geometry")
-    end = (size//512 - 33)//2048*M
+    # Keep incomplete ext4 block groups outside partition 2. Leave room
+    # for the secondary GPT at the actual end of the device.
+    group = 32768 * 4096
+    end = START + ((size - 33*512 - START)//group)*group
     require(end >= START + 256*M, "store too small")
     return end
 
