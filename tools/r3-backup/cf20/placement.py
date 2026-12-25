@@ -24,7 +24,7 @@ def diskutil(*args):
 def candidate(info, size, initial):
     name = info.get("DeviceIdentifier", "")
     check(re.fullmatch(r"disk[1-9][0-9]*", name))
-    check(info.get("Whole") is True and info.get("Internal") is False)
+    check(info.get("WholeDisk") is True and info.get("Internal") is False)
     check(info.get("BusProtocol") == "USB" and info.get("VirtualOrPhysical") == "Physical")
     check(info.get("TotalSize") == size and info.get("DeviceBlockSize") == 512)
     check(not info.get("MountPoint"))
@@ -35,7 +35,7 @@ def candidate(info, size, initial):
     return name
 
 
-def locate(size, initial):
+def locate(size, initial, label):
     entries = diskutil("list", "-plist", "external", "physical")["AllDisksAndPartitions"]
     found = []
     for row in entries:
@@ -53,7 +53,7 @@ def locate(size, initial):
             sub = diskutil("info", "-plist", child)
             check(sub["ParentWholeDisk"] == name and not sub.get("MountPoint"))
             if initial:
-                check(part["Content"] == "Apple_HFS" and sub.get("VolumeName") == "extra-SSD")
+                check(part["Content"] == "Apple_HFS" and hashlib.sha256(sub.get("VolumeName","").encode()).hexdigest()==label)
         found.append(name)
     check(len(found) == 1)
     return found[0]
@@ -95,7 +95,9 @@ def main(mode, manifest_pin):
     check(hashlib.sha256(data).hexdigest()==manifest_pin)
     hardware,image,size=params(data)
     initial=mode!="confirm"
-    name=locate(size,initial)
+    label=hashlib.sha256(Path("volume.label").read_bytes().rstrip(b"\n")).hexdigest()
+    check(label!=hashlib.sha256(b"").hexdigest())
+    name=locate(size,initial,label)
     with open("identity.pin","rb",buffering=0) as pin:
         st=os.fstat(pin.fileno())
         check(stat.S_ISREG(st.st_mode) and st.st_uid==uid and st.st_size<=512)
@@ -110,14 +112,20 @@ def main(mode, manifest_pin):
         proc.send_signal(signal.SIGUSR1)
         check(response(proc)==b"CLAIMED")
         entry=pulse(proc)
-        check(locate(size,initial)==name)
+        matched=locate(size,initial,label)==name
+        check(matched)
         node="/dev/r"+name
         device=os.lstat(node)
         check(stat.S_ISCHR(device.st_mode))
         expected=Binding(hardware,entry,device.st_rdev,size,512,node)
         def observe():
-            check(pulse(proc)==entry)
-            return Observation(expected,True,True,True,True,True)
+            # LIVE is emitted only while the claim, whole USB identity and
+            # mount-table exclusion hold. Re-enumerating during GPT writes
+            # would reject the expected change of partition map.
+            current=pulse(proc)
+            same=current==entry
+            check(same)
+            return Observation(expected,matched and same,same,same,proc.poll() is None,matched)
         observe()
         if mode=="inspect":
             print("CLAIM-AND-PIN-PASS")
