@@ -70,6 +70,15 @@ with tempfile.TemporaryDirectory() as private:
         def pretend(*args):
             assert args[2].node=="/dev/rdisk12" and args[3]().binding==args[2]
             return "PROVISIONAL"
+        inventory=Path("verified.txt").read_bytes()
+        ih=hashlib.sha256(inventory).hexdigest()
+        plan=f"cf20-replica/v1\n{ih}\n4194304\n67108864\n".encode()
+        assert w.replica_plan(plan,inventory,"b"*64,size)==(ih,4194304,67108864)
+        for bad in (plan+b"extra",plan.replace(b"4194304",b"0"),plan.replace(b"67108864",b"1"),plan.replace(b"v1",b"v2")):
+            reject(w.replica_plan,bad,inventory,"b"*64,size)
+        reject(w.replica_plan,plan,inventory+b"x","b"*64,size)
+        reject(w.replica_plan,plan,inventory,"a"*64,size)
+        reject(w.replica_plan,plan,inventory,"b"*64,512)
         actual_open=os.open
         def raw(path,flags):
             if path=="volume.label": return actual_open(path,flags)
@@ -84,6 +93,19 @@ with tempfile.TemporaryDirectory() as private:
             assert all(c.args[0]=='volume.label' for c in opened.call_args_list)
             w.main("place",signature)
             assert [c.args[0] for c in opened.call_args_list if c.args[0]!="volume.label"]==["combined.img","/dev/rdisk12"]
+            def readonly(path,flags):
+                if path=="volume.label": return actual_open(path,flags)
+                assert path=="/dev/rdisk12" and flags==os.O_RDONLY|os.O_NOFOLLOW
+                return os.dup(src.fileno())
+            opened.side_effect=readonly
+            with patch.object(w,"response",side_effect=[b"REGISTERED",b"CLAIMED"]),patch.object(w,"pulse",return_value=12),patch.object(w,"take_replica") as copy:
+                reject(w.main,"replica",signature)
+                reject(w.main,"place",signature,"c"*64)
+                copy.assert_not_called()
+                w.main("replica",signature,"c"*64)
+                copy.assert_called_once()
+                assert copy.call_args.args[-1]=="c"*64
+                assert copy.call_args.args[3:5]==(101,20)
     finally:
         os.chdir(saved)
 print("SUPERVISOR-MOCK-PASS")

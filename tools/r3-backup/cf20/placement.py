@@ -95,10 +95,61 @@ def private_label(uid):
         return hashlib.sha256(label).hexdigest()
 
 
-def main(mode, manifest_pin):
-    check(mode in ("inspect","place","confirm","audit") and sys.platform=="darwin")
+def replica_plan(record, inventory, image, length):
+    # Pin from a separately held plan, never the medium being copied.
+    fields = record.decode("ascii").splitlines()
+    check(len(fields)==4 and fields[0]=="cf20-replica/v1")
+    check(hashlib.sha256(inventory).hexdigest()==fields[1])
+    check(inventory.splitlines()[0]==(image+"  combined.img").encode())
+    check(all(re.fullmatch("[1-9][0-9]{0,17}", x) for x in fields[2:]))
+    budget,reserve=map(int,fields[2:])
+    check(budget<=length and reserve>=64*1024**2)
+    return fields[1],budget,reserve
+
+
+def take_replica(media,expected,observe,uid,gid,image,plan_pin):
+    # Drop privileges irreversibly before opening any output.
+    check(uid>0 and gid>0)
+    os.setgroups([])
+    os.setgid(gid)
+    os.setuid(uid)
+    check(os.getuid()==os.geteuid()==uid and os.getgid()==os.getegid()==gid)
+    os.umask(0o077)
+    here=os.stat(".")
+    check(here.st_uid==uid and stat.S_IMODE(here.st_mode)==0o700)
+    check(here.st_dev==os.stat("/System/Volumes/Data").st_dev)
+    data=diskutil("info","-plist","/System/Volumes/Data")
+    check(data.get("Internal") is True and data.get("FilesystemType")=="apfs")
+    def read_private(name):
+        with os.fdopen(os.open(name,os.O_RDONLY|os.O_NOFOLLOW|os.O_NONBLOCK),"rb") as fp:
+            st=os.fstat(fp.fileno())
+            check(stat.S_ISREG(st.st_mode) and st.st_uid==uid and st.st_nlink==1)
+            check(0<st.st_size<=2048 and not st.st_mode&0o077)
+            return fp.read()
+    plan=read_private("replica.plan")
+    check(hashlib.sha256(plan).hexdigest()==plan_pin)
+    inventory=read_private("verified.txt")
+    pin,budget,reserve=replica_plan(plan,inventory,image,expected.length)
+    from sparse_lab import from_descriptor
+    dest=Path("replica")
+    path,digest=from_descriptor(media,expected,observe,inventory,pin,dest,budget,reserve)
+    check(path==dest/"pending.ext4" and re.fullmatch("[0-9a-f]{64}",digest))
+    with (dest/"transport.sha256").open("xb") as record:
+        record.write((digest+"  pending.ext4\n").encode())
+        record.flush()
+        os.fsync(record.fileno())
+
+
+def main(mode, manifest_pin, plan_pin=None):
+    check(mode in ("inspect","place","confirm","audit","replica") and sys.platform=="darwin")
     check(os.geteuid()==0 and sys.flags.isolated and sys.dont_write_bytecode)
-    for file in (ROOT,ROOT/"guard",ROOT/"direct_mac.py",ROOT/"direct_transfer.py",Path(__file__)):
+    extra=()
+    if mode=="replica":
+        check(plan_pin and re.fullmatch("[0-9a-f]{64}",plan_pin))
+        extra=(ROOT/"sparse_lab.py",ROOT/"direct_media.py")
+    else:
+        check(plan_pin is None)
+    for file in (*extra,ROOT,ROOT/"guard",ROOT/"direct_mac.py",ROOT/"direct_transfer.py",Path(__file__)):
         s=file.lstat()
         check(s.st_uid==0 and not s.st_mode&0o022 and not stat.S_ISLNK(s.st_mode))
     uid=int(os.environ["SUDO_UID"])
@@ -155,6 +206,11 @@ def main(mode, manifest_pin):
                 with os.fdopen(os.open(node,os.O_RDWR|os.O_NOFOLLOW),"r+b",buffering=0) as media:
                     check(place(source,media,expected,observe,image,transfer)=="PROVISIONAL")
                 print("PROVISIONAL",entry,flush=True)
+        elif mode=="replica":
+            with os.fdopen(os.open(node,os.O_RDONLY|os.O_NOFOLLOW),"rb",buffering=0) as media:
+                take_replica(media,expected,observe,uid,int(os.environ["SUDO_GID"]),image,plan_pin)
+            observe()
+            print("TRANSPORT-MATCH-PENDING-AUTHENTICATION",flush=True)
         elif mode=="audit":
             with os.fdopen(os.open(node,os.O_RDONLY|os.O_NOFOLLOW),"rb",buffering=0) as media:
                 audit(media,expected,observe,image)
@@ -174,7 +230,7 @@ def main(mode, manifest_pin):
 
 if __name__=="__main__":
     # Explicit mode and a separately retained pin. A claim never authorizes writing.
-    check(len(sys.argv)==3 and sys.flags.isolated and sys.dont_write_bytecode)
+    check(len(sys.argv)==(4 if sys.argv[1:2]==["replica"] else 3) and sys.flags.isolated and sys.dont_write_bytecode)
     if sys.argv[1]=="place":
         check(sys.stdin.isatty() and sys.stdout.isatty())
         check(input("Confirm independently verified placement SHA-256: ")==sys.argv[2])

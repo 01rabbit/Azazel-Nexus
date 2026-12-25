@@ -102,3 +102,30 @@ Run vault_stream, capture_writer, replica_lab and restoration with Linux
 Python 3.11+ in the recovery procedure. The hosted Mac fixture separately
 uses a recent interpreter for replica_lab. Keep sparse.test as private probe
 evidence only. Never import the surrounding working directory as a replica.
+
+## Transport of a captured generation (review)
+
+Do not replace an active audit bundle. After confirmed capture and private
+receipt custody, install a separate reviewed bundle including direct_media.py
+and sparse_lab.py. Independently verify the source identities and hashes.
+Use the Mac's internal encrypted APFS Data volume, a fresh 0700 nonsynced
+folder, no snapshots counted as available capacity, and an active independent
+USB guard. Keep placement.txt, identity.pin, volume.label and the original
+verified.txt private here (0600). Check the pre-capture inventory against the
+independent record before composing replica.plan (0600, ASCII, LF):
+
+    cf20-replica/v1
+    <independent SHA-256 of verified.txt>
+    <approved maximum allocated bytes>
+    <free bytes to preserve for other generations and work>
+
+Invoke placement.py replica with two separate arguments, the original
+placement pin and the independently retained SHA-256 of replica.plan.
+Use the same isolated sudo interpreter as audit. No device argument.
+The USB source is opened read-only. Privileges drop before copying.
+Two source passes and a local readback are required. Interruptions leave
+quarantined files. Never resume or reuse the destination. A matching transfer
+only permits offline inspection. Keep the USB detached during independent
+verification, use read-only guest attachment without sparse expansion, and
+verify the separate receipt, generation, signed closed vault, header and
+decrypted full-length digest under FULL-RECOVERY.md before acceptance.
