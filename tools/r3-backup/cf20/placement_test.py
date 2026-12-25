@@ -34,3 +34,43 @@ call([row],dict(sub,VolumeName="other"))
 call([row],dict(sub,ParentWholeDisk="disk1"))
 reject(w.params,manifest+b"bad")
 print("SUPERVISOR-SELECTION-PASS")
+
+from unittest.mock import MagicMock
+import io
+import tempfile
+import hashlib
+import os
+import stat
+from types import SimpleNamespace
+with tempfile.TemporaryDirectory() as private:
+    saved=os.getcwd()
+    os.chdir(private)
+    try:
+        Path("identity.pin").write_bytes(b"fixture")
+        pin=hashlib.sha256(b"fixture").hexdigest()
+        data=manifest.replace(b"a"*64,pin.encode())
+        Path("placement.txt").write_bytes(data)
+        Path("verified.txt").write_text("b"*64+"  combined.img\n")
+        with open("combined.img","xb") as fp: fp.truncate(size)
+        signature=hashlib.sha256(data).hexdigest()
+        original=os.fstat
+        def attrs(fd):
+            st=original(fd)
+            return SimpleNamespace(st_mode=st.st_mode,st_uid=101,st_size=st.st_size)
+        proc=MagicMock()
+        proc.poll.return_value=None
+        def pretend(*args):
+            assert args[2].node=="/dev/rdisk12" and args[3]().binding==args[2]
+            return "PROVISIONAL"
+        def raw(path,flags):
+            assert path=="/dev/rdisk12" and flags==os.O_RDWR|os.O_NOFOLLOW
+            return os.dup(src.fileno())
+        with open("combined.img","r+b") as src, patch.object(sys,"platform","darwin"), patch.object(os,"geteuid",return_value=0), patch.dict(os.environ,{"SUDO_UID":"101","SUDO_GID":"20"}), patch.object(Path,"lstat",return_value=SimpleNamespace(st_uid=0,st_mode=0o700)), patch.object(os,"lstat",return_value=SimpleNamespace(st_mode=stat.S_IFCHR,st_rdev=17)), patch.object(os,"fstat",side_effect=attrs), patch.object(os,"open",side_effect=raw) as opened, patch.object(w,"locate",return_value="disk12"), patch.object(w.subprocess,"Popen",return_value=proc), patch.object(w,"response",side_effect=[b"REGISTERED",b"CLAIMED"]*2), patch.object(w,"pulse",side_effect=[10,11,12,12,12,12]), patch.object(w,"place",side_effect=pretend):
+            reject(w.main,"place","0"*64)
+            reject(w.main,"place",signature)
+            assert not opened.called
+            w.main("place",signature)
+            assert opened.call_count==1
+    finally:
+        os.chdir(saved)
+print("SUPERVISOR-MOCK-PASS")

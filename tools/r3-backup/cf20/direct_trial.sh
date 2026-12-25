@@ -87,7 +87,13 @@ mkdir -m700 interrupted
   grep -q FileExistsError failure
   echo LATE-STOP-PASS
 )
-if [[ $(uname -m) == x86_64 ]]; then compose; else compose --sparse; fi
+mock_pin=$(printf '%064d' 1)
+reject --identity-pin bad
+if [[ $(uname -m) == x86_64 ]]; then compose --identity-pin "$mock_pin"; else compose --sparse --identity-pin "$mock_pin"; fi
+test "$(sed -n '2p' placement.txt)" = "$mock_pin"
+test "$(sed -n '3p' placement.txt)" = "$(head -1 verified.txt | cut -d' ' -f1)"
+test "$(sed -n '4p' placement.txt)" -eq "$(wc -c <combined.img)"
+python3 -IB "$SRC/placement_test.py"
 if compose >failure 2>&1; then exit 1; fi
 head -1 verified.txt | shasum -a 256 -c -
 echo DIRECT-NEGATIVE-PASS

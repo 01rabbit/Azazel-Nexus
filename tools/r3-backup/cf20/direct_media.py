@@ -250,6 +250,7 @@ def unpack(args,end):
 def main():
     global SSL
     p=argparse.ArgumentParser()
+    p.add_argument("--identity-pin",help="SHA256 of private USB inventory (not hardware data)")
     p.add_argument("--sparse",action="store_true")
     for name in ("size","sector","limit","reserve"):
         p.add_argument("--"+name,type=int,required=True)
@@ -268,6 +269,9 @@ def main():
     budget=(args.limit+args.reserve)*M
     require(budget<=end-START,"capacity")
     require(not os.path.lexists("combined.img"),"output exists")
+    if args.identity_pin is not None:
+        require(not args.builder and re.fullmatch("[0-9a-f]{64}",args.identity_pin)
+                and int(args.identity_pin,16) and not os.path.lexists("placement.txt"),"inventory")
     if args.builder:
         export_store(args.size,args.sector,args.limit,args.reserve)
         return
@@ -298,6 +302,14 @@ def main():
                 ids.append(uuid.UUID(bytes_le=image.read(16)))
         require(regular_hash(SSL)==tool_hash,"changed openssl")
         record.write(f"{expected}  combined.img\n{disk_guid} {ids[0]} {ids[1]}\n{tool_hash}\n{store}\n".encode())
+    if args.identity_pin:
+        body=f"cf20-place/v1\n{args.identity_pin}\n{expected}\n{args.size}\n".encode("ascii")
+        with open("placement.txt","xb") as manifest:
+            manifest.write(body)
+            manifest.flush()
+            os.fsync(manifest.fileno())
+        require(digest("placement.txt")==hashlib.sha256(body).hexdigest(),"placement record")
+        print("PLACEMENT-RECORD-PASS")
     print("DIRECT-IMAGE-READBACK-PASS")
 
 
