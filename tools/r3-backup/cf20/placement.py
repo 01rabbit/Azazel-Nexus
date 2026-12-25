@@ -83,6 +83,18 @@ def params(data):
     return lines[1],lines[2],size
 
 
+def private_label(uid):
+    with os.fdopen(os.open("volume.label",os.O_RDONLY|os.O_NOFOLLOW|os.O_NONBLOCK),"rb") as fp:
+        st=os.fstat(fp.fileno())
+        check(stat.S_ISREG(st.st_mode) and st.st_uid==uid and st.st_nlink==1)
+        check(stat.S_IMODE(st.st_mode)==0o600 and 0<st.st_size<=512)
+        raw=fp.read(513)
+        check(len(raw)==st.st_size)
+        label=raw.removesuffix(b"\n")
+        check(label and not any(c in label for c in (b"\n",b"\r",b"\0")))
+        return hashlib.sha256(label).hexdigest()
+
+
 def main(mode, manifest_pin):
     check(mode in ("inspect","place","confirm") and sys.platform=="darwin")
     check(os.geteuid()==0 and sys.flags.isolated and sys.dont_write_bytecode)
@@ -97,7 +109,7 @@ def main(mode, manifest_pin):
     if mode!="inspect":
         check(int(image,16)>0 and int(hardware,16)>0)
     initial=mode!="confirm"
-    label=hashlib.sha256(Path("volume.label").read_bytes().rstrip(b"\n")).hexdigest()
+    label=private_label(uid)
     check(label!=hashlib.sha256(b"").hexdigest())
     name=locate(size,initial,label)
     with open("identity.pin","rb",buffering=0) as pin:

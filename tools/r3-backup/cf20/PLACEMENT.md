@@ -35,3 +35,17 @@ eject safely under supervision, reconnect at the same port, confirm no mounts
 and require confirm in a fresh session. A matching full uncached read is only
 one gate. Independently verify the new GPT and both filesystems under MEDIA.md
 before boot. Never apply the old HFS selection rule to the new layout.
+
+## Interrupted placement
+
+Use a regular volume.label owned by the invoking user, mode 0600 and
+link count one. If USB re-enumerates or any write, flush or readback fails,
+consider the entire medium incomplete. Keep the independent guard active.
+Do not mount, repair, boot or resume at an offset. Record the last stage
+privately. Wait for all I/O to stop and arrange a supervised safe removal.
+On reconnection independently check the same physical identity and inspect
+the current layout read-only. A partial GPT may no longer match the initial
+HFS checks. In that case quarantine it for a separately reviewed recovery
+plan. Never bypass selection checks or reset the layout automatically.
+Only if all original preconditions still hold, repeat inspection with a new
+claim and verified image and start from byte zero. Repeat full cold readback.
