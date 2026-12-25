@@ -102,6 +102,12 @@ def confirm(fp, original, rebound, observe, pin):
     check((original.hardware,original.length,original.sector)==
           (rebound.hardware,rebound.length,rebound.sector))
     check(original.registry_entry != rebound.registry_entry)
+    audit(fp,rebound,observe,pin)
+
+
+def audit(fp,rebound,observe,pin):
+    """Read existing media only. No evidence of a prior successful flush."""
+    check(re.fullmatch("[a-f0-9]{64}",pin))
     live=bind(fp,rebound,observe,False)
     fp.seek(0)
     result=hashlib.sha256()

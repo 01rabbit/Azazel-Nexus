@@ -12,7 +12,7 @@ import sys
 
 ROOT = Path(__file__).resolve().parent
 sys.path.insert(0, str(ROOT))
-from direct_mac import Binding, Observation, place, confirm, check
+from direct_mac import Binding, Observation, audit, place, confirm, check
 from direct_transfer import transfer
 
 
@@ -96,7 +96,7 @@ def private_label(uid):
 
 
 def main(mode, manifest_pin):
-    check(mode in ("inspect","place","confirm") and sys.platform=="darwin")
+    check(mode in ("inspect","place","confirm","audit") and sys.platform=="darwin")
     check(os.geteuid()==0 and sys.flags.isolated and sys.dont_write_bytecode)
     for file in (ROOT,ROOT/"guard",ROOT/"direct_mac.py",ROOT/"direct_transfer.py",Path(__file__)):
         s=file.lstat()
@@ -108,7 +108,7 @@ def main(mode, manifest_pin):
     hardware,image,size=params(data)
     if mode!="inspect":
         check(int(image,16)>0 and int(hardware,16)>0)
-    initial=mode!="confirm"
+    initial=mode in ("inspect","place")
     label=private_label(uid)
     check(label!=hashlib.sha256(b"").hexdigest())
     name=locate(size,initial,label)
@@ -155,6 +155,11 @@ def main(mode, manifest_pin):
                 with os.fdopen(os.open(node,os.O_RDWR|os.O_NOFOLLOW),"r+b",buffering=0) as media:
                     check(place(source,media,expected,observe,image,transfer)=="PROVISIONAL")
                 print("PROVISIONAL",entry,flush=True)
+        elif mode=="audit":
+            with os.fdopen(os.open(node,os.O_RDONLY|os.O_NOFOLLOW),"rb",buffering=0) as media:
+                audit(media,expected,observe,image)
+            observe()
+            print("AUDIT-MATCH",entry,flush=True)
         else:
             old=int(Path("previous.entry").read_text())
             original=Binding(hardware,old,expected.device_number,size,512,node)

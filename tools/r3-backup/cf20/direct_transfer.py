@@ -40,7 +40,12 @@ def transfer(src, target, count, pinned, identity, *, raw=False):
     target.flush()
     os.fsync(target.fileno())
     if raw:
-        require(identity() and fcntl.fcntl(target.fileno(),51)==0)
+        # Darwin sys/disk.h DKIOCSYNCHRONIZE: _IOW('d',22,dk_synchronize_t).
+        # Offset zero, full length, options and reserved bytes zero.
+        import struct
+        request=bytearray(struct.pack("=QQI4x",0,count,0))
+        require(identity())
+        require(fcntl.ioctl(target.fileno(),0x80186416,request,True)==0)
         require(identity())
         target.seek(0)
         h=hashlib.sha256()

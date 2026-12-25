@@ -49,3 +49,17 @@ HFS checks. In that case quarantine it for a separately reviewed recovery
 plan. Never bypass selection checks or reset the layout automatically.
 Only if all original preconditions still hold, repeat inspection with a new
 claim and verified image and start from byte zero. Repeat full cold readback.
+
+## PT-1 exception for a completed write with failed flush
+
+Only after independent review of the exact failure after the full write,
+prior fsync success, continuous custody and verified original placement pin:
+use audit on the unmounted GPT device. This opens read-only, hashes the
+whole device uncached and writes nothing. AUDIT-MATCH is not PROVISIONAL
+and does not establish flush success. Record its entry as previous.entry
+privately. Keep the independent veto active, eject safely under supervision,
+physically power-cycle the device and reconnect at the same port. Require
+confirm with the same independent pin and a new entry, then independent
+GPT and filesystem checks before use. Any mismatch or failure means
+quarantine. Never retry place against GPT. This exception cannot be used
+to report the corrected writer tested on real hardware.

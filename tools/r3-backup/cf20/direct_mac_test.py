@@ -51,9 +51,15 @@ with TemporaryFile() as source, TemporaryFile(buffering=0) as disk:
         calls.append(op)
         if op==fcntl.F_GETFL:
             return flags
-        assert op in (48,51)
+        if op==51:
+            raise OSError(25,"unsupported on raw device")
+        assert op==48
         return -1 if op==fail else 0
     def geometry(fd,op,*args):
+        if op==0x80186416:
+            calls.append(op)
+            assert args==(bytearray(struct.pack("=QQI4x",0,size,0)),True)
+            return -1 if op==fail else 0
         if op==0x40046418:
             return struct.pack("=I",sector)
         assert op==0x40086419
@@ -94,12 +100,18 @@ with TemporaryFile() as source, TemporaryFile(buffering=0) as disk:
                 state=obs
                 assert not lease()
             print("STALE-LEASE-REJECTED")
-            fail=51
+            fail=0x80186416
             reject(m["place"],source,disk,a,observe,pin,transfer)
             fail=None
             calls.clear()
             assert m["place"](source,disk,a,observe,pin,transfer)=="PROVISIONAL"
-            assert calls==[fcntl.F_GETFL,48,51]
+            assert calls==[fcntl.F_GETFL,48,0x80186416]
+            reject(m["audit"],disk,a,observe,pin)
+            flags=os.O_RDONLY
+            calls.clear()
+            m["audit"](disk,a,observe,pin)
+            assert calls==[fcntl.F_GETFL,48]
+            reject(m["audit"],disk,a,observe,"0"*64)
             state=replace(obs,binding=b)
             current=seen=node(rdev=15)
             flags=os.O_RDONLY
