@@ -137,3 +137,34 @@ the transfer budget. Account separately for the allocation probe, additional
 generations, verifier workspace and possible snapshot retention. During
 copy, allocation can grow by more than the latest chunk. A failed check
 quarantines the new local copy and does not invalidate the primary.
+
+## Detached receipt and stream check
+
+Use an isolated, trusted Linux guest with Python 3.11+, no primary attached,
+no signing keys and no writable shared volumes. Keep the sparse replica as
+a read-only regular file at its original length. Verify free space for the
+closed encrypted vault plus workspace and reserve. Never expand the sparse
+image to fit a guest. Use an empty local 0700 directory with trusted parents,
+a fixed system PATH and verified scripts. Use independently recorded
+CAP-DOCUMENT and CAP-RAW hex, current generation and internal raw byte count.
+The transport digest must be retained separately on the Mac. Run as a
+nonprivileged user with read access to the replica.
+
+    python3 -IB "$SRC/offline_replica.py" extract "$DOC" "$GEN" "$RAW_BYTES" "$RAW_HASH" "$IMAGE" "$TRANSPORT_HASH" "$MAX_CLOSED_BYTES"
+
+On error quarantine this directory. Do not sign its contents. On success
+independently verify the exact incoming/unsigned.txt bytes and current
+generation against both receipts before offline owner signing. Follow
+FULL-RECOVERY.md for key and header custody. Only return the approved
+public PEM, document and detached signature as authority/pub, doc and sig
+under authority. Use the separately approved PEM digest. Verify before
+opening the vault, with an independently checked read-only mapping bound
+to incoming/full.luks. No key material in command arguments or logs.
+
+    python3 -IB "$SRC/vault_stream.py" verify "$PUB_PIN" "$DOC" "$GEN" incoming/full.luks
+    python3 -IB "$SRC/offline_replica.py" stream "$DOC" "$GEN" "$RAW_BYTES" "$RAW_HASH" "$PUB_PIN" "$MAPPING"
+
+Close the mapping after use, including after errors. SIGNED-STREAM-MATCH
+only establishes content integrity. Keep the original encrypted replica,
+signed evidence and separately protected recovery material. Boot and
+full restoration remain separate tests.

@@ -170,6 +170,8 @@ primary=$PWD
 name="r3-capture-${primary##*.}"
 [[ $name =~ ^r3-capture-[a-zA-Z0-9]+$ ]]
 work=$(mktemp -d /mnt/replica.XXXXXXXX)
+raw_pin=$(cat RAW.receipt)
+transport=$(cut -d" " -f1 sparse.pin)
 mv independent authority key sparse.pin "$work/"
 cd "$work"
 # Private mount namespace. Even root cannot read through the old paths.
@@ -190,10 +192,19 @@ sha256sum -c sparse.pin
 test -s incoming/reader.txt
 python3 -IB "$SRC/vault_stream.py" verify "$pub" "$doc" 1 incoming/full.luks
 echo SPARSE-EXT4-EXPORT-PASS
+mkdir -m700 offline
+(
+  cd offline
+  python3 -IB "$SRC/offline_replica.py" extract "$doc" 1 67108864 "$raw_pin" "$work/independent/pending.ext4" "$transport" 268435456
+  cmp incoming/full.luks ../incoming/full.luks
+  cmp incoming/unsigned.txt ../authority/doc
+)
 cp --reflink=never incoming/full.luks returned
 python3 -IB "$SRC/vault_stream.py" verify "$pub" "$doc" 1 returned
 cryptsetup open --readonly --type luks2 --key-file key returned "$name"
 trap 'cryptsetup close "$name"' EXIT
+python3 -IB "$SRC/offline_replica.py" stream "$doc" 1 67108864 "$raw_pin" "$pub" "/dev/mapper/$name"
+if python3 -IB "$SRC/offline_replica.py" stream "$doc" 1 67108864 "$doc" "$pub" "/dev/mapper/$name" 2>/dev/null; then exit 1; fi
 python3 -IB "$SRC/stream_check_lab.py" "$pub" "$doc" 1 returned "/dev/mapper/$name"
 python3 -IB "$SRC/vault_stream.py" restore "$pub" "$doc" 1 returned "/dev/mapper/$name"
 cryptsetup close "$name"
