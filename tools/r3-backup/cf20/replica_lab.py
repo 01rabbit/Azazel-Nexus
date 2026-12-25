@@ -43,7 +43,7 @@ def extract(tool, image, item, limit, out, generation):
                 child.kill()
 
 
-def import_copy(tool, image, pin, capacity, raw_size, destination, generation, loop=None):
+def import_copy(tool, image, pin, capacity, raw_size, destination, generation, loop=None, *, expected_raw_hash=None):
     require(re.fullmatch("[1-9][0-9]{0,17}", generation))
     binary = Path(tool).resolve(strict=True)
     tool_hash = file_hash(binary)
@@ -77,6 +77,8 @@ def import_copy(tool, image, pin, capacity, raw_size, destination, generation, l
     fields = parse(doc.getvalue(), generation)
     _, size, _, digest, closed, _ = fields
     require(size == raw_size and closed <= capacity)
+    if expected_raw_hash is not None:
+        require(fields[2] == expected_raw_hash)
     destination.mkdir(mode=0o700)
     require(shutil.disk_usage(destination).free >= closed + (64 << 20))
     if loop:

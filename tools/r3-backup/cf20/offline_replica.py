@@ -42,7 +42,7 @@ def main(mode, doc, generation, length, expected, *extra):
         before = fingerprint(image)
         require(file_hash(image) == pin)
         import_copy("/usr/sbin/debugfs", path, doc, int(limit), raw,
-                    Path("incoming"), generation)
+                    Path("incoming"), generation, expected_raw_hash=expected)
         require(fingerprint(image) == before and file_hash(image) == pin)
         receipt(record, doc, generation, raw, expected)
         print("RECEIPT-MATCH-PENDING-SIGNATURE")

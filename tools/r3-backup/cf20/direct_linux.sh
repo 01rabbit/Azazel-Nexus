@@ -195,6 +195,8 @@ echo SPARSE-EXT4-EXPORT-PASS
 mkdir -m700 offline
 (
   cd offline
+  if python3 -IB "$SRC/offline_replica.py" extract "$doc" 1 67108864 "$doc" "$work/independent/pending.ext4" "$transport" 268435456 2>/dev/null; then exit 1; fi
+  test ! -e incoming
   python3 -IB "$SRC/offline_replica.py" extract "$doc" 1 67108864 "$raw_pin" "$work/independent/pending.ext4" "$transport" 268435456
   cmp incoming/full.luks ../incoming/full.luks
   cmp incoming/unsigned.txt ../authority/doc
