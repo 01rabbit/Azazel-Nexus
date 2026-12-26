@@ -212,3 +212,20 @@ VIRTUAL-RECEIPT-MATCH-PENDING-SIGNATURE. Errors quarantine the entire workspace.
 Continue with the same independent signing, header and detached checks.
 The hosted loop trial exercises kernel read-only and digest checks but
 cannot establish actual VirtIO driver or host configuration.
+
+### Interrupted unlock or verification
+
+After verifying the signed receipt and encrypted file, the verifier first
+checks the owner's input against the vault without creating a mapping.
+If the owner cancels input or mistypes the key before this check completes,
+no detached-check directory should exist. Only after confirming this,
+absence of any outstanding mapping, unchanged inputs and a known input
+error, the owner may start the same verifier again. It authenticates
+everything anew. No unattended key retries or key files.
+
+Once detached-check exists, even a header without a result is evidence
+of a started attempt. Never treat it as successful, remove it, or restart
+in that directory. Isolate the workspace, close any remaining mapping,
+and prepare a fresh verified workspace from the retained encrypted replica.
+Review the cause before another attempt. A valid signed stream result is
+not a replacement for checking custody of the header and unlock material.

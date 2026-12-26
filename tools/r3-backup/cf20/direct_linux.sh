@@ -244,7 +244,23 @@ except ValueError:
     assert not Path("detached-check").exists()
 else:
     raise AssertionError("wrong receipt accepted")
+def cancelled():
+    raise EOFError()
+for supplier, error in ((cancelled, EOFError), (lambda: b"x",ValueError),
+                        (lambda: bytes(32),check.subprocess.CalledProcessError)):
+    try:
+        check.run(pub,doc,"1","67108864",raw,supplier)
+    except error:
+        assert not Path("detached-check").exists()
+    else:
+        raise AssertionError("invalid unlock accepted")
 check.run(pub,doc,"1","67108864",raw,lambda:Path("key").read_bytes())
+try:
+    check.run(pub,doc,"1","67108864",raw,forbidden)
+except ValueError:
+    pass
+else:
+    raise AssertionError("prior result reused")
 assert Path("detached-check/verified.txt").read_text().split()[2:4]==[doc,raw]
 assert not Path("isolated").exists()
 PY

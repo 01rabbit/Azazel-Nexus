@@ -47,6 +47,13 @@ def run(pub, doc, generation, length, expected, read_key):
     with open(vault, "rb") as source:
         require(source.read(8) == b"LUKS\xba\xbe\x00\x02")
     result = Path("detached-check")
+    require(not os.path.lexists(result))
+    # Only the owner supplies this value. Validate before creating any output.
+    key = read_key()
+    require(type(key) is bytes and len(key) == 32)
+    subprocess.run(["cryptsetup", "open", "--type", "luks2", "--readonly",
+                    "--test-passphrase", "--key-file", "-", vault],
+                   input=key, check=True)
     result.mkdir(mode=0o700)
     header = result / "header.luks"
     subprocess.run(["cryptsetup", "luksHeaderBackup", vault,
@@ -57,8 +64,6 @@ def run(pub, doc, generation, length, expected, read_key):
     header_pin = file_hash(header)
     name = "r3-check-" + secrets.token_hex(12)
     mapping = "/dev/mapper/" + name
-    key = read_key()
-    require(type(key) is bytes and len(key) == 32)
     subprocess.run(["cryptsetup","open","--type","luks2","--readonly",
                     "--header",str(header),"--key-file","-",vault,name],
                    input=key, check=True)
