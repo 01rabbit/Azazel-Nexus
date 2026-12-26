@@ -3,6 +3,7 @@ import sys
 sys.path.insert(0, "/")
 import os
 import termios
+import time
 import re
 from pathlib import Path
 from capture_writer import check, command, capture, private, M
@@ -112,14 +113,21 @@ def main():
     # The init EXIT trap powers off immediately on return. No storage is
     # mounted here. Discard keystrokes queued during acquisition.
     termios.tcflush(sys.stdin.fileno(), termios.TCIFLUSH)
-    event("CAP-CLOSED-UNSIGNED")
+    first = True
     while True:
-        event("CAP-DOCUMENT-" + document)
-        event("CAP-RAW-" + raw_hash)
-        event("Record both receipts privately. Type done, then Enter to power off.")
-        event("CAP-RECEIPT-HOLD")
-        if input() == "done":
-            break
+        try:
+            event("CAP-DOCUMENT-" + document)
+            event("CAP-RAW-" + raw_hash)
+            if first:
+                event("CAP-CLOSED-UNSIGNED")
+                first = False
+            event("Record both receipts privately. Type done, then Enter to power off.")
+            event("CAP-RECEIPT-HOLD")
+            if input() == "done":
+                break
+        except (KeyboardInterrupt, EOFError):
+            # Ctrl-D is not consent. Avoid a busy loop on persistent EOF.
+            time.sleep(1)
     event("CAP-RECEIPT-ACK")
 
 

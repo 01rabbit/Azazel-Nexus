@@ -99,11 +99,14 @@ try:
         for label in ("DOCUMENT", "RAW"):
             assert re.search("CAP-" + label + "-([a-f0-9]{64})", before)
         assert vm.poll() is None and "CF20-HALT" not in before
+        client.sendall(b"sendkey ctrl-d 40\n")
+        time.sleep(2)
+        assert vm.poll() is None and log.read_text(errors="ignore").count("CAP-RECEIPT-HOLD") >= 2
         send("")
         send("wrong")
         time.sleep(1)
         held = log.read_text(errors="ignore")
-        assert held.count("CAP-RECEIPT-HOLD") >= 3
+        assert held.count("CAP-RECEIPT-HOLD") >= 4
         assert vm.poll() is None and "CAP-RECEIPT-ACK" not in held
         send("done")
         wait("CAP-RECEIPT-ACK")

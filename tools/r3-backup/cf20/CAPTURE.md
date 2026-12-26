@@ -21,3 +21,8 @@ Previously signed media without CAP-RECEIPT-HOLD do not gain this
 behavior. Never patch an installed ESP in place or treat an earlier
 owner signature as covering a new build. Verify the complete chain of
 custody before deploying a new build.
+
+Receipts are printed before CAP-CLOSED-UNSIGNED. Ctrl-D or an interrupt
+during the acknowledgment prompt does not count as confirmation. This
+applies only after successful unmount and read-only checks. Do not
+interrupt capture or detach the drive while it is active.
