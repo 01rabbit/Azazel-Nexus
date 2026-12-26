@@ -2,6 +2,7 @@
 import sys
 sys.path.insert(0, "/")
 import os
+import signal
 import termios
 import time
 import re
@@ -112,6 +113,9 @@ def main():
     check(all(type(value) is str and re.fullmatch("[a-f0-9]{64}", value) for value in receipt))
     # The init EXIT trap powers off immediately on return. No storage is
     # mounted here. Discard keystrokes queued during acquisition.
+    # No acquisition operation remains. Interrupts cannot acknowledge a receipt,
+    # including during the backoff after a terminal EOF.
+    signal.signal(signal.SIGINT, signal.SIG_IGN)
     termios.tcflush(sys.stdin.fileno(), termios.TCIFLUSH)
     first = True
     while True:
@@ -125,7 +129,7 @@ def main():
             event("CAP-RECEIPT-HOLD")
             if input() == "done":
                 break
-        except (KeyboardInterrupt, EOFError):
+        except EOFError:
             # Ctrl-D is not consent. Avoid a busy loop on persistent EOF.
             time.sleep(1)
     event("CAP-RECEIPT-ACK")
