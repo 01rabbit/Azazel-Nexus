@@ -193,3 +193,22 @@ does not constitute independent custody. Accept only a zero exit and
 DETACHED-STREAM-MATCH. No boot or complete restore is claimed.
 On interruption isolate the workspace, check for a remaining mapping and
 close it before shutdown. Do not reuse partial results.
+
+### Isolated VirtIO alternative to shared folders
+
+Use only a separate read-only raw virtual drive backed by a host-side
+clone of the completed sparse replica. The clone is a transport aid, never
+an independent copy. No USB passthrough, primary device, external network,
+automount, snapshots or signing keys. Verify the host file identity, length,
+allocation, read-only drive settings and digest before and after guest
+use. Require an unambiguous host-to-guest mapping, no hotplug, swap or
+other users. Never select a drive by its letter alone. Use an empty private
+0700 workspace and independently retained transport and acquisition pins.
+
+    python3 -IB "$SRC/virtio_import.py" "$VIRTUAL_STORE" "$STORE_BYTES" "$TRANSPORT_HASH" "$DOC" "$RAW_BYTES" "$RAW_HASH" "$GEN" "$MAX_CLOSED_BYTES"
+
+This replaces only the extract command. Require zero exit and
+VIRTUAL-RECEIPT-MATCH-PENDING-SIGNATURE. Errors quarantine the entire workspace.
+Continue with the same independent signing, header and detached checks.
+The hosted loop trial exercises kernel read-only and digest checks but
+cannot establish actual VirtIO driver or host configuration.

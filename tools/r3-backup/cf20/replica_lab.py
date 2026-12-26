@@ -43,7 +43,7 @@ def extract(tool, image, item, limit, out, generation):
                 child.kill()
 
 
-def import_copy(tool, image, pin, capacity, raw_size, destination, generation, loop=None, *, expected_raw_hash=None):
+def import_copy(tool, image, pin, capacity, raw_size, destination, generation, loop=None, *, expected_raw_hash=None, virtual_check=None):
     require(re.fullmatch("[1-9][0-9]{0,17}", generation))
     binary = Path(tool).resolve(strict=True)
     tool_hash = file_hash(binary)
@@ -54,7 +54,10 @@ def import_copy(tool, image, pin, capacity, raw_size, destination, generation, l
     import io
     require(Path(tool).is_absolute() and Path(image).is_absolute())
     info = os.lstat(image)
-    if loop:
+    if virtual_check is not None:
+        require(loop is None and stat.S_ISBLK(info.st_mode) and expected_raw_hash is not None)
+        virtual_check()
+    elif loop:
         # Only the hosted synthetic loop. Recheck backing, bounds, read-only
         # status and mount exclusion before each read and before promotion.
         def validate_loop():
@@ -81,7 +84,9 @@ def import_copy(tool, image, pin, capacity, raw_size, destination, generation, l
         require(fields[2] == expected_raw_hash)
     destination.mkdir(mode=0o700)
     require(shutil.disk_usage(destination).free >= closed + (64 << 20))
-    if loop:
+    if virtual_check is not None:
+        virtual_check()
+    elif loop:
         validate_loop()
     partial = destination / "partial"
     with partial.open("xb") as out:
@@ -98,7 +103,9 @@ def import_copy(tool, image, pin, capacity, raw_size, destination, generation, l
         out.flush()
         os.fsync(out.fileno())
     require(file_hash(destination / "unsigned.txt") == pin)
-    if loop:
+    if virtual_check is not None:
+        virtual_check()
+    elif loop:
         validate_loop()
     require(file_hash(binary) == tool_hash)
     with (destination / "reader.txt").open("xb") as record:

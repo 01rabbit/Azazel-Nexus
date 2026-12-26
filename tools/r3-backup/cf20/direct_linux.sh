@@ -186,6 +186,35 @@ trap 'losetup -d "$reader"' EXIT
 [[ $(blockdev --getro "$reader") == 1 ]]
 [[ $(blockdev --getsize64 "$reader") == 268435456 ]]
 python3 -IB "$SRC/replica_lab.py" "$(command -v debugfs)" "$reader" "$doc" 268435456 67108864 1 sparse
+mkdir -m700 virtual
+(
+  cd virtual
+  python3 -IB - "$SRC" "$reader" "$transport" "$doc" "$raw_pin" <<'PY'
+from pathlib import Path
+import sys
+from unittest.mock import patch
+sys.path.insert(0,sys.argv[1])
+import virtio_import as v
+_,_,path,pin,doc,raw_hash=sys.argv
+args=[path,268435456,pin,doc,67108864,raw_hash,"1",268435456]
+def reject(fn,*args):
+    try: fn(*args)
+    except ValueError: return
+    raise AssertionError("unexpected acceptance")
+reject(v.main,*map(str,args))
+reject(v.ingest,*args)
+# Only replace the transport type. Real kernel checks and reads on the ro loop.
+with patch.object(v,"virtio",return_value=None):
+    for i,bad in ((1,268435968),(2,"0"*64),(3,"0"*64),(5,"0"*64)):
+        denied=list(args)
+        denied[i]=bad
+        reject(v.ingest,*denied)
+        assert not Path("incoming").exists()
+    v.ingest(*args)
+PY
+  cmp incoming/full.luks ../incoming/full.luks
+  cmp incoming/unsigned.txt ../incoming/unsigned.txt
+)
 losetup -d "$reader"
 trap - EXIT
 sha256sum -c sparse.pin
