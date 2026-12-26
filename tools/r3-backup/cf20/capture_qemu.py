@@ -93,6 +93,20 @@ try:
     wait("CAP-TYPE-CAPTURE-TO-WRITE")
     send("capture" if mode == "acquire" else "cancel")
     wait("CAP-CLOSED-UNSIGNED" if mode=="acquire" else "CAP-STOP-ValueError")
+    if mode == "acquire":
+        wait("CAP-RECEIPT-HOLD")
+        before = log.read_text(errors="ignore")
+        for label in ("DOCUMENT", "RAW"):
+            assert re.search("CAP-" + label + "-([a-f0-9]{64})", before)
+        assert vm.poll() is None and "CF20-HALT" not in before
+        send("")
+        send("wrong")
+        time.sleep(1)
+        held = log.read_text(errors="ignore")
+        assert held.count("CAP-RECEIPT-HOLD") >= 3
+        assert vm.poll() is None and "CAP-RECEIPT-ACK" not in held
+        send("done")
+        wait("CAP-RECEIPT-ACK")
     assert vm.wait(timeout=30) == 0
     report = log.read_text(errors="ignore")
     for label in ("DOCUMENT", "RAW"):

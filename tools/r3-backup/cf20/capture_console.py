@@ -2,6 +2,7 @@
 import sys
 sys.path.insert(0, "/")
 import os
+import termios
 import re
 from pathlib import Path
 from capture_writer import check, command, capture, private, M
@@ -36,6 +37,7 @@ def check_source(src, size):
 def main():
     os.umask(0o077)
     check(len(os.getrandom(1, os.GRND_NONBLOCK)) == 1)
+    termios.tcgetattr(sys.stdin.fileno())
     source = answer("INTERNAL")
     check(re.fullmatch(r"sd[a-z]|nvme[0-9]+n[0-9]+", source))
     src = "/dev/" + source
@@ -107,9 +109,18 @@ def main():
     check(type(receipt) is tuple and len(receipt) == 2)
     document, raw_hash = receipt
     check(all(type(value) is str and re.fullmatch("[a-f0-9]{64}", value) for value in receipt))
-    event("CAP-DOCUMENT-" + document)
-    event("CAP-RAW-" + raw_hash)
+    # The init EXIT trap powers off immediately on return. No storage is
+    # mounted here. Discard keystrokes queued during acquisition.
+    termios.tcflush(sys.stdin.fileno(), termios.TCIFLUSH)
     event("CAP-CLOSED-UNSIGNED")
+    while True:
+        event("CAP-DOCUMENT-" + document)
+        event("CAP-RAW-" + raw_hash)
+        event("Record both receipts privately. Type done, then Enter to power off.")
+        event("CAP-RECEIPT-HOLD")
+        if input() == "done":
+            break
+    event("CAP-RECEIPT-ACK")
 
 
 if __name__ == "__main__":
