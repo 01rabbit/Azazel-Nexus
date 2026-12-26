@@ -9,6 +9,7 @@ import stat
 import subprocess
 import sys
 import warnings
+import termios
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from offline_replica import receipt
@@ -18,6 +19,10 @@ from vault_stream import file_hash, require, verified
 
 def unlock_key():
     require(sys.stdin.isatty())
+    # getpass uses the controlling terminal, which can differ from stdin.
+    with open("/dev/tty", "rb", buffering=0) as tty:
+        require(os.tcgetpgrp(tty.fileno()) == os.getpgrp())
+        termios.tcflush(tty.fileno(), termios.TCIFLUSH)
     with warnings.catch_warnings():
         warnings.simplefilter("error", getpass.GetPassWarning)
         token = getpass.getpass("Acquisition key (hex, hidden): ")
@@ -84,4 +89,9 @@ def run(pub, doc, generation, length, expected, read_key):
 
 if __name__ == "__main__":
     require(len(sys.argv)==6)
-    run(*sys.argv[1:], unlock_key)
+    try:
+        run(*sys.argv[1:], unlock_key)
+    except (EOFError, KeyboardInterrupt):
+        sys.exit("INPUT-OR-CHECK-INTERRUPTED")
+    except Exception:
+        sys.exit("DETACHED-CHECK-FAILED")

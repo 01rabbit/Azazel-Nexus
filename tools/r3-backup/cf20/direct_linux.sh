@@ -235,6 +235,29 @@ import sys
 from pathlib import Path
 sys.path.insert(0,sys.argv[1])
 import detached_check as check
+# A prefilled credential must not be accepted. Only synthetic bytes enter this PTY.
+import os, pty, select, termios, time
+pid,fd=pty.fork()
+if pid==0:
+    attrs=termios.tcgetattr(0)
+    attrs[3] &= ~termios.ECHO
+    termios.tcsetattr(0,termios.TCSANOW,attrs)
+    os.write(1,b"ready")
+    if not select.select([0],[],[],10)[0]:
+        os._exit(3)
+    os._exit(0 if check.unlock_key()==bytes.fromhex("ab"*32) else 4)
+assert select.select([fd],[],[],10)[0] and os.read(fd,5)==b"ready"
+os.write(fd,b"00"*32+b"\n")
+output=b""
+end=time.monotonic()+10
+while b"hidden): " not in output:
+    assert time.monotonic()<end and select.select([fd],[],[],10)[0]
+    output+=os.read(fd,1024)
+assert b"00"*32 not in output
+os.write(fd,b"ab"*32+b"\n")
+assert os.waitpid(pid,0)[1]==0
+os.close(fd)
+print("STALE-INPUT-REJECTED")
 _,_,pub,doc,raw=sys.argv
 def forbidden():
     raise RuntimeError("asked for key before receipt check")
