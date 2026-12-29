@@ -26,7 +26,9 @@ here. If using this snapshot, do not apply its component patches twice.
   actions. Review the [boundary expectations](../management-boundary-review.md)
   and protected management sessions. No persistent OS policy is installed
   here. Explicitly reconcile prior leases and verify rollback.
-- The candidate gateway x86_64 pin now targets Edge 0.2.3 from #676.
+- The proposed x86_64 gateway migration is Edge 0.2.3 → 0.2.4 (#677),
+  web-only. **R3 HOLD**: not an ordinary update. Review the five changes
+  and console requirement in the [migration draft](v0.10.0-alpha.1-upgrade.md#separate-migration-review).
   See [handoff verification](gateway-handoff.md). Neither the version alone
   nor this proposed pin establishes deployment or effective enforcement.
 - Resolve the installed policy mismatch and qualify persistent state in

@@ -19,7 +19,8 @@ Exit 2 blocks on mismatch. Exit 0 reports consistency only. The checker compares
 the exact seven-line statement, bundle digest and filename, reads the first
 bounded manifest and requires a clean matching revision, the baseline target,
 both alpha wheels and the three gateway Edge entries,
-including the declared artifact digest against the reviewed 0.2.3 gateway pin. Use a simple ASCII artifact name.
+including the declared artifact digest against the candidate 0.2.4 gateway pin.
+Require the [handoff checks](gateway-handoff.md) separately. Use a simple ASCII artifact name.
 It cannot authenticate a signature, verify the actual Edge payload against that digest,
 establish uptime or prove the supplied revisions. Perform the product checks
 and [all six release gates](v0.10.0-alpha.1.md) independently. Never count
@@ -64,7 +65,26 @@ the preceding sequence, including any intervening entries. Numeric order
 alone cannot establish this. Record renewal as true only after the console
 renewal and both post-restart checks. The counters never add reboot gaps.
 
-Exit 1 reports progress while the 172,800-second goal or renewal is pending.
-Exit 2 blocks the entire calculation on inconsistent or adverse evidence.
-Exit 0 means only that the recorded duration and renewal meet the numeric
-criteria. The operator must still verify the underlying records and all gates.
+The summary CLI never exits 0. Exit 1 reports `pending` or, even at 172,800
+seconds with renewal recorded, `hold`. Exit 2 blocks inconsistent or adverse
+input. Do not treat a zero remaining balance as verified runtime.
+
+For offline cross-checks use `tools.release_soak_review.review(record, C,
+grants, evidence, monitor=monitor)` with independently verified inputs.
+`evidence` contains begin/end snapshots and the prior audit anchor per row.
+Require UTC and boot elapsed deltas to match runtime exactly; investigate
+clock discrepancies rather than rounding up. Each subsequent inferred boot
+must follow the previous end strictly. Quiet audit periods need continuous
+monitoring too; a matching tail by itself proves no uptime.
+
+The separate monitor summary binds commit and grants to continuous windows
+(boot alias, start, end, valid_until, audit_tail, continuous), an empty
+incidents list and the complete ordered reboots list (planned, step,
+from_boot, to_boot, boot_utc, plan). Both steps reference one approved plan
+digest. `console_receipt` is the plan digest confirmed by the independently
+verified console completion record, or null if unavailable. Never infer it
+from the plan. Missing monitoring or unconfirmed claimed renewal means `hold`;
+malformed or adverse inputs raise ValueError. `pending` is incomplete;
+`duration_only` checks arithmetic and consistency only. The library cannot
+collect or authenticate records, detect omitted incidents independently,
+approve a renewal, start R5 or authorize release. Verify all gates separately.

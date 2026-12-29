@@ -1379,9 +1379,19 @@ def test_verified_tree_survives_interrupted_install_and_identical_retry(tmp_path
     assert interrupted.returncode == -signal.SIGTERM, interrupted.stderr
     assert offline_bundle.recheck_tree(tree, expected_manifest_sha256=expected)["recheck"] == "pass"
 
-    for _ in range(2):
-        subprocess.run(command, env=environment, capture_output=True, check=True, timeout=60)
-        assert offline_bundle.recheck_tree(tree, expected_manifest_sha256=expected)["recheck"] == "pass"
+    # The first interruption preceded publication. Retry the same verified
+    # source and prefix, then distinguish reuse of source from an upgrade.
+    subprocess.run(command, env=environment, capture_output=True, check=True, timeout=60)
+    assert offline_bundle.recheck_tree(tree, expected_manifest_sha256=expected)["recheck"] == "pass"
+    policy = tmp_path / "installed/etc/azazel/decoy/edge-redirect-policy.yaml"
+    before = policy.stat().st_ino, policy.read_bytes()
+    repeat = subprocess.run(command, env=environment, capture_output=True, timeout=60)
+    assert repeat.returncode == 2 and b"redirect policy check failed" in repeat.stderr
+    assert (policy.stat().st_ino, policy.read_bytes()) == before
+    assert offline_bundle.recheck_tree(tree, expected_manifest_sha256=expected)["recheck"] == "pass"
+    other = {**environment, "DESTDIR": str(tmp_path / "second")}
+    subprocess.run(command, env=other, capture_output=True, check=True, timeout=60)
+    assert offline_bundle.recheck_tree(tree, expected_manifest_sha256=expected)["recheck"] == "pass"
 
 
 def test_recheck_passes_on_an_untouched_tree(built, tmp_path):

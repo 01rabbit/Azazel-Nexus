@@ -26,10 +26,10 @@ def run(record):
 
 def test_only_documented_runtime_counts(capsys):
     record = evidence()
-    assert run(record) == 0
+    assert run(record) == 1
     result = json.loads(capsys.readouterr().out)
     assert result["documented_seconds"] == 172800
-    assert result["review"] == "duration_met"
+    assert result["review"] == "hold"
     record["intervals"][1]["runtime"] -= 1
     assert run(record) == 1
     assert json.loads(capsys.readouterr().out)["remaining_seconds"] == 1

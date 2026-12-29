@@ -4,8 +4,15 @@ import pytest
 
 from azazel_nexus.edge_issuer import EdgeFloor, encode_floor, IssuerRefused
 from azazel_r3_backup_review import Blocked
-from test_recovery_points import fixture, COMMIT, VERSIONS, UNITS
+from test_recovery_points import fixture as recovery_fixture, COMMIT, VERSIONS, UNITS
 import cprime_review as gate
+
+
+def fixture():
+    points = recovery_fixture()
+    for point in points:
+        point["revoked"] = frozenset({"fixture-revocation"})
+    return points
 
 
 def test_boundary():
@@ -28,14 +35,18 @@ def test_boundary():
 def test_floor_and_audit():
     old = encode_floor(EdgeFloor("0.2.3", gate.OLD))
     new = encode_floor(EdgeFloor("0.2.4", gate.NEW))
-    args = dict(expected_units=UNITS, previous_commit=COMMIT,
+    heads = dict(zip(gate.POINTS, [(2, "2"), (3, "3"), (4, "4")]))
+    args = dict(independent_heads=heads, expected_units=UNITS, previous_commit=COMMIT,
                 previous_versions=VERSIONS, compatible=True)
-    gate.before_restore(old, old, prefix_verified=True, containment=True)
+    trust = fixture()[0]
+    before_heads = dict.fromkeys(gate.POINTS[:2], (2, "2"))
+    trusted = dict(first_trust=trust, current_trust=trust, independent_heads=before_heads)
+    gate.before_restore(old, old, **trusted, prefix_verified=True, containment=True)
     for floor, prefix, safe in [(new, True, True),(old, False, True),(old, True, False)]:
         with pytest.raises(Blocked):
-            gate.before_restore(old, floor, prefix_verified=prefix, containment=safe)
+            gate.before_restore(old, floor, **trusted, prefix_verified=prefix, containment=safe)
     with pytest.raises(IssuerRefused):
-        gate.before_restore(old, b"{}", prefix_verified=True, containment=True)
+        gate.before_restore(old, b"{}", **trusted, prefix_verified=True, containment=True)
     assert gate.review_recovery([old]*3, fixture(), **args) == (2,3,4)
     with pytest.raises(Blocked):
         gate.review_recovery([old,new,old], fixture(), **args)
@@ -44,3 +55,19 @@ def test_floor_and_audit():
         damaged[1][key] = value
         with pytest.raises(Blocked):
             gate.review_recovery([old]*3, damaged, **args)
+
+    for label in gate.POINTS:
+        for bad in ({}, {**heads, label: (5, "5")}, {**heads, label: (True, "1")}):
+            with pytest.raises(Blocked):
+                gate.review_recovery([old]*3, fixture(), **{**args, "independent_heads": bad})
+
+    for field in gate.RANKS:
+        advanced = {**trust, "ranks": {**trust["ranks"], field: 1}}
+        with pytest.raises(Blocked, match="forward repair"):
+            gate.before_restore(old, old, first_trust=trust, current_trust=advanced, independent_heads=before_heads,
+                                prefix_verified=True, containment=True)
+    for index in (1, 2):
+        points = fixture()
+        points[index]["revoked"] = frozenset()
+        with pytest.raises(Blocked, match="revocation rollback"):
+            gate.review_recovery([old]*3, points, **args)

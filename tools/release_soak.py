@@ -79,8 +79,8 @@ def main(argv=None, source=None):
         return 2
     ready = seconds >= TARGET and renewed
     print(json.dumps({"documented_seconds": seconds, "remaining_seconds": max(0, TARGET - seconds),
-                      "renewal_recorded": renewed, "review": "duration_met" if ready else "pending"}))
-    return 0 if ready else 1
+                      "renewal_recorded": renewed, "review": "hold" if ready else "pending"}))
+    return 1  # A summary alone never establishes continuous operation.
 
 
 if __name__ == "__main__":

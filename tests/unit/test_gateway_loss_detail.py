@@ -37,7 +37,9 @@ def test_first_failure_survives_recovery(monkeypatch, kind, index, flags, detail
 
 @pytest.mark.parametrize("ready", [False, True])
 def test_withdrawal_is_terminal(monkeypatch, ready, capsys):
-    monkeypatch.setattr(w.socket, "socket", MagicMock())
+    # Keep the simulated Linux transport local to the watcher on non-Linux hosts.
+    monkeypatch.setattr(w, "socket", SimpleNamespace(socket=MagicMock(), AF_NETLINK=16,
+                                                    SOCK_RAW=3, NETLINK_ROUTE=0))
     monkeypatch.setattr(w, "read_current_boot_id", lambda: "synthetic")
     monkeypatch.setattr(w, "settle_gateway", lambda *_: LINKS)
     monkeypatch.setattr(w, "inspect_grant_marker", lambda *_: 1)
