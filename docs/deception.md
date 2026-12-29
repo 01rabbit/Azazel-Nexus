@@ -23,8 +23,8 @@ upstream attacker --80/8080--> gateway (WAN)
                            reads the alert, redirects that source and port to
                            18080, lets the redirect expire; refuses
                            without fresh separation evidence
-  azazel-decoy-{ssh,http}.socket   systemd listens on 12222 and 18080
-  azazel-decoy             answers on the passed sockets; no network of its own
+  azazel-decoy-http.socket   systemd listens on 18080 only
+  azazel-decoy             answers on the passed socket; no network of its own
   azazel-decoy-shape       nft table inet azazel_decoy: decoy replies on NATed
                            flows get skb mark 0x2e; htb 64 kbit/s + netem
                            650+-120 ms on the WAN egress for that mark only
@@ -41,7 +41,7 @@ before a unit file can be rendered.
 | Unit | Account | Privilege | Why |
 | --- | --- | --- | --- |
 | `azazel-decoy-shape.service` | `azdecoyshape` | `CAP_NET_ADMIN` (bounding and ambient), `AF_UNIX AF_NETLINK` | loads the nft table and the WAN qdisc through `nft`, `tc` and `ip`; removes both when it stops |
-| `azazel-decoy.service` | `azlure` | none, `AF_UNIX` only, `PrivateNetwork=yes` | accepts on the two listeners systemd passes it; can open nothing; writes its records and its host key |
+| `azazel-decoy.service` | `azlure` | none, `AF_UNIX` only, `PrivateNetwork=yes` | accepts HTTP only; writes records without generating an SSH key |
 | `azazel-wan-suricata.service` | `azwanids` | `CAP_NET_RAW CAP_NET_ADMIN` (bounding and ambient), `AF_UNIX AF_NETLINK AF_PACKET` | an `AF_PACKET` ring on the WAN; no internet family |
 | `azazel-decoy-evidence.service` | `azdecoyproof` | none, `AF_UNIX` only, `PrivateNetwork=yes` | reads world-readable procfs: `/proc/<pid>/status`, `/proc/<pid>/net/dev`, `/proc/1/net/tcp{,6}` |
 
@@ -58,23 +58,11 @@ accepts it unchanged is not verified.
 
 ## The decoy's answers
 
-- SSH (12222): a real SSH handshake through paramiko (owner decision
-  2026-12-12, ADR-0029 Q6), with Debian 13's OpenSSH identification
-  (`SSH-2.0-OpenSSH_10.0p2 Debian-7`) and the decoy's own ECDSA P-256 host
-  key. The decoy generates the key on its first start into
-  `/var/lib/azazel/decoy-state/ssh_host_ecdsa_key` (`azlure`, directory
-  0700, file 0600) and refuses to start on a key file that is a link, is
-  not its own or is readable by others. Only `password` is offered, every
-  password fails, and no channel is ever opened, so nothing runs and
-  nothing is relayed. One connection keeps one username, as with OpenSSH;
-  at most six passwords per connection and eight SSH connections at once.
-  paramiko's log is discarded. Under a `PR_SET_MDWE` restriction like
-  `MemoryDenyWriteExecute=yes` the handshake ran in a container; it has not
-  run under the rendered unit on a systemd host.
+- SSH (12222): retired in the F8 candidate; not the management service on 22.
 - HTTP (18080): a router login page on GET; a POST or a Basic
   authorization is refused with 401.
 
-paramiko, with its closure (bcrypt, cryptography, cffi, pycparser, PyNaCl,
+Unused by this listener, paramiko, with its closure (bcrypt, cryptography, cffi, pycparser, PyNaCl,
 invoke), is pinned exact in `runtime/pyproject.toml` and hash-pinned in both
 offline locks. Each wheel is the one pip picks in a Debian 13 CPython 3.13
 container of that architecture, and each hash matches PyPI's.
@@ -111,7 +99,7 @@ One JSON line per connection (`azazel-nexus/decoy-record/v1`) in a daily
 segment under `/var/lib/azazel/decoy-records` (`azlure`, 2750): the time, the
 service, the decoy port, the port the attacker was going to when conntrack
 still knows it, the outcome, the username (escaped printable ASCII, at most
-64 characters) and the password's length in bytes; for SSH also each
+64 characters) and the password's length in bytes; for historical SSH records also each
 attempt's username and password length (`attempts`). Never the password, a
 request body or the source address. The decoy removes segments older than 30 days
 at start and at each new day.
@@ -176,10 +164,10 @@ read. The WAN Suricata writes EVE to `/var/lib/azazel/wan-suricata/eve.json`
 
 Only the two web mappings are prepared. Both unsupported-port fallbacks
 are notify. The retired scan setting is omitted. Independent throttle
-decisions still require a management veto. Keep both socket units, evidence
-checks and direct-access protections while legacy leases may exist. SSH
-listener support is retained. No new SSH diversion is requested by this
-policy. This does not clear old rules or connections.
+decisions still require a management veto. The F8 candidate retains direct-access
+protections for both ports but accepts only HTTP. Observing a legacy 12222
+listener blocks or withdraws evidence. This does not clear old rules,
+connections, grants or installed socket units.
 
 **Do not deploy this change alone.** A policy difference must stop the R3
 in-place procedure. Do not silently replace it. Require independent OS

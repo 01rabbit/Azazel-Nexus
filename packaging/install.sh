@@ -45,6 +45,8 @@ WITH_SERVICE_MANAGER=yes
 WITH_ACCOUNTS=yes
 WITH_GATEWAY=no
 CHECK_POLICY_ONLY=no
+OFFLINE_UPGRADE=no
+FRESH_SKELETON=no
 while [ "$#" -gt 0 ]; do
     argument=$1
     shift
@@ -53,6 +55,8 @@ while [ "$#" -gt 0 ]; do
         --without-accounts) WITH_ACCOUNTS=no ;;
         --gateway) WITH_GATEWAY=yes ;;
         --check-redirect-policy-only) CHECK_POLICY_ONLY=yes ;;
+        --fresh-skeleton) [ "$FRESH_SKELETON" = no ] || exit 2; FRESH_SKELETON=yes ;;
+        --offline-upgrade) [ "$OFFLINE_UPGRADE" = no ] || exit 2; OFFLINE_UPGRADE=yes ;;
         *) echo "unknown option: $argument" >&2; exit 2 ;;
     esac
 done
@@ -80,7 +84,11 @@ check_policy() {
         policy_stop
     fi
 }
+if [ "$FRESH_SKELETON" = yes ]; then
+    [ "$OFFLINE_UPGRADE:$CHECK_POLICY_ONLY:$WITH_ACCOUNTS:$WITH_SERVICE_MANAGER" = no:no:no:no ] || policy_stop
+fi
 if [ "$CHECK_POLICY_ONLY" = yes ]; then
+    [ "$OFFLINE_UPGRADE" = no ] || policy_stop
     check_policy required
     echo "redirect policy bytes match"
     exit 0
@@ -117,6 +125,59 @@ if [ "$WITH_SERVICE_MANAGER" = yes ] && [ ! -d /run/systemd/system ]; then
     echo "will say so rather than reporting a completed install." >&2
     exit 3
 fi
+
+# N29 unsigned rehearsal only. An absent policy is NOT evidence of a fresh
+# installation. Only an empty/new prefix or explicit, verified directory skeleton may pass.
+# Even matching upgrade attributes lack approval and exclusion evidence.
+[ -n "${DESTDIR:-}" ] || policy_stop
+if [ "$OFFLINE_UPGRADE" = yes ]; then
+    check_policy required
+    /usr/bin/python3 -ISB - "$REPO_ROOT" "$DESTDIR" "$policy_source" <<'PY' || policy_stop
+import sys
+from pathlib import Path
+sys.path.insert(0, str(Path(sys.argv[1]) / 'tools/r3-backup'))
+from offline_policy_review import review_image
+reason = review_image(Path(sys.argv[2]), Path(sys.argv[3]).read_bytes(), operation='offline-upgrade')
+print('upgrade review:', reason, file=sys.stderr)
+PY
+    policy_stop
+fi
+/usr/bin/python3 -ISB - "$DESTDIR" "$FRESH_SKELETON" <<'PY' || policy_stop
+import os
+import stat
+import sys
+from pathlib import Path
+root = Path(sys.argv[1])
+skeleton = sys.argv[2] == 'yes'
+
+
+def verify(directory, children, device):
+    info = directory.lstat()
+    modes = (0o700,) if directory == root else (0o700, 0o750, 0o755)
+    if (not stat.S_ISDIR(info.st_mode) or info.st_uid != os.geteuid()
+            or stat.S_IMODE(info.st_mode) not in modes or info.st_dev != device
+            or directory.is_mount() or set(os.listdir(directory)) != set(children)):
+        sys.exit(2)
+    for name, subtree in children.items():
+        verify(directory / name, subtree, device)
+
+
+try:
+    if not root.is_absolute() or root == root.parent or root.parent.resolve(strict=True) != root.parent:
+        sys.exit(2)
+    try:
+        root.lstat()
+    except FileNotFoundError:
+        sys.exit(2 if skeleton else 0)
+    if root.name == '..':
+        sys.exit(2)
+    if skeleton:
+        verify(root, {'etc': {}, 'usr': {'lib': {}}}, root.parent.stat().st_dev)
+    elif root.is_symlink() or not root.is_dir() or any(root.iterdir()):
+        sys.exit(2)
+except (OSError, RuntimeError):
+    sys.exit(2)
+PY
 
 # The runtime floor, checked before anything is written. 3.11 is where
 # `tomllib` enters the standard library, and `tomllib` is the canonical reader
@@ -571,12 +632,11 @@ install -m 0644 "$HERE"/systemd/azazel-mio-referenced.service "$UNIT_DIR"
 install -m 0644 "$HERE"/systemd/azazel-mio-advised.service "$UNIT_DIR"
 install -m 0644 "$HERE"/systemd/azazel-knowledge-lited.service "$UNIT_DIR"
 # The Edge-directed decoy (ADR-0029): four governed services, off unless the
-# signed lease names them, and the two listeners only the granted decoy
+# signed lease names them, and the HTTP listener only the granted decoy
 # pulls in. Edge's enforcing configuration for it is a file for Edge to
 # read; this installer starts no Edge and asks Edge for nothing.
 install -m 0644 "$HERE"/systemd/azazel-decoy-shape.service "$UNIT_DIR"
 install -m 0644 "$HERE"/systemd/azazel-decoy.service "$UNIT_DIR"
-install -m 0644 "$HERE"/systemd/azazel-decoy-ssh.socket "$UNIT_DIR"
 install -m 0644 "$HERE"/systemd/azazel-decoy-http.socket "$UNIT_DIR"
 install -m 0644 "$HERE"/systemd/azazel-wan-suricata.service "$UNIT_DIR"
 install -m 0644 "$HERE"/systemd/azazel-decoy-evidence.service "$UNIT_DIR"

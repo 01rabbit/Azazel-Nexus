@@ -424,15 +424,22 @@ def test_the_installer_runs_and_creates_the_declared_layout(tmp_path):
         pytest.skip("installer requires the host's os-release install profile")
 
     installer_root = _copy_installer_tree_for_layout_test(tmp_path)
+    # The input tree is not part of the destination inventory.
+    destination = tmp_path.resolve() / "staging"
+    destination.mkdir(mode=0o700)
+    (destination / "etc").mkdir(mode=0o755)
+    (destination / "usr").mkdir(mode=0o755)
+    (destination / "usr/lib").mkdir(mode=0o755)
     result = subprocess.run(
         [
             "sh",
             str(installer_root / "packaging" / "install.sh"),
+            "--fresh-skeleton",
             "--without-service-manager",
             "--without-accounts",
         ],
         env={
-            "DESTDIR": str(tmp_path),
+            "DESTDIR": str(destination),
             "PATH": "/usr/sbin:/usr/bin:/bin:/sbin",
             "PYTHON": sys.executable,
         },
@@ -445,7 +452,7 @@ def test_the_installer_runs_and_creates_the_declared_layout(tmp_path):
     assert "ACCOUNT STAGE NOT EXECUTED" in result.stdout
 
     for spec in LAYOUT:
-        created = tmp_path / spec.path.lstrip("/")
+        created = destination / spec.path.lstrip("/")
         assert created.is_dir(), f"{spec.path} was not created"
         assert stat.S_IMODE(created.stat().st_mode) == spec.mode
 

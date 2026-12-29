@@ -1,5 +1,11 @@
 # ADR-0029 · An Edge-directed decoy in the product
 
+> Owner amendment, 2026-12-30 (F8, unsigned candidate): the Web-only
+> listener supersedes the SSH listener and key-generation provisions below.
+> Only HTTP 18080 is passed. Keep management SSH 22 separate, retain guards
+> on the retired port and reject evidence with a stale 12222 listener.
+> This does not authorize upgrades or hardware deployment.
+
 Status: **accepted (2026-12-12), owner decision** (all questions answered as
 recommended). Implementation: [deception](../deception.md), **implemented,
 not verified** (units, governance, decoy, table and delay, WAN Suricata,

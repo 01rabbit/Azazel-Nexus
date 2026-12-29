@@ -528,9 +528,7 @@ class ServiceProfile:
         root and none holds `CAP_SYS_ADMIN`.
 
         - `azazel-decoy.service` (`azlure`): no capability, `AF_UNIX` only,
-          `PrivateNetwork=yes`. It accepts on the two sockets systemd passes
-          (`Sockets=`) and can open nothing. It writes only its records and
-          its state leaf (the SSH host key).
+          `PrivateNetwork=yes`. Only the HTTP socket is inherited.
         - `azazel-decoy-shape.service` (`azdecoyshape`): `CAP_NET_ADMIN` only,
           bounding and ambient, `AF_UNIX AF_NETLINK`, in the host's network
           namespace (it changes the host's ruleset and the WAN qdisc). It
@@ -551,7 +549,7 @@ class ServiceProfile:
         settings = dict(self.extra)
         pins = {
             decoy.DECOY_UNIT: (decoy.DECOY_ACCOUNT, (), ("AF_UNIX",), True,
-                               (decoy.RECORDS_DIRECTORY, decoy.STATE_DIRECTORY), ""),
+                               (decoy.RECORDS_DIRECTORY,), ""),
             decoy.SHAPE_UNIT: (decoy.SHAPE_ACCOUNT, ("CAP_NET_ADMIN",),
                                ("AF_UNIX", "AF_NETLINK"), False, (), "azazel-decoy-shape"),
             decoy.SURICATA_UNIT: (decoy.SURICATA_ACCOUNT, ("CAP_NET_RAW", "CAP_NET_ADMIN"),
@@ -1294,7 +1292,7 @@ PROFILES: tuple[ServiceProfile, ...] = (
         description="Azazel-Nexus decoy (answers flows Edge redirected; records only)",
         documentation="https://github.com/01rabbit/Azazel-Nexus/blob/main/docs/deception.md",
         address_families=("AF_UNIX",),
-        read_write_paths=(decoy.RECORDS_DIRECTORY, decoy.STATE_DIRECTORY),
+        read_write_paths=(decoy.RECORDS_DIRECTORY,),
         # The UI's counts-only copy and the intake's contacts file, neither
         # with a username (ADR-0029 D6, owner decisions 2026-12-13).
         optional_read_write_paths=(decoy.UI_COPY_DIRECTORY, decoy.INTAKE_DIRECTORY),
@@ -1308,11 +1306,10 @@ PROFILES: tuple[ServiceProfile, ...] = (
                ("MemoryMax", "96M"), ("TasksMax", "16"), ("LimitNOFILE", "128"),
                ("LimitFSIZE", "16M")),
         rationale=(
-            "Answers only the two listeners systemd passes it and can open no "
+            "Answers only the HTTP listener systemd passes it and can open no "
             "socket of its own: no capability, AF_UNIX only and "
             "PrivateNetwork=yes (ADR-0029 D3). It runs no command and relays "
-            "nothing. Its SSH completes a real handshake with its own host key "
-            "and refuses every password. It records the time, port, username "
+            "nothing. It records the time, port, username "
             "and password length of each contact, never a password or a "
             "source address, and removes its records after 30 days. The "
             "UI's copy it writes holds counts only, and the intake's file "
@@ -1847,7 +1844,7 @@ OPS_UNIT_FILES: tuple[tuple[str, str], ...] = ((OPS_SOCKET, render_ops_socket())
 
 
 def render_decoy_socket(socket_unit: str) -> str:
-    """One of the decoy's two listeners, byte for byte (ADR-0029 D3).
+    """The HTTP listener, byte for byte (ADR-0029 D3).
 
     systemd, not the decoy, listens: on the redirect target, in the host's
     network namespace, and passes the listener (named `ssh` or `http`) to
@@ -1869,8 +1866,7 @@ def render_decoy_socket(socket_unit: str) -> str:
     `sysinit.target`, and the shutdown pair is kept explicitly.
     """
 
-    port, name = {decoy.SSH_SOCKET: (decoy.SSH_PORT, "ssh"),
-                  decoy.HTTP_SOCKET: (decoy.HTTP_PORT, "http")}[socket_unit]
+    port, name = {decoy.HTTP_SOCKET: (decoy.HTTP_PORT, "http")}[socket_unit]
     return "\n".join((
         *_GENERATED_HEADER,
         f"# Where Edge's redirect lands ({name}). systemd listens and passes the socket to",

@@ -103,6 +103,20 @@ def _eligible_bind(raw: str, wan_ipv4: Optional[str]) -> bool:
     return address.is_unspecified or (wan_ipv4 is not None and str(address) == wan_ipv4)
 
 
+def _web_only(tables, wan_ipv4):
+    # A stale listener is disqualifying even on loopback or another address.
+    for table in tables:
+        for row in table.splitlines()[1:]:
+            fields = row.split()
+            if len(fields) >= 4 and fields[3] == _LISTEN:
+                try:
+                    if int(fields[1].rpartition(":")[2], 16) == contract.SSH_PORT:
+                        return False
+                except ValueError:
+                    return False
+    return contract.HTTP_PORT in listening_ports(*tables, wan_ipv4=wan_ipv4)
+
+
 def listening_ports(*tables: str, wan_ipv4: Optional[str] = None) -> set[int]:
     """Non-loopback LISTEN candidates. Edge must still check the WAN binding."""
 
@@ -217,12 +231,12 @@ def observe(*, proc: Path = _PROC, wan_file: Path = Path(contract.WAN_FILE),
                 tables.append(_read(proc / "1" / "net" / name))
             except FileNotFoundError:
                 continue
-        listening = listening_ports(*tables, wan_ipv4=wan.get("ipv4"))
+        web_only = _web_only(tables, wan.get("ipv4"))
     except (OSError, KeyError):
         return Observation(False, "unreadable")
     if interface not in host:
         return Observation(False, "wan_not_in_host_namespace")
-    if not set(contract.DECOY_PORTS) <= listening:
+    if not web_only:
         return Observation(False, "decoy_ports_not_listening")
     sample = Observation(True, "holds", wan)
     sample.processes = tuple(pids)
@@ -351,8 +365,7 @@ def _wait_for_refresh(sleep, stopping, *, published, proc=_PROC, out=None,
                 except FileNotFoundError:
                     continue
             if (witness is not None
-                    and set(contract.DECOY_PORTS) <= listening_ports(
-                        *tables, wan_ipv4=witness.wan.get("ipv4"))
+                    and _web_only(tables, witness.wan.get("ipv4"))
                     and _still_separated(witness, proc, wan_file)):
                 continue
         except (OSError, ValueError, RecursionError, KeyError, TypeError):

@@ -159,7 +159,7 @@ def nft_ruleset(interface: str) -> str:
 
     if not _INTERFACE.fullmatch(interface):
         raise ShapeRefused("interface_name_refused")
-    ports = ", ".join(str(port) for port in contract.DECOY_PORTS)
+    ports = ", ".join(str(port) for port in contract.GUARDED_PORTS)
     table = f"{contract.NFT_FAMILY} {contract.NFT_TABLE}"
     rate = contract.CONTACT_POLICE_BYTES_PER_SECOND // 1024
     return "\n".join((

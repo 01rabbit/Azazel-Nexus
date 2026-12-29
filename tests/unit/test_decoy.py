@@ -118,10 +118,9 @@ def test_each_part_holds_exactly_its_named_privilege(unit, account, bounding, fa
 
 def test_the_decoy_answers_only_the_sockets_systemd_passes_it():
     settings = _settings((UNIT_DIR / contract.DECOY_UNIT).read_text(encoding="utf-8"))
-    assert settings["Sockets"] == ["azazel-decoy-ssh.socket azazel-decoy-http.socket"]
+    assert settings["Sockets"] == ["azazel-decoy-http.socket"]
     assert set(contract.DECOY_SOCKETS) | {contract.SHAPE_UNIT} <= set(settings["Requires"])
-    for unit, port, name in ((contract.SSH_SOCKET, 12222, "ssh"),
-                             (contract.HTTP_SOCKET, 18080, "http")):
+    for unit, port, name in ((contract.HTTP_SOCKET, 18080, "http"),):
         socket_settings = _settings((UNIT_DIR / unit).read_text(encoding="utf-8"))
         assert socket_settings["ListenStream"] == [str(port)]
         assert socket_settings["FileDescriptorName"] == [name]
@@ -350,179 +349,39 @@ def test_the_username_is_escaped_and_bounded(tmp_path):
     assert username.startswith("\\x0a\\x1b") and len(username) <= decoy.USERNAME_MAX
 
 
-def _ssh_decoy(tmp_path, client, *, connection_seconds=5.0):
-    """Serve the SSH listener on loopback, run `client(port)` on a thread, return the records."""
-
-    import threading
-    records_dir = tmp_path / "records"
-    state = tmp_path / "state"
-    records_dir.mkdir()
-    state.mkdir(mode=0o700)
-    host_key = decoy.load_host_key(state)
-    instance = decoy.Decoy(decoy.Recorder(records_dir), host_key,
-                           connection_seconds=connection_seconds)
-    listener = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-    listener.bind(("127.0.0.1", 0))
-    listener.listen(8)
-    port = listener.getsockname()[1]
-    outcome = {}
-
-    async def go():
-        stop = asyncio.Event()
-        server = asyncio.ensure_future(instance.serve([(listener, "ssh")], stop))
-
-        def run():
-            try:
-                outcome["value"] = client(port)
-            except BaseException as exc:  # surfaced below
-                outcome["error"] = exc
-        thread = threading.Thread(target=run)
-        thread.start()
-        while thread.is_alive():
-            await asyncio.sleep(0.05)
-        for _ in range(200):
-            if list(records_dir.glob("*.jsonl")):
-                break
-            await asyncio.sleep(0.05)
-        stop.set()
-        await server
-
-    asyncio.run(go())
-    listener.close()
-    if "error" in outcome:
-        raise outcome["error"]
-    lines = []
-    for path in sorted(records_dir.glob("*.jsonl")):
-        lines += [json.loads(line) for line in path.read_text().splitlines()]
-    raw = b"".join(path.read_bytes() for path in records_dir.glob("*.jsonl"))
-    return outcome.get("value"), lines, raw, host_key
-
-
-def test_ssh_completes_a_real_handshake_and_refuses_every_password(tmp_path):
-    import paramiko
-
-    def client(port):
-        transport = paramiko.Transport(("127.0.0.1", port))
-        try:
-            transport.start_client(timeout=5)
-            seen = (transport.remote_version, transport.get_remote_server_key().asbytes())
-            refused = []
-            # Like OpenSSH, one connection keeps one username; a scanner
-            # trying another opens another connection.
-            for user, password in (("root", "hunter2secret"), ("root", "pässwörd")):
-                try:
-                    transport.auth_password(user, password)
-                except paramiko.AuthenticationException:
-                    refused.append(user)
-            assert not transport.is_authenticated()
-            return seen, refused
-        finally:
-            transport.close()
-
-    value, records, raw, host_key = _ssh_decoy(tmp_path, client)
-    (banner, server_key), refused = value
-    assert banner == decoy.SSH_BANNER == "SSH-2.0-OpenSSH_10.0p2 Debian-7"
-    assert server_key == host_key.asbytes()
-    assert refused == ["root", "root"]
-    assert len(records) == 1
-    record = records[0]
-    assert record["service"] == "ssh" and record["outcome"] == "login_refused"
-    assert record["attempts"] == [{"username": "root", "password_len": 13},
-                                  {"username": "root", "password_len": len("pässwörd".encode())}]
-    assert record["username"] == "root" and record["password_len"] == 10
-    assert b"hunter2secret" not in raw and "pässwörd".encode() not in raw
-    assert b"127.0.0.1" not in raw
-
-
-def test_an_ssh_client_that_never_speaks_ssh_is_recorded_without_credentials(tmp_path):
-    def client(port):
-        with socket.create_connection(("127.0.0.1", port), timeout=5) as conn:
-            banner = conn.recv(256)
-            conn.sendall(b"GET / HTTP/1.0\r\n\r\n")
-            try:
-                conn.recv(256)
-            except OSError:
-                pass
-            return banner
-
-    banner, records, raw, _ = _ssh_decoy(tmp_path, client)
-    assert banner.startswith(decoy.SSH_BANNER.encode() + b"\r\n")
-    assert records[0]["outcome"] in ("handshake_failed", "handshake_dropped", "closed")
-    assert records[0]["username"] is None and records[0]["password_len"] is None
-    assert "attempts" not in records[0]
-
-
-def test_the_ssh_refuser_opens_no_channel_and_keeps_no_password():
-    import paramiko
-    attempts = []
-    refuser = decoy._Refuser(attempts)
-    assert refuser.get_allowed_auths("root") == "password"
-    assert refuser.check_auth_none("root") == paramiko.AUTH_FAILED
-    assert refuser.check_auth_publickey("root", None) == paramiko.AUTH_FAILED
-    for _ in range(decoy.SSH_MAX_TRIES + 3):
-        assert refuser.check_auth_password("ro\not", b"\xff\xfe") == paramiko.AUTH_FAILED
-    assert attempts[0] == {"username": "ro\\x0aot", "password_len": 2}
-    assert len(attempts) == decoy.SSH_MAX_TRIES
-    for kind in ("session", "direct-tcpip", "x11", "forwarded-tcpip"):
-        assert refuser.check_channel_request(kind, 1) == (
-            paramiko.OPEN_FAILED_ADMINISTRATIVELY_PROHIBITED)
-    assert not hasattr(refuser, "password")
-
-
-def test_the_host_key_is_made_once_and_kept_private(tmp_path):
-    state = tmp_path / "state"
-    state.mkdir(mode=0o700)
-    first = decoy.load_host_key(state)
-    path = state / contract.HOST_KEY_NAME
-    assert path.stat().st_mode & 0o777 == 0o600
-    assert not (state / (contract.HOST_KEY_NAME + ".new")).exists()
-    assert decoy.load_host_key(state).asbytes() == first.asbytes()
-    assert first.get_name() == "ecdsa-sha2-nistp256"
-
-
-def test_a_host_key_others_can_read_is_refused(tmp_path):
-    state = tmp_path / "state"
-    state.mkdir(mode=0o700)
-    decoy.load_host_key(state)
-    (state / contract.HOST_KEY_NAME).chmod(0o640)
+def test_ssh_and_dual_activation_refused():
     with pytest.raises(ValueError):
-        decoy.load_host_key(state)
+        asyncio.run(decoy.Decoy(None).serve([(None, "ssh")], None))
+    with pytest.raises(ValueError):
+        decoy.inherited_listeners({"LISTEN_PID": "1", "LISTEN_FDS": "2",
+                                   "LISTEN_FDNAMES": "ssh:http"}, pid=1)
 
 
-def test_a_host_key_symlink_is_refused(tmp_path):
-    state = tmp_path / "state"
-    state.mkdir(mode=0o700)
-    elsewhere = tmp_path / "elsewhere"
-    elsewhere.mkdir(mode=0o700)
-    decoy.load_host_key(elsewhere)
-    (state / contract.HOST_KEY_NAME).symlink_to(elsewhere / contract.HOST_KEY_NAME)
-    with pytest.raises(OSError):
-        decoy.load_host_key(state)
+@pytest.mark.parametrize("port, listening", [(18080, 1), (12222, 1), (22, 1), (18080, 0)])
+def test_http_activation_validates_inherited_socket(monkeypatch, port, listening):
+    class Descriptor:
+        family = socket.AF_INET
+        closed = False
 
+        def getsockname(self):
+            return ("0.0.0.0", port)
 
-def test_ssh_over_its_concurrency_is_answered_with_nothing(tmp_path):
-    instance = decoy.Decoy(decoy.Recorder(tmp_path), object())
-    instance.ssh_active = decoy.SSH_MAX_CONCURRENT
-    left, right = socket.socketpair()
+        def getsockopt(self, level, option):
+            assert (level, option) == (socket.SOL_SOCKET, socket.SO_ACCEPTCONN)
+            return listening
 
-    async def go():
-        await instance.handle_ssh(left, ("198.51.100.7", 40000))
+        def close(self):
+            self.closed = True
 
-    asyncio.run(go())
-    right.settimeout(1)
-    assert right.recv(64) == b""
-    right.close()
-    record = json.loads(next(tmp_path.glob("*.jsonl")).read_text())
-    assert record["outcome"] == "rate_limited"
-    assert decoy.SSH_MAX_CONCURRENT + 1 < 16  # TasksMax
-
-
-def test_paramiko_never_logs_to_the_journal():
-    import logging
-    decoy._quiet_paramiko()
-    log = logging.getLogger("paramiko")
-    assert log.propagate is False
-    assert any(isinstance(h, logging.NullHandler) for h in log.handlers)
+    sock = Descriptor()
+    monkeypatch.setattr(socket, "socket", lambda fileno: sock)
+    env = {"LISTEN_PID": "1", "LISTEN_FDS": "1", "LISTEN_FDNAMES": "http"}
+    if port == 18080 and listening:
+        assert decoy.inherited_listeners(env, pid=1) == [(sock, "http")]
+    else:
+        with pytest.raises(ValueError):
+            decoy.inherited_listeners(env, pid=1)
+        assert sock.closed
 
 
 def test_an_oversized_request_is_cut(tmp_path):
@@ -576,7 +435,7 @@ def test_the_recorder_prunes_at_each_new_day(tmp_path):
     {"LISTEN_PID": "SELF", "LISTEN_FDS": "1", "LISTEN_FDNAMES": "ssh"},
     {"LISTEN_PID": "SELF", "LISTEN_FDS": "2", "LISTEN_FDNAMES": "ssh:telnet"},
 ], ids=["none", "other-pid", "one", "unknown-name"])
-def test_the_decoy_refuses_any_but_its_two_listeners(environ):
+def test_the_decoy_refuses_any_but_its_http_listener(environ):
     environ = {k: (str(os.getpid()) if v == "SELF" else v) for k, v in environ.items()}
     with pytest.raises(ValueError):
         decoy.inherited_listeners(environ)
@@ -679,7 +538,7 @@ def test_setup_then_teardown_of_exactly_what_was_set_up(tmp_path):
     assert host.calls[-2][1] == "delete table inet azazel_decoy\n"
     assert argvs[-1] == (decoy_shape.TC, "qdisc", "del", "dev", "wan0", "root")
     wan = json.loads((tmp_path / "rt" / "wan.json").read_text())
-    assert wan == {"interface": "wan0", "ipv4": "192.0.2.10", "decoy_ports": [12222, 18080]}
+    assert wan == {"interface": "wan0", "ipv4": "192.0.2.10", "decoy_ports": [18080]}
 
 
 def test_a_root_qdisc_someone_configured_is_refused_and_left_alone(tmp_path):
@@ -771,7 +630,7 @@ TCP6 = ("  sl  local_address rem_address   st\n"
 BOOT = "0f1e2d3c-4b5a-6978-8796-a5b4c3d2e1f0"
 
 
-def _proc(tmp_path, *, decoy_dev=NET_DEV, tcp=TCP, tcp6=TCP6, decoy_uid=990, running=True):
+def _proc(tmp_path, *, decoy_dev=NET_DEV, tcp=TCP.replace("2FBE", "46A0"), tcp6="", decoy_uid=990, running=True):
     proc = tmp_path / "proc"
     (proc / "1" / "net").mkdir(parents=True)
     (proc / "1" / "status").write_text("Name:\tsystemd\nUid:\t0\t0\t0\t0\n")
@@ -795,7 +654,7 @@ def test_evidence_is_written_only_when_separation_and_listeners_hold(tmp_path):
     assert reason == "holds"
     record = json.loads(out.read_text())
     assert record["schema"] == "azazel-edge/decoy-separation/v1"
-    assert record["boot_id"] == BOOT and record["decoy_ports"] == [12222, 18080]
+    assert record["boot_id"] == BOOT and record["decoy_ports"] == [18080]
     assert record["separation"] == "network_namespace"
     assert oct(out.stat().st_mode & 0o777) == "0o644"
 
@@ -803,7 +662,7 @@ def test_evidence_is_written_only_when_separation_and_listeners_hold(tmp_path):
 @pytest.mark.parametrize("change, reason", [
     ({"decoy_dev": HOST_DEV}, "decoy_not_separated"),
     ({"running": False}, "decoy_not_running"),
-    ({"tcp": TCP.replace(" 0A ", " 01 ")}, "decoy_ports_not_listening"),
+    ({"tcp": TCP.replace("2FBE", "46A0").replace(" 0A ", " 01 ")}, "decoy_ports_not_listening"),
     ({"decoy_uid": 991}, "decoy_not_running"),
 ], ids=["shares-host-network", "not-running", "port-closed", "other-account"])
 def test_evidence_is_withdrawn_when_anything_fails(tmp_path, change, reason):
@@ -975,7 +834,7 @@ def test_the_packaged_redirect_policy_is_the_owners_choice():
     assert redirect["high_risk_unsupported_port_action"] == "notify"
     assert "scan_burst_action" not in redirect
     assert contract.SSH_PORT not in redirect["prepared_ports"].values()
-    assert set(contract.DECOY_PORTS) == {12222, 18080}
+    assert contract.DECOY_PORTS == (18080,)
     assert redirect["decoy_separation_evidence_path"] == contract.EVIDENCE_FILE
     assert redirect["decoy_evidence_max_age_sec"] == 600
 

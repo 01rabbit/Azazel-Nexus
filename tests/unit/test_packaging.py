@@ -50,7 +50,7 @@ GATEWAY_DEPENDENCIES = (
 )
 #: The decoy's two listeners (ADR-0029): pulled in only by the granted
 #: decoy, no [Install] section, never masked, enabled or preset.
-DECOY_SOCKETS = ("azazel-decoy-ssh.socket", "azazel-decoy-http.socket")
+DECOY_SOCKETS = ("azazel-decoy-http.socket",)
 ALL_UNITS = GOVERNED + (
     ACTIVATION_CONTROLLER_UNIT, PROBE_PREFLIGHT, OBSERVATION_WATCH, *GATEWAY_DEPENDENCIES,
 )

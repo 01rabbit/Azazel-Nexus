@@ -6,7 +6,7 @@ answer a redirect Edge has already made, and nothing that asks for one:
 | Part | Unit | Account | Privilege |
 | --- | --- | --- | --- |
 | reply mark, policing and delay | `azazel-decoy-shape.service` | `azdecoyshape` | `CAP_NET_ADMIN` |
-| decoy | `azazel-decoy.service` + two sockets | `azlure` | none, `PrivateNetwork=yes` |
+| decoy | `azazel-decoy.service` + one HTTP socket | `azlure` | none, `PrivateNetwork=yes` |
 | WAN Suricata | `azazel-wan-suricata.service` | `azwanids` | `CAP_NET_RAW`, `CAP_NET_ADMIN` |
 | separation evidence | `azazel-decoy-evidence.service` | `azdecoyproof` | none |
 
@@ -26,7 +26,7 @@ import json
 
 __all__ = [
     "DECOY_UNIT", "SHAPE_UNIT", "SURICATA_UNIT", "EVIDENCE_UNIT",
-    "SSH_SOCKET", "HTTP_SOCKET", "DECOY_UNITS", "DECOY_SOCKETS",
+    "HTTP_SOCKET", "DECOY_UNITS", "DECOY_SOCKETS",
     "DECOY_ACCOUNT", "SHAPE_ACCOUNT", "SURICATA_ACCOUNT", "EVIDENCE_ACCOUNT",
     "DECOY_ACCOUNTS", "SSH_PORT", "HTTP_PORT", "DECOY_PORTS",
     "REDIRECT_PORTS", "NFT_FAMILY", "NFT_TABLE", "NFT_TABLE_COMMENT",
@@ -46,9 +46,8 @@ EVIDENCE_UNIT = "azazel-decoy-evidence.service"
 DECOY_UNITS = (SHAPE_UNIT, DECOY_UNIT, SURICATA_UNIT, EVIDENCE_UNIT)
 
 #: systemd, not the decoy, listens on the redirect targets (D3).
-SSH_SOCKET = "azazel-decoy-ssh.socket"
 HTTP_SOCKET = "azazel-decoy-http.socket"
-DECOY_SOCKETS = (SSH_SOCKET, HTTP_SOCKET)
+DECOY_SOCKETS = (HTTP_SOCKET,)
 
 DECOY_ACCOUNT = "azlure"
 SHAPE_ACCOUNT = "azdecoyshape"
@@ -74,11 +73,11 @@ RETIRED_DECOY_NAMES = frozenset({
     "azazel-decoy-verify.service",
 })
 
-#: Alpha #653 holds SSH diversion. Retain both listeners in the isolation
-#: inventory and direct-access guard until a separate lifecycle review.
+#: F8: keep the retired port guarded, never provision its listener.
 SSH_PORT = 12222
 HTTP_PORT = 18080
-DECOY_PORTS = (SSH_PORT, HTTP_PORT)
+DECOY_PORTS = (HTTP_PORT,)
+GUARDED_PORTS = (SSH_PORT, HTTP_PORT)
 REDIRECT_PORTS = {80: HTTP_PORT, 8080: HTTP_PORT}
 
 #: The decoy's own table. The removed design used the same name; the residue
@@ -114,8 +113,7 @@ UI_COPY_DIRECTORY = "/var/lib/azazel/run/ui-read/decoy-records"
 INTAKE_DIRECTORY = "/var/lib/azazel/run/decoy-handoff"
 INTAKE_GROUP = "azlure-intake"
 
-#: The decoy's own state: the SSH host key it generates on first start
-#: (owner decision 2026-12-12). `azlure` only, 0700; the key file is 0600.
+#: Reserved legacy state; the Web-only service does not generate a key.
 STATE_DIRECTORY = "/var/lib/azazel/decoy-state"
 HOST_KEY_NAME = "ssh_host_ecdsa_key"
 
