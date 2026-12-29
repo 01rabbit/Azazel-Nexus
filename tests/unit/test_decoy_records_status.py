@@ -132,7 +132,10 @@ def test_the_path_matches_the_decoy_contract():
     decoy = pytest.importorskip("azazel_nexus_runtime.decoy")
     assert decoy_records.RECORD_SCHEMA == decoy.RECORD_SCHEMA
     assert decoy_records.SEGMENT_LIMIT == decoy.SEGMENT_LIMIT
-    assert tuple(decoy_records.SERVICES) == tuple(decoy.SERVICES)
+    # Historical records remain readable; only HTTP may be activated now.
+    assert tuple(decoy_records.SERVICES) == ("ssh", "http")
+    assert tuple(decoy.SERVICES) == ("http",)
+    assert set(decoy.SERVICES) <= set(decoy_records.SERVICES)
     assert decoy_records.UI_COPY_LEAF == contract.UI_COPY_DIRECTORY
 
 

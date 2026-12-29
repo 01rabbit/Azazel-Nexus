@@ -55,7 +55,7 @@ case "$(cat /proc/cmdline)" in
     systemctl is-active azazel-os-hold.service
     nft list table inet azazel_management_boundary >/dev/null
     echo OS-GUARD-PASS-normal ;;
-  *guardtest=broken*)
+  *guardtest=broken*|*guardtest=tampered*)
     systemctl is-failed azazel-os-hold.service
     test ! -e /run/verified-hold
     test "$probe" = 0
@@ -68,8 +68,15 @@ case "$(cat /proc/cmdline)" in
     if grep -q ':20FB ' /proc/net/tcp; then exit 1; fi
     set +x
     journalctl -b -u azazel-os-hold.service --no-pager -o cat >/run/hold.log
-    grep -E '^WG-B1 phase=install error=CalledProcessError ' /run/hold.log
-    grep -F 'Error: syntax error' /run/hold.log
-    echo OS-GUARD-PASS-broken ;;
+    case "$(cat /proc/cmdline)" in
+      *guardtest=broken*)
+        grep -E '^WG-B1 phase=install error=CalledProcessError ' /run/hold.log
+        grep -F 'Error: syntax error' /run/hold.log
+        echo OS-GUARD-PASS-broken ;;
+      *guardtest=tampered*)
+        grep -E '^WG-B1 phase=install error=ValueError ' /run/hold.log
+        grep -F 'ValueError: unexpected guard source' /run/hold.log
+        echo OS-GUARD-PASS-tampered ;;
+    esac ;;
   *) exit 1 ;;
 esac

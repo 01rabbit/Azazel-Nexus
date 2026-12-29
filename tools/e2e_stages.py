@@ -30,7 +30,7 @@ ACTOR = "e2e@harness"
 #: simply cannot be done there.
 def run_all(harness: Harness) -> None:
     harness.stage("install files", lambda: _install_files(harness))
-    harness.stage("install accounts", lambda: _install_accounts(harness))
+    harness.stage("install accounts", lambda: _install_accounts(harness), requires=("install files",))
     harness.stage("units masked and disabled", lambda: _masked(harness))
     harness.stage(
         "inventory",
@@ -77,17 +77,18 @@ def run_all(harness: Harness) -> None:
 def _install_files(harness: Harness) -> str:
     """Run the real installer against a prefix. Not a reimplementation of it.
 
-    Without the account half, which needs root: the modes are applied and the
-    ownership is not, and the installer says so.
+    Run once: a second call on a populated prefix is an unauthorized upgrade.
+    On root runs verify the resulting accounts in the following stage.
     """
 
     _setup_snapshot(harness, "before-install")
+    accounts = os.geteuid() == 0
     result = subprocess.run(
         [
             "sh",
             str(ROOT / "packaging" / "install.sh"),
             "--without-service-manager",
-            "--without-accounts",
+            *([] if accounts else ["--without-accounts"]),
         ],
         env={**harness.env, "DESTDIR": str(harness.root), "PYTHON": sys.executable},
         capture_output=True,
@@ -97,12 +98,10 @@ def _install_files(harness: Harness) -> str:
         raise RuntimeError(
             f"install.sh exited {result.returncode}: {result.stderr.strip()[:400]}"
         )
-    for marker in ("SERVICE-MANAGER STAGE NOT EXECUTED", "ACCOUNT STAGE NOT EXECUTED"):
-        if marker not in result.stdout:
-            raise RuntimeError(
-                f"install.sh completed without printing {marker!r}; a silent "
-                "skip is what this harness exists to refuse"
-            )
+    if "SERVICE-MANAGER STAGE NOT EXECUTED" not in result.stdout:
+        raise RuntimeError("installer did not report skipping the service manager")
+    if ("ACCOUNT STAGE NOT EXECUTED" in result.stdout) == accounts:
+        raise RuntimeError("installer account stage did not match requested mode")
 
     from azazel_nexus.layout import LAYOUT
 
@@ -121,10 +120,8 @@ def _install_files(harness: Harness) -> str:
     if wrong:
         raise RuntimeError(f"{wrong} were created with the wrong mode")
     _setup_snapshot(harness, "after-install")
-    return (
-        f"{len(LAYOUT)} directories at their declared modes; executables in "
-        "place. Ownership was not applied -- that is the account stage"
-    )
+    ownership = "accounts requested" if accounts else "ownership not applied"
+    return f"{len(LAYOUT)} directories at their declared modes; executables in place; {ownership}"
 
 
 def _install_accounts(harness: Harness) -> str:
@@ -135,16 +132,6 @@ def _install_accounts(harness: Harness) -> str:
             f"this process runs as uid {os.geteuid()} and creating a system "
             "account needs root, so no account exists and nothing established "
             "that the daemons could run as one"
-        )
-    result = subprocess.run(
-        ["sh", str(ROOT / "packaging" / "install.sh"), "--without-service-manager"],
-        env={**harness.env, "DESTDIR": str(harness.root), "PYTHON": sys.executable},
-        capture_output=True,
-        text=True,
-    )
-    if result.returncode != 0:
-        raise RuntimeError(
-            f"install.sh exited {result.returncode}: {result.stderr.strip()[:400]}"
         )
 
     import grp

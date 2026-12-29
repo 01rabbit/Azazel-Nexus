@@ -129,7 +129,26 @@ fi
 # N29 unsigned rehearsal only. An absent policy is NOT evidence of a fresh
 # installation. Only an empty/new prefix or explicit, verified directory skeleton may pass.
 # Even matching upgrade attributes lack approval and exclusion evidence.
-[ -n "${DESTDIR:-}" ] || policy_stop
+refuse_retired() {
+    echo "refusing to install: this host still has a retired component installed" >&2
+    echo "by an older build (Deception Lite, ADR-0012; Knowledge Context, ADR-0013;" >&2
+    echo "remote inference, ADR-0014; local model path, ADR-0016):" >&2
+    printf '  %s\n' $RETIRED >&2
+    echo "Retire it first (docs/operations.md, \"Retiring a pre-first-light" >&2
+    echo "Deception Lite install\", \"Retiring a pre-first-light Knowledge" >&2
+    echo "Context install\", \"Retiring a pre-first-light remote inference" >&2
+    echo "install\" and \"Retiring a pre-first-light local model path" >&2
+    echo "install\"). Nothing was changed." >&2
+    exit 1
+}
+refuse_existing() {
+    # Diagnostic only. No result, including a clean scan, permits a write.
+    if ! RETIRED=$(/usr/bin/python3 -ISB "$REPO_ROOT/tools/retired_residue_live.py" "$1"); then
+        [ -z "$RETIRED" ] || refuse_retired
+    fi
+    policy_stop
+}
+[ -n "${DESTDIR:-}" ] || refuse_existing /
 if [ "$OFFLINE_UPGRADE" = yes ]; then
     check_policy required
     /usr/bin/python3 -ISB - "$REPO_ROOT" "$DESTDIR" "$policy_source" <<'PY' || policy_stop
@@ -142,7 +161,10 @@ print('upgrade review:', reason, file=sys.stderr)
 PY
     policy_stop
 fi
-/usr/bin/python3 -ISB - "$DESTDIR" "$FRESH_SKELETON" <<'PY' || policy_stop
+# A populated staging root is never admitted. Preserve the more specific
+# read-only diagnostic for retired components before returning the refusal.
+entry_status=0
+/usr/bin/python3 -ISB - "$DESTDIR" "$FRESH_SKELETON" <<'PY' || entry_status=$?
 import os
 import stat
 import sys
@@ -173,11 +195,15 @@ try:
         sys.exit(2)
     if skeleton:
         verify(root, {'etc': {}, 'usr': {'lib': {}}}, root.parent.stat().st_dev)
-    elif root.is_symlink() or not root.is_dir() or any(root.iterdir()):
+    elif root.is_symlink() or not root.is_dir():
         sys.exit(2)
+    elif any(root.iterdir()):
+        sys.exit(10)
 except (OSError, RuntimeError):
     sys.exit(2)
 PY
+[ "$entry_status" != 10 ] || refuse_existing "$DESTDIR"
+[ "$entry_status" = 0 ] || policy_stop
 
 # The runtime floor, checked before anything is written. 3.11 is where
 # `tomllib` enters the standard library, and `tomllib` is the canonical reader
@@ -312,16 +338,7 @@ if [ -z "${DESTDIR:-}" ] && [ "$WITH_SERVICE_MANAGER" = yes ]; then
     RETIRED_LIVE=--live
 fi
 if ! RETIRED=$(python_fixed -IS "$REPO_ROOT/tools/retired_residue_live.py" $RETIRED_LIVE "$RETIRED_ROOT"); then
-    echo "refusing to install: this host still has a retired component installed" >&2
-    echo "by an older build (Deception Lite, ADR-0012; Knowledge Context, ADR-0013;" >&2
-    echo "remote inference, ADR-0014; local model path, ADR-0016):" >&2
-    printf '  %s\n' $RETIRED >&2
-    echo "Retire it first (docs/operations.md, \"Retiring a pre-first-light" >&2
-    echo "Deception Lite install\", \"Retiring a pre-first-light Knowledge" >&2
-    echo "Context install\", \"Retiring a pre-first-light remote inference" >&2
-    echo "install\" and \"Retiring a pre-first-light local model path" >&2
-    echo "install\"). Nothing was changed." >&2
-    exit 1
+    refuse_retired
 fi
 
 # The commissioning mount must wait for the TPM unlock (ADR-0025): its

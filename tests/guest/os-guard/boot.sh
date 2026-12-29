@@ -61,8 +61,21 @@ forward=
 case "$PROFILE" in
   combined|serial|delayed) forward=systemd.journald.forward_to_console=1 ;;
 esac
-for mode in normal broken; do
+for mode in normal broken tampered; do
   if [[ $mode == broken ]]; then
+    # Keep the templates pinned. Inject only after verification, at nft's stdin.
+    sudo mv "$root/usr/sbin/nft" "$root/usr/sbin/nft.before-fault"
+    sudo tee "$root/usr/sbin/nft" >/dev/null <<'EOF'
+#!/bin/sh
+if [ "$1" = -f ] && [ "$2" = - ]; then
+  { cat; echo 'invalid syntax for fault injection'; } | /usr/sbin/nft.before-fault "$@"
+  exit $?
+fi
+exec /usr/sbin/nft.before-fault "$@"
+EOF
+    sudo chmod 0755 "$root/usr/sbin/nft"
+  elif [[ $mode == tampered ]]; then
+    sudo mv "$root/usr/sbin/nft.before-fault" "$root/usr/sbin/nft"
     echo 'invalid syntax for fault injection' | sudo tee "$root/etc/azazel-os-guard/hold.nft"
   fi
   sudo mkfs.ext4 -q -F -d "$root" "$work/$mode.img" 3G

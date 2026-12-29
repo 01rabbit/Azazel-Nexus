@@ -25,6 +25,7 @@ import asyncio
 import base64
 import collections
 import errno
+import ipaddress
 import json
 import os
 import re
@@ -372,8 +373,12 @@ def inherited_listeners(environ=os.environ, pid: Optional[int] = None) -> list:
         raise ValueError("expected only HTTP")
     sock = socket.socket(fileno=LISTEN_FDS_START)
     try:
-        if (sock.family not in (socket.AF_INET, socket.AF_INET6)
-                or sock.getsockname()[1] != contract.HTTP_PORT
+        address = sock.getsockname()
+        if (not isinstance(address, tuple) or len(address) not in (2, 4)
+                or not isinstance(address[0], str)
+                or ipaddress.ip_address(address[0]).version != (4 if len(address) == 2 else 6)
+                or address[1] != contract.HTTP_PORT
+                or sock.type != socket.SOCK_STREAM
                 or not sock.getsockopt(socket.SOL_SOCKET, socket.SO_ACCEPTCONN)):
             raise ValueError("wrong HTTP listener")
     except (OSError, ValueError):

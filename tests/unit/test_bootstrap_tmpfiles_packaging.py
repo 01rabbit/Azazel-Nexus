@@ -167,11 +167,18 @@ def test_staged_install_stops_when_the_legacy_copy_purge_refuses(tmp_path):
     installer_root = _copy_installer_tree(tmp_path)
     destdir = tmp_path / "stage"
     profile = destdir / "etc/azazel/mio-profile"
-    profile.mkdir(parents=True, mode=0o700)
     outside = tmp_path / "outside.json"
     outside.write_bytes(b'{"board_serial":"SYNTHETIC-SERIAL-0000"}')
-    (profile / "commissioning-proposal.json").symlink_to(outside)
-    (profile / "commissioning-proposal.expected.json").write_bytes(b"synthetic")
+    # A pre-populated destination is refused earlier. Exercise the purge
+    # itself by introducing residue at the wrapper-staging boundary.
+    stager = installer_root / "tools/stage_runtime_entrypoints.py"
+    with stager.open("a", encoding="utf-8") as stream:
+        stream.write(
+            "\nprofile = Path(os.environ['DESTDIR']) / 'etc/azazel/mio-profile'\n"
+            "profile.mkdir(parents=True, mode=0o700)\n"
+            f"(profile / 'commissioning-proposal.json').symlink_to({str(outside)!r})\n"
+            "(profile / 'commissioning-proposal.expected.json').write_bytes(b'synthetic')\n"
+        )
     fake_bin = tmp_path / "bin"
     fake_bin.mkdir()
     fake_tmpfiles = fake_bin / "systemd-tmpfiles"
@@ -245,9 +252,14 @@ def test_an_unknown_commit_removes_an_older_stamp(tmp_path):
         pytest.skip("installer requires the host's os-release install profile")
     installer_root = _copy_installer_tree(tmp_path)
     assert (installer_root / "packaging" / "build-commit").read_text().startswith("$Format")
-    stale = tmp_path / "stage/usr/share/azazel/build-commit"
-    stale.parent.mkdir(parents=True)
-    stale.write_text("a" * 40 + "\n")
+    # Simulate a stale stamp produced during staging, not a second install.
+    stager = installer_root / "tools/stage_runtime_entrypoints.py"
+    with stager.open("a", encoding="utf-8") as stream:
+        stream.write(
+            "\nstale = Path(os.environ['DESTDIR']) / 'usr/share/azazel/build-commit'\n"
+            "stale.parent.mkdir(parents=True)\n"
+            "stale.write_text('a' * 40 + '\\n')\n"
+        )
 
     stamp, result = _staged_install(tmp_path, installer_root)
 
@@ -263,7 +275,9 @@ def test_the_override_wins_and_a_malformed_value_is_refused(tmp_path):
     stamp, _ = _staged_install(tmp_path, installer_root, AZAZEL_BUILD_COMMIT="b" * 64)
     assert stamp.read_text() == "b" * 64 + "\n"
 
-    stamp, result = _staged_install(tmp_path, installer_root, AZAZEL_BUILD_COMMIT="B" * 40)
+    second = tmp_path / "malformed"
+    second.mkdir()
+    stamp, result = _staged_install(second, installer_root, AZAZEL_BUILD_COMMIT="B" * 40)
     assert not stamp.exists()
     assert "build commit unknown" in result.stderr
 

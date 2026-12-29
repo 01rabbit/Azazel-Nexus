@@ -79,6 +79,16 @@ class Startup(TestCase):
         patch.start()
         self.addCleanup(patch.stop)
 
+    def test_bad_template_never_reaches_nft(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "static.nft").write_bytes((HERE / "static.nft").read_bytes())
+            (root / "hold.nft").write_bytes(b"invalid syntax for fault injection\n")
+            with mock.patch.object(watch, "ROOT", root), mock.patch.object(watch, "nft") as nft:
+                with self.assertRaisesRegex(ValueError, "unexpected guard source"):
+                    watch.install({"inside": "protected"})
+                nft.assert_not_called()
+
     def test_dynamic_asymmetry(self):
         bad = RULES.replace(b'chain local_tcp {', b'chain local_tcp {\n\t\tinvalid', 1)
         with mock.patch.object(watch,'nft',return_value=bad), self.assertRaisesRegex(ValueError,'asymmetric'):

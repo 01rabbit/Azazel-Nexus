@@ -360,7 +360,7 @@ def test_ssh_and_dual_activation_refused():
 @pytest.mark.parametrize("port, listening", [(18080, 1), (12222, 1), (22, 1), (18080, 0)])
 def test_http_activation_validates_inherited_socket(monkeypatch, port, listening):
     class Descriptor:
-        family = socket.AF_INET
+        type = socket.SOCK_STREAM
         closed = False
 
         def getsockname(self):

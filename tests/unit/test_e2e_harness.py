@@ -409,6 +409,46 @@ def test_the_without_accounts_mode_says_that_ownership_was_not_applied():
     assert "ownership the layout declares is not" in INSTALLER
 
 
+@pytest.mark.parametrize("uid", [0, 1000])
+def test_install_uses_one_fresh_destination(short_root, monkeypatch, uid):
+    from types import SimpleNamespace
+    from tools import e2e_stages as stages
+    from azazel_nexus import layout
+
+    entries = (SimpleNamespace(path="/etc/azazel", mode=0o750),)
+    monkeypatch.setattr(layout, "LAYOUT", entries)
+    harness = Harness(short_root)
+    calls = []
+
+    def install(args, **kwargs):
+        assert not calls, "second install on a populated destination"
+        calls.append(args)
+        assert kwargs["env"]["DESTDIR"] == str(short_root)
+        for spec in entries:
+            dest = short_root / spec.path.lstrip("/")
+            dest.mkdir(parents=True, exist_ok=True)
+            dest.chmod(spec.mode)
+        skipped = "ACCOUNT STAGE NOT EXECUTED" if "--without-accounts" in args else ""
+        return SimpleNamespace(returncode=0, stdout="SERVICE-MANAGER STAGE NOT EXECUTED\n" + skipped)
+
+    monkeypatch.setattr(stages, "_setup_snapshot", lambda *_: None)
+    monkeypatch.setattr(stages, "os", SimpleNamespace(geteuid=lambda: uid))
+    monkeypatch.setattr(stages, "subprocess", SimpleNamespace(run=install))
+    harness.stage("install files", lambda: stages._install_files(harness))
+    assert harness.executed("install files"), harness.report.stages
+    assert ("--without-accounts" in calls[0]) == (uid != 0)
+    if uid:
+        with pytest.raises(NotExecuted):
+            stages._install_accounts(harness)
+    else:
+        import grp
+        import pwd
+        monkeypatch.setattr(pwd, "getpwnam", lambda _: SimpleNamespace(pw_shell="/usr/sbin/nologin"))
+        monkeypatch.setattr(grp, "getgrnam", lambda _: object())
+        stages._install_accounts(harness)
+    assert len(calls) == 1
+
+
 def test_the_installer_runs_and_creates_the_declared_layout(tmp_path):
     """The real installer creates its declared layout against a prefix.
 
