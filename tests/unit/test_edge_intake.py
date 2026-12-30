@@ -554,3 +554,35 @@ def test_status_edge_forward_is_optional_and_closed():
                      ("reported_at", "now"), ("extra", 1)):
         status["edge_forward"] = dict(forward, **{key: bad})
         assert read_intake_status(json.dumps(status).encode()) is None
+
+
+@pytest.mark.parametrize("flow_id", [1, 1234567890123456, 2**64 - 1])
+def test_edge_flow_id_is_validated_and_not_stored(flow_id):
+    # Edge 0.2.3 and later serialize Suricata's flow_id in every alert that
+    # has one (Azazel-Edge#660); refusing it refuses every real alert.
+    plain = parse_edge_line(json.dumps(edge_event()).encode())
+    value = edge_event()
+    value["normalized"]["flow_id"] = flow_id
+    observed = parse_edge_line(json.dumps(value).encode())
+    assert observed == plain
+    assert "flow_id" not in observed.as_dict()["normalized"]
+
+
+@pytest.mark.parametrize(
+    "flow_id,code",
+    [(0, "EDGE_RANGE"), (-1, "EDGE_RANGE"), (2**64, "EDGE_RANGE"),
+     (True, "EDGE_TYPE"), (1.0, "EDGE_TYPE"), ("1", "EDGE_TYPE"), (None, "EDGE_TYPE")],
+)
+def test_malformed_edge_flow_id_is_refused(flow_id, code):
+    value = edge_event()
+    value["normalized"]["flow_id"] = flow_id
+    with pytest.raises(EdgeEventRefused) as refused:
+        parse_edge_line(json.dumps(value).encode())
+    assert refused.value.code == code
+
+
+def test_other_unknown_normalized_fields_are_still_refused():
+    value = edge_event()
+    value["normalized"].update(flow_id=1, flow_hash="x")
+    with pytest.raises(EdgeEventRefused, match="EDGE_SHAPE"):
+        parse_edge_line(json.dumps(value).encode())
