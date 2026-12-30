@@ -291,8 +291,12 @@ def _event(event) -> EdgeEvent:
             "risk_score",
             "ingest_epoch",
         ),
-        ("technique_ids",),
+        ("flow_id", "technique_ids"),
     )
+    # Edge 0.2.3 and later name the triggering Suricata flow (Azazel-Edge#660).
+    # Validated, then dropped: the stored observation keeps its shape.
+    if "flow_id" in n:
+        _int(n.pop("flow_id"), 2**64 - 1, 1)
     _timestamp(n["ts"])
     for key in ("src_ip", "dst_ip"):
         _text(n[key], 45)

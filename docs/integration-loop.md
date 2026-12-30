@@ -294,6 +294,8 @@ Concrete I1 limits and paths:
   Signature ids are bounded unsigned
   64-bit values. Optional rule-supplied `technique_ids` accepts at most eight
   `T1234` or `T1234.567` identifiers, refusing the whole event on malformed ids.
+  Edge 0.2.3 and later also send Suricata's `flow_id` (a positive unsigned 64-bit
+  integer); it is validated and then dropped, so it is not in the stored evidence.
 - Private state `/var/lib/azazel/edge-intake` (`azintake:root 0700`): evidence
   in `evidence/YYYY-MM-DD.jsonl` (`0640`, append/no-follow), with a 64 MiB
   per-segment ceiling and a 256 MiB / 14-day retention budget. Retention deletes
